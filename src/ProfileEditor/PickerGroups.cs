@@ -32,7 +32,8 @@ public static class PickerGroups
 	/// <param name="id">The group.</param>
 	/// <param name="part">The part.</param>
 	/// <param name="done">Gets the answer.</param>
-	public static PickerPage InputOfPart(Workspace work, string alias, string id, GroupPart part, Action<DeviceInput> done)
+	/// <param name="beside">The input that the part has already, if one more is asked for. See <see cref="CanJoin"/>.</param>
+	public static PickerPage InputOfPart(Workspace work, string alias, string id, GroupPart part, Action<DeviceInput> done, DeviceInput? beside = null)
 	{
 		var device = work.Document.Devices![alias];
 		var group = ControlsModel.Inputs(work, allDirections: true).First(group => group.Id == ControlsModel.DeviceGroup(alias));
@@ -41,7 +42,7 @@ public static class PickerGroups
 		{
 			foreach (var source in (object?[])[line.Control, line.Twin])
 			{
-				if (DeviceInput.Of(source) is { } input && input.Axis is not null == part.IsAxis)
+				if (DeviceInput.Of(source) is { } input && input.Axis is not null == part.IsAxis && (beside is not { } first || CanJoin(first, input)))
 				{
 					lines[input] = line;
 				}
@@ -50,7 +51,7 @@ public static class PickerGroups
 
 		return new()
 		{
-			Title = $"Which input is {InputNames.OfGroup(device, id)} {part.Word}?",
+			Title = beside is { } with ? $"What does the device report with {InputNames.Word(with)}?" : $"Which input is {InputNames.OfGroup(device, id)} {part.Word}?",
 			// The lists have the parts of a group together. Here all of them are in the order of their numbers.
 			Items = [..lines.Keys.OrderBy(static input => input.Hat ?? 0).ThenBy(static input => input.Direction).ThenBy(static input => input.Button).ThenBy(static input => input.Axis).Select(input => Item(input, lines[input]))],
 			Listen = (_, control) => control.Group == group.Id && InputNames.OfWord(control.Origin) is { } input ? Heard(input) : null,
@@ -79,6 +80,9 @@ public static class PickerGroups
 		string? From(DeviceInput input) => InputNames.GroupOf(device, input) is not { } place || place.Id == id && place.Kind.Key == part.Key ? null
 			: $"moves here from {(place.Id == id ? InputNames.PartName(device, place) : InputNames.OfGroup(device, place.Id))}";
 	}
+
+	/// <summary>A part can have a button and a direction of a hat.</summary>
+	public static bool CanJoin(DeviceInput first, DeviceInput second) => first.Axis is null && second.Axis is null && first.Button is null != second.Button is null;
 
 	/// <summary>The groups of a device with more than one part, for a zone of a picture that stands for all of them.</summary>
 	/// <param name="done">Gets the key of the group.</param>

@@ -207,6 +207,26 @@ public sealed class ValueOutputPageTests
 		Assert.Equal((true, "Its settings have a problem."), (other.One("#output-test").IsDisabled, other.Text("#output-test-state")));
 	}
 
+	/// <summary>The details stay open while the profile starts and stops.</summary>
+	[Fact]
+	public async Task HoldToTest_CanBeUsed_AsSoonAsTheProfileRuns()
+	{
+		var host = new EditorHost(Kinds, Gear()) { IsRunning = true }.With(Connected);
+		host.Control!.Stop();
+		_ = new LiveRun(host) { IsWatch = true };
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("#tab-outputs");
+		await page.UntilAsync(() => page.Has("[data-device=Extensions]"));
+		await page.ClickAsync("[data-device=Extensions]");
+		await page.ClickAsync(page.All("#controls .row.ctl")[0]);
+		Assert.Equal("Start the profile to test it.", page.Text("#output-test-state"));
+
+		host.Control.Run(Gear().Id);
+		await page.UntilAsync(() => !page.One("#output-test").IsDisabled);
+		host.Control.Stop();
+		await page.UntilAsync(() => page.Text("#output-test-state") == "Start the profile to test it.");
+	}
+
 	/// <summary>A profile that runs without any extension has a program that doesn't have the code.</summary>
 	[Fact]
 	public async Task HoldToTest_OfTheFirstOutput_NeedsAnApply()

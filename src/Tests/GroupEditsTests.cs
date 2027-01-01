@@ -191,8 +191,10 @@ public sealed class GroupEditsTests
 		}
 
 		public Filling Press(int button, double at) => Hear(new(RuntimeControlKind.Button, 0, button), at, static known => known with { Presses = known.Presses + 1, Held = true });
+		public Filling WasOn(int button, double at) => Hear(new(RuntimeControlKind.Button, 0, button), at, static known => known with { Held = true, Unsure = true });
 		public Filling Release(int button, double at) => Hear(new(RuntimeControlKind.Button, 0, button), at, static known => known with { Held = false });
 		public Filling Push(HatDirection direction, double at) => Hear(new(RuntimeControlKind.Hat, 0, 8 + (int)direction), at, static known => known with { Presses = known.Presses + 1, Held = true });
+		public Filling LetGo(HatDirection direction, double at) => Hear(new(RuntimeControlKind.Hat, 0, 8 + (int)direction), at, static known => known with { Held = false });
 		public Filling Move(Axis axis, double travel, double at) => MoveTogether(at, (axis, travel));
 
 		/// <summary>Each of them is reported by itself, and the page decides after the last.</summary>
@@ -239,16 +241,49 @@ public sealed class GroupEditsTests
 
 	[Theory]
 	[InlineData(0, true)]
-	[InlineData(30, true)]
-	[InlineData(-30, true)]
-	[InlineData(31, false)]
+	[InlineData(150, true)]
+	[InlineData(-150, true)]
+	[InlineData(1001, false)]
 	public void AButtonAndAHat_AreOnePart_IfTheyComeTogether(double later, bool isOne)
 	{
-		var buttonFirst = new Filling(Document(), DeviceGroupKind.Hat).Press(16, 1000).Push(HatDirection.Up, 1000 + later);
+		var buttonFirst = new Filling(Document(), DeviceGroupKind.Hat).Press(16, 1000).Release(16, 1000).Push(HatDirection.Up, 1000 + later);
 		Assert.Equal((isOne ? "up: Button 16 and Hat 1 up" : "up: Button 16, right: Hat 1 up", isOne ? "right" : "down"), (buttonFirst.Now, buttonFirst.Part));
 
-		var hatFirst = new Filling(Document(), DeviceGroupKind.Hat).Push(HatDirection.Up, 1000).Press(16, 1000 + later);
+		var hatFirst = new Filling(Document(), DeviceGroupKind.Hat).Push(HatDirection.Up, 1000).LetGo(HatDirection.Up, 1000).Press(16, 1000 + later);
 		Assert.Equal(isOne ? "up: Button 16 and Hat 1 up" : "up: Hat 1 up, right: Button 16", hatFirst.Now);
+	}
+
+	[Fact]
+	public void ADirectionThatComesMuchLater_IsPartOfTheOneWithItsName_AndOtherwiseTheNextAnswer()
+	{
+		var hat = new Filling(Document(), DeviceGroupKind.Hat).Press(16, 1000).Release(16, 1050).Push(HatDirection.Up, 1700).LetGo(HatDirection.Up, 1900);
+		Assert.Equal(("up: Button 16 and Hat 1 up", "right"), (hat.Now, hat.Part));
+
+		hat.Push(HatDirection.Right, 2300).LetGo(HatDirection.Right, 2400).Press(17, 2600);
+		Assert.Equal(("up: Button 16 and Hat 1 up, right: Hat 1 right, down: Button 17", "left"), (hat.Now, hat.Part));
+	}
+
+	[Fact]
+	public void AButtonThatBlinksWhileTheHatIsHeld_IsPartOfIt_WheneverItBegins()
+	{
+		var hat = new Filling(Document(), DeviceGroupKind.Hat).Push(HatDirection.Up, 1000).Press(16, 2500).Release(16, 2600).Press(16, 2700).Release(16, 2800);
+		Assert.Equal(("up: Button 16 and Hat 1 up", "right"), (hat.Now, hat.Part));
+
+		// The other way round, with the hat after several blinks.
+		hat.Press(17, 5000).Release(17, 5100).Press(17, 5200).Release(17, 5300).Press(17, 5400).Push(HatDirection.Right, 5450);
+		Assert.Equal(("up: Button 16 and Hat 1 up, right: Button 17 and Hat 1 right", "down"), (hat.Now, hat.Part));
+	}
+
+	[Fact]
+	public void ASwitch_IsNeverFilledByItself_AndNoPartByAButtonThatMayHaveBeenOn()
+	{
+		var two = new Filling(Document(), DeviceGroupKind.Switch).Press(26, 1000).Release(26, 1500).Press(27, 1500);
+		Assert.Equal((string.Empty, "up", null), (two.Now, two.Part, two.Refusal));
+
+		// It is a press once it was let go.
+		var wheel = new Filling(Document(), DeviceGroupKind.Wheel).WasOn(5, 1000);
+		Assert.Equal((string.Empty, "up"), (wheel.Now, wheel.Part));
+		Assert.Equal("up: Button 5", wheel.Press(5, 2000).Now);
 	}
 
 	[Fact]
@@ -278,7 +313,7 @@ public sealed class GroupEditsTests
 	public void TheOtherInputOfAPush_FillsNothing_IfItIsInAnotherGroup()
 	{
 		var document = New(Document(), DeviceGroupKind.Hat, ("up", Hat1Up));
-		var wheel = new Filling(document, DeviceGroupKind.Switch).Press(16, 1000).Push(HatDirection.Up, 1010);
+		var wheel = new Filling(document, DeviceGroupKind.Wheel).Press(16, 1000).Push(HatDirection.Up, 1010);
 		Assert.Equal((null, "down", "up: Button 16"), (wheel.Refusal, wheel.Part, wheel.Now));
 	}
 

@@ -15,8 +15,14 @@ public sealed record GroupAnswer(string Part, ImmutableArray<DeviceInput> Inputs
 /// </summary>
 public sealed class GroupAsking
 {
-	/// <summary>A button and a direction of a hat that react within this time are one part that the device reports twice.</summary>
-	public static readonly TimeSpan Together = TimeSpan.FromMilliseconds(30);
+	/// <summary>
+	/// A button and a direction of a hat that react within this time are one part that the device reports twice. Some send the button as a
+	/// short pulse, a moment later. No hand gets to the next part that soon. While the first one is held, the time doesn't matter.
+	/// </summary>
+	public static readonly TimeSpan Together = TimeSpan.FromMilliseconds(150);
+
+	/// <summary>The same for the direction that the part is called by, which can hardly be the answer to another part.</summary>
+	public static readonly TimeSpan TogetherByName = TimeSpan.FromSeconds(1);
 
 	/// <summary>How long to wait with <see cref="Decide"/>. Each axis is reported by itself, and again only after <see cref="ListenDetector.UpdatePause"/>.</summary>
 	public static readonly TimeSpan DecideAfter = ListenDetector.UpdatePause + TimeSpan.FromMilliseconds(20);
@@ -33,6 +39,9 @@ public sealed class GroupAsking
 	// By round and candidate: how often it was pressed when it was last looked at. It is reported again when it is let go.
 	private readonly Dictionary<(int, int), int> _Presses = [];
 	private (string Part, DeviceInput Input, TimeSpan At)? _Filled;
+
+	/// <summary>What was filled last is still down, or was a moment ago.</summary>
+	private bool _IsFilledHeld;
 	private int _Round;
 
 	/// <summary>The part that is asked for. Null while nothing is.</summary>
@@ -77,6 +86,13 @@ public sealed class GroupAsking
 			return null;
 		}
 
+		if (_Filled is { } last && last.Input == input)
+		{
+			// One that blinks is pressed again and again while it is held.
+			_IsFilledHeld = candidate.Held;
+			_Filled = last with { At = candidate.At > last.At ? candidate.At : last.At };
+		}
+
 		var number = (candidate.Round, candidate.Number);
 		if (input.Axis is null)
 		{
@@ -88,9 +104,15 @@ public sealed class GroupAsking
 			_Presses[number] = candidate.Presses;
 		}
 
+		// A switch is always on somewhere, so moving it is no answer: one button goes on for the one that goes off. There somebody chooses.
+		if (group.Kind == DeviceGroupKind.Switch && input.Axis is null)
+		{
+			return null;
+		}
+
 		var place = InputNames.GroupOf(device, input);
 		if (_Filled is var (filled, first, at) && (first.Button is null) != (input.Button is null) && first.Axis is null && input.Axis is null
-		    && (candidate.At - at).Duration() <= Together)
+		    && (_IsFilledHeld || (candidate.At - at).Duration() <= (group.Kind == DeviceGroupKind.Hat && input.Direction is { } way && HatDto.TryParseDirection(filled, out var called) && called == way ? TogetherByName : Together)))
 		{
 			// The second one of the same push, not the answer to the next part.
 			_Filled = null;
@@ -109,7 +131,13 @@ public sealed class GroupAsking
 			return null;
 		}
 
-		return Take(device, id, part, input, candidate.At);
+		var answer = Take(device, id, part, input, candidate.At);
+		if (answer is not null)
+		{
+			_IsFilledHeld = candidate.Held;
+		}
+
+		return answer;
 	}
 
 	/// <summary>Says which axis is the answer, after <see cref="IsDeciding"/> and <see cref="DecideAfter"/>.</summary>

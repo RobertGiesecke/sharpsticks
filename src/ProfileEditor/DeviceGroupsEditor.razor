@@ -71,6 +71,16 @@
 	private (string Device, string Id)? _Asked;
 	private bool _IsDeciding;
 
+	// Everything that was used since the group was asked for, by the device's words, and which of it a part has got since then.
+	private HeardList<string> _Used = null!;
+	private readonly HashSet<string> _Taken = [];
+
+	// The one that the arrows went to. Null for the one that was probably meant.
+	private string? _Pick;
+
+	// The input that the part has already, while one more is asked for.
+	private DeviceInput? _Beside;
+
 	// The choice of a kind goes back to "Add…" after each.
 	private int _Added;
 	private string? _Focus;
@@ -124,25 +134,63 @@
 							<span class="@(CanHear ? "live" : "d")" id="group-ask" role="status">@AskText(part)</span>
 							<span class="gr-buttons">
 								<button type="button" class="q" id="group-choose" data-action="@($"Choose the input for {part.Word}…")" title="Choose it from the list." @onclick="() => ChooseAsync(id, part)">Choose…</button>
-								<button type="button" class="q" id="group-skip" data-action="@($"Skip {part.Word}")" title="This control does not have it." @onclick="() => AskNext(id, part.Key)">Skip</button>
+								<button type="button" class="q" id="group-skip" data-action="@(has is null ? $"Skip {part.Word}" : "Cancel")" title="@(has is null ? "This control does not have it." : "Leave it as it is.")" @onclick="() => Skip(id, part.Key, has is not null)">@(has is null ? "Skip" : "Cancel")</button>
 							</span>
 						}
 						else
 						{
 							<span class="gr-input"><button type="button" class="b nm" id="@PartId(part.Key)" data-action="@($"Set the input for {part.Word}…")" disabled="@IsReadOnly" title="Choose a different input, or press it."
-							                               @onclick="() => Ask(id, part.Key)">@(has is null ? "Not set" : string.Join(" and ", has.Inputs.Select(InputNames.Hardware)))</button>
+							                               @onclick="() => AskAgain(id, part.Key)">@(has is null ? "Not set" : string.Join(" and ", has.Inputs.Select(InputNames.Hardware)))</button>
 								@if (line is not null)
 								{
 									<span class="d small nm"><ControlLink End="line.End" Text="@UseText(line)" IsWhole="true"/></span>
 								}</span>
 							@if (has is not null && !IsReadOnly)
 							{
+								<span class="gr-buttons">
+								@if (has.Inputs is [{ Axis: null } single])
+								{
+									<button type="button" class="q" id="@($"group-more-{part.Key}")" aria-label="@($"Add a second input to {part.Word}")" data-action="@($"Add a second input to {part.Word}…")" title="@($"Some controls report a button and a hat direction for one push. Add the {Other(single)} that comes with {InputNames.Hardware(single)}.")" @onclick="() => AddInput(id, part.Key)">+</button>
+								}
 								<button type="button" class="q" id="@($"group-clear-{part.Key}")" aria-label="@($"Take {part.Word} out")" title="Take this input out of the group. Its routes stay." @onclick="() => Clear(id, part.Key)">×</button>
+								</span>
 							}
 						}
 					</div>
 				}
 			</div>
+			@if (Asked(id) is { } wanted && GroupParts.Find(group.Kind, wanted) is { IsAxis: false } button)
+			{
+				var used = Used();
+				var selected = Selected(used);
+				@if (used.Count > 0 || IsChosen)
+				{
+					<div class="gr-used">
+						<div class="gr-used-list" id="group-used" role="listbox" tabindex="0" aria-label="@($"Used since you were asked, for {button.Word}")" aria-activedescendant="@(selected is null ? null : UsedId(used.IndexOf(selected)))"
+						     data-action="@(selected is null ? null : $"Use {selected.Item} for {button.Word}")" @onkeydown="args => OnUsedKey(args, id, button, used, selected)">
+							@if (used.Count == 0)
+							{
+								<span class="d small">What you use is listed here.</span>
+							}
+							@for (var index = 0; index < used.Count; index++)
+							{
+								var entry = used[index];
+								var input = InputNames.OfWord(entry.Item)!.Value;
+								<button type="button" class="b gr-used-one @(entry == selected ? "on" : null) @(entry.IsUnsure ? "unsure" : null)" @key="entry.Key" id="@UsedId(index)" role="option" tabindex="-1" aria-selected="@(entry == selected ? "true" : "false")"
+								        title="@(entry.IsUnsure ? "It may have been on before." : $"Use it for {button.Word}.{(_Used.IsOn(entry) ? " It is on now." : null)}{(entry == selected ? " (Enter)" : null)}")" @onclick="() => TakeUsed(id, button, input)">
+									<span class="live-dot @(_Used.IsOn(entry) ? "lit" : null)"></span><span class="nm">@entry.Item</span>@if (NameOf(device, id, button, input) is { } called)
+									{
+										<span class="d small nm">@called</span>
+									}</button>
+							}
+						</div>
+						@if (used.Count > 0)
+						{
+							<button type="button" class="q" id="group-used-clear" title="Forget what was used and listen again." @onclick="ClearUsed">Clear</button>
+						}
+					</div>
+				}
+			}
 			@if (!IsReadOnly)
 			{
 				<div class="gr-foot">
@@ -160,6 +208,8 @@
 				</div>
 			}
 		</div>;
+
+	protected override void OnInitialized() => _Used = new(Clock);
 
 	protected override void OnParametersSet()
 	{
@@ -200,11 +250,93 @@
 	}
 
 	private string? Asked(string id) => _Asked == (Alias, id) ? _Asking.Part : null;
+	/// <summary>Nothing is filled in by itself: somebody takes it from what was used.</summary>
+	private bool IsChosen => IsSwitch || _Beside is not null;
+
+	private static string Other(DeviceInput input) => input.Button is null ? "button" : "hat direction";
+
+	private bool IsSwitch => _Asked is (_, var id) && Device?.Groups?.GetValueOrDefault(id)?.Kind == DeviceGroupKind.Switch;
+
+	/// <summary>Newest first, with those last that may have been on before.</summary>
+	private List<HeardList<string>.Entry> Used() => [.._Used.Entries.Where(entry => !_Taken.Contains(entry.Item) && (_Beside is not { } first || PickerGroups.CanJoin(first, InputNames.OfWord(entry.Item)!.Value))).OrderBy(static entry => entry.IsUnsure).ThenByDescending(static entry => entry.Place)];
+
+	private HeardList<string>.Entry? Selected(List<HeardList<string>.Entry> used) => used.Find(entry => entry.Item == _Pick) ?? _Used.LikelyButton(used);
+
+	private static string UsedId(int index) => $"group-used-{index}";
+
+	/// <summary>The user's name for it, or the part that it is already, unless that is the one that is asked for.</summary>
+	private static string? NameOf(DeviceDto device, string id, GroupPart part, DeviceInput input) => InputNames.Own(device, input)
+		?? (InputNames.GroupOf(device, input) is { } place && (place.Id != id || place.Kind.Key != part.Key) ? InputNames.PartName(device, place) : null);
+
+	private void OnUsedKey(KeyboardEventArgs args, string id, GroupPart part, List<HeardList<string>.Entry> used, HeardList<string>.Entry? selected)
+	{
+		if (args.Key is "ArrowLeft" or "ArrowRight" && used.Count > 0)
+		{
+			ModeDom.PreventDefault(Js);
+			var at = selected is null ? args.Key == "ArrowRight" ? 0 : used.Count - 1 : Math.Clamp(used.IndexOf(selected) + (args.Key == "ArrowRight" ? 1 : -1), 0, used.Count - 1);
+			_Pick = used[at].Item;
+		}
+		else if (args.Key == "Enter" && selected is not null)
+		{
+			// The focus goes on to a button, and that would be clicked by the same key.
+			ModeDom.PreventDefault(Js);
+			TakeUsed(id, part, InputNames.OfWord(selected.Item)!.Value);
+		}
+	}
+
+	private void TakeUsed(string id, GroupPart part, DeviceInput input)
+	{
+		Edit(document => GroupEdits.Fill(document, Alias, id, part.Key, With(input)));
+		_Taken.Add(InputNames.Word(input));
+		AskNext(id, part.Key);
+	}
+
+	private ImmutableArray<DeviceInput> With(DeviceInput input) => _Beside is { } first ? [first, input] : [input];
+
+	/// <summary>One more input for a part, because the device reports two that didn't come together.</summary>
+	private void AddInput(string id, string part)
+	{
+		if (Device?.Groups?.GetValueOrDefault(id)?.Parts?.GetValueOrDefault(part)?.Inputs is [var single])
+		{
+			AskAgain(id, part);
+			(_Beside, _Focus) = (single, "group-used");
+		}
+	}
+
+	/// <param name="isSet">It keeps the input that it has, and there is no next one to ask for.</param>
+	private void Skip(string id, string part, bool isSet)
+	{
+		if (!isSet)
+		{
+			AskNext(id, part);
+			return;
+		}
+
+		StopAsking();
+		_Focus = PartId(part);
+	}
+
+	private void ClearUsed()
+	{
+		ForgetUsed();
+		_Client?.Clear();
+		_Focus = IsChosen ? "group-used" : "group-choose";
+	}
+
+	private void ForgetUsed()
+	{
+		_Used.Clear();
+		_Taken.Clear();
+		_Pick = null;
+	}
+
 	private bool CanHear => _Client is { State: ListenState.Listening };
 
 	private string AskText(GroupPart part) => _Asking.Refusal ?? (Row.Current is null ? "Not connected"
 		: _Client switch
 		{
+			{ State: ListenState.Listening } when _Beside is { } first => $"Use it, then choose the {Other(first)} that comes with {InputNames.Hardware(first)}.",
+			{ State: ListenState.Listening } when IsSwitch => $"Use the switch, then choose the button for {part.Word}.",
 			{ State: ListenState.Listening } => part.Asks ?? "Press it now",
 			{ State: ListenState.Starting } => "One moment…",
 			{ State: ListenState.Failed, Failure: { } failure } => $"Can’t listen: {failure}",
@@ -285,6 +417,14 @@
 	/// <summary>Asks for the next part that has no input, or stops after the last.</summary>
 	private void AskNext(string id, string? after)
 	{
+		if (_Beside is not null)
+		{
+			// That was for one part only.
+			StopAsking();
+			_Focus = PartId(after!);
+			return;
+		}
+
 		if (Device?.Groups?.GetValueOrDefault(id) is { } group && GroupEdits.Next(group, after) is { } part)
 		{
 			Ask(id, part);
@@ -295,11 +435,24 @@
 		_Focus = RowId(id);
 	}
 
+	/// <summary>A part is asked for that may have an input already. All that was used can be it.</summary>
+	private void AskAgain(string id, string part)
+	{
+		_Taken.Clear();
+		Ask(id, part);
+	}
+
 	private void Ask(string id, string part)
 	{
+		if (_Asked != (Alias, id))
+		{
+			ForgetUsed();
+		}
+
+		(_Pick, _Beside) = (null, null);
 		_Asked = (Alias, id);
 		_Asking.Ask(part);
-		_Focus = "group-choose";
+		_Focus = Device?.Groups?.GetValueOrDefault(id)?.Kind == DeviceGroupKind.Switch ? "group-used" : "group-choose";
 		if (_Client is null)
 		{
 			Listen();
@@ -308,6 +461,7 @@
 		{
 			// How far an axis went counts from where it is now. Between two buttons nothing is forgotten: the second
 			// stage of a trigger can come at once.
+			ForgetUsed();
 			_Client.Clear();
 		}
 	}
@@ -320,7 +474,8 @@
 		}
 
 		// The app hears the device wherever the focus is. No key or mouse button is an answer.
-		_Client = new(values.Host, static () => PageFocus.Page, Clock);
+		_Client = new(values.Host, static () => PageFocus.Page, Clock) { Before = new(values) };
+		ForgetUsed();
 		_Asking.Restart();
 		_Client.Changed += OnHeard;
 		_Client.Start([..PickerGroups.Hears(isAxis: true), ..PickerGroups.Hears(isAxis: false)]);
@@ -328,7 +483,20 @@
 
 	private void OnHeard()
 	{
-		if (_Client is { Last: { Device: { } hardware } heard } && Row.Current is { } current && ListenClient.IsSame(current, hardware)
+		if (_Client is { } client && Row.Current is { } mine)
+		{
+			foreach (var did in client.Heard)
+			{
+				if (did is { IsButton: true, Device: { } own, Candidate: var candidate } && ListenClient.IsSame(mine, own) && GroupAsking.InputOf(did.Control) is { } input
+				    && InputNames.Word(input) is var word && _Used.Press(word, candidate.Presses, () => word, candidate.Held, candidate.Unsure))
+				{
+					// Not when one is let go, or blinks: then somebody is choosing.
+					_Pick = candidate.Presses == 1 && candidate.Held ? null : _Pick;
+				}
+			}
+		}
+
+		if (_Beside is null && _Client is { Last: { Device: { } hardware } heard } && Row.Current is { } current && ListenClient.IsSame(current, hardware)
 		    && _Asked is (_, var id) && Device is { } device)
 		{
 			Take(id, _Asking.Hear(device, id, heard.Candidate));
@@ -339,6 +507,24 @@
 		}
 
 		StateHasChanged();
+		if (!_IsSettling && _Used.Entries.Any(entry => !entry.IsHeld && _Used.IsOn(entry)))
+		{
+			SettleSoon();
+		}
+	}
+
+	private bool _IsSettling;
+
+	/// <summary>Nothing is heard when one that blinks has stopped.</summary>
+	private async void SettleSoon()
+	{
+		_IsSettling = true;
+		await Task.Delay(HeardList<string>.Blink, Clock);
+		_IsSettling = false;
+		if (_Client is not null)
+		{
+			StateHasChanged();
+		}
 	}
 
 	private async void DecideSoon()
@@ -360,6 +546,7 @@
 		if (_Asking.IsStuck)
 		{
 			_Asking.Restart();
+			ForgetUsed();
 			client.Clear();
 		}
 
@@ -376,6 +563,7 @@
 			}
 
 			Work.Edit(document => GroupEdits.Fill(document, Alias, id, answer.Part, answer.Inputs), $"group/{Alias}/{id}/{answer.Part}");
+			_Taken.UnionWith(answer.Inputs.Select(InputNames.Word));
 			if (!answer.Joins)
 			{
 				AskNext(id, answer.Part);
@@ -385,6 +573,7 @@
 
 	private async Task ChooseAsync(string id, GroupPart part)
 	{
+		var beside = _Beside;
 		StopAsking();
 
 		// The list gives the focus back to what had it, and "Choose…" is gone by then.
@@ -392,10 +581,14 @@
 		ModeDom.Focus(Js, PartId(part.Key));
 		_Picker.Open(PickerGroups.InputOfPart(Work, Alias, id, part, input =>
 		{
-			Edit(document => GroupEdits.Fill(document, Alias, id, part.Key, input));
-			AskNext(id, part.Key);
+			Edit(document => GroupEdits.Fill(document, Alias, id, part.Key, beside is { } first ? [first, input] : [input]));
+			if (beside is null)
+			{
+				AskNext(id, part.Key);
+			}
+
 			StateHasChanged();
-		}));
+		}, beside));
 	}
 
 	private void OnKey(KeyboardEventArgs args)
@@ -410,7 +603,8 @@
 	private void StopAsking()
 	{
 		_Asking.Ask(null);
-		_Asked = null;
+		(_Asked, _Beside) = (null, null);
+		ForgetUsed();
 		StopListening();
 	}
 

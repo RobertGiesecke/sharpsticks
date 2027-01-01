@@ -20,6 +20,16 @@
 .ss .gr-input > .b { flex: 0 1 auto; }
 .ss .gr-input > .small { flex: 1 1000 0; min-width: 0; }
 .ss .gr-buttons { display: flex; }
+/* What was used since a part is asked for. One of it is taken. */
+.ss .gr-used { display: flex; align-items: flex-start; gap: 6px; }
+.ss .gr-used-list { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 26px; }
+/* One frame: around the one that Enter takes. */
+.ss .gr-used-list:focus-visible:has(> .on) { outline: none; }
+.ss .gr-used-list:focus-visible > .on { outline: 2px solid var(--ac); outline-offset: 0; }
+.ss .gr-used-one { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.ss .gr-used-one > .live-dot { flex: none; }
+.ss .gr-used-one.on { border-color: var(--ac); background: var(--sel); }
+.ss .gr-used-one.unsure { color: var(--dim); }
 .ss .gr-foot { display: flex; gap: 8px; }
 .ss .gr-foot > select { width: 120px; }
 .ss .gr-foot > .b { margin-left: auto; }
