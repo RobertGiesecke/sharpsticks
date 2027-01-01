@@ -12,7 +12,7 @@ internal interface ICustomValueSource
 	IAxisSource AxisSource(AxisSourceDto source);
 	IButtonSource ButtonSource(ButtonSourceDto source);
 	ButtonTarget ButtonTarget(ButtonTargetDto target);
-	int InputDevice(string alias);
+	InputDeviceRef InputDevice(string alias);
 
 	/// <summary>The product name on this system.</summary>
 	string InputDeviceName(string alias);
@@ -82,7 +82,7 @@ public readonly struct CustomValue
 	public TimeSpan Duration() => TimeSpan.FromMilliseconds(_Json.GetDouble());
 	public Key Key() => CustomValueJson.Read(_Json, ProfileJsonContext.Default.Key);
 	public MouseButton MouseButton() => CustomValueJson.Read(_Json, ProfileJsonContext.Default.MouseButton);
-	public InputDeviceRef InputDevice() => new(_Source.InputDevice(Text()));
+	public InputDeviceRef InputDevice() => _Source.InputDevice(Text());
 	public string InputDeviceName() => _Source.InputDeviceName(Text());
 	public OutputDeviceRef OutputDevice() => new(_Source.OutputDevice(Text()));
 

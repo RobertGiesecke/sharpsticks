@@ -23,6 +23,9 @@ public readonly record struct AvailableInputDevice(
 	/// The system's name for this very device, if it has one beside the product's name.
 	public string? InstanceName { get; init; }
 
+	/// The device interface on Windows, such as <c>\\?\hid#vid_3344&amp;pid_80cb#…</c>. Null elsewhere.
+	public string? Path { get; init; }
+
 	/// The event file on Linux, such as <c>/dev/input/event7</c>. Null elsewhere.
 	public string? EventPath { get; init; }
 }

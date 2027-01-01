@@ -52,12 +52,13 @@ public sealed class DirectInputJoystickDeviceFactory : IJoystickDeviceFactory<Di
 			foreach (var info in deviceInfos)
 			{
 				DirectInputCapabilityReader.TryGetCapabilities(
-					directInput, info.InstanceGuid, out var axes, out var buttonCount, out var hatCount);
+					directInput, info.InstanceGuid, out var axes, out var buttonCount, out var hatCount, out var path);
 				builder.Add(new(info.DeviceId, info.ProductName, info.ProductGuid, axes, buttonCount)
 				{
 					InstanceGuid = info.InstanceGuid,
 					HatCount = hatCount,
 					InstanceName = info.InstanceName,
+					Path = path,
 				});
 			}
 

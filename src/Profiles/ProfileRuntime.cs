@@ -433,6 +433,7 @@ public static class ProfileRuntime
 		where TInputDevice : JoystickDevice, IJoystickDeviceWithFactory<TInputDevice>
 		where TOutputDevice : OutputDevice, IOutputDeviceWithFactory<TOutputDevice>
 	{
+		ConnectedInputDevices.Source = TInputDevice.Factory;
 		Declare(profile);
 		return Build(profile, TInputDevice.Factory, TOutputDevice.Factory, customTypes, options: options);
 	}
@@ -447,6 +448,7 @@ public static class ProfileRuntime
 		CustomKinds? customTypes = null)
 		where TInputDevice : JoystickDevice, IJoystickDeviceWithFactory<TInputDevice>
 	{
+		ConnectedInputDevices.Source = TInputDevice.Factory;
 		Declare(profile);
 		return Build(profile, TInputDevice.Factory, WatchOutputDeviceFactory.Instance, customTypes);
 	}
@@ -479,6 +481,7 @@ public static class ProfileRuntime
 		where TInputDevice : JoystickDevice, IJoystickDeviceWithFactory<TInputDevice>
 		where TOutputDevice : OutputDevice
 	{
+		ConnectedInputDevices.Source = TInputDevice.Factory;
 		Declare(profile);
 		return Build(profile, TInputDevice.Factory, outputs.Devices, customTypes, outputs, settings, options);
 	}

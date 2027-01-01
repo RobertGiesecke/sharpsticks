@@ -18,6 +18,7 @@ internal static unsafe partial class DirectInputNative
 	public static readonly Guid GuidYAxis = new(0xA36D02E1, 0xC9F3, 0x11CF, 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00);
 	public static readonly Guid GuidZAxis = new(0xA36D02E2, 0xC9F3, 0x11CF, 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00);
 	public static readonly Guid GuidKey = new(0x55728220, 0xD33C, 0x11CF, 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00);
+	public const uint DiPhDevice = 0;
 	public const uint DiPhByOffset = 1;
 	public const uint DiSclNonExclusive = 0x00000002;
 	public const uint DiSclBackground = 0x00000008;
@@ -153,6 +154,26 @@ internal static unsafe partial class DirectInputNative
 		{
 			return vtable->GetProperty(device, &propertyGuid, rangePointer);
 		}
+	}
+
+	/// <summary>Null if the device has none, as one that no hardware is behind.</summary>
+	public static string? GetPath(nint device)
+	{
+		const int pathProperty = 12;
+		var vtable = *(DirectInputDevice8VTable**)device;
+		var path = new DirectInputPropertyPath
+		{
+			Header = new()
+			{
+				Size = (uint)sizeof(DirectInputPropertyPath),
+				HeaderSize = (uint)sizeof(DirectInputPropertyHeader),
+				Object = 0,
+				How = DiPhDevice,
+			},
+		};
+
+		// A property of DirectInput itself is a small number in place of an address.
+		return Succeeded(vtable->GetProperty(device, (Guid*)pathProperty, (DirectInputPropertyRange*)&path)) && new string(path.Path) is { Length: > 0 } text ? text : null;
 	}
 
 	public static int GetCapabilities(nint device, out DirectInputDeviceCaps caps)

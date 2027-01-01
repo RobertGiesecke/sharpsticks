@@ -25,6 +25,9 @@ internal static class HostMain
 		where TInputDevice : JoystickDevice, IJoystickDeviceWithFactory<TInputDevice>
 		where TOutputDevice : OutputDevice, IOutputDeviceWithFactory<TOutputDevice>
 	{
+		// Also for an output that is only released.
+		ConnectedInputDevices.Source = TInputDevice.Factory;
+
 		// Whoever starts a program with a profile in it wants that one, whatever the file says by now.
 		static LoadedProfile Load(string path) => OwnProfile() ?? LoadedProfile.Load(path);
 

@@ -95,6 +95,17 @@ public static class DeclaredInputDevices
 		}
 	}
 
+	internal static ImmutableArray<DeclaredInputDevice> All
+	{
+		get
+		{
+			lock (Gate)
+			{
+				return [..ByDeviceId.Values];
+			}
+		}
+	}
+
 	/// The lowest id that was declared for a device of this name.
 	internal static int? FindId(string productName)
 	{

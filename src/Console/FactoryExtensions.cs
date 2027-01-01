@@ -123,6 +123,11 @@ public static class FactoryExtensions
 		public static IOutputRuntimeContext<TInputDevice, TOutputDevice> Build(
 			ConsoleExtensions<TInputDevice, TOutputDevice>.BuildOptions buildOptions)
 		{
+			if (buildOptions.ConnectedDevices is null)
+			{
+				ConnectedInputDevices.Source = TInputDevice.Factory;
+			}
+
 			using var connectedDevices = buildOptions.ConnectedDevices is null
 				? TInputDevice.Factory.EnumerateConnectedInputDevices()
 				: null;

@@ -198,4 +198,38 @@ public sealed class DeclaredInputDevicesTests
 
 		Assert.Equal([0, 5], ids);
 	}
+
+	private static AvailableInputDevice Connected(InputDeviceIdentity device, string? path) =>
+		new(0, device.ProductName, device.ProductGuid, [], 0) { InstanceGuid = device.InstanceGuid, Path = path };
+
+	[Fact]
+	public void FindPath_TellsTwoOfAKindApart()
+	{
+		var (left, right) = (Device("Stick", StickProduct, InstanceA), Device("Stick", StickProduct, InstanceB));
+
+		Assert.Equal("right", ConnectedInputDevices.FindPath(right, [Declared(0, left), Declared(1, right)], [Connected(left, "left"), Connected(right, "right")]));
+		// Only the other one is there, and that one is in the profile itself.
+		Assert.Null(ConnectedInputDevices.FindPath(right, [Declared(0, left), Declared(1, right)], [Connected(left, "left")]));
+	}
+
+	[Fact]
+	public void FindPath_TakesTheOnlyOneOfItsKind_AsTheBindingsDo()
+	{
+		var (old, now) = (Device("Stick", StickProduct, InstanceA), Device("Stick", StickProduct, InstanceC));
+
+		Assert.Equal("now", ConnectedInputDevices.FindPath(old, [Declared(3, old)], [Connected(Device("Throttle", ThrottleProduct), "throttle"), Connected(now, "now")]));
+		Assert.Equal("now", ConnectedInputDevices.FindPath(old, [], [Connected(now, "now")]));
+		Assert.Null(ConnectedInputDevices.FindPath(old, [], []));
+	}
+
+	[Fact]
+	public void ARef_IsMadeFromTheDevice_AndKnowsIt()
+	{
+		InputDeviceRef device = Declared(70, Device("Stick", StickProduct, InstanceA));
+
+		Assert.Equal((70, "Stick", InstanceA), (device.DeviceId, device.Name, device.Identity!.Value.InstanceGuid));
+		// The same number in another version of the profile can be another device.
+		Assert.NotEqual(device, Declared(70, Device("Stick", StickProduct, InstanceB)));
+		Assert.Null(new InputDeviceRef(710071).Identity);
+	}
 }

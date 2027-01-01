@@ -147,7 +147,7 @@ public static class PreviewKeys
 		public IAxisSource AxisSource(AxisSourceDto source) => throw new NotSupportedException();
 		public IButtonSource ButtonSource(ButtonSourceDto source) => throw new NotSupportedException();
 		public ButtonTarget ButtonTarget(ButtonTargetDto target) => throw new NotSupportedException();
-		public int InputDevice(string alias) => 0;
+		public InputDeviceRef InputDevice(string alias) => new(0) { Identity = new() { ProductName = alias, ProductGuid = Guid.Empty } };
 		public string InputDeviceName(string alias) => alias;
 		public uint OutputDevice(string id) => 0;
 		public object Connection(Type type, string? name) => throw new NotSupportedException();

@@ -500,7 +500,7 @@ These chapters are about the settings of anything you write here.
 | `string` | Text | Text field |
 | An `enum` | One of several values | List |
 | `TimeSpan` | A duration | Number field with "ms" in its name |
-| `InputDeviceRef` | An input device. Its `DeviceId` is an `int` | List of devices |
+| `InputDeviceRef` | An input device. `Name` is the one of the product, `Identity` has the ids by which it is found, and `FindPath()` gives the path of this very device while it is connected. Its `DeviceId` is an `int` | List of devices |
 | `OutputDeviceRef` | A virtual device. Its `DeviceId` is a `uint` | List of outputs |
 | `Key`, `MouseButton` | A key or mouse button, by name and not whether it is pressed | List |
 | `IAxisSource` | Any axis, of a device or the mouse | Input picker |
@@ -547,7 +547,7 @@ They say what a number or a text means. The editor can then show the right contr
 | `[PerSecond]` | `double` | 0 or more | Number field with "per second" in its name |
 | `[Duration]` | `TimeSpan` | 0 or more. Only needed for limits, which are in milliseconds | Number field with "ms" in its name |
 | `[AxisInput(MouseMode = MouseAxisMode.Delta)]` | An axis | If it is one of the mouse, it has to give movements | Input picker, which sets that for the mouse |
-| `[InputDevice]` | `int`, `string` | An input device of the profile. You get its id or its product name. `Vendor` is the USB id of a maker, such as `[InputDevice(Vendor = 0x3344)]`, if only the devices of that one will do | List of devices, or of those of that maker |
+| `[InputDevice]` | `InputDeviceRef`, `int`, `string` | An input device of the profile. With an `int` you get its id and with a `string` its product name, which two devices can share. `Vendor` is the USB id of a maker, such as `[InputDevice(Vendor = 0x3344)]`, if only the devices of that one will do | List of devices, or of those of that maker |
 | `[OutputDevice]` | `uint`, `string` | An output device of the profile. You get its number or the id it has in the profile | List of outputs |
 | `[InRange(0, 65535)]` | Every type of number | From the first number to the second one. `Step` is how far one step of the slider goes. Without it, a `double` has 1001 values in a [grid](#a-grid-to-choose-from) | Slider with a number field |
 | `[ChooseFrom(nameof(Steps))]` | Every type of number | Only what the static property `Steps` of the same type has: an array, a span or any other list of the same type of number. It is read once, when the extension is loaded | List |

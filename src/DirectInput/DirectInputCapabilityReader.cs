@@ -21,13 +21,15 @@ internal static unsafe class DirectInputCapabilityReader
 		Guid instanceGuid,
 		out ImmutableArray<Axis> axes,
 		out uint buttonCount,
-		out uint hatCount)
+		out uint hatCount,
+		out string? path)
 	{
 		if (!TryCreateDevice(directInput, instanceGuid, out var devicePointer))
 		{
 			axes = ImmutableArray<Axis>.Empty;
 			buttonCount = 0;
 			hatCount = 0;
+			path = null;
 			return false;
 		}
 
@@ -35,6 +37,7 @@ internal static unsafe class DirectInputCapabilityReader
 		{
 			axes = EnumerateAxes(devicePointer);
 			(buttonCount, hatCount) = GetCounts(devicePointer);
+			path = DirectInputNative.GetPath(devicePointer);
 			return true;
 		}
 		finally

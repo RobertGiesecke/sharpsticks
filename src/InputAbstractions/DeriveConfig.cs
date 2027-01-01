@@ -296,8 +296,8 @@ public sealed class ChooseFromAttribute(string property) : SettingAttribute
 }
 
 /// <summary>
-/// An input device: its id on an <see cref="int"/>, or its product name on a <see cref="string"/>.
-/// The profile stores the device's alias. See also <see cref="InputDeviceRef"/>.
+/// An input device, best on an <see cref="InputDeviceRef"/>, which can tell two of the same kind apart. It can also be the id on an
+/// <see cref="int"/> or the product name on a <see cref="string"/>. The profile stores the device's alias.
 /// </summary>
 public sealed class InputDeviceAttribute : SettingAttribute
 {
@@ -334,8 +334,30 @@ public sealed class AxisInputAttribute : SettingAttribute
 	public MouseAxisMode MouseMode { get; init; }
 }
 
-/// <summary>An input device as a setting of a modifier. Can't be mixed up with an output device.</summary>
-public readonly record struct InputDeviceRef(int DeviceId);
+/// <summary>
+/// An input device as a setting. Can't be mixed up with an output device. A script gives the device itself: <c>Device = leftStick</c>.
+/// </summary>
+/// <param name="DeviceId">The number by which the bindings of a profile name the device.</param>
+public readonly record struct InputDeviceRef(int DeviceId)
+{
+	/// <summary>By which the device is found. Null if the number is all that is known, as in a script that declares no devices.</summary>
+	public InputDeviceIdentity? Identity
+	{
+		get => field ?? (DeclaredInputDevices.TryGet(DeviceId, out var device) ? device.Identity : null);
+		init;
+	}
+
+	/// <summary>The name of the product, for messages.</summary>
+	public string Name => Identity?.ProductName ?? $"Input device {DeviceId}";
+
+	/// <summary>
+	/// The path by which the system opens this very device, also among several of its kind, or null while it isn't connected. See
+	/// <see cref="ConnectedInputDevices.FindPath(InputDeviceIdentity)"/>: it takes too long for a frame.
+	/// </summary>
+	public string? FindPath() => Identity is { } identity ? ConnectedInputDevices.FindPath(identity) : null;
+
+	public static implicit operator InputDeviceRef(DeclaredInputDevice device) => new(device.DeviceId) { Identity = device.Identity };
+}
 
 /// <summary>An output device as a setting of a modifier. Can't be mixed up with an input device.</summary>
 public readonly record struct OutputDeviceRef(uint DeviceId);

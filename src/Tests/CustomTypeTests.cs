@@ -347,6 +347,8 @@ public sealed class CustomTypeTests
 			original with
 			{
 				Ratios = [], Several = [], Any = null, Blended = null, Switched = null, Ignored = null, Layer = document.Layers!.Value[1].Id,
+				// Which device the number was for is known from the profile.
+				Input = new(0) { Identity = new() { ProductName = "Stick", ProductGuid = Guid.Empty } },
 			},
 			result with { Ratios = [], Several = [], Any = null, Blended = null, Switched = null });
 		Assert.Equal(new AxisCurve { Max = 0.7 }, result.Blended!.NormalCurve);

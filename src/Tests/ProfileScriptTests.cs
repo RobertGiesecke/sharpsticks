@@ -283,7 +283,7 @@ public sealed class ProfileScriptTests
 				"modifier": { "kind": "custom", "type": "me.name", "values": { "first": "{{bound}}", "second": "{{bare}}" } } }]
 			"""), types);
 
-		Assert.Contains($"First = new({Variable(bound)}.Self.DeviceId), Second = new({Variable(bare)}.DeviceId)", script.Text);
+		Assert.Contains($"First = {Variable(bound)}.Self, Second = {Variable(bare)} ", script.Text);
 		Assert.DoesNotContain('\0', script.Text);
 
 		static string Variable(string alias) => char.ToUpperInvariant(alias[0]) + alias[1..];
@@ -391,7 +391,8 @@ public sealed class ProfileScriptTests
 			""");
 		var modifier = Assert.IsType<AxisRoute>(Assert.Single(run.Routes)).Modifier!;
 		Assert.Equal(0.25, modifier.GetType().GetProperty("Strength")!.GetValue(modifier));
-		Assert.Equal(new InputDeviceRef(0), modifier.GetType().GetProperty("Stick")!.GetValue(modifier));
+		var stick = (InputDeviceRef)modifier.GetType().GetProperty("Stick")!.GetValue(modifier)!;
+		Assert.Equal((0, run.Inputs[0].Name), (stick.DeviceId, stick.Name));
 	}
 
 	/// <summary>The description of a package has the names of its code, so nobody has to change the script.</summary>
@@ -461,7 +462,8 @@ public sealed class ProfileScriptTests
 			}
 			""");
 		var modifier = Assert.IsType<AxisRoute>(Assert.Single(run.Routes)).Modifier!;
-		Assert.Equal([new InputDeviceRef(0), 0, run.Inputs[0].Name, new OutputDeviceRef(3), 3u, "out"],
+		var stick = run.Inputs[0];
+		Assert.Equal([new InputDeviceRef(0) { Identity = new() { ProductName = stick.Name, ProductGuid = stick.Product, InstanceGuid = stick.Instance } }, 0, run.Inputs[0].Name, new OutputDeviceRef(3), 3u, "out"],
 			schema.Properties.Select(setting => modifier.GetType().GetProperty(char.ToUpperInvariant(setting.Name[0]) + setting.Name[1..])!.GetValue(modifier)));
 	}
 

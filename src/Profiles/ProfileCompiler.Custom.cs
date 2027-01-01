@@ -66,7 +66,15 @@ public static partial class ProfileCompiler
 			var reader = new CustomReader(custom.Values, this, schema);
 			try
 			{
-				return create(reader);
+				var made = create(reader);
+				if (made is IFillDevices reads)
+				{
+					var ids = new HashSet<int>();
+					reads.FillDevices(ids);
+					_UsedDevices.UnionWith(deviceIds.Where(device => ids.Contains(device.Value)).Select(static device => device.Key));
+				}
+
+				return made;
 			}
 			catch (Exception exception) when (exception is not ProfileException)
 			{
@@ -164,7 +172,11 @@ public static partial class ProfileCompiler
 
 		IButtonSource ICustomValueSource.ButtonSource(ButtonSourceDto source) => Source(source);
 		ButtonTarget ICustomValueSource.ButtonTarget(ButtonTargetDto target) => Target(target);
-		int ICustomValueSource.InputDevice(string alias) => DeviceId(alias);
+
+		// Whether its controls are read is up to the type, see IFillDevices. A light of the device needs none of them.
+		InputDeviceRef ICustomValueSource.InputDevice(string alias) => deviceIds.TryGetValue(alias, out var id)
+			? new(id) { Identity = DeviceMatching.FindIdentity(profile.Devices[alias], DeviceMatching.CurrentPlatform) }
+			: throw NotAssigned(alias);
 		uint ICustomValueSource.OutputDevice(string id) => OutputId(id);
 
 		// Only a name: whether the device has to be there is up to the type.
