@@ -109,6 +109,16 @@ public sealed class ConnectionTests : IDisposable
 		Assert.Equal(["open 80", "release", "close light", "release", "close light", "close 80"], FakeServer.Log(_Address));
 	}
 
+	[Fact]
+	public void TheReleaseAfterACrash_LetsGoOfAButtonWithAConnection()
+	{
+		var profile = Load(Json("""{ "kind": "button", "id": "r", "layer": "main", "source": { "kind": "button", "device": "stick", "button": 1 }, "target": { "kind": "custom", "type": "test.serverShift", "values": {} } }"""));
+		var failures = new List<Exception>();
+		ExtensionOutputRelease.Run(profile with { Document = ExtensionOutputRelease.NeededFor(profile)!, Connections = new() { Connections = [Stored("a")] } }, CustomTypes.All, null, failures.Add);
+		Assert.Empty(failures);
+		Assert.Equal(["open 80", "let go", "close shift", "close 80"], FakeServer.Log(_Address));
+	}
+
 	// ---- In a profile -----------------------------------------------------------------------------
 
 	private StoredConnection Stored(string id, string? name = null, int port = 80, string? profile = null) => new()

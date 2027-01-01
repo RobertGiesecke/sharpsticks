@@ -65,6 +65,21 @@ internal static class FakeServer
 		}
 	}
 
+	/// <summary>An output that is only on or off.</summary>
+	[DeriveConfig("test.serverShift")]
+	internal sealed record Shift : ButtonTarget
+	{
+		public required Server Connection { get; init; }
+
+		public override IButtonStateSink CreateRuntimeSink(IButtonSinkContext context) => new Sink(context.Open(Connection));
+
+		private sealed class Sink(Client client) : IButtonStateSink, IDisposable
+		{
+			public void SetButtonState(bool pressed) => Of(client.Server.Address).Enqueue(pressed ? "press" : "let go");
+			public void Dispose() => Of(client.Server.Address).Enqueue("close shift");
+		}
+	}
+
 	[DeriveConfig("test.serverLight")]
 	internal sealed record Light : OutputTarget<double>
 	{
