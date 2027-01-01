@@ -34,7 +34,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Hat switches: every direction can be used like a button, for example `Stick.Hats.Hat1.Up`. Up, right, down and left also count as pressed on the diagonals beside them.
 - A layer can replace or block a single inherited route.
 - Curves of a running setup can be changed without building it again, with `BuildOptions.EnableLiveTuning`.
-- `BuildOptions.PauseWhen` and `PauseUnless` pause a script, for example while the game isn't in front.
+- `BuildOptions.PauseWhen` and `PauseUnless` pause a script, for example while the game isn't in front. `BuildAndRunAsConsole` has them too, and `WhilePaused` says where axes stay meanwhile.
 - `FallbackTo` says where an axis goes when its device is gone.
 - `Name` in the options of `ComplexRoute` says what the route is for, such as "Hold for gimbals". The editor calls it that when the script is imported.
 
@@ -75,6 +75,8 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Device files that several profiles share.
 - Pictures of your devices with zones that light up. A zone can also have a light of the device, and shows its color. What the profile uses and no zone stands for is listed above the picture. A zone can lie at an angle, so that a hat or a wheel lines up with the device. An axis can be an arrow around the grip, from side to side, or forward and back, that shows how far it is moved, and goes behind the device if the picture has a transparent background. The editor can remove a background of one color.
 - An extension can bring outputs, such as a function of a device. They are listed with the keys and the mouse, and their settings are shown where they are used. A profile that uses one needs this version.
+- What an output shows can follow an axis, such as a light that goes from green to red with a lever. An older version doesn't open such a profile.
+- When SharpSticks is replaced by another version, an open editor page saves what was edited and loads itself again.
 - Extensions: packages with your own code, for one profile or for all. Your code opens in Rider, VS Code, Passenger, Zed or another program that you choose on the Settings page.
 - A profile with your own code gets a program of its own for each applied version, so it starts faster. For other profiles you can have one made. The Settings page lists these programs with their size, and you choose there how many programs and versions are kept.
 - Scripts can be imported as profiles, also ones for an older version. The app builds them with its package `SharpSticks.ScriptExport`, which writes the setup instead of running it. Nothing of this is in the programs that you publish yourself.

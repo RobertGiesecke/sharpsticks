@@ -20,6 +20,12 @@ internal static class MadeUpPreviews
 			throw new ProfileException(new ProfileProblem { Severity = ProblemSeverity.Error, Code = "custom.unavailable", Path = string.Empty, Message = "There is no such preview." });
 		}
 
+		if (question.HighEnd is { } high && schema.Shown is { } shown)
+		{
+			GridAnswer[] steps = [..Enumerable.Range(0, question.Steps).Select(step => Answer(kinds, question with { HighEnd = null, Values = (JsonObject)AxisValues.Between(shown, question.Values, high, step / (question.Steps - 1.0)) }, build))];
+			return new() { Colors = preview == CustomPreviews.Color ? [..steps.SelectMany(static step => step.Colors!)] : null, Texts = preview == CustomPreviews.Color ? null : [..steps.SelectMany(static step => step.Texts!.Value)] };
+		}
+
 		var grid = question.Place == CustomPreview.OfType ? schema.Grid : CustomPlace.ValueAt(schema, question.Place)?.Grid;
 		var settings = CustomPlace.SettingsOf(schema, question.Place);
 		var isSingle = question.Across.IsDefaultOrEmpty && question.Down.IsDefaultOrEmpty;

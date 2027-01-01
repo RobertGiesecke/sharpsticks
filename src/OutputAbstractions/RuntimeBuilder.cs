@@ -408,13 +408,20 @@ public static class RuntimeBuilder
 					throw new InvalidOperationException($"The output {output.Of} has two lists of rules. Only one of them could count, so put them together.");
 				}
 
-				foreach (var condition in output.Conditions)
+				if (output.WhyNotAlong is { } reason)
 				{
-					if (condition is IButtonSource source)
+					throw new InvalidOperationException(reason);
+				}
+
+				for (var rule = 0; rule < output.Count; rule++)
+				{
+					if (output[rule].When.Value is IButtonSource source)
 					{
 						ValidateButtonSource(source);
 						source.FillDevices(referencedDeviceIds);
 					}
+
+					output[rule].Along?.FillDevices(referencedDeviceIds);
 				}
 			}
 

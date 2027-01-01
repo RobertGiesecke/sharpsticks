@@ -147,7 +147,7 @@ internal static class PictureLights
 		}),
 	];
 
-	public static ImmutableArray<string> RulesOf(ProfileDocument document, ValueOutputDto output) => [..output.Rules.OrEmpty().Select(rule => ValueOutputEdits.Condition(document, rule.When))];
+	public static ImmutableArray<string> RulesOf(ProfileDocument document, ValueOutputDto output) => [..output.Rules.OrEmpty().Select(rule => ValueOutputEdits.Condition(document, rule))];
 
 	/// <summary>The types that need only a number besides the device to say which one it is.</summary>
 	private static IEnumerable<(CustomSchema Schema, CustomSettingSchema Number)> Numbered(Workspace work) =>

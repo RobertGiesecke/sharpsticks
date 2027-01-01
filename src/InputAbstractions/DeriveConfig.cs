@@ -167,6 +167,18 @@ public sealed class TestValueAttribute : Attribute;
 public sealed class ShownWithoutRuleAttribute : Attribute;
 
 /// <summary>
+/// On a part of the values of an <see cref="OutputTarget{T}"/>: it can go from one value to another along an axis, such as the brightness of
+/// a light. A rule can then have a value for each end of the axis. For a T that is a number or an enum itself, it belongs on the output.
+/// </summary>
+/// <remarks>
+/// For numbers, and for enums whose members are in order, such as Off, Low, Medium and Full. Each part goes by itself. It is rounded to the
+/// Step of its range, to one of <see cref="ChooseFromAttribute"/>, or to a member. What doesn't have this, such as whether a light blinks, is
+/// the same along the whole axis.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Class, Inherited = false)]
+public sealed class FollowsAxisAttribute : Attribute;
+
+/// <summary>
 /// On a setting that is an enum: the editor offers each of its values as an entry of its own, such as "Shift 1" and "Shift 2", instead of
 /// one entry for the type. What is picked gets that name, and has the value. Only one setting of a type can have it.
 /// </summary>

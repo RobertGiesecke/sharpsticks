@@ -160,6 +160,15 @@ public sealed record GridQuestion
 
 	/// <summary>The same for each row, with <see cref="CustomGridSchema.Down"/>.</summary>
 	public ImmutableArray<double> Down { get; init; } = [];
+
+	/// <summary>
+	/// For a rule that follows an axis: the value at its high end, and <see cref="Values"/> is the one at the low end. The answer has
+	/// <see cref="Steps"/> tiles from one to the other. Only for what an output shows.
+	/// </summary>
+	public JsonObject? HighEnd { get; init; }
+
+	/// <summary>Only with <see cref="HighEnd"/>.</summary>
+	public int Steps { get; init; }
 }
 
 /// <summary>How the tiles look, row by row.</summary>
@@ -205,6 +214,11 @@ public abstract class CustomGrid(string place)
 			throw new InvalidOperationException($"'{question.Type}' has no preview there.");
 		}
 
+		if (question.HighEnd is { } high)
+		{
+			return AnswerAlong(kind, question, high, shown == CustomPreviews.Color);
+		}
+
 		var schema = question.Place == CustomPreview.OfType ? kind.Schema.Grid : CustomPlace.ValueAt(kind.Schema, question.Place)?.Grid;
 		var isSingle = question.Across.IsDefaultOrEmpty && question.Down.IsDefaultOrEmpty;
 		var (across, down) = isSingle ? (1, 1) : (Count(question.Across, schema?.Across ?? []), Count(question.Down, schema?.Down ?? []));
@@ -238,6 +252,31 @@ public abstract class CustomGrid(string place)
 		static int Count(ImmutableArray<double> numbers, ImmutableArray<string> names) => names.IsDefaultOrEmpty
 			? numbers.IsDefaultOrEmpty ? 1 : 0
 			: numbers.OrEmpty().Length % names.Length == 0 ? numbers.OrEmpty().Length / names.Length : 0;
+	}
+
+	private static GridAnswer AnswerAlong(CustomKind kind, GridQuestion question, JsonObject high, bool isColor)
+	{
+		if (question.Place != CustomPreview.OfShown || kind.Schema.Shown is not { } shown || question.Steps is < 2 or > 4096
+		    || kind.Previews.OrEmpty().FirstOrDefault(preview => preview.Place == question.Place) is not { } preview)
+		{
+			throw new InvalidOperationException($"'{question.Type}' has nothing there that could follow an axis.");
+		}
+
+		var tiles = new Tiles(question.Steps, isColor);
+		for (var step = 0; step < question.Steps; step++)
+		{
+			try
+			{
+				var value = (JsonObject)AxisValues.Between(shown, question.Values, high, step / (question.Steps - 1.0));
+				tiles.Set(step, preview.Read(new(WithoutParts(shown.Parts.OrEmpty(), value), PreviewKeys.NoParts.Instance)));
+			}
+			catch (Exception exception)
+			{
+				tiles.Fail(1, exception);
+			}
+		}
+
+		return tiles.ToAnswer();
 	}
 
 	/// <summary>A preview can't depend on what only a running profile has, so such a setting is left out if that is possible.</summary>

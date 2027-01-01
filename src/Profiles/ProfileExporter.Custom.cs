@@ -84,12 +84,13 @@ public static partial class ProfileExporter
 
 			var id = UniqueId("o-" + Hash($"{kind.Schema.Type}|{values.ToJsonString()}"), _Ids);
 			var rules = ImmutableArray.CreateBuilder<OutputRuleDto>();
-			for (var index = 0; index < output.Conditions.Length; index++)
+			for (var index = 0; index < output.Count; index++)
 			{
-				JsonNode? value;
+				JsonNode? value, highEnd;
 				try
 				{
-					value = write(output.Values[index], new(kind.Schema, this));
+					value = write(output[index].Value, new(kind.Schema, this));
+					highEnd = output[index].HighEnd is { } high ? write(high, new(kind.Schema, this)) : null;
 				}
 				catch (Exception)
 				{
@@ -97,12 +98,16 @@ public static partial class ProfileExporter
 					return NotStored();
 				}
 
-				var when = ToCondition(output.Conditions[index]);
+				var when = output[index].When.Value is null ? null : ToCondition(output[index].When);
+				var along = output[index].Along is { } axis ? Source(axis) : null;
 				rules.Add(new()
 				{
-					Id = UniqueId("w-" + Hash($"{id}|{JsonSerializer.Serialize(when, ProfileJsonContext.Default.OutputConditionDto)}"), _Ids),
+					Id = UniqueId("w-" + Hash($"{id}|{(when is null ? null : JsonSerializer.Serialize(when, ProfileJsonContext.Default.OutputConditionDto))}"
+						+ (along is null ? null : $"|{JsonSerializer.Serialize(along, ProfileJsonContext.Default.AxisSourceDto)}")), _Ids),
 					When = when,
+					Along = along,
 					Value = value!,
+					HighEnd = highEnd,
 				});
 			}
 

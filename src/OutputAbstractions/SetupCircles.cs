@@ -163,7 +163,7 @@ internal sealed partial class SetupCircles
 		// Nearly all setups end here: they read nothing that they could send.
 		var sources = Routes.Select(static entry => SourceOf(entry.Route)).Concat(reads.All.Select(static read => read.Read))
 			.Concat(Cycles.Select(static cycle => cycle.Source)).Concat(Holds.Select(static hold => hold.Source))
-			.Concat(Outputs.SelectMany(static output => output.Conditions).Select(static condition => condition.Value));
+			.Concat(Outputs.SelectMany(static output => Enumerable.Range(0, output.Count).SelectMany(rule => (object?[])[output[rule].When.Value, output[rule].Along])));
 		if (!sources.Any(CanBeSent))
 		{
 			return [];
@@ -281,22 +281,22 @@ internal sealed partial class SetupCircles
 
 		foreach (var output in Outputs)
 		{
-			for (var rule = 0; rule < output.Conditions.Length; rule++)
+			for (var index = 0; index < output.Count; index++)
 			{
-				if (output.Of.OutsideOf(output.Values[rule]) is not { } state)
+				var rule = output[index];
+				// The main layer is always on, so nothing switches it. What a value follows counts like a condition.
+				int[] nodes =
+				[
+					..rule.When.Value is Layer layer ? LayerId(layer) is > 0 and var mode ? [modes[mode]] : [] : NodesOf(rule.When.Value),
+					..NodesOf(rule.Along),
+				];
+				// On the way from one end to the other, it is still the same state that it sets.
+				foreach (var state in new[] { output.Of.OutsideOf(rule.Value), rule.HighEnd is { } high ? output.Of.OutsideOf(high) : null }.OfType<CircleControl>().Distinct())
 				{
-					continue;
-				}
-
-				// The main layer is always on, so nothing switches it.
-				IEnumerable<int> nodes = output.Conditions[rule] switch
-				{
-					Layer layer => LayerId(layer) is > 0 and var mode ? [modes[mode]] : [],
-					IButtonSource source => NodesOf(source),
-				};
-				foreach (var node in nodes)
-				{
-					check.Shows(node, check.AddControl(state));
+					foreach (var node in nodes)
+					{
+						check.Shows(node, check.AddControl(state));
+					}
 				}
 			}
 		}

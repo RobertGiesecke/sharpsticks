@@ -14,8 +14,8 @@ public sealed class ValueOutputProfileTests : IDisposable
 
 	internal readonly record struct Color
 	{
-		public Level Red { get; init; }
-		public Level Green { get; init; }
+		[FollowsAxis] public Level Red { get; init; }
+		[FollowsAxis] public Level Green { get; init; }
 
 		[Preview(PreviewAs.Color)] public string? Preview => (Red, Green) == default ? null : $"#{(int)Red * 127:X2}{(int)Green * 127:X2}00";
 	}

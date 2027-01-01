@@ -29,6 +29,28 @@ internal static class Looks
 		return setting.Preview == CustomPreviews.Color && look.Text is { } color && !IsColor(color) ? look with { Text = null } : look;
 	}
 
+	/// <summary>
+	/// Enough for a strip as wide as the pane, with a tile for each end. None is exactly at a half or a quarter of the way: there, parts with
+	/// different steps don't change at the same time, and that would be a stripe of a color that the device only has for a moment.
+	/// </summary>
+	private const int StepsAlong = 128;
+
+	/// <summary>The previews of what an output shows along an axis, from the low end to the high one. Null while the code of the extension is asked, or if it can't be.</summary>
+	public static ImmutableArray<string?>? Along(Workspace work, CustomSchema? schema, JsonNode low, JsonNode high)
+	{
+		if (schema?.Shown is not { Preview: not null } shown || low is not JsonObject first || high is not JsonObject last)
+		{
+			return null;
+		}
+
+		if (shown.Previews is not null)
+		{
+			return [..Enumerable.Range(0, StepsAlong).Select(step => shown.Find(AxisValues.Between(shown, first, last, step / (StepsAlong - 1.0))) is { } look && (shown.Preview != CustomPreviews.Color || IsColor(look)) ? look : null)];
+		}
+
+		return work is { Code: { } code, Custom.Status: CustomBuildStatus.Ok } ? code.Previews.FindAlong(schema, first, last, StepsAlong) : null;
+	}
+
 	/// <summary>What an output shows, in words: what its code calls it, or the parts of it.</summary>
 	public static string Said(Workspace work, CustomSchema? schema, JsonNode value) =>
 		schema?.Shown is { Preview: CustomPreviews.Text } shown && Of(work, schema, CustomPreview.OfShown, shown, value).Text is { Length: > 0 } text
@@ -48,12 +70,24 @@ public sealed class PreviewAnswers(Workspace work, Func<GridQuestion, Task<GridA
 	/// <summary>While a slider is dragged, only what is still on the page matters. What is left out is asked for again if the page needs it.</summary>
 	private const int MostWaiting = 32;
 
-	private readonly Dictionary<string, string?> _Known = [];
+	private readonly Dictionary<string, ImmutableArray<string?>> _Known = [];
 	private readonly List<(string Key, GridQuestion Question)> _Waiting = [];
 	private CustomKinds? _Kinds;
 	private bool _IsAsking;
 
-	internal Look Find(CustomSchema schema, string place, JsonObject values)
+	internal Look Find(CustomSchema schema, string place, JsonObject values) =>
+		Find($"{schema.Package}\n{schema.Type}\n{place}\n{values.ToJsonString()}", () => new() { Type = schema.Type, Package = schema.Package, Place = place, Values = (JsonObject)values.DeepClone() }) is { } known
+			? new(known.FirstOrDefault(), true)
+			: new(null, false);
+
+	/// <summary>All of them with one question.</summary>
+	internal ImmutableArray<string?>? FindAlong(CustomSchema schema, JsonObject low, JsonObject high, int steps) =>
+		Find($"{schema.Package}\n{schema.Type}\n{low.ToJsonString()}\n{high.ToJsonString()}", () => new()
+		{
+			Type = schema.Type, Package = schema.Package, Place = CustomPreview.OfShown, Values = (JsonObject)low.DeepClone(), HighEnd = (JsonObject)high.DeepClone(), Steps = steps,
+		});
+
+	private ImmutableArray<string?>? Find(string key, Func<GridQuestion> make)
 	{
 		if (!ReferenceEquals(_Kinds, work.Kinds))
 		{
@@ -63,10 +97,9 @@ public sealed class PreviewAnswers(Workspace work, Func<GridQuestion, Task<GridA
 			_Waiting.Clear();
 		}
 
-		var key = $"{schema.Package}\n{schema.Type}\n{place}\n{values.ToJsonString()}";
-		if (_Known.TryGetValue(key, out var text))
+		if (_Known.TryGetValue(key, out var texts))
 		{
-			return new(text, true);
+			return texts;
 		}
 
 		if (!_Waiting.Exists(waiting => waiting.Key == key))
@@ -76,14 +109,14 @@ public sealed class PreviewAnswers(Workspace work, Func<GridQuestion, Task<GridA
 				_Waiting.RemoveAt(0);
 			}
 
-			_Waiting.Add((key, new() { Type = schema.Type, Package = schema.Package, Place = place, Values = (JsonObject)values.DeepClone() }));
+			_Waiting.Add((key, make()));
 			if (!_IsAsking)
 			{
 				_ = AskAsync();
 			}
 		}
 
-		return new(null, false);
+		return null;
 	}
 
 	private async Task AskAsync()
@@ -96,11 +129,11 @@ public sealed class PreviewAnswers(Workspace work, Func<GridQuestion, Task<GridA
 			while (_Waiting is [.., var (key, question)])
 			{
 				var kinds = _Kinds;
-				string? text = null;
+				ImmutableArray<string?> texts = [];
 				try
 				{
 					var answer = await ask(question);
-					text = answer.Texts is [var said, ..] ? said : answer.Colors is [var blue, var green, var red, > 0, ..] ? $"#{red:X2}{green:X2}{blue:X2}" : null;
+					texts = answer.Texts ?? [..(answer.Colors ?? []).Chunk(4).Select(static color => color is [var blue, var green, var red, > 0] ? $"#{red:X2}{green:X2}{blue:X2}" : null)];
 				}
 				catch (HostException)
 				{
@@ -118,7 +151,7 @@ public sealed class PreviewAnswers(Workspace work, Func<GridQuestion, Task<GridA
 					_Known.Clear();
 				}
 
-				_Known[key] = text;
+				_Known[key] = texts;
 				work.Refresh();
 			}
 		}

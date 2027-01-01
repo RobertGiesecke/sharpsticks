@@ -15,6 +15,7 @@
 	var rules = output.Rules.OrEmpty();
 	var which = CustomNames.OfOutput(document, output);
 	var twin = Twin(output);
+	var blocking = ValueOutputEdits.Blocking(rules);
 }
 <div class="axis-details" id="value-output" data-control="@ValueOutputEdits.Origin(output.Id)" data-about="@ValueOutputEdits.Name(document, output)">
 	<div class="axis-head"><span class="axis-title breaks"><CardText Of="ValueOutputEdits.End(document, output)">@which</CardText></span><LiveShown Work="Work" Output="output"/></div>
@@ -37,22 +38,27 @@
 	}
 	<div class="rules" id="value-rules" @onpointermove="Moves" @onpointerup="OnUp" @onpointercancel="Cancel">
 		<div class="rules-title"><span class="d small" title="The rules are checked from the top. The first one that holds decides.">Shows, first match counts</span>
-			<button class="q" id="rule-add" data-action="Add rule…" title="Choose an input, a state or a mode, and what to show then." disabled="@(schema?.Shown is null)" data-why="its extension isn’t loaded" @onclick="() => AskNew(output, schema!.Shown!)">Add rule</button></div>
+			<span class="rules-adds"><button class="q" id="rule-add" data-action="Add rule…" title="Choose an input, a state or a mode, and what to show then." disabled="@(schema?.Shown is null)" data-why="its extension isn’t loaded" @onclick="() => AskNew(output, schema!.Shown!)">Add rule</button>
+			@if (AxisValues.CanFollow(schema?.Shown))
+			{
+				<button class="q" id="rule-follow" data-action="Follow an axis…" title="Choose an axis, and what to show at its two ends." @onclick="() => AskAlong(output, schema!.Shown!)">Follow an axis</button>
+			}</span></div>
 		@for (var number = 0; number < rules.Length; number++)
 		{
 			var index = number;
 			var rule = rules[index];
 			var rulePath = $"{path}.rules[{Text(index)}]";
-			var says = ValueOutputEdits.Condition(document, rule.When);
-			var end = rule.When is InputConditionDto input ? new RouteText(document).Source(input.Source) : null;
-			<div class="rule" id="@RowId(index)" @key="rule.Id" data-rule="@rule.Id" data-about="@($"Rule {Text(index + 1)}: {says}")" style="@_Drag.Style(0, index, rules.Length)"
+			var says = rule.Along is { } follows ? ValueOutputEdits.Axis(document, follows) : rule.When is { } when ? ValueOutputEdits.Condition(document, when) : "Choose…";
+			var end = rule.Along is { } along ? new RouteText(document).Source(along) : rule.When is InputConditionDto input ? new RouteText(document).Source(input.Source) : null;
+			var whenPath = $"{rulePath}.{(rule.Along is null ? "when" : "along")}";
+			<div class="rule @(blocking < index ? "never" : null)" id="@RowId(index)" @key="rule.Id" data-rule="@rule.Id" data-about="@($"Rule {Text(index + 1)}: {ValueOutputEdits.Condition(document, rule)}")" style="@_Drag.Style(0, index, rules.Length)"
 			     @onpointerdown="args => _Drag.Down(args, 0, index)" @onkeydown="args => OnKey(args, output, index)">
 				<button class="q mod-grip mode-grip" id="@($"{RowId(index)}-grip")" aria-label="@($"Move rule {Text(index + 1)}")" data-action="" title="Drag to reorder. Hold Ctrl to copy. Keyboard: Alt+Up or Alt+Down moves, Ctrl+D copies.">
 					<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 2h2M5 2h2M1 7h2M5 7h2M1 12h2M5 12h2" stroke="currentColor" stroke-width="2"></path></svg>
 				</button>
-				<button class="b pick-what rule-when @(IsBad($"{rulePath}.when") ? "missing" : null)" id="@($"{RowId(index)}-when")" title="@(end?.Origin ?? says)" data-action="@($"Choose when rule {Text(index + 1)} holds…")" aria-invalid="@(IsBad($"{rulePath}.when") ? "true" : null)"
+				<button class="b pick-what rule-when @(IsBad(whenPath) ? "missing" : null)" id="@($"{RowId(index)}-when")" title="@(end?.Origin ?? says)" data-action="@(rule.Along is null ? $"Choose when rule {Text(index + 1)} holds…" : $"Choose the axis of rule {Text(index + 1)}…")" aria-invalid="@(IsBad(whenPath) ? "true" : null)"
 				        @attributes="@(Cards?.On($"{RowId(index)}-when", end is not null ? end : rule.When is LayerConditionDto mode ? new CardSubject.Mode(mode.Layer) : null, CardOn.Button, end?.Origin))" @onclick="() => AskWhen(output, rule, index)">@says</button>
-				@if (rule.When is LayerConditionDto active && ModeTree.Find(Work.Layers, active.Layer) is not null)
+				@if (rule is { Along: null, When: LayerConditionDto active } && ModeTree.Find(Work.Layers, active.Layer) is not null)
 				{
 					<ModeLink Mode="@active.Layer" Name="@(new RouteText(document).Mode(active.Layer))"/>
 				}
@@ -65,6 +71,21 @@
 					{
 						<span class="d nm" title="Its extension isn’t loaded, so its values can’t be shown. They are kept.">kept</span>
 					}
+					else if (rule.Along is not null)
+					{
+						var shows = ValueOutputEdits.Value(document, schema, rule);
+						<button class="b swatch-pick @(IsBad($"{rulePath}.value") || IsBad($"{rulePath}.highEnd") ? "missing" : null)" id="@($"{RowId(index)}-ends")" aria-expanded="@(_Open == rule.Id ? "true" : "false")" title="@shows" aria-label="@($"What rule {Text(index + 1)} shows: {shows}")" data-action="@($"{(_Open == rule.Id ? "Close" : "Open")} the two ends of rule {Text(index + 1)}")"
+						        @onclick="() => { (_Open, _High, _LastHigh) = (_Open == rule.Id ? null : rule.Id, null, false); }">
+							@if (shown.Preview == CustomPreviews.Color)
+							{
+								<AxisStrip Work="Work" Output="output" Schema="schema" Index="index" IsSmall="true"/>
+							}
+							else
+							{
+								<span class="nm along-text">@shows</span>
+							}
+						</button>
+					}
 					else if (shown.Value == CustomValueKinds.Parts)
 					{
 						<CustomParts Work="Work" Of="schema" IsShown="true" Setting="shown" Value="CustomValueJson.ToElement(rule.Value)" Path="@($"{rulePath}.value")" Name="@($"what rule {Text(index + 1)} shows")" Open="_Open == rule.Id" OpenChanged="isOpen => { _Open = isOpen ? rule.Id : null; }"
@@ -76,6 +97,11 @@
 					}
 				</div>
 				<LiveRule Work="Work" Output="output" Index="index"/>
+				@if (rule.Along is not null && _Open == rule.Id && schema?.Shown is { } ends)
+				{
+					<RuleAlong Work="Work" Output="output" Schema="schema" Rule="rule" Index="index" Path="@rulePath" Id="@($"{RowId(index)}-along")" High="_High" HighChanged="isHigh => (_High, _LastHigh) = (isHigh, isHigh ?? _LastHigh)"
+					           OnEnd="(isHigh, edit) => ChangeEnd(output.Id, rule.Id, ends, isHigh, edit)" OnSwap="() => Swap(output.Id, rule.Id)" OnOnly="() => AskOnly(output, rule, index)" OnAlways="() => LetAlwaysHold(output.Id, rule.Id, index)"/>
+				}
 				<button class="q rule-remove" id="@($"{RowId(index)}-remove")" title="Remove this rule." aria-label="@($"Remove rule {Text(index + 1)}")" @onclick="() => Remove(output.Id, rule.Id)" @onpointerdown:stopPropagation="true">×</button>
 				@foreach (var problem in Work.Problems.Where(problem => IsAbout(problem, rulePath)))
 				{
@@ -87,8 +113,8 @@
 		{
 			var restPath = $"{path}.values.{rest.Name}";
 			var restValue = CustomValueJson.ToElement(ValueOutputEdits.Rest(schema, output)!);
-			<div class="rule rule-else rule-rest" id="rule-else" data-about="what it shows without a rule">
-				<span class="d nm" title="@(rest.Description ?? "What it shows while no rule counts.")">Otherwise</span>
+			<div class="rule rule-else rule-rest @(blocking is null ? null : "never")" id="rule-else" data-about="what it shows without a rule">
+				<span class="d nm" title="@(ValueOutputEdits.WhyNever(document, rules, rules.Length) ?? rest.Description ?? "What it shows while no rule counts.")">Otherwise</span>
 				<div class="rule-value">
 					@if (like.Value == CustomValueKinds.Parts)
 					{
@@ -110,7 +136,7 @@
 				}
 			</div>
 		}
-		else
+		else if (blocking is null)
 		{
 			<div class="rule rule-else" id="rule-else"><span class="d nm">@(rules.IsEmpty ? "No rule yet, so the device decides." : "Otherwise the device decides.")</span><LiveRule Work="Work" Output="output" Index="-1"/></div>
 		}
@@ -125,9 +151,9 @@
 	</div>
 	@if (_Drag.Shown is { } moved && moved.Index < rules.Length)
 	{
-		<div class="mode-ghost" id="rule-ghost" style="@_Drag.GhostStyle">@(moved.IsCopy ? "Copy" : "Move"): @ValueOutputEdits.Condition(document, rules[moved.Index].When)</div>
+		<div class="mode-ghost" id="rule-ghost" style="@_Drag.GhostStyle">@(moved.IsCopy ? "Copy" : "Move"): @ValueOutputEdits.Condition(document, rules[moved.Index])</div>
 	}
-	<HoldOutput @key="@($"test {output.Id}")" Work="Work" Output="output" Rule="@_Open"/>
+	<HoldOutput @key="@($"test {output.Id}")" Work="Work" Output="output" Rule="@_Open" IsHighEnd="_LastHigh"/>
 	<button class="b computed-remove" id="value-output-remove" data-action="Remove output" title="Remove this output and its rules from the profile." @onclick="RemoveOutput">Remove</button>
 </div>
 <PickerDialog @ref="_Picker"/>
@@ -138,6 +164,12 @@
 	private IDisposable? _Watching;
 	private LiveValues? _Watched;
 	private string? _Open;
+
+	/// <summary>Of the rule that is open and follows an axis: which end is open for choosing. Null for none.</summary>
+	private bool? _High;
+
+	/// <summary>Which end was open last, which is the one to test. It goes on when that end is closed.</summary>
+	private bool _LastHigh;
 	private string? _FocusNext;
 
 	[CascadingParameter] public LiveValues? Values { get; set; }
@@ -223,6 +255,27 @@
 		}
 	}
 
+	private void ChangeEnd(string id, string rule, CustomSettingSchema shown, bool isHigh, CustomEdit edit)
+	{
+		if (!edit.IsRemoved && edit.Value is { } value)
+		{
+			ChangeRule(id, rule, one => ValueOutputEdits.WithEnd(shown, one, isHigh, value), edit.Prepare, edit.Key);
+		}
+	}
+
+	private void Swap(string id, string rule)
+	{
+		Work.EndStep();
+		ChangeRule(id, rule, ValueOutputEdits.Swapped);
+	}
+
+	private void LetAlwaysHold(string id, string rule, int index)
+	{
+		Work.EndStep();
+		ChangeRule(id, rule, static one => one with { When = null });
+		_FocusNext = $"{RowId(index)}-along-only";
+	}
+
 	private void ChangeRest(string id, string setting, CustomEdit edit)
 	{
 		if (!edit.IsRemoved && edit.Value is { } value)
@@ -262,12 +315,29 @@
 		StateHasChanged();
 	}), "rule-add");
 
-	private void AskWhen(ValueOutputDto output, OutputRuleDto rule, int index) => _Picker.Open(PickerRules.When(Work, "When should it show that?", (when, prepare) =>
+	private void AskAlong(ValueOutputDto output, CustomSettingSchema shown) => _Picker.Open(PickerRules.Along(Work, "Which axis should it follow?", (along, prepare) =>
+	{
+		var (id, rule) = (output.Id, ModeEdits.NewId(Work.Document, "or"));
+		Work.EndStep();
+		Work.Edit(document => ValueOutputEdits.ChangeRules(prepare?.Invoke(document) ?? document, id, rules => rules.Add(new() { Id = rule, Along = along, Value = ValueOutputEdits.First(shown), HighEnd = ValueOutputEdits.First(shown) })));
+		// What it shows at the first end is the next question.
+		(_Open, _High, _LastHigh) = (rule, false, false);
+		StateHasChanged();
+	}), "rule-follow");
+
+	private void AskWhen(ValueOutputDto output, OutputRuleDto rule, int index) => _Picker.Open(rule.Along is not null
+		? PickerRules.Along(Work, "Which axis should it follow?", (along, prepare) => Choose(output.Id, rule.Id, one => one with { Along = along }, prepare))
+		: PickerRules.When(Work, "When should it show that?", (when, prepare) => Choose(output.Id, rule.Id, one => one with { When = when }, prepare)), $"{RowId(index)}-when");
+
+	private void AskOnly(ValueOutputDto output, OutputRuleDto rule, int index) => _Picker.Open(
+		PickerRules.When(Work, "Only while what holds?", (when, prepare) => Choose(output.Id, rule.Id, one => one with { When = when }, prepare)), $"{RowId(index)}-along-only");
+
+	private void Choose(string id, string rule, Func<OutputRuleDto, OutputRuleDto> change, Func<ProfileDocument, ProfileDocument>? prepare)
 	{
 		Work.EndStep();
-		ChangeRule(output.Id, rule.Id, one => one with { When = when }, prepare);
+		ChangeRule(id, rule, change, prepare);
 		StateHasChanged();
-	}), $"{RowId(index)}-when");
+	}
 
 	// ---- Order -----------------------------------------------------------------------------------
 

@@ -95,13 +95,16 @@ internal static class CustomTypeDiagnostics
 	public static readonly DiagnosticDescriptor InvalidRest = Error(47, "This can't be shown without a rule",
 		"[ShownWithoutRule] doesn't work on '{0}': {1}");
 
+	public static readonly DiagnosticDescriptor InvalidFollowing = Error(48, "This can't follow an axis",
+		"[FollowsAxis] doesn't work on '{0}': {1}");
+
 	private const string Category ="SharpSticks.Generators";
 
 	private static readonly Dictionary<string, DiagnosticDescriptor> ById = new[]
 	{
 		NotARecord, NotSupported, NotSupportedYet, NotAccessible, InvalidName, DuplicateName, UnsupportedSetting, IgnoredRequired,
 		WrongAttribute, InvalidRange, DefaultOutOfRange, UnknownDevice, DuplicateSetting, LooksLikeDevice, NoProfiles, NotPublic,
-		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid, InvalidTestValue, HiddenDefault, InvalidRest,
+		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid, InvalidTestValue, HiddenDefault, InvalidRest, InvalidFollowing,
 	}.ToDictionary(static descriptor => descriptor.Id);
 
 	public static Diagnostic Create(Problem problem) => Diagnostic.Create(ById[problem.Id],

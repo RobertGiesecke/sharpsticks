@@ -74,7 +74,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IOutputTestRu
 				return false;
 			}
 
-			if (shown is null ? _NextTest is null : _NextTest is { } same && same.Shown.Of.Equals(shown.Of) && same.Shown.Values[0].Equals(shown.Values[0]))
+			if (shown is null ? _NextTest is null : _NextTest is { } same && same.Shown.Of.Equals(shown.Of) && same.Shown[0].Value.Equals(shown[0].Value))
 			{
 				// Whoever holds the button says so again and again.
 				return true;

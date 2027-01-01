@@ -44,9 +44,9 @@ internal static class ImportPairing
 		// The id of a zone has that of its route in it, which can have changed.
 		var zones = pairs.Where(static pair => pair.New["zones"] is not null)
 			.SelectMany(pair => Pair(Items(pair.Old?["zones"]), Items(pair.New["zones"]), old, root, static zone => zone["target"]?.ToJsonString() ?? string.Empty)).ToArray();
-		// A rule is the same one as long as it has the same condition.
+		// A rule is the same one as long as it has the same condition and follows the same axis.
 		var rules = pairs.Where(static pair => pair.New["rules"] is not null)
-			.SelectMany(pair => Pair(Items(pair.Old?["rules"]), Items(pair.New["rules"]), old, root, static rule => rule["when"]?.ToJsonString() ?? string.Empty)).ToArray();
+			.SelectMany(pair => Pair(Items(pair.Old?["rules"]), Items(pair.New["rules"]), old, root, static rule => $"{rule["when"]?.ToJsonString()}|{rule["along"]?.ToJsonString()}")).ToArray();
 		RenameRoutes(root, Names([..pairs, ..zones, ..rules], used));
 
 		// The routes have their ids by now, so they tell which curve is which.

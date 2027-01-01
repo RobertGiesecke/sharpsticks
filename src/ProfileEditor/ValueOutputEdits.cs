@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using SharpSticks.Profiles;
 
@@ -68,7 +69,7 @@ internal static class ValueOutputEdits
 
 		if (copyId is not null)
 		{
-			return (rules.Insert(to, rules[from] with { Id = copyId, Value = rules[from].Value.DeepClone() }), to);
+			return (rules.Insert(to, rules[from] with { Id = copyId, Value = rules[from].Value.DeepClone(), HighEnd = rules[from].HighEnd?.DeepClone() }), to);
 		}
 
 		var index = to > from ? to - 1 : to;
@@ -124,14 +125,104 @@ internal static class ValueOutputEdits
 	public static JsonNode? Rest(CustomSchema? schema, ValueOutputDto output) =>
 		RestSetting(schema) is { } setting ? output.Values[setting.Name] ?? First(setting) : null;
 
+	// ---- Along an axis ---------------------------------------------------------------------------
+
+	/// <summary>What the rules read: the inputs of their conditions, and the axes that they follow.</summary>
+	public static IEnumerable<object> SourcesOf(OutputRuleDto rule)
+	{
+		if (rule.Along is { } along)
+		{
+			yield return along;
+		}
+
+		if (rule.When is InputConditionDto input)
+		{
+			yield return input.Source;
+		}
+	}
+
+	/// <summary>The rule that always counts, so nothing below it does. Null if there is none. A computed axis can be without data at any time, and then the next rule counts.</summary>
+	public static int? Blocking(ImmutableArray<OutputRuleDto> rules)
+	{
+		var index = rules.OrEmpty().ToList().FindIndex(static rule => rule is { When: null, Along: DeviceAxisSourceDto or MouseAxisSourceDto });
+		return index < 0 ? null : index;
+	}
+
+	/// <summary>Why a rule never counts, if one above it follows an axis all the time. Null if it is something else.</summary>
+	/// <param name="document">The profile.</param>
+	/// <param name="path">That of the rule, as a problem has it.</param>
+	public static string? WhyNever(ProfileDocument document, string path)
+	{
+		foreach (var output in All(document))
+		{
+			var start = $"{Path(document, output.Id)}.rules[";
+			if (path.StartsWith(start, StringComparison.Ordinal) && path.EndsWith(']')
+			    && int.TryParse(path.AsSpan(start.Length, path.Length - start.Length - 1), CultureInfo.InvariantCulture, out var index))
+			{
+				return WhyNever(document, output.Rules.OrEmpty(), index);
+			}
+		}
+
+		return null;
+	}
+
+	public static string? WhyNever(ProfileDocument document, ImmutableArray<OutputRuleDto> rules, int index) =>
+		Blocking(rules) is { } above && above < index ? $"Never used: {Axis(document, rules[above].Along!)} above always counts." : null;
+
+	/// <summary>Changes one end. What doesn't follow an axis is there once, so it changes at both.</summary>
+	public static OutputRuleDto WithEnd(CustomSettingSchema shown, OutputRuleDto rule, bool isHigh, JsonNode value) => isHigh
+		? rule with { Value = AxisValues.WithStiffOf(shown, rule.Value, value), HighEnd = value }
+		: rule with { Value = value, HighEnd = AxisValues.WithStiffOf(shown, rule.HighEnd ?? value, value) };
+
+	public static OutputRuleDto Swapped(OutputRuleDto rule) => rule.HighEnd is { } high ? rule with { Value = high, HighEnd = rule.Value } : rule;
+
 	/// <summary>What it shows now.</summary>
 	/// <param name="now">See <see cref="RulesNow.Find"/>.</param>
+	/// <param name="at">Where the axis of that rule is. Null if it has none, or if nobody can tell.</param>
 	/// <returns>Null if nobody can tell, or if the device decides. Without a rule nothing is sent, and then it does too.</returns>
-	public static JsonNode? Shows(CustomSchema? schema, ValueOutputDto output, int? now) => output.Rules.OrEmpty() is not { IsEmpty: false } rules || now is null ? null
-		: now is >= 0 and var index ? index < rules.Length ? rules[index].Value : null
+	public static JsonNode? Shows(CustomSchema? schema, ValueOutputDto output, int? now, double? at) => output.Rules.OrEmpty() is not { IsEmpty: false } rules || now is null ? null
+		: now is >= 0 and var index ? index < rules.Length ? ValueAt(schema, rules[index], at) : null
 		: Rest(schema, output);
 
+	private static JsonNode? ValueAt(CustomSchema? schema, OutputRuleDto rule, double? at) => rule is not { Along: not null, HighEnd: { } high } ? rule.Value
+		: at is { } place && schema?.Shown is { } shown ? AxisValues.Between(shown, rule.Value, high, place)
+		: null;
+
 	// ---- Words -----------------------------------------------------------------------------------
+
+	/// <summary>What a rule waits for or follows: "Left trigger", "Throttle", "Throttle while Aiming".</summary>
+	public static string Condition(ProfileDocument document, OutputRuleDto rule) => (rule.Along, rule.When) switch
+	{
+		({ } along, null) => Axis(document, along),
+		({ } along, { } when) => $"{Axis(document, along)} while {Condition(document, when)}",
+		(null, { } when) => Condition(document, when),
+		_ => "nothing",
+	};
+
+	public static string Axis(ProfileDocument document, AxisSourceDto along) => new RouteText(document).Source(along).Full;
+
+	/// <summary>What a rule shows: "red full", or "red off → full" along an axis.</summary>
+	public static string Value(ProfileDocument document, CustomSchema? schema, OutputRuleDto rule)
+	{
+		if (rule is not { Along: not null, HighEnd: { } high })
+		{
+			return Value(document, schema, rule.Value);
+		}
+
+		if (schema?.Shown is not { Value: CustomValueKinds.Parts } shown || rule.Value is not JsonObject first || high is not JsonObject last)
+		{
+			return $"{Value(document, schema, rule.Value)} → {Value(document, schema, high)}";
+		}
+
+		// What is the same at both ends is said once.
+		return string.Join(", ", shown.Parts.OrEmpty().Where(part => first[part.Name] is not null || last[part.Name] is not null).Select(part =>
+		{
+			var (low, top) = (Of(part, first), Of(part, last));
+			return $"{CustomText.Label(part)} {ActionNames.Lower(low == top ? low : $"{low} → {ActionNames.Lower(top)}")}";
+		}).Select(static (text, index) => index == 0 ? text : ActionNames.Lower(text)));
+
+		string Of(CustomSettingSchema part, JsonObject value) => (value[part.Name] ?? Usual(part)) is { } known ? CustomText.One(document, part, CustomValueJson.ToElement(known)) : "?";
+	}
 
 	/// <summary>What a rule waits for, by the user's name.</summary>
 	public static string Condition(ProfileDocument document, OutputConditionDto condition) => condition switch
@@ -151,15 +242,25 @@ internal static class ValueOutputEdits
 	{
 		[Part, _, "rules"] => "Rules",
 		[Part, var id, "rules", var rule, .. var rest] when Find(document, id)?.Rules.OrEmpty().ToList().FindIndex(one => ProfileIds.Comparer.Equals(one.Id, rule)) is >= 0 and var index =>
-			string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Rule {index + 1}{(rest.IsEmpty ? null : rest[0] == "when" ? ", when" : ", shows")}"),
+			string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Rule {index + 1}{(rest.IsEmpty ? null : rest[0] switch
+			{
+				"when" => Find(document, id)!.Rules!.Value[index].Along is null ? ", when" : ", only while",
+				"along" when IsOfAxis(path) => $", {ActionNames.Lower((rest[1] == "base" ? "Reads" : SettingFields.Find(Find(document, id)!.Rules!.Value[index].Along?.GetType() ?? typeof(AxisSourceDto), rest[1])?.Label) ?? CustomText.Words(rest[1]))}",
+				"along" => ", axis",
+				"highEnd" => ", high end",
+				_ => Find(document, id)!.Rules!.Value[index].Along is null ? ", shows" : ", low end",
+			})}"),
 		_ => null,
 	};
+
+	/// <summary>How the axis is read, such as its range, and not which one it is.</summary>
+	internal static bool IsOfAxis(ImmutableArray<string> path) => path is [Part, _, "rules", _, "along", not ("kind" or "device" or "axis" or "source"), ..];
 
 	/// <summary>What is at a path in the rules, always as a whole: a color and not its share of red. Null if the path leads to something else.</summary>
 	/// <param name="path">As in <see cref="ProfileChange.Path"/>.</param>
 	public static string? RuleValue(ProfileDocument document, ImmutableArray<string> path, CustomKinds? kinds)
 	{
-		if (path is not [Part, var id, "rules", .. var rest])
+		if (path is not [Part, var id, "rules", .. var rest] || IsOfAxis(path))
 		{
 			return null;
 		}
@@ -177,11 +278,20 @@ internal static class ValueOutputEdits
 
 		return output.Rules.OrEmpty().FirstOrDefault(one => ProfileIds.Comparer.Equals(one.Id, rest[0])) is not { } rule ? "none"
 			: rest.Length == 1 ? Whole(rule)
-			: rest[1] == "when" ? Condition(document, rule.When)
-			: Value(document, schema, rule.Value);
+			: rest[1] switch
+			{
+				"when" => rule.When is { } when ? Condition(document, when) : "always",
+				"along" => rule.Along is { } along ? Axis(document, along) : "none",
+				"highEnd" => rule.HighEnd is { } high ? Value(document, schema, high) : "none",
+				_ => Value(document, schema, rule.Value),
+			};
 
-		string Whole(OutputRuleDto rule) => $"{Value(document, schema, rule.Value)} while {Condition(document, rule.When)}";
+		string Whole(OutputRuleDto rule) => Said(document, schema, rule);
 	}
+
+	/// <summary>All of a rule: "red full while Left trigger", or "red off → full along Throttle".</summary>
+	public static string Said(ProfileDocument document, CustomSchema? schema, OutputRuleDto rule) =>
+		$"{Value(document, schema, rule)} {(rule.Along is null ? "while" : "along")} {Condition(document, rule)}";
 
 	/// <summary>The color of what an output shows, for a style. Null if it has none, or if nobody has worked it out yet.</summary>
 	public static string? Color(Workspace work, CustomSchema? schema, JsonNode? value) =>

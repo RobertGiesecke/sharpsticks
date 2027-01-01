@@ -26,11 +26,14 @@ public sealed record ProfileDocument
 	/// <summary>The version of a profile with something that an app from before would refuse without saying why, such as <see cref="ReadBackOutsideDto"/>.</summary>
 	public const int OutsideMarkFormatVersion = 6;
 
+	/// <summary>The version of a profile with a rule that follows an axis, see <see cref="OutputRuleDto.Along"/>.</summary>
+	public const int AxisRuleFormatVersion = 7;
+
 	/// <summary>
 	/// A file with a higher version is refused. A profile is written with the lowest version that has everything in it,
 	/// so an app from before can still open all the others.
 	/// </summary>
-	public const int NewestFormatVersion = OutsideMarkFormatVersion;
+	public const int NewestFormatVersion = AxisRuleFormatVersion;
 
 	public required int FormatVersion { get; init; }
 

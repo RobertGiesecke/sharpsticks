@@ -484,19 +484,24 @@ public static partial class ProfileScript
 				throw new NotWrittenException($"What “{output.Type}” shows is not known here.");
 			}
 
-			string[] rules = [..output.Rules.OrEmpty().Select(rule => $"{Condition(rule.When)}, {Shown(rule)}")];
+			var rules = output.Rules.OrEmpty();
 			return rules switch
 			{
 				[] => throw new NotWrittenException("It has no rules."),
-				[var only] => $"{target}.ShowWhile({only})",
-				_ => $"{target}.Show(\n\t{string.Join(",\n\t", rules.Select(static rule => $"new({Indent(rule)})"))})",
+				[{ Along: null } only] => $"{target}.ShowWhile({Inner(only)})",
+				[var only] => $"{target}.ShowAlong({Inner(only)}{(only.When is { } when ? $", onlyWhile: {Condition(when)}" : null)})",
+				_ => $"{target}.Show(\n\t{string.Join(",\n\t", rules.Select(rule => $"new({Indent(Inner(rule))}){(rule is { Along: not null, When: { } when } ? $" {{ OnlyWhile = {Condition(when)} }}" : null)}"))})",
 			};
 
-			string Shown(OutputRuleDto rule)
+			string Inner(OutputRuleDto rule) => rule.Along is { } along
+				? $"{ModifierAxis(along)}, lowEnd: {Shown(rule.Value)}, highEnd: {Shown(rule.HighEnd ?? rule.Value)}"
+				: $"{Condition(rule.When ?? throw new NotWrittenException("A rule says neither when it counts nor which axis it follows."))}, {Shown(rule.Value)}";
+
+			string Shown(JsonNode value)
 			{
 				try
 				{
-					return Value(shown, CustomValueJson.ToElement(rule.Value));
+					return Value(shown, CustomValueJson.ToElement(value));
 				}
 				catch (Exception exception) when (IsWrongValue(exception))
 				{

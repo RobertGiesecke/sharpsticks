@@ -58,6 +58,10 @@ public static class AxisArithmetic
 		return value <= deadzone ? 0.0 : (value - deadzone) / (1.0 - deadzone);
 	}
 
+	/// <summary>The lowest value that an axis can read: -1, or 0 for one from 0 to 1.</summary>
+	public static double Lowest(IAxisSource axis) =>
+		axis is AxisBinding { Mode: AxisMode.Unsigned } or IUncenteredComputedAxisSource or ComputedAxisBinding { Source: IUncenteredComputedAxisSource } ? 0.0 : -1.0;
+
 	/// <summary>Scale and offset of a route. The result goes into its modifier.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static double Route(double value, double scale, double offset) => value * scale + offset;

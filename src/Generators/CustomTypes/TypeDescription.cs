@@ -83,6 +83,7 @@ internal static class TypeDescription
 		Flag(json, "advanced", setting.Advanced);
 		Flag(json, "offersEach", setting.OffersEach);
 		Flag(json, "shownWithoutRule", setting.ShownWithoutRule);
+		Flag(json, "followsAxis", setting.FollowsAxis);
 		Flag(json, "secret", setting.Secret);
 		Text(json, "connection", setting.Connection);
 		if (setting.DefaultJson is { } value)

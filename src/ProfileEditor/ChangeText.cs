@@ -402,10 +402,10 @@ public sealed record ChangeText(string Item, string Setting)
 				return ChangeWords.ReadBack(document) is { IsEmpty: false } marks ? string.Join(", ", marks) : "none";
 			case ["layers", _, "base"]:
 				return ModeTree.Name(document.Layers ?? [], json is null ? LayerDto.MainId : JsonNode.Parse(json)!.ToString());
-			case [_, _, .., "source", "base"] when ChangeWords.IsInModifiers(path):
+			case [_, _, .., "source" or "along", "base"] when ChangeWords.IsInModifiers(path) || ValueOutputEdits.IsOfAxis(path):
 				bool? isRelative = json is null ? ShownChanges.ReadingAt(document, path[..^1])?.FollowsAxis : JsonNode.Parse(json)!.ToString() == "axis";
 				return isRelative switch { true => "relative to the axis", false => "ignoring the axis’ setting", null => null };
-			case [_, _, .., "source", "mode"] when ChangeWords.IsInModifiers(path) && ShownChanges.ReadingAt(document, path[..^1]) is { RestsAt: not null, FollowsAxis: true }:
+			case [_, _, .., "source" or "along", "mode"] when (ChangeWords.IsInModifiers(path) || ValueOutputEdits.IsOfAxis(path)) && ShownChanges.ReadingAt(document, path[..^1]) is { RestsAt: not null, FollowsAxis: true }:
 				return SettingFields.RangeOfAxis;
 			case ["routes", var route, "zones", var id]:
 				return SettingFields.At(document, path) is ZoneDto zone ? $"{DetailsText.Short(zone.Min)} to {DetailsText.Short(zone.Max)}, {new RouteText(document).Zone(zone)}" : "none";

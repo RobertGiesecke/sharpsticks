@@ -362,7 +362,15 @@ public sealed class CustomTypesGeneratorTests
 	[Fact]
 	public void OnlyAnOutputWithValues_ShowsSomethingWithoutARule() => CheckRest(Modifier("[ShownWithoutRule] public int Rest { get; init; }"), "only an output with values has rules");
 
-	private static void CheckRest(string code, string? problem)
+	private const string Shows = " [DeriveConfig(\"test.lamp\")] public sealed record Lamp : OutputTarget<V> {" + Output;
+
+	[Theory]
+	[InlineData("public readonly record struct V([property: FollowsAxis] int A, [property: FollowsAxis] E B, bool C); public enum E { Off, Half, Full }" + Shows, null)]
+	[InlineData("public readonly record struct V([property: FollowsAxis] bool A);" + Shows, "there is nothing between on and off")]
+	[InlineData("public readonly record struct V(int A); [FollowsAxis]" + Shows, "what it shows has parts, so put it on those of 'V' that can go along")]
+	public void OnlyNumbersAndChoicesInOrder_FollowAnAxis(string code, string? problem) => CheckRest(code, problem, "STICKS048");
+
+	private static void CheckRest(string code, string? problem, string id = "STICKS047")
 	{
 		var found = CSharpGeneratorDriver.Create(new CustomTypesGenerator()).RunGenerators(Compilation(code), TestContext.Current.CancellationToken).GetRunResult().Diagnostics;
 		if (problem is null)
@@ -372,7 +380,7 @@ public sealed class CustomTypesGeneratorTests
 		}
 
 		var one = Assert.Single(found);
-		Assert.Equal("STICKS047", one.Id);
+		Assert.Equal(id, one.Id);
 		Assert.Contains(problem, one.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
 	}
 

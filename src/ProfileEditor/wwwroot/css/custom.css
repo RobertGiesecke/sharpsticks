@@ -126,4 +126,28 @@
 .ss .rule > .rule-value > .palette { grid-column: 2 / -1; order: 1; }
 .ss .rule:has(.palette) > .rule-problem { order: 2; }
 .ss .rule.rule-else > .d { grid-column: 2 / 5; }
+.ss .rule#rule-always > .d { grid-column: 2 / -1; overflow-wrap: anywhere; }
+.ss .rule.never { opacity: .55; }
+.ss .rules-adds { display: flex; gap: 8px; }
+/* A rule that follows an axis: what it shows from one end to the other, with a mark where the axis is now. */
+.ss .along-strip { position: relative; display: block; height: 14px; flex: 1; min-width: 0; border: 1px solid var(--rest-line); border-radius: 3px; background-clip: padding-box; }
+.ss .along-strip > b { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; background: var(--live); outline: 1px solid var(--bg); border-radius: 1px; }
+.ss .swatch-pick > .along-strip { margin-left: 3px; }
+.ss .swatch-pick > .along-text { padding-left: 5px; }
+.ss .along-strip.plain { background: var(--rest); }
+.ss .along-strip.plain > i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--live) 45%, transparent); }
+.ss .along { grid-column: 2 / -1; order: 1; display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px; min-width: 0; user-select: text; }
+.ss .rule:has(> .along) > .rule-problem { order: 2; }
+.ss .along-live { display: flex; align-items: center; gap: 8px; }
+.ss .along-now { min-width: 58px; max-width: 50%; text-align: right; }
+.ss .along-ends { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 2px 6px; align-items: center; }
+.ss .along-high { grid-column: 3; text-align: right; }
+.ss .along-end { min-width: 0; }
+.ss .along-end:has(> .palette) { display: contents; }
+.ss .along-end > .palette { grid-column: 1 / -1; order: 1; }
+.ss .along > .parts > .part:has(> .custom-check) { flex-direction: row; align-items: center; gap: 6px; }
+.ss .along > .parts > .part:has(> .custom-check) > .nm { width: 70px; }
+.ss .along-while { display: flex; align-items: center; gap: 6px; }
+.ss .along-while > .d { flex: none; width: 70px; }
+.ss .along-while > .pick-what { flex: 1; min-width: 0; text-align: left; }
 .ss .rule.rule-rest > .d { grid-column: 2 / 4; }

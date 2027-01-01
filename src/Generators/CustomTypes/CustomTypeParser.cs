@@ -131,6 +131,11 @@ internal sealed class CustomTypeParser
 		var category = CheckType(name);
 		var settings = category is null ? [] : Settings();
 		var shown = category == "valueOutput" ? Shown(_ShownType!) : null;
+		if (category is not (null or "valueOutput") && HasAttribute(_Type, "FollowsAxisAttribute"))
+		{
+			Add(CustomTypeDiagnostics.InvalidFollowing, _Type, _Type.Name, "only an output with values can have it");
+		}
+
 		CheckPreview(settings);
 		var grid = category is null ? null : Grid(settings);
 		var entries = category is null ? null : Entries(settings);
@@ -369,6 +374,13 @@ internal sealed class CustomTypeParser
 
 		return result.ToImmutable();
 	}
+
+	/// <summary>Why this value can't go from one end of an axis to the other. Null if it can.</summary>
+	private static string? WhyNotAlong(SettingModel value) =>
+		value.List || value.Nullable ? "a list, or a value that can be null, has nothing between two of them"
+		: value.Value == "bool" ? "there is nothing between on and off"
+		: (value.FromNumber is null && value.Value != "integer") || value.Value == "parts" ? "only numbers and enums can go from one value to another"
+		: null;
 
 	/// <summary>Why the value of this setting can't be what the output shows without a rule. Null if it can.</summary>
 	private string? WhyNotRest(SettingModel setting, IPropertySymbol property, IEnumerable<SettingModel> others) =>
@@ -662,9 +674,15 @@ internal sealed class CustomTypeParser
 		else
 		{
 			const string name = "value";
+			var follows = HasAttribute(_Type, "FollowsAxisAttribute");
+			if (follows && described.Value == "parts")
+			{
+				Add(CustomTypeDiagnostics.InvalidFollowing, _Type, _Type.Name, $"what it shows has parts, so put it on those of '{type.Name}' that can go along");
+			}
+
 			return described with
 			{
-				Name = name, PropertyName = "Value", TypeName = Text(type), ValueTypeName = Text(type), Required = true, Write = WriteOf(described, null, type),
+				Name = name, PropertyName = "Value", TypeName = Text(type), ValueTypeName = Text(type), Required = true, Write = WriteOf(described, null, type), FollowsAxis = follows,
 			};
 		}
 
@@ -816,7 +834,13 @@ internal sealed class CustomTypeParser
 			Label = TextOf(property, "DisplayNameAttribute"),
 			Description = DescriptionOf(property),
 			ShownWithoutRule = HasAttribute(property, "ShownWithoutRuleAttribute"),
+			FollowsAxis = HasAttribute(property, "FollowsAxisAttribute"),
 		};
+		if (setting.FollowsAxis && (_IsParts ? WhyNotAlong(setting) : "only a part of what an output shows can have it") is { } reason)
+		{
+			Add(CustomTypeDiagnostics.InvalidFollowing, property, property.Name, reason);
+		}
+
 		if (setting is { ShownWithoutRule: true, Value: "parts", Required: false, Nullable: false, List: false } && !_HasConstructorCode
 		    && property.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(_Cancellation) is PropertyDeclarationSyntax { Initializer: var written })
 		{
@@ -998,6 +1022,7 @@ internal sealed class CustomTypeParser
 		{
 			Options = new([..options.Select(static option => option.Name)]),
 			FromNumber = $"{from}_ => default({typeName}) }}}}",
+			OptionNames = new([..options.Select(static option => option.Field.Name)]),
 			OptionCodes = new(options.All(static option => CodeNames.IsUsual(option.Name, option.Field.Name)) ? [] : [..options.Select(static option => option.Field.Name)]),
 		};
 	}
@@ -1109,7 +1134,8 @@ internal sealed class CustomTypeParser
 			return null;
 		}
 
-		return number with { Choices = $"global::SharpSticks.Profiles.CustomChoices.{(isSpan ? "OfSpan" : "OfList")}<{Text(type)}>({Text(source!.ContainingType)}.@{name})" };
+		var call = $"{(isSpan ? "OfSpan" : "OfList")}<{Text(type)}>({Text(source!.ContainingType)}.@{name})";
+		return number with { Choices = $"global::SharpSticks.Profiles.CustomChoices.{call}", ChoiceNumbers = $"{Library}AxisSteps.{call}" };
 	}
 
 	private void CheckDefault(IPropertySymbol property, SettingModel setting)

@@ -412,8 +412,8 @@ public sealed class ControlsModel
 			var schema = ValueOutputEdits.Schema(work.Kinds, output);
 			foreach (var rule in output.Rules.OrEmpty())
 			{
-				var end = rule.When is InputConditionDto input ? model._Text.Source(input.Source) : null;
-				uses.Add(new(rule.Id, $"{ValueOutputEdits.Value(work.Document, schema, rule.Value)} while {ValueOutputEdits.Condition(work.Document, rule.When)}", rule.When switch
+				var end = rule.Along is { } along ? model._Text.Source(along) : rule.When is InputConditionDto input ? model._Text.Source(input.Source) : null;
+				uses.Add(new(rule.Id, ValueOutputEdits.Said(work.Document, schema, rule), rule.When switch
 				{
 					LayerConditionDto mode => place with { Mode = mode.Layer },
 					_ when end is not null && Find(work, end) is { } spot => spot.In(work),
@@ -491,7 +491,7 @@ public sealed class ControlsModel
 
 		foreach (var output in ValueOutputEdits.All(work.Document))
 		{
-			if (output.Rules.OrEmpty().Any(rule => rule.When is InputConditionDto input && model.Id(input.Source) == wanted))
+			if (output.Rules.OrEmpty().Any(rule => ValueOutputEdits.SourcesOf(rule).Any(source => model.Id(source) == wanted)))
 			{
 				var end = ValueOutputEdits.End(work.Document, output);
 				uses.Add(new(output.Id, $"Rule of {end.Name}", place with { Mode = work.Layer.Id, Tab = EditorTab.Outputs, Group = ExtensionsGroup, Origin = Id(output).Origin }) { End = end });
@@ -611,7 +611,7 @@ public sealed class ControlsModel
 		// The rules of a light belong to no mode, so they hold in each.
 		foreach (var output in ValueOutputEdits.All(_Document))
 		{
-			foreach (var id in output.Rules.OrEmpty().Select(rule => rule.When is InputConditionDto input ? Id(input.Source) : null).OfType<ControlId>().Distinct())
+			foreach (var id in output.Rules.OrEmpty().SelectMany(ValueOutputEdits.SourcesOf).Select(Id).OfType<ControlId>().Distinct())
 			{
 				var usage = Use(id);
 				usage.InProfile = usage.InMode = true;
@@ -687,17 +687,37 @@ public sealed class ControlsModel
 			foreach (var rule in output.Rules.OrEmpty())
 			{
 				usage.InProfile = true;
+				// One text for a rule: after a comma, what it waits for would read like the next rule.
+				var axis = rule.Along is { } along ? _Text.Source(along) : null;
+				if (axis is not null)
+				{
+					usage.Say(ValueOutputEdits.Condition(_Document, rule), axis);
+					usage.InMode |= rule.When is null;
+				}
+
 				switch (rule.When)
 				{
 					case InputConditionDto input:
 						usage.InMode = true;
 						var end = _Text.Source(input.Source);
-						usage.Say(end.Full, end);
+						if (axis is null)
+						{
+							usage.Say(end.Full, end);
+						}
+						else
+						{
+							usage.Ends.AddRange(end.Links);
+						}
+
 						break;
 					case LayerConditionDto mode:
 						usage.InMode |= WithParents(_Work.Layer).Any(layer => ProfileIds.Comparer.Equals(layer.Id, mode.Layer));
 						usage.IsOwn |= IsCurrent(mode.Layer);
-						usage.Say(ValueOutputEdits.Condition(_Document, mode));
+						if (axis is null)
+						{
+							usage.Say(ValueOutputEdits.Condition(_Document, mode));
+						}
+
 						break;
 				}
 			}

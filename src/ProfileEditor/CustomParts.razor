@@ -16,9 +16,9 @@
 	var said = Value is not { } value ? "Choose…" : !isColor && _Look is { Length: > 0 } text ? text : CustomText.One(Work, Setting, value);
 	var isBad = Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && CustomText.IsAbout(problem, Path));
 }
-@if (!isColor && Setting.Grid is null)
+@if (IsPlain || (!isColor && Setting.Grid is null))
 {
-	<div class="parts" id="@id" tabindex="-1">@Fields(node)</div>
+	<div class="parts" id="@(IsPlain ? null : id)" tabindex="-1">@Fields(node)</div>
 }
 else
 {
@@ -66,6 +66,12 @@ else
 
 	[Parameter] public bool ReadOnly { get; set; }
 
+	/// <summary>Which parts have a field. Not set: all of them.</summary>
+	[Parameter] public Func<CustomSettingSchema, bool>? Shows { get; set; }
+
+	/// <summary>Only the fields, also if there is a preview or a grid.</summary>
+	[Parameter] public bool IsPlain { get; set; }
+
 	/// <summary>Whether it is open, for a list that has one open at a time. Not set: it knows that itself.</summary>
 	[Parameter] public bool? Open { get; set; }
 
@@ -100,7 +106,7 @@ else
 	}
 
 	private RenderFragment Fields(JsonObject? node) => @<text>
-		@foreach (var part in Setting.Parts.OrEmpty())
+		@foreach (var part in Setting.Parts.OrEmpty().Where(part => Shows?.Invoke(part) != false))
 		{
 			var path = $"{Path}.{part.Name}";
 			JsonElement? value = node?[part.Name] is { } stored ? CustomValueJson.ToElement(stored) : null;

@@ -458,6 +458,14 @@ To choose by color, the value also needs [a grid](#a-grid-to-choose-from).
 
 The defaults of the parts are what a new rule in the editor starts with. C# only uses the ones of a `struct` if it has a constructor, so write `= 1;` behind the property and add an empty constructor without parameters. The editor can't read defaults from code in the constructor, and the build warns with `STICKS046` then.
 
+### Along an axis
+
+A rule can also follow an axis: one value at its low end, another one at its high end, and everything between them while the axis moves. Put `[FollowsAxis]` on the parts of the value that can go along. That works for numbers, and for enums whose members are in order, such as off, half and full. If the value is a number or an enum itself, put it on the output instead.
+
+Each part goes in its own steps: those of `[InRange]`, the values of `[ChooseFrom]`, or the members of the enum. `Set` only comes when the value is another one. Parts without the attribute are the same at both ends. Without the attribute anywhere, the editor doesn't offer it.
+
+In a script it is `light.ShowAlong(throttle, lowEnd: green, highEnd: red)`, or one of the rules in `Show`.
+
 ### If the device doesn't decide by itself
 
 Some devices keep what they were told last. Then there is nothing that could decide when no rule counts. Give the output a setting with the type of its values, and put `[ShownWithoutRule]` on it. If it has a default, write it with fixed values, so that the editor can read it.
@@ -884,6 +892,7 @@ Whoever adds your package to a profile is asked once on each PC whether it may r
 | `STICKS030` | The default of a number is outside its range. Without a default it is 0. The message says how to give it one |
 | `STICKS046` | A part of a value gets its default in the constructor, where the editor can't see it. Write it behind the property |
 | `STICKS047` | `[ShownWithoutRule]` is on a setting that can't have it. The message says why |
+| `STICKS048` | `[FollowsAxis]` is on something that can't follow an axis. The message says why |
 | `STICKS037` | The name in `[DeriveConfig]` is one that profiles use for their own states: `axisZone`, `program` or `buttonState`. Put your own prefix before it |
 | A setting is refused with `value.range` | It is outside the range of its attribute |
 | `value.missing` | The setting is `required`, or it is `null` and its type has no `?` |

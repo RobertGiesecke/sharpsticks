@@ -411,6 +411,11 @@ public static partial class ProfileValidator
 						LayerConditionDto mode when !ProfileIds.IsMain(mode.Layer) && walker.ModeOf(mode.Layer) is >= 0 and var place => [_Modes[place]],
 						_ => [],
 					};
+					if (rules[rule].Along is { } along)
+					{
+						from = from.Concat(ReadsOf(JsonSerializer.SerializeToElement(along, ProfileJsonContext.Default.AxisSourceDto)));
+					}
+
 					foreach (var node in from)
 					{
 						check.Shows(node, check.AddControl(state), $"{path}.rules[{rule}]");

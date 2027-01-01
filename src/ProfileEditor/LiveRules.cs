@@ -10,7 +10,8 @@ internal sealed class RulesNow
 	/// <summary>Works it out from the inputs and the mode.</summary>
 	/// <param name="Key">Of the input. Null for a mode, and for an input that isn't among the live values.</param>
 	/// <param name="Mode">Null for an input.</param>
-	private readonly record struct Condition(string? Key, string? Mode);
+	/// <param name="IsKnown">False for one that this page can't work out.</param>
+	private readonly record struct Condition(string? Key, string? Mode, bool IsKnown, AxisPlace? Along);
 
 	private readonly ImmutableArray<Condition> _Conditions;
 	private readonly ImmutableArray<LayerDto> _Modes;
@@ -23,12 +24,15 @@ internal sealed class RulesNow
 		[
 			..output.Rules.OrEmpty().Select(rule => rule.When switch
 			{
-				LayerConditionDto mode => new Condition(null, mode.Layer),
-				InputConditionDto input when ControlsModel.Find(work, text.Source(input.Source)) is { } spot => new(LiveControl.KeyOf(spot.Group, spot.Origin), null),
+				LayerConditionDto mode => new Condition(null, mode.Layer, true, Along(rule)),
+				InputConditionDto input when ControlsModel.Find(work, text.Source(input.Source)) is { } spot => new(LiveControl.KeyOf(spot.Group, spot.Origin), null, true, Along(rule)),
+				null when rule.Along is not null => new(null, null, true, Along(rule)),
 				_ => default,
 			}),
 		];
-		Keys = [.._Conditions.Select(static condition => condition.Key).OfType<string>().Distinct()];
+		Keys = [.._Conditions.Select(static condition => condition.Key).Concat(_Conditions.Select(static condition => condition.Along?.Key)).OfType<string>().Distinct()];
+
+		AxisPlace? Along(OutputRuleDto rule) => rule.Along is { } axis ? new AxisPlace(work, axis) : null;
 	}
 
 	/// <summary>The inputs, by their <see cref="LiveControl.Key"/>.</summary>
@@ -44,13 +48,14 @@ internal sealed class RulesNow
 
 		for (var index = 0; index < _Conditions.Length; index++)
 		{
-			var (key, mode) = _Conditions[index];
-			if (key is null && mode is null)
+			var (key, mode, isKnown, along) = _Conditions[index];
+			if (!isKnown)
 			{
 				return null;
 			}
 
-			if (mode is not null ? IsActive(mode, values.Mode ?? LayerDto.MainId) : values.Controls.Of(key)?.Value is { } value && value != 0.0)
+			var holds = mode is not null ? IsActive(mode, values.Mode ?? LayerDto.MainId) : key is null || (values.Controls.Of(key)?.Value is { } value && value != 0.0);
+			if (holds && along?.HasData(values) != false)
 			{
 				return index;
 			}
@@ -58,6 +63,10 @@ internal sealed class RulesNow
 
 		return -1;
 	}
+
+	/// <summary>Where the axis of a rule is, see <see cref="AxisPlace.Find"/>. Null for a rule without one.</summary>
+	public double? PlaceOf(int rule, LiveValues? values) =>
+		values is { IsRunning: true } or { IsWatch: true } && rule >= 0 && rule < _Conditions.Length ? _Conditions[rule].Along?.Find(values) : null;
 
 	/// <summary>A mode is also active while one is that is based on it.</summary>
 	private bool IsActive(string mode, string active)
@@ -88,6 +97,12 @@ public abstract class LiveRulePart : LivePart
 	/// <summary>See <see cref="RulesNow.Find"/>.</summary>
 	protected int? Now { get; private set; }
 
+	/// <summary>Where the axis of that rule is, see <see cref="RulesNow.PlaceOf"/>.</summary>
+	protected double? At { get; private set; }
+
+	/// <summary>The same for any rule, whether it counts or not.</summary>
+	protected double? PlaceOf(int rule) => _Rules?.Rules.PlaceOf(rule, Values);
+
 	protected override string Key => LiveValues.ModeKey;
 
 	protected override ImmutableArray<string> MoreKeys => _Rules is { } known ? known.Rules.Keys : [];
@@ -104,8 +119,9 @@ public abstract class LiveRulePart : LivePart
 
 	protected override bool Update()
 	{
-		var before = Now;
+		var before = (Now, At);
 		Now = _Rules?.Rules.Find(Values);
-		return Now != before;
+		At = Now is { } rule ? PlaceOf(rule) : null;
+		return (Now, At) != before;
 	}
 }

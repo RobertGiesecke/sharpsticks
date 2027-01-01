@@ -25,7 +25,7 @@
 		{
 			<span class="swatch" style="background: @color" aria-hidden="true"></span>
 		}
-		<span class="@(_IsHeld ? "live" : null)">@(_IsHeld ? "Shows" : "Will show"): @Looks.Said(Work, Schema, value)</span>
+		<span class="@(_IsHeld ? "live" : null)">@(OpenRule() is { Along: not null } ? IsHighEnd ? "High end" : "Low end" : _IsHeld ? "Shows" : "Will show"): @Looks.Said(Work, Schema, value)</span>
 	}</span>
 </div>
 
@@ -49,6 +49,9 @@
 
 	/// <summary>The rule whose value is open. Without one the first rule counts.</summary>
 	[Parameter] public string? Rule { get; set; }
+
+	/// <summary>Of a rule along an axis, the high end is open. Otherwise it is the low one.</summary>
+	[Parameter] public bool IsHighEnd { get; set; }
 
 	private CustomSchema? Schema => ValueOutputEdits.Schema(Work.Kinds, Output);
 
@@ -82,8 +85,15 @@
 			return rest;
 		}
 
+		var open = OpenRule();
+		return (IsHighEnd ? open?.HighEnd : null) ?? open?.Value ?? (Schema?.TestJson is { } test ? JsonNode.Parse(test) : null);
+	}
+
+	/// <summary>Null while what it shows without a rule is open, or if there is no rule.</summary>
+	private OutputRuleDto? OpenRule()
+	{
 		var rules = Output.Rules.OrEmpty();
-		return (rules.FirstOrDefault(rule => rule.Id == Rule) ?? rules.FirstOrDefault())?.Value ?? (Schema?.TestJson is { } test ? JsonNode.Parse(test) : null);
+		return Rule == Rest ? null : rules.FirstOrDefault(rule => rule.Id == Rule) ?? rules.FirstOrDefault();
 	}
 
 	/// <summary>Why it can't be tested now.</summary>

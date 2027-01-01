@@ -81,13 +81,15 @@ public static partial class ProfileCompiler
 			var read = customTypes.Find(output, CustomCategories.ValueOutput)?.ReadShown ?? throw Unknown(output);
 			var target = (OutputTarget)ToCustom(output);
 			_ValueOutputs.TryAdd(target, output.Id);
-			return target.WithRules(output.Rules.OrEmpty().Select(rule => (ToCondition(rule.When), ToShown(read, rule.Value))));
+			return target.WithRules(output.Rules.OrEmpty().Select(rule => new AnyOutputRule(
+				rule.When is { } when ? ToCondition(when) : default, ToShown(read, rule.Value),
+				rule.Along is { } along ? ModifierAxis(along) : null, rule is { Along: not null, HighEnd: { } high } ? ToShown(read, high) : null)));
 		}
 
 		public OutputRules Test(ValueOutputDto output, JsonNode value)
 		{
 			var read = customTypes.Find(output, CustomCategories.ValueOutput)?.ReadShown ?? throw Unknown(output);
-			return ((OutputTarget)ToCustom(output)).WithRules([(Layer.Main, ToShown(read, value))]);
+			return ((OutputTarget)ToCustom(output)).WithRules([new(Layer.Main, ToShown(read, value))]);
 		}
 
 		private OutputCondition ToCondition(OutputConditionDto condition)

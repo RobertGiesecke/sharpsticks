@@ -363,6 +363,9 @@ public sealed record CustomSettingSchema
 	/// <summary>From <see cref="ShownWithoutRuleAttribute"/>: what the output shows while none of its rules counts.</summary>
 	public bool ShownWithoutRule { get; init; }
 
+	/// <summary>From <see cref="FollowsAxisAttribute"/>: it can be different at the two ends of an axis. Only for what an output shows, or a part of it.</summary>
+	public bool FollowsAxis { get; init; }
+
 	/// <summary>From <see cref="SecretAttribute"/>. Only for a setting of a connection.</summary>
 	public bool Secret { get; init; }
 
@@ -446,6 +449,7 @@ public sealed record CustomSettingSchema
 		WriteFlag("advanced", Advanced);
 		WriteFlag("offersEach", OffersEach);
 		WriteFlag("shownWithoutRule", ShownWithoutRule);
+		WriteFlag("followsAxis", FollowsAxis);
 		WriteFlag("secret", Secret);
 		CustomSchema.WriteOptional(writer, "connection", Connection);
 		if (DefaultJson is not null)
@@ -547,6 +551,7 @@ public sealed record CustomSettingSchema
 			Advanced = Flag("advanced"),
 			OffersEach = Flag("offersEach"),
 			ShownWithoutRule = Flag("shownWithoutRule"),
+			FollowsAxis = Flag("followsAxis"),
 			Secret = Flag("secret"),
 			Connection = CustomSchema.Text(json, "connection"),
 			DefaultJson = json.TryGetProperty("default", out var defaultValue) ? defaultValue.GetRawText() : null,

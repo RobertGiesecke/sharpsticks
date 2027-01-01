@@ -45,6 +45,7 @@ public static partial class ProfileValidator
 			var rules = output.Rules.OrEmpty();
 			var inputs = new HashSet<string>(StringComparer.Ordinal);
 			var modes = new HashSet<int>();
+			var isCoveredByAll = false;
 			for (var index = 0; index < rules.Length; index++)
 			{
 				var rule = rules[index];
@@ -54,18 +55,41 @@ public static partial class ProfileValidator
 				{
 					case InputConditionDto input:
 						CheckSource(input.Source, $"{rulePath}.when.source");
-						isCovered = !inputs.Add(JsonSerializer.Serialize(input.Source, ProfileJsonContext.Default.ButtonSourceDto)) || modes.Contains(ModeOf(LayerDto.MainId));
+						var source = JsonSerializer.Serialize(input.Source, ProfileJsonContext.Default.ButtonSourceDto);
+						// One that follows an axis lets those below it count while the axis has no data.
+						isCovered = (rule.Along is null ? !inputs.Add(source) : inputs.Contains(source)) || modes.Contains(ModeOf(LayerDto.MainId));
 						break;
 					case LayerConditionDto mode:
 						CheckLayer(mode.Layer, $"{rulePath}.when.layer");
 						isCovered = IsInOneOf(modes, ModeOf(mode.Layer));
-						modes.Add(ModeOf(mode.Layer));
+						if (rule.Along is null)
+						{
+							modes.Add(ModeOf(mode.Layer));
+						}
+
 						break;
 					default:
+						if (rule is { When: null, Along: null })
+						{
+							Error("output.rule.when", rulePath, "This rule says neither when it counts nor which axis it follows.");
+						}
+
 						isCovered = false;
 						break;
 				}
 
+				if (rule.Along is { } along)
+				{
+					CheckAlong(schema, rule, along, rulePath);
+				}
+				else if (rule.HighEnd is not null)
+				{
+					Error("output.rule.high-end", $"{rulePath}.highEnd", "Only a rule that follows an axis has a value for the high end.");
+				}
+
+				isCovered |= isCoveredByAll || (rule is { When: null, Along: not null } && modes.Contains(ModeOf(LayerDto.MainId)));
+				// A computed axis can be without data at any time, and then those below it count.
+				isCoveredByAll |= rule is { When: null, Along: DeviceAxisSourceDto or MouseAxisSourceDto };
 				if (isCovered)
 				{
 					Warning(UnreachableRule, rulePath, "A rule above this one always holds when this one does, so this one never counts.");
@@ -76,6 +100,39 @@ public static partial class ProfileValidator
 				{
 					CheckSetting(schema, shown, CustomValueJson.ToElement(rule.Value), default, $"{rulePath}.value");
 				}
+			}
+		}
+
+		private void CheckAlong(CustomSchema? schema, OutputRuleDto rule, AxisSourceDto along, string path)
+		{
+			CheckSource(along, $"{path}.along");
+			CheckReading(along, false, $"{path}.along", "rule");
+			if (along is MouseAxisSourceDto { Mode: MouseAxisMode.Delta })
+			{
+				Error("source.no-position", $"{path}.along", "This needs a position, and here the mouse reports only movement.");
+			}
+
+			if (rule.HighEnd is not { } high)
+			{
+				Error("value.missing", $"{path}.highEnd", "This needs a value for the high end of the axis.");
+				return;
+			}
+
+			if (schema?.Shown is not { } shown)
+			{
+				return;
+			}
+
+			CheckSetting(schema, shown, CustomValueJson.ToElement(high), default, $"{path}.highEnd");
+			if (!AxisValues.CanFollow(shown))
+			{
+				Error("output.rule.follow", $"{path}.along", $"Nothing that '{schema.Label ?? schema.Type}' shows can follow an axis.");
+				return;
+			}
+
+			foreach (var part in AxisValues.Stiff(shown, rule.Value, high))
+			{
+				Error("output.rule.follow", $"{path}.highEnd", $"'{part.Label ?? part.Name}' can't follow an axis, so it has to be the same at both ends.");
 			}
 		}
 
@@ -157,7 +214,9 @@ public static partial class ProfileValidator
 				{
 					try
 					{
-						states[rule] = target?.OutsideOf(trial.Value(read, rules[rule].Value));
+						var shown = trial.Value(read, rules[rule].Value);
+						var high = rules[rule].HighEnd is { } end ? trial.Value(read, end) : null;
+						states[rule] = target?.OutsideOf(shown) ?? (high is null ? null : target?.OutsideOf(high));
 					}
 					catch (Exception exception) when (exception is not ProfileException)
 					{

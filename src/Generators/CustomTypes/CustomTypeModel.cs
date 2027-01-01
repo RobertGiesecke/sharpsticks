@@ -164,6 +164,9 @@ internal sealed record SettingModel
 	/// <summary>It has [ShownWithoutRule].</summary>
 	public bool ShownWithoutRule { get; init; }
 
+	/// <summary>It has [FollowsAxis].</summary>
+	public bool FollowsAxis { get; init; }
+
 	/// <summary>It has [Secret].</summary>
 	public bool Secret { get; init; }
 
@@ -181,6 +184,20 @@ internal sealed record SettingModel
 
 	/// <summary>The expression with the numbers from [ChooseFrom].</summary>
 	public string? Choices { get; init; }
+
+	/// <summary>The same as one array of <c>double</c>, without SharpSticks.Profiles.</summary>
+	public string? ChoiceNumbers { get; init; }
+
+	/// <summary>The expression that makes a <c>double</c> of the value, with <c>{0}</c> for it: the other way round than <see cref="FromNumber"/>.</summary>
+	public string ToNumber => Value switch
+	{
+		"enum" => $"({{0}} switch {{{{ {string.Concat(Options.Select((_, index) => $"{ValueTypeName}.@{OptionNames.Items[index]} => {index}.0, "))}_ => 0.0 }}}})",
+		"duration" => "{0}.TotalMilliseconds",
+		_ => "(double){0}",
+	};
+
+	/// <summary>The members of the enum, in the order of <see cref="Options"/>.</summary>
+	public EquatableArray<string> OptionNames { get; init; }
 
 	/// <summary>The expression that makes the value of a number, with <c>{0}</c> for it. For an enum, that is the place of the option. Null if there is none.</summary>
 	public string? FromNumber { get; init; }

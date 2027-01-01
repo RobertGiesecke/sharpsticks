@@ -95,6 +95,19 @@ public sealed class ChoiceGridTests
 		..answer.Colors!.Chunk(4).Select(static color => BinaryPrimitives.ReadUInt32LittleEndian(color).ToString("X8", System.Globalization.CultureInfo.InvariantCulture)),
 	];
 
+	/// <summary>One question for the whole strip of a rule along an axis, with the steps that the device has.</summary>
+	[Fact]
+	public void AStripAlongAnAxis_HasTheColorsFromOneEndToTheOther()
+	{
+		var answer = CustomGrid.Answer(Kinds, new()
+		{
+			Type = "test.lamp", Place = CustomPreview.OfShown, Values = JsonNode.Parse("""{ "green": "full" }""")!.AsObject(), HighEnd = JsonNode.Parse("""{ "red": "full" }""")!.AsObject(), Steps = 4,
+		}, TestContext.Current.CancellationToken);
+
+		Assert.Equal(["FF00FE00", "FF7F7F00", "FF7F7F00", "FFFE0000"], Colors(answer));
+		Assert.Throws<InvalidOperationException>(() => CustomGrid.Answer(Kinds, new() { Type = "test.lamp", Place = CustomPreview.OfShown, Values = [], HighEnd = [], Steps = 1_000_000 }, TestContext.Current.CancellationToken));
+	}
+
 	[Fact]
 	public void TheDescription_SaysWhatTheGridIsMadeOf()
 	{

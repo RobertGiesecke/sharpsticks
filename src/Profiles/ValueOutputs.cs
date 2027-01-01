@@ -33,14 +33,21 @@ public sealed record OutputRuleDto
 
 	/// <summary>
 	/// One condition. Several together would be a kind of their own, so that needs no other form of file, only a newer version of it.
+	/// Only a rule along an axis can do without one, and then it always holds.
 	/// </summary>
-	public required OutputConditionDto When { get; init; }
+	public OutputConditionDto? When { get; init; }
+
+	/// <summary>The axis that it follows, from <see cref="Value"/> at its low end to <see cref="HighEnd"/>. It doesn't hold while the axis has no data.</summary>
+	public AxisSourceDto? Along { get; init; }
 
 	/// <summary>
 	/// What <see cref="CustomSchema.Shown"/> describes: an option, a number, or an object with parts. As <c>values</c>, because only the
 	/// extension knows what is in there.
 	/// </summary>
 	public required JsonNode Value { get; init; }
+
+	/// <summary>Only with <see cref="Along"/>: what it shows at the high end of the axis. What doesn't follow an axis is the same as in <see cref="Value"/>.</summary>
+	public JsonNode? HighEnd { get; init; }
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = ProfileJson.Discriminator)]

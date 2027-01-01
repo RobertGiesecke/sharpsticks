@@ -97,7 +97,9 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 
 		if (!surroundings.HasProfiles && surroundings is { HasConsole: true, Namespace: null })
 		{
-			output.AddSource("CustomTypes.g.cs", SourceText.From(NothingToRun, Encoding.UTF8));
+			var nothing = new StringBuilder(NothingToRun);
+			WriteBlends(nothing, types.Where(static type => type.IsUsable));
+			output.AddSource("CustomTypes.g.cs", SourceText.From(nothing.ToString(), Encoding.UTF8));
 			return;
 		}
 
@@ -274,7 +276,82 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		}
 
 		code.AppendLine("}");
+		WriteBlends(code, types);
 		return code.ToString();
+	}
+
+	/// <summary>
+	/// How the values of outputs go along an axis, for the running program. So it doesn't need SharpSticks.Profiles, and nothing has to ask for
+	/// it: it is there as soon as somebody uses a type of this assembly.
+	/// </summary>
+	private static void WriteBlends(StringBuilder code, IEnumerable<CustomTypeModel> types)
+	{
+		const string library = "global::SharpSticks.InputAbstractions.";
+		var choices = new List<string>();
+		var calls = new List<string>();
+		foreach (var type in types)
+		{
+			if (type.Shown is not { } shown)
+			{
+				continue;
+			}
+
+			var between = shown.FollowsAxis ? Between(shown, "")
+				: shown.Parts.Any(static part => part.FollowsAxis)
+					? $"low with {{ {string.Join(", ", shown.Parts.Where(static part => part.FollowsAxis).Select(part => $"@{part.PropertyName} = {Between(part, ".@" + part.PropertyName)}"))} }}"
+				: null;
+			if (between is not null)
+			{
+				calls.Add($"\t\t{library}AxisBlends.Add<{type.TypeName}, {shown.ValueTypeName}>(static (low, high, at) => {between});");
+			}
+		}
+
+		if (calls.Count == 0)
+		{
+			return;
+		}
+
+		code.AppendLine();
+		code.AppendLine("internal static class CustomTypeBlends");
+		code.AppendLine("{");
+		code.AppendLine("\t[global::System.Runtime.CompilerServices.ModuleInitializer]");
+		code.AppendLine("\tinternal static void Add()");
+		code.AppendLine("\t{");
+		calls.ForEach(call => code.AppendLine(call));
+		code.AppendLine("\t}");
+		for (var index = 0; index < choices.Count; index++)
+		{
+			// Each in a class of its own, so that it is only read when a rule needs it.
+			code.AppendLine();
+			code.AppendLine($"\tprivate static class Choices{index}");
+			code.AppendLine("\t{");
+			code.AppendLine($"\t\tpublic static readonly double[] All = {choices[index]};");
+			code.AppendLine("\t}");
+		}
+
+		code.AppendLine("}");
+
+		string Between(SettingModel value, string member)
+		{
+			var ends = $"{Number("low")}, {Number("high")}, at";
+			string place;
+			if (value.ChoiceNumbers is { } list)
+			{
+				choices.Add(list);
+				place = $"{library}AxisSteps.Nearest({ends}, Choices{choices.Count - 1}.All)";
+			}
+			else
+			{
+				// Where the numbers have no step of their own, they go by what their type can hold.
+				var step = value.Value == "enum" ? 1.0 : value.Integer ? Math.Max(1.0, value.Step ?? 1.0) : value.Step ?? 0.0;
+				place = $"{library}AxisSteps.Between({ends}, {step.ToString("R", CultureInfo.InvariantCulture)}, {(value.Value == "enum" ? 0.0 : value.Min ?? 0.0).ToString("R", CultureInfo.InvariantCulture)})";
+			}
+
+			// A grid needs limits, so an int without any has nothing for that.
+			return string.Format(CultureInfo.InvariantCulture, value.FromNumber ?? "(int){0}", place);
+
+			string Number(string end) => string.Format(CultureInfo.InvariantCulture, value.ToNumber, end + member);
+		}
 	}
 
 	private static void WriteKind(StringBuilder code, CustomTypeModel type, int number, Package package)
@@ -444,6 +521,7 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		Flag("Advanced", setting.Advanced);
 		Flag("OffersEach", setting.OffersEach);
 		Flag("ShownWithoutRule", setting.ShownWithoutRule);
+		Flag("FollowsAxis", setting.FollowsAxis);
 		Flag("Secret", setting.Secret);
 		Text("Connection", setting.Connection);
 		Text("DefaultJson", setting.DefaultJson);

@@ -1,0 +1,70 @@
+@* What a rule shows from one end of its axis to the other: the colors that the device gets, steps included, or for other values how far the axis is. Opened, it also says where the axis is now and what that gives. *@
+@inherits LiveRulePart
+@{
+	var rule = Output.Rules.OrEmpty().ElementAtOrDefault(Index);
+	if (rule is not { Along: not null, HighEnd: { } high } || Schema?.Shown is not { } shown)
+	{
+		return;
+	}
+
+	var isColor = shown.Preview == CustomPreviews.Color;
+	if (isColor && Looks.Along(Work, Schema, rule.Value, high) is { } known)
+	{
+		// Until there is an answer, the last one stays. Otherwise it would flicker while an end is changed.
+		_Colors = known;
+	}
+
+	var colors = isColor ? _Colors : null;
+	var value = _At is { } at ? AxisValues.Between(shown, rule.Value, high, at) : null;
+}
+<span class="along-strip @(isColor ? null : "plain")" style="@(colors is { } all ? Gradient(all) : null)" aria-hidden="true">@if (!IsSmall && _At is { } place)
+{
+	@if (!isColor)
+	{
+		<i style="width: @Percent(place)"></i>
+	}
+	<b data-at="@Percent(place)" style="left: @Percent(place)"></b>
+}</span>
+@if (!IsSmall)
+{
+	<span class="along-now nm @(value is null ? "d" : "live")" id="@($"rule-{Index.ToString(CultureInfo.InvariantCulture)}-now")" title="@(value is null ? "The axis has no data now." : "What this gives where the axis is now.")">@(value is null ? "no data" : isColor && _At is { } spot && colors is { Length: > 0 } seen ? seen[(int)Math.Round(spot * (seen.Length - 1))] ?? Looks.Said(Work, Schema, value) : Looks.Said(Work, Schema, value))</span>
+}
+
+@code {
+	private ImmutableArray<string?>? _Colors;
+	private double? _At;
+
+	[Parameter, EditorRequired] public CustomSchema? Schema { get; set; }
+	[Parameter, EditorRequired] public int Index { get; set; }
+
+	/// <summary>In the closed row: only the strip.</summary>
+	[Parameter] public bool IsSmall { get; set; }
+
+	protected override bool Update()
+	{
+		var before = _At;
+		_At = IsSmall ? null : PlaceOf(Index);
+		return base.Update() | _At != before;
+	}
+
+	private static string Percent(double place) => (place * 100).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+
+	/// <summary>With hard edges, because the device has steps. Where it has enough of them, none can be seen.</summary>
+	private static string Gradient(ImmutableArray<string?> colors)
+	{
+		var stops = new List<string>();
+		for (var from = 0; from < colors.Length;)
+		{
+			var to = from + 1;
+			while (to < colors.Length && colors[to] == colors[from])
+			{
+				to++;
+			}
+
+			stops.Add($"{colors[from] ?? "transparent"} {Percent((double)from / colors.Length)} {Percent((double)to / colors.Length)}");
+			from = to;
+		}
+
+		return $"background: linear-gradient(to right, {string.Join(", ", stops)})";
+	}
+}

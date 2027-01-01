@@ -1,0 +1,77 @@
+@* The opened part of a rule that follows an axis: where the axis is now and what that gives, the values at its two ends, and when the rule counts at all. *@
+@{
+	var document = Work.Document;
+	var shown = Schema.Shown!;
+	var end = Rule.When is InputConditionDto input ? new RouteText(document).Source(input.Source) : null;
+	var only = Rule.When is { } when ? ValueOutputEdits.Condition(document, when) : "Always";
+	var number = (Index + 1).ToString(CultureInfo.InvariantCulture);
+	var isBad = Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && CustomText.IsAbout(problem, $"{Path}.when"));
+}
+<div class="along" id="@Id" role="group" aria-label="@($"Rule {number}")" @onpointerdown:stopPropagation="true">
+	<div class="along-live"><AxisStrip Work="Work" Output="Output" Schema="Schema" Index="Index"/></div>
+	<div class="along-ends">
+		<span class="d small">Low end</span><span class="d small along-high">High end</span>
+		<div class="along-end">@EndOf(shown, false)</div>
+		<button class="b ico" id="@($"{Id}-swap")" title="Swap the two ends." aria-label="Swap the two ends" data-action="@($"Swap the ends of rule {number}")" @onclick="OnSwap"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 4.5h11M9 1.5l3 3l-3 3M13 9.5H2M5 6.5l-3 3l3 3" stroke="currentColor" stroke-width="1.4" fill="none"/></svg></button>
+		<div class="along-end">@EndOf(shown, true)</div>
+	</div>
+	@if (!shown.FollowsAxis && shown.Parts.OrEmpty().Any(static part => !part.FollowsAxis))
+	{
+		@* These can't be different at the two ends, so they are there once. *@
+		<CustomParts Work="Work" Of="Schema" IsShown="true" IsPlain="true" Setting="shown" Value="CustomValueJson.ToElement(Rule.Value)" Path="@($"{Path}.value")" Name="@($"what rule {number} always shows")" Shows="static part => !part.FollowsAxis"
+		             OnChange="edit => OnEnd(false, edit)"/>
+	}
+	<div class="along-while"><span class="d">Only while</span>
+		<button class="b pick-what nm @(isBad ? "missing" : null)" id="@($"{Id}-only")" title="Choose an input, a state or a mode. Without one, this rule always holds." data-action="@($"Choose when rule {number} holds…")" aria-invalid="@(isBad ? "true" : null)"
+		        @attributes="@(Cards?.On($"{Id}-only", end is not null ? end : Rule.When is LayerConditionDto mode ? new CardSubject.Mode(mode.Layer) : null, CardOn.Button, end?.Origin))" @onclick="OnOnly">@only</button>
+		@if (Rule.When is not null)
+		{
+			@if (Rule.When is LayerConditionDto active && ModeTree.Find(Work.Layers, active.Layer) is not null)
+			{
+				<ModeLink Mode="@active.Layer" Name="@(new RouteText(document).Mode(active.Layer))"/>
+			}
+			else
+			{
+				<ControlLink End="end" IsIcon="true"/>
+			}
+			<button class="q" id="@($"{Id}-always")" title="Let this rule always hold." aria-label="@($"Let rule {number} always hold")" @onclick="OnAlways">×</button>
+		}
+	</div>
+</div>
+
+@code {
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ValueOutputDto Output { get; set; } = null!;
+	[Parameter, EditorRequired] public CustomSchema Schema { get; set; } = null!;
+	[Parameter, EditorRequired] public OutputRuleDto Rule { get; set; } = null!;
+	[Parameter, EditorRequired] public int Index { get; set; }
+
+	/// <summary>Where the problems of this rule are.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <summary>Which end is open for choosing: the high one, the low one, or null.</summary>
+	[Parameter] public bool? High { get; set; }
+
+	[Parameter] public EventCallback<bool?> HighChanged { get; set; }
+
+	/// <summary>Gets a new value of an end, and whether it is the high one.</summary>
+	[Parameter, EditorRequired] public Action<bool, CustomEdit> OnEnd { get; set; } = null!;
+
+	[Parameter] public EventCallback OnSwap { get; set; }
+	[Parameter] public EventCallback OnOnly { get; set; }
+	[Parameter] public EventCallback OnAlways { get; set; }
+
+	private RenderFragment EndOf(CustomSettingSchema shown, bool isHigh)
+	{
+		var value = CustomValueJson.ToElement(isHigh ? Rule.HighEnd ?? Rule.Value : Rule.Value);
+		var path = $"{Path}.{(isHigh ? "highEnd" : "value")}";
+		var name = $"what rule {(Index + 1).ToString(CultureInfo.InvariantCulture)} shows at the {(isHigh ? "high" : "low")} end";
+		return shown.Value == CustomValueKinds.Parts
+			? @<CustomParts Work="Work" Of="Schema" IsShown="true" Setting="shown" Value="value" Path="@path" Name="@name" Shows="static part => part.FollowsAxis" Open="High == isHigh" OpenChanged="isOpen => HighChanged.InvokeAsync(isOpen ? isHigh : null)" OnChange="edit => OnEnd(isHigh, edit)"/>
+			: @<CustomField Work="Work" Setting="shown" Value="value" Path="@path" IsEntry="true" OnChange="edit => OnEnd(isHigh, edit)"/>;
+	}
+}

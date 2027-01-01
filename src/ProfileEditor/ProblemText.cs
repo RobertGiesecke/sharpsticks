@@ -52,6 +52,11 @@ public static partial class ProblemText
 
 	public static string Message(Workspace work, ProfileProblem problem)
 	{
+		if (problem.Code == ProfileValidator.UnreachableRule && ValueOutputEdits.WhyNever(work.Document, problem.Path) is { } never)
+		{
+			return never;
+		}
+
 		if (!problem.Message.Contains('\''))
 		{
 			return problem.Message;
@@ -70,7 +75,7 @@ public static partial class ProblemText
 				return CustomText.Label(setting);
 			}
 
-			if (type is null && match.Index == 0 && work.Kinds.Select(static kind => kind.Schema).FirstOrDefault(schema => schema.Type == id) is { } schema)
+			if (type is null && match.Index == 0 && (work.Kinds.Select(static kind => kind.Schema).FirstOrDefault(schema => schema.Type == id) ?? BuiltInSources.Find(id)?.Schema) is { } schema)
 			{
 				type = schema;
 				return CustomText.Name(schema);
