@@ -187,6 +187,7 @@ public sealed record CustomButtonTargetDto : ButtonTargetDto, ICustomDto
 [JsonDerivedType(typeof(ReadBackMouseAxisDto), "mouseAxis")]
 [JsonDerivedType(typeof(ReadBackOutputButtonDto), "outputButton")]
 [JsonDerivedType(typeof(ReadBackOutputAxisDto), "outputAxis")]
+[JsonDerivedType(typeof(ReadBackOutsideDto), "outside")]
 public abstract record ReadBackDto;
 
 public sealed record ReadBackKeyDto : ReadBackDto
@@ -216,6 +217,18 @@ public sealed record ReadBackOutputAxisDto : ReadBackDto
 {
 	public required string Output { get; init; }
 	public required Axis Axis { get; init; }
+}
+
+/// <summary>A state of an extension that an output with values shows while it reads it. See <see cref="INamesOutsideState{T}"/>.</summary>
+public sealed record ReadBackOutsideDto : ReadBackDto
+{
+	/// <summary>What the extension calls it.</summary>
+	public required string State { get; init; }
+
+	// The same as the check for circles: what a user would take for the same.
+	public bool Equals(ReadBackOutsideDto? other) => other is not null && string.Equals(State.Trim(), other.State.Trim(), StringComparison.OrdinalIgnoreCase);
+
+	public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(State.Trim());
 }
 
 /// <summary>An axis source that could not be written when a script was exported. Shown, but never run.</summary>

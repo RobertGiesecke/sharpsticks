@@ -176,6 +176,7 @@ public static partial class ProfileExporter
 			MouseAxis axis => new ReadBackMouseAxisDto { Axis = axis },
 			OutputButtonBinding button => new ReadBackOutputButtonDto { Output = Output(button), Button = button.ButtonNumber },
 			OutputAxisBinding axis when Target(axis) is var target => new ReadBackOutputAxisDto { Output = target.Output, Axis = target.Axis },
+			OutsideState state => new ReadBackOutsideDto { State = state.Name },
 			_ => throw new InvalidOperationException("An entry of ReadBack is empty."),
 		};
 

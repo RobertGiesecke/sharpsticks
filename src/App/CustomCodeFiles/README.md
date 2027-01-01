@@ -428,7 +428,9 @@ If the runtime object has something to close, it also implements `IDisposable`.
 
 A device can have a state that a program can both set and read, such as a shift of a stick. Then write an output that sets it and a computed source that reads it, and let both open the device through the same `SharedConnections`.
 
-A route that sets what it reads would keep itself going. So that SharpSticks can find that, both records implement `INamesOutsideState`, and their `OutsideState` gives the state the same name, with the device in it, such as `$"Shift {Number} of {Stick}"`. Put `[ConfigIgnore]` on that property, because it is no setting. The profile check then refuses such a route, also if the way back leads through other states or a macro. If it leads through a mode, it is only a warning.
+A route that sets what it reads would keep itself going. So that SharpSticks can find that, both records implement `INamesOutsideState`, and their `OutsideState` gives the state the same name, with the device in it, such as `$"Shift {Number} of {Stick}"`. Put `[ConfigIgnore]` on that property, because it is no setting. The profile check then refuses such a route, also if the way back leads through other states or a macro. If it leads through a mode, it is only a warning. A macro step that sets such a state itself can implement `INamesOutsideState` too.
+
+For an [output with values](#outputs-with-values), the state can depend on the value. It implements `INamesOutsideState<T>` with its type of values, and `OutsideStateOf(value)` gives the name, or `null` if this value sets nothing. A rule that shows a value while it reads the same state may be what somebody wants, such as a light that blinks as long as it is on. So that is only a warning, and the user can say that it is intended.
 
 A macro step of your own can press such an output too, with a setting of the type `ButtonTarget`. See `FillTargets` in [Macro steps](#macro-steps).
 

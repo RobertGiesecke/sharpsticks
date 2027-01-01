@@ -8,6 +8,8 @@ public static partial class ProfileValidator
 {
 	private sealed partial class Walker
 	{
+		private const string UnusedMark = "This is marked as read back, but nothing leads back through it. Remove the mark.";
+
 		private readonly ImmutableArray<ReadBackDto> _ReadBack = profile.Document.ReadBack.OrEmpty();
 
 		/// <param name="Mode">The place in <see cref="_Layers"/>, or null for one that doesn't exist.</param>
@@ -152,7 +154,7 @@ public static partial class ProfileValidator
 			{
 				if (unused.Contains(id))
 				{
-					Warning(ReadBackMarks.UnusedCode, path, "This is marked as read back, but nothing leads back through it. Remove the mark.");
+					Warning(ReadBackMarks.UnusedCode, path, UnusedMark);
 				}
 			}
 
@@ -340,6 +342,14 @@ public static partial class ProfileValidator
 					}
 				}
 
+				for (var index = 0; index < walker._ValueOutputs.Length; index++)
+				{
+					if (walker._OutsideShown.TryGetValue(walker._ValueOutputs[index], out var states))
+					{
+						AddRules(walker._ValueOutputs[index].Rules.OrEmpty(), states, $"valueOutputs[{index}]");
+					}
+				}
+
 				var controls = walker._Document.LayerControls.OrEmpty();
 				for (var index = 0; index < controls.Length; index++)
 				{
@@ -382,6 +392,29 @@ public static partial class ProfileValidator
 							check.Enters(_Modes[mode], _Modes[other], path);
 						}
 					});
+				}
+			}
+
+			private void AddRules(ImmutableArray<OutputRuleDto> rules, CircleControl?[] states, string path)
+			{
+				for (var rule = 0; rule < rules.Length; rule++)
+				{
+					if (states[rule] is not { } state)
+					{
+						continue;
+					}
+
+					IEnumerable<int> from = rules[rule].When switch
+					{
+						InputConditionDto input => SourcesOf(input.Source),
+						// The main mode is always on.
+						LayerConditionDto mode when !ProfileIds.IsMain(mode.Layer) && walker.ModeOf(mode.Layer) is >= 0 and var place => [_Modes[place]],
+						_ => [],
+					};
+					foreach (var node in from)
+					{
+						check.Shows(node, check.AddControl(state), $"{path}.rules[{rule}]");
+					}
 				}
 			}
 

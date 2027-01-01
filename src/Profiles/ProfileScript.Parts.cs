@@ -300,6 +300,7 @@ public static partial class ProfileScript
 			ReadBackMouseAxisDto axis => $"MouseAxis.{axis.Axis}",
 			ReadBackOutputButtonDto button => OutputButton(button.Output, button.Button),
 			ReadBackOutputAxisDto axis => Target(new AxisTargetDto { Output = axis.Output, Axis = axis.Axis }),
+			ReadBackOutsideDto outside => $"new OutsideState({ScriptNames.Literal(outside.State)})",
 			_ => throw Unknown(entry),
 		};
 

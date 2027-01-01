@@ -59,6 +59,7 @@ public static class ChangeWords
 				ReadBackMouseAxisDto mouse => text.Source(new MouseAxisSourceDto { Axis = mouse.Axis }).Name,
 				ReadBackOutputButtonDto button => text.Target(new OutputButtonTargetDto { Output = button.Output, Button = button.Button }).Full,
 				ReadBackOutputAxisDto axis => text.Target(new AxisTargetDto { Output = axis.Output, Axis = axis.Axis }).Full,
+				ReadBackOutsideDto outside => outside.State,
 				_ => mark.GetType().Name,
 			}),
 		];

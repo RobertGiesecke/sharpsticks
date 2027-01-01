@@ -23,11 +23,14 @@ public sealed record ProfileDocument
 	/// <summary>The version of a profile with an output that shows values, see <see cref="ValueOutputDto"/>.</summary>
 	public const int ValueOutputFormatVersion = 5;
 
+	/// <summary>The version of a profile with something that an app from before would refuse without saying why, such as <see cref="ReadBackOutsideDto"/>.</summary>
+	public const int OutsideMarkFormatVersion = 6;
+
 	/// <summary>
 	/// A file with a higher version is refused. A profile is written with the lowest version that has everything in it,
 	/// so an app from before can still open all the others.
 	/// </summary>
-	public const int NewestFormatVersion = ValueOutputFormatVersion;
+	public const int NewestFormatVersion = OutsideMarkFormatVersion;
 
 	public required int FormatVersion { get; init; }
 

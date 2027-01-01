@@ -447,7 +447,7 @@ public static class RuntimeBuilder
 			using var circles = new PooledList<string>();
 			var setup = new SetupCircles
 			{
-				Layers = layers, Cycles = [..cycles], Holds = [..holds], Routes = [..usedSourceRoutes],
+				Layers = layers, Cycles = [..cycles], Holds = [..holds], Routes = [..usedSourceRoutes], Outputs = outputs,
 				InputDevice = connectedDevicesById.GetValueOrDefault, OutputDeviceIds = [..referencedOutputDeviceIds],
 			};
 			using var missingDeviceIds = new PooledList<int>();

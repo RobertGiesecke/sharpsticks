@@ -6,7 +6,8 @@ namespace SharpSticks.InputAbstractions;
 /// </summary>
 /// <remarks>
 /// It belongs on the <see cref="ButtonTarget"/>, and on the <see cref="IComputedButtonSource"/> or
-/// <see cref="IComputedAxisSource"/>, and not on what they make for the runtime.
+/// <see cref="IComputedAxisSource"/>, and not on what they make for the runtime. An <see cref="IMacroAction"/> that sets a
+/// state itself can have it too. An <see cref="OutputTarget{T}"/> has <see cref="INamesOutsideState{T}"/>.
 /// </remarks>
 public interface INamesOutsideState
 {
@@ -16,4 +17,16 @@ public interface INamesOutsideState
 	/// </summary>
 	/// <remarks>Must not open anything: it is also asked while a profile is only being edited.</remarks>
 	string? OutsideState { get; }
+}
+
+/// <summary>
+/// The same for an <see cref="OutputTarget{T}"/>, where it can depend on the value which state is set. What shows a value while it
+/// reads the same state may be what somebody wants, such as a light that blinks, so that is only a warning.
+/// </summary>
+/// <typeparam name="T">The values of the output.</typeparam>
+public interface INamesOutsideState<in T> where T : struct
+{
+	/// <inheritdoc cref="INamesOutsideState.OutsideState"/>
+	/// <param name="value">What a rule shows.</param>
+	string? OutsideStateOf(T value);
 }

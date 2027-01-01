@@ -184,6 +184,7 @@ internal sealed class RandomDocument(int seed)
 				"source" => One([.._Computed, "none"]),
 				"route" or "replaces" => One([.._Routes, "none"]),
 				"program" => "game.exe",
+				"state" => "Some state",
 				"name" => "Some name",
 				_ => null,
 			};

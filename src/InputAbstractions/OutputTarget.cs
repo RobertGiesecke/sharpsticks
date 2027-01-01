@@ -23,6 +23,10 @@ public abstract record OutputTarget
 
 	/// <summary>For whoever knows the values only as objects, such as a profile. Each has to be a <see cref="ValueType"/>.</summary>
 	internal abstract OutputRules WithRules(IEnumerable<(OutputCondition When, object Value)> rules);
+
+	/// <summary>The state outside that one of its values sets, see <see cref="INamesOutsideState{T}"/>. Null if it names none.</summary>
+	/// <param name="value">A <see cref="ValueType"/>.</param>
+	internal abstract CircleControl? OutsideOf(object value);
 }
 
 /// <typeparam name="T">
@@ -47,6 +51,9 @@ public abstract record OutputTarget<T> : OutputTarget where T : struct
 
 	internal sealed override OutputRules WithRules(IEnumerable<(OutputCondition When, object Value)> rules) =>
 		new OutputRules<T> { Target = this, Rules = [..rules.Select(static rule => new OutputRule<T>(rule.When, (T)rule.Value))] };
+
+	internal sealed override CircleControl? OutsideOf(object value) =>
+		this is INamesOutsideState<T> names ? CircleControl.OfOutsideName(names.OutsideStateOf((T)value)) : CircleControl.OfOutside(this);
 }
 
 /// <summary>Given to <see cref="OutputTarget{T}.CreateRuntimeSink"/>. What is added later doesn't change the classes that get it.</summary>

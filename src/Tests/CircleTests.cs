@@ -283,10 +283,11 @@ public sealed class CircleTests
 		var json = WithReadBack(_F9Profile,
 			"""
 			{ "kind": "key", "key": "F9" }, { "kind": "mouseButton", "button": "left" }, { "kind": "mouseAxis", "axis": "wheel" },
-			{ "kind": "outputButton", "output": "vjoy", "button": 3 }, { "kind": "outputAxis", "output": "vjoy", "axis": "x" }
+			{ "kind": "outputButton", "output": "vjoy", "button": 3 }, { "kind": "outputAxis", "output": "vjoy", "axis": "x" },
+			{ "kind": "outside", "state": "Shift 1" }
 			""");
 		var document = ProfileJson.Parse(json);
-		Assert.Equal(5, document.ReadBack!.Value.Length);
+		Assert.Equal(6, document.ReadBack!.Value.Length);
 		Assert.Equal(ProfileJson.Write(document), ProfileJson.Write(ProfileJson.Parse(ProfileJson.Write(document))));
 		Assert.Equal("output.unknown", Problems(WithReadBack(_F9Profile, F9 + """, { "kind": "outputButton", "output": "no", "button": 3 }"""))[0].Code);
 	}
@@ -298,14 +299,14 @@ public sealed class CircleTests
 		var exported = ProfileExporter.Export(new()
 		{
 			Name = "Test", Routes = setup.Routes, Layers = setup.Layers,
-			ReadBack = [NamedKey.F9, OutputMouseButton.Left, MouseAxis.Wheel, new OutputButtonBinding(1, 3), new OutputAxisBinding(1, Axis.X)],
+			ReadBack = [NamedKey.F9, OutputMouseButton.Left, MouseAxis.Wheel, new OutputButtonBinding(1, 3), new OutputAxisBinding(1, Axis.X), new OutsideState("Shift 1")],
 		});
 		var output = Assert.Single(exported.Document.Outputs!).Key;
 		Assert.Equal(
 		[
 			new ReadBackKeyDto { Key = NamedKey.F9 }, new ReadBackMouseButtonDto { Button = OutputMouseButton.Left },
 			new ReadBackMouseAxisDto { Axis = MouseAxis.Wheel }, new ReadBackOutputButtonDto { Output = output, Button = 3 },
-			new ReadBackOutputAxisDto { Output = output, Axis = Axis.X },
+			new ReadBackOutputAxisDto { Output = output, Axis = Axis.X }, new ReadBackOutsideDto { State = "Shift 1" },
 		], exported.Document.ReadBack!.Value);
 		Assert.DoesNotContain(exported.Problems, static problem => problem.Code == "cascade.possible");
 	}

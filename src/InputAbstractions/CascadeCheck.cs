@@ -38,14 +38,23 @@ internal sealed record CircleControl(string Id, string Name, string Sending)
 		_ => new("mouse:wheel", "the mouse wheel", "turns the mouse wheel"),
 	};
 
+	/// <summary>How the id of a state of an extension starts.</summary>
+	public const string OutsideStart = "outside:";
+
 	/// <summary>Something that only extensions know, or null if this one names nothing.</summary>
 	public static CircleControl? OfOutside(object? part) =>
-		(part as INamesOutsideState)?.OutsideState is { } state && !string.IsNullOrWhiteSpace(state) ? OfOutside(state.Trim()) : null;
+		OfOutsideName((part as INamesOutsideState)?.OutsideState);
+
+	/// <param name="state">What the extension calls it. Null or nothing gives null.</param>
+	public static CircleControl? OfOutsideName(string? state) => string.IsNullOrWhiteSpace(state) ? null : OfOutside(state.Trim());
 
 	/// <param name="state">What the extension calls it.</param>
-	public static CircleControl OfOutside(string state) => new($"outside:{state}", $"the state '{state}'", $"sets the state '{state}'") { IsOutside = true };
+	public static CircleControl OfOutside(string state) => new(OutsideStart + state, $"the state '{state}'", $"sets the state '{state}'") { IsOutside = true };
 
-	/// <summary>Whether it is a state of an extension. Nobody can mark one as read back.</summary>
+	/// <summary>
+	/// Whether it is a state of an extension. One that is marked as read back still can't be set by what reads it, only shown by an
+	/// output with values.
+	/// </summary>
 	public bool IsOutside { get; private init; }
 
 	public static CircleControl Of(MouseDirection direction) => Of(direction == MouseDirection.X ? MouseAxis.X : MouseAxis.Y);
@@ -84,6 +93,9 @@ internal sealed class CascadeCheck : IDisposable
 		Includes,
 		Sends,
 		SendsOnLeaving,
+
+		/// <summary>A rule of an output with values sets a state outside, as long as it holds.</summary>
+		Shows,
 	}
 
 	private readonly record struct Node(string Id, string Name, string? Sending, bool IsMode, bool IsOutside = false);
@@ -134,6 +146,9 @@ internal sealed class CascadeCheck : IDisposable
 	public void Sends(int from, int control, bool isLeaving = false, string at = "") =>
 		_Links.Add(new(from, control, isLeaving ? LinkKind.SendsOnLeaving : LinkKind.Sends, at));
 
+	/// <summary>A rule of an output shows a value as long as the input or mode is on, and that sets a state outside.</summary>
+	public void Shows(int from, int state, string at = "") => _Links.Add(new(from, state, LinkKind.Shows, at));
+
 	/// <param name="readBack">The ids of the controls that are read back on purpose.</param>
 	/// <param name="unused">Those of them that no circle goes through.</param>
 	/// <returns>The circles, and where the first link of each one is set. With a state of an extension, where that is set.</returns>
@@ -156,7 +171,8 @@ internal sealed class CascadeCheck : IDisposable
 		}
 
 		var found = new List<(FoundCircle, string)>();
-		using var graph = GraphWithout(intended);
+		// What an output only shows can be meant. So the circles without that come first, and it can't hide one of them.
+		using var graph = GraphWithout(intended, withShown: false);
 		// Modes that only go round among themselves are found by ModeCircles, and it knows more about them.
 		foreach (var circle in graph.Find(node => _Nodes[node] is { Sending: not null, IsOutside: false }))
 		{
@@ -185,11 +201,32 @@ internal sealed class CascadeCheck : IDisposable
 			found.Add((new()
 			{
 				Code = isCertain ? FoundCircle.OutsideLoop : FoundCircle.OutsidePossible, Text = TextOfOutside(links, isCertain),
-				Ids = [..circle.Where(node => _Nodes[node].Sending is null).Select(node => _Nodes[node].Id)],
+				Ids = PartsOf(circle),
 			}, links[^1].At));
 		}
 
+		if (!_Links.Exists(static link => link.Kind == LinkKind.Shows))
+		{
+			return found;
+		}
+
+		using var shown = GraphWithout(intended);
+		foreach (var circle in shown.Find(node => _Nodes[node].IsOutside))
+		{
+			var links = LinksOf(circle);
+			if (links.FirstOrDefault(static link => link.Kind == LinkKind.Shows) is { Kind: LinkKind.Shows } showing)
+			{
+				found.Add((new()
+				{
+					// The state comes first, because that is what can be marked.
+					Code = FoundCircle.OutsideShown, Text = TextOf(links, _Nodes[showing.To].Name), Ids = [_Nodes[showing.To].Id, ..PartsOf(circle)],
+				}, showing.At));
+			}
+		}
+
 		return found;
+
+		ImmutableArray<string> PartsOf(ImmutableArray<int> circle) => [..circle.Where(node => _Nodes[node].Sending is null).Select(node => _Nodes[node].Id)];
 	}
 
 	private Link[] LinksOf(ImmutableArray<int> circle) =>
@@ -201,10 +238,28 @@ internal sealed class CascadeCheck : IDisposable
 			? $"This sets {_Nodes[links[0].From].Name} while it reads it, so it keeps itself going."
 			: $"{StepsOf(links)}. {(isCertain ? "So it keeps itself going." : "This can go round by itself.")} Read or set another state in one of the two places.";
 
-	private Link LinkBetween(int from, int to) => _Links.First(link => link.From == from && link.To == to);
+	/// <summary>If a rule only shows what a route also sets, the route is what has to be changed.</summary>
+	private Link LinkBetween(int from, int to)
+	{
+		Link? shows = null;
+		foreach (var link in _Links)
+		{
+			if (link.From == from && link.To == to)
+			{
+				if (link.Kind != LinkKind.Shows)
+				{
+					return link;
+				}
 
-	private string TextOf(Link[] links) =>
-		$"{StepsOf(links)}. This can go round by itself. If that is intended, mark {_Nodes[links[0].From].Name} as read back.";
+				shows ??= link;
+			}
+		}
+
+		return shows ?? throw new InvalidOperationException("There is no link between the two.");
+	}
+
+	private string TextOf(Link[] links, string? marked = null) =>
+		$"{StepsOf(links)}. This can go round by itself. If that is intended, mark {marked ?? _Nodes[links[0].From].Name} as read back.";
 
 	private string StepsOf(Link[] links)
 	{
@@ -229,8 +284,8 @@ internal sealed class CascadeCheck : IDisposable
 		return $"{char.ToUpperInvariant(text[0])}{text[1..]}";
 	}
 
-	/// <summary>Sending a control that is read back on purpose leads nowhere.</summary>
-	private CircleGraph GraphWithout(PooledSet<int> intended)
+	/// <summary>Sending a control that is read back on purpose leads nowhere. A state outside still can't be set by what reads it.</summary>
+	private CircleGraph GraphWithout(PooledSet<int> intended, bool withShown = true)
 	{
 		var graph = new CircleGraph();
 		foreach (var node in _Nodes)
@@ -241,7 +296,7 @@ internal sealed class CascadeCheck : IDisposable
 		foreach (var link in _Links)
 		{
 			// Nothing but sending leads to a control.
-			if (!intended.Contains(link.To))
+			if (link.Kind == LinkKind.Shows ? withShown && !intended.Contains(link.To) : !intended.Contains(link.To) || _Nodes[link.To].IsOutside)
 			{
 				graph.Connect(link.From, link.To);
 			}

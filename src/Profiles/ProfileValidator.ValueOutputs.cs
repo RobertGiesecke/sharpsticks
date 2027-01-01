@@ -135,9 +135,10 @@ public static partial class ProfileValidator
 					continue;
 				}
 
+				OutputTarget? target = null;
 				try
 				{
-					var target = (OutputTarget)trial.Create(output);
+					target = (OutputTarget)trial.Create(output);
 					if (!made.TryAdd(target, index))
 					{
 						ReportSameOutput(made[target], index);
@@ -149,11 +150,12 @@ public static partial class ProfileValidator
 				}
 
 				var rules = output.Rules.OrEmpty();
+				var states = _OutsideShown[output] = new CircleControl?[rules.Length];
 				for (var rule = 0; rule < rules.Length; rule++)
 				{
 					try
 					{
-						trial.Value(read, rules[rule].Value);
+						states[rule] = target?.OutsideOf(trial.Value(read, rules[rule].Value));
 					}
 					catch (Exception exception) when (exception is not ProfileException)
 					{

@@ -14,6 +14,13 @@ public static class ReadBackMarks
 	/// <summary>The control to mark, so that the warning about a possible circle goes away. Null for every other problem.</summary>
 	public static ReadBackDto? Of(ProfileDocument document, ProfileProblem problem)
 	{
+		if (problem is { Code: FoundCircle.OutsideShown, Ids.IsDefault: false })
+		{
+			return problem.Ids.FirstOrDefault(static id => id.StartsWith(CircleControl.OutsideStart, StringComparison.Ordinal)) is { } state
+				? new ReadBackOutsideDto { State = state[CircleControl.OutsideStart.Length..] }
+				: null;
+		}
+
 		if (problem.Code != FoundCircle.Possible || problem.Ids.IsDefaultOrEmpty)
 		{
 			return null;

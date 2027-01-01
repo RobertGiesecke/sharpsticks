@@ -473,11 +473,11 @@ public sealed class ProfileScriptTests
 			"outputs": { "out": { "deviceId": 1 } },
 			"layers": [{ "id": "main" }],
 			"readBack": [{ "kind": "key", "key": "A" }, { "kind": "mouseButton", "button": "left" }, { "kind": "mouseAxis", "axis": "x" }, { "kind": "outputButton", "output": "out", "button": 3 },
-				{ "kind": "outputAxis", "output": "out", "axis": "y" }]
+				{ "kind": "outputAxis", "output": "out", "axis": "y" }, { "kind": "outside", "state": "Shift \"1\"" }]
 			"""));
 
 		Assert.Empty(script.Notes);
-		Assert.Equal([NamedKey.A, OutputMouseButton.Left, MouseAxis.X, new OutputButtonBinding(1, 3), new OutputAxisBinding(1, Axis.Y)], CompiledScript.Run(script.Text).ReadBack);
+		Assert.Equal([NamedKey.A, OutputMouseButton.Left, MouseAxis.X, new OutputButtonBinding(1, 3), new OutputAxisBinding(1, Axis.Y), new OutsideState("Shift \"1\"")], CompiledScript.Run(script.Text).ReadBack);
 	}
 
 	[Theory]

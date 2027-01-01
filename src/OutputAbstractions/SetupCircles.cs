@@ -15,8 +15,12 @@ public enum PossibleCircles
 	Ignore,
 }
 
+/// <summary>A state of an extension that an output with values shows while it reads it, such as a light that blinks.</summary>
+/// <param name="Name">What its <see cref="INamesOutsideState"/> calls it.</param>
+public sealed record OutsideState(string Name);
+
 /// <summary>Something that a setup both sends and reads. See <c>BuildOptions.ReadBack</c>.</summary>
-public union ReadBackControl(Key, OutputMouseButton, MouseAxis, OutputButtonBinding, OutputAxisBinding)
+public union ReadBackControl(Key, OutputMouseButton, MouseAxis, OutputButtonBinding, OutputAxisBinding, OutsideState)
 {
 	// Everybody writes keys by name, and C# doesn't go through Key on its own.
 	public static implicit operator ReadBackControl(NamedKey key) => (Key)key;
@@ -53,6 +57,8 @@ internal sealed class SetupCircles
 
 	/// <summary>All routes with the numbers of their layers.</summary>
 	public required ImmutableArray<LayerRoute<IRoute>> Routes { get; init; }
+
+	public required ImmutableArray<OutputRules> Outputs { get; init; }
 
 	/// <summary>Null for an id that isn't connected.</summary>
 	public required Func<int, JoystickDevice?> InputDevice { get; init; }
@@ -156,7 +162,8 @@ internal sealed class SetupCircles
 
 		// Nearly all setups end here: they read nothing that they could send.
 		var sources = Routes.Select(static entry => SourceOf(entry.Route)).Concat(reads.All.Select(static read => read.Read))
-			.Concat(Cycles.Select(static cycle => cycle.Source)).Concat(Holds.Select(static hold => hold.Source));
+			.Concat(Cycles.Select(static cycle => cycle.Source)).Concat(Holds.Select(static hold => hold.Source))
+			.Concat(Outputs.SelectMany(static output => output.Conditions).Select(static condition => condition.Value));
 		if (!sources.Any(CanBeSent))
 		{
 			return [];
@@ -272,6 +279,28 @@ internal sealed class SetupCircles
 			}
 		}
 
+		foreach (var output in Outputs)
+		{
+			for (var rule = 0; rule < output.Conditions.Length; rule++)
+			{
+				if (output.Of.OutsideOf(output.Values[rule]) is not { } state)
+				{
+					continue;
+				}
+
+				// The main layer is always on, so nothing switches it.
+				IEnumerable<int> nodes = output.Conditions[rule] switch
+				{
+					Layer layer => LayerId(layer) is > 0 and var mode ? [modes[mode]] : [],
+					IButtonSource source => NodesOf(source),
+				};
+				foreach (var node in nodes)
+				{
+					check.Shows(node, check.AddControl(state));
+				}
+			}
+		}
+
 		return [..check.Find([..readBack.Select(static control => ControlOf(control).Id)], out _).Select(static found => found.Circle)];
 
 		int PartOf(object source)
@@ -379,6 +408,7 @@ internal sealed class SetupCircles
 		MouseAxis axis => CircleControl.Of(axis),
 		OutputButtonBinding button => Of(button),
 		OutputAxisBinding axis => CircleControl.OfOutput($"{axis.OutputDeviceId}", $"output {axis.OutputDeviceId}", axis.Axis),
+		OutsideState state => CircleControl.OfOutside(state.Name.Trim()),
 	};
 
 	private static CircleControl Of(OutputButtonBinding button) =>
@@ -420,7 +450,7 @@ internal sealed class SetupCircles
 				action.FillOutputs(outputs);
 				var targets = new List<ButtonTarget>();
 				action.FillTargets(targets);
-				return outputs.Select(Of).Concat(targets.Select(SentBy).OfType<CircleControl>());
+				return outputs.Select(Of).Concat(targets.Select(SentBy).OfType<CircleControl>()).Concat(CircleControl.OfOutside(action) is { } set ? [set] : []);
 		}
 	}
 }

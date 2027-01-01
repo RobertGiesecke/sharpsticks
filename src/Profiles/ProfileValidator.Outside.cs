@@ -14,6 +14,9 @@ public static partial class ProfileValidator
 		/// <summary>By the step itself: two that look the same are two steps.</summary>
 		private readonly Dictionary<MacroActionDto, ImmutableArray<CircleControl>> _OutsideSetBySteps = new(ReferenceEqualityComparer.Instance);
 
+		/// <summary>What the rules of an output with values set, by the place of the rule. Null for a rule that sets nothing.</summary>
+		private readonly Dictionary<ValueOutputDto, CircleControl?[]> _OutsideShown = new(ReferenceEqualityComparer.Instance);
+
 		/// <summary>Remembers which state it is about.</summary>
 		/// <param name="custom">What the profile has.</param>
 		/// <param name="made">The object made from it.</param>
@@ -23,7 +26,7 @@ public static partial class ProfileValidator
 			{
 				var targets = new List<ButtonTarget>();
 				action.FillTargets(targets);
-				if (custom is MacroActionDto step && targets.Select(CircleControl.OfOutside).OfType<CircleControl>().ToImmutableArray() is { IsEmpty: false } states)
+				if (custom is MacroActionDto step && targets.Select(CircleControl.OfOutside).Append(CircleControl.OfOutside(made)).OfType<CircleControl>().ToImmutableArray() is { IsEmpty: false } states)
 				{
 					_OutsideSetBySteps[step] = states;
 				}
@@ -48,14 +51,26 @@ public static partial class ProfileValidator
 		private void CheckOutside()
 		{
 			// Nearly all profiles end here.
-			var set = _OutsideSet.Values.Concat(_OutsideSetBySteps.Values.SelectMany(static states => states)).Select(static state => state.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-			if (!_OutsideRead.Values.Any(state => set.Contains(state.Id)))
+			var set = _OutsideSet.Values.Concat(_OutsideSetBySteps.Values.SelectMany(static states => states)).Concat(_OutsideShown.Values.SelectMany(static states => states).OfType<CircleControl>())
+				.Select(static state => state.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+			var marks = _ReadBack.OfType<ReadBackOutsideDto>().Select(static mark => CircleControl.OfOutside(mark.State.Trim()).Id).ToList();
+			if (marks.Count == 0 && !_OutsideRead.Values.Any(state => set.Contains(state.Id)))
 			{
 				return;
 			}
 
 			using var check = Cascades();
-			foreach (var (circle, at) in check.Find([], out _))
+			var found = check.Find(marks, out var unused);
+			for (var index = 0; index < _ReadBack.Length; index++)
+			{
+				// What has no code can't say which state it is about, and then the mark may still be needed.
+				if (_ReadBack[index] is ReadBackOutsideDto mark && unused.Contains(CircleControl.OfOutside(mark.State.Trim()).Id) && HasAllCode())
+				{
+					Warning(ReadBackMarks.UnusedCode, $"readBack[{index}]", UnusedMark);
+				}
+			}
+
+			foreach (var (circle, at) in found)
 			{
 				// The others have been reported already.
 				if (circle.IsOutside)
@@ -64,6 +79,9 @@ public static partial class ProfileValidator
 					Report(circle with { Ids = [..IdsAt(at).Concat(circle.Ids).Distinct(ProfileIds.Comparer)] }, at);
 				}
 			}
+
+			bool HasAllCode() => _Computed.Values.All(source => customTypes.Find(source, CustomCategories.Source)?.Create is not null)
+			                     && _ValueOutputs.All(output => customTypes.Find(output, CustomCategories.ValueOutput)?.Create is not null);
 		}
 	}
 }

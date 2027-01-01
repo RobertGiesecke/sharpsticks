@@ -20,6 +20,9 @@ internal sealed record FoundCircle
 	/// <summary>The same through a mode, so it depends on which one is on.</summary>
 	public const string OutsidePossible = "outside.possible";
 
+	/// <summary>The same through what an output with values shows. That can be meant.</summary>
+	public const string OutsideShown = "outside.shown";
+
 	/// <summary>One of the constants above.</summary>
 	public required string Code { get; init; }
 
@@ -28,8 +31,8 @@ internal sealed record FoundCircle
 	/// <summary>The parts in order, starting with the smallest id. The first isn't repeated at the end.</summary>
 	public required ImmutableArray<string> Ids { get; init; }
 
-	public bool IsCertain => Code is not (Possible or OutsidePossible);
-	public bool IsOutside => Code is OutsideLoop or OutsidePossible;
+	public bool IsCertain => Code is not (Possible or OutsidePossible or OutsideShown);
+	public bool IsOutside => Code is OutsideLoop or OutsidePossible or OutsideShown;
 }
 
 internal enum ModeStepKind
