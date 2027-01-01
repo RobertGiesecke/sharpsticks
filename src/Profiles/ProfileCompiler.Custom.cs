@@ -56,7 +56,11 @@ public static partial class ProfileCompiler
 		{
 			if (customTypes.Find(custom.Type, custom.Package) is not { Create: { } create, Schema: var schema })
 			{
-				throw Unknown(custom);
+				// It may only be described so far, as long as its code is being built. Then whoever reads it isn't wrong.
+				throw new ProfileException(new ProfileProblem
+				{
+					Severity = ProblemSeverity.Error, Code = "custom.unavailable", Path = string.Empty, Message = $"There is no code for '{custom.Type}' yet.",
+				});
 			}
 
 			var reader = new CustomReader(custom.Values, this, schema);

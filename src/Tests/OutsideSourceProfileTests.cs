@@ -81,6 +81,20 @@ public sealed class OutsideSourceProfileTests
 		Assert.Equal("'In a menu' can't press anything, so it can't switch to 'Landing', which has steps of its own.", MessageOf(Profile(Made, layers: mode, layerControls: hold)));
 	}
 
+	/// <summary>As in the editor while an extension is being built.</summary>
+	[Fact]
+	public void AStateFromASourceWithoutItsCode_IsNoProblem()
+	{
+		var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+		using (var writer = new Utf8JsonWriter(buffer))
+		{
+			CustomTypes.All.WriteSchemas(writer);
+		}
+
+		using var json = JsonDocument.Parse(buffer.WrittenMemory);
+		Assert.Empty(ProfileValidator.Validate(Load(Profile(Made)), CustomKinds.ReadSchemas(json.RootElement)).Where(static problem => problem.Severity == ProblemSeverity.Error));
+	}
+
 	/// <summary>Trying it out presses nothing. The route for that is none of the profile's.</summary>
 	[Theory]
 	[InlineData("state")]
