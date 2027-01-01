@@ -391,6 +391,28 @@ public sealed class AxisArcTests
 		Assert.Equal(3, AxisArcs.Signs(twist).Count(static letter => letter == 'M'));
 	}
 
+	/// <summary>Not across the device to the far half, only because the plus is in the way to the near one.</summary>
+	[Theory]
+	[InlineData(0.0, 0.0)]
+	[InlineData(0.02, -0.05)]
+	[InlineData(0.05, 0.05)]
+	public void TheLineToASplitArrow_LeadsToTheHalfBesideTheLabel(double right, double down)
+	{
+		var arrow = new PictureZone
+		{
+			Id = "y", Axis = Axis.Y, Shape = PictureZoneShape.Ellipse, X = 0.1, Y = 0.1, Width = 0.6, Height = 0.8, Tilt = new() { Lean = 70.0, Towards = 20.0 },
+			Arc = new() { X = 0.45, Y = 0.9, Radius = 0.9, From = -175.0, To = -90.0, Gap = new() { From = -165.0, To = -110.0 }, Scale = 1.8 },
+		};
+		var (plus, minus) = (AxisArcs.Sign(arrow, true), AxisArcs.Sign(arrow, false));
+		// The label was put there by hand, with its edge right beside the plus.
+		var moved = arrow with { LabelX = plus.X + 0.05 + right, LabelY = (plus.Y + down) * Ratio - 0.03 };
+		var all = PictureLabels.Place((900.0, 500.0), Ratio, [new() { Zone = moved, Width = 60.0, Height = 28.0, IsRouted = true }], LabelsShown.All);
+		var (at, placed) = (all.Picture, all.Labels[0]);
+
+		double To((double X, double Y) sign) => double.Hypot(at.X + sign.X * at.Width - placed.To.X, at.Y + sign.Y * at.Width - placed.To.Y);
+		Assert.True(To(plus) < To(minus) / 2.0, $"It ends {To(plus):0} px from the plus and {To(minus):0} px from the minus.");
+	}
+
 	[Fact]
 	public void TheLinesToArrows_DontGoAcrossTheSigns_OrOtherArrows()
 	{

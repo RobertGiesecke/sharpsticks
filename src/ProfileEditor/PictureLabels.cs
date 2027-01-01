@@ -1280,11 +1280,13 @@ public sealed record PictureLabels
 			return best;
 		}
 
-		/// <summary>Where the line to an arrow ends: at the nearest point of its band that is reached across as few arrows as can be, its own included, and better on the outer edge.</summary>
+		/// <summary>Where the line to an arrow ends: at the nearest point of its band, better on the outer edge, and better not across an arrow, its own included.</summary>
 		private (double X, double Y) BesideArrows((double X, double Y) from, (double X, double Y) to, Box of, int number)
 		{
+			// So much longer a line may be for each part of an arrow that it isn't across. Any longer, and it would lead to the far side of the device.
+			const double longer = 80.0;
 			_Arrows ??= [.._All.SelectMany(static box => Enumerable.Range(0, box.Zones.Length).Where(box.IsArc).SelectMany(box.ShapesOf))];
-			var (best, least) = (to, (Crossed: int.MaxValue, Distance: double.MaxValue));
+			var (best, least) = (to, double.MaxValue);
 			foreach (var ((x, y), worse) in of.EndsOf(number))
 			{
 				var distance = double.Hypot(x - from.X, y - from.Y);
@@ -1292,8 +1294,14 @@ public sealed record PictureLabels
 				// It ends on the edge, which isn't across it.
 				var share = distance < 2.0 ? 0.0 : 1.0 - 1.5 / distance;
 				var end = (X: from.X + (x - from.X) * share, Y: from.Y + (y - from.Y) * share);
-				var tried = (_Arrows.Count(shape => IsAcross(from, end, shape)), distance + worse);
-				if (tried.CompareTo(least) < 0)
+				var tried = distance + worse;
+				if (tried >= least)
+				{
+					continue;
+				}
+
+				tried += longer * _Arrows.Count(shape => IsAcross(from, end, shape));
+				if (tried < least)
 				{
 					(best, least) = ((x, y), tried);
 				}
