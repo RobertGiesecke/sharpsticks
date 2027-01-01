@@ -167,6 +167,9 @@ internal sealed record SettingModel
 	/// <summary>Of [InputDevice].</summary>
 	public int? Vendor { get; init; }
 
+	/// <summary>Of [InputDevice]: "1028, 1029", as both C# and JSON have them between the brackets of a list.</summary>
+	public string? Products { get; init; }
+
 	/// <summary>It has [ShownWithoutRule].</summary>
 	public bool ShownWithoutRule { get; init; }
 

@@ -83,6 +83,12 @@ internal static class TypeDescription
 		Flag(json, "advanced", setting.Advanced);
 		Flag(json, "offersEach", setting.OffersEach);
 		Number(json, "vendor", setting.Vendor);
+		if (setting.Products is { } products)
+		{
+			Name(json, "products");
+			json.Append('[').Append(products).Append(']');
+		}
+
 		Flag(json, "shownWithoutRule", setting.ShownWithoutRule);
 		Flag(json, "followsAxis", setting.FollowsAxis);
 		Flag(json, "secret", setting.Secret);

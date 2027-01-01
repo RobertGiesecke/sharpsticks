@@ -861,6 +861,9 @@ internal sealed class CustomTypeParser
 			OffersEach = HasAttribute(property, "OfferEachValueAttribute"),
 			Vendor = property.GetAttributes().FirstOrDefault(static data => data.AttributeClass?.Name == "InputDeviceAttribute")
 				?.NamedArguments.FirstOrDefault(static argument => argument.Key == "Vendor").Value.Value is int and > 0 and var vendor ? vendor : null,
+			Products = property.GetAttributes().FirstOrDefault(static data => data.AttributeClass?.Name == "InputDeviceAttribute")
+				?.NamedArguments.FirstOrDefault(static argument => argument.Key == "Products").Value is { Kind: TypedConstantKind.Array, Values: { IsDefaultOrEmpty: false } products }
+				? string.Join(", ", products.Select(static product => Convert.ToString(product.Value, CultureInfo.InvariantCulture))) : null,
 			DefaultJson = property.IsRequired ? null : DefaultOf(property, type, described, nullable, list),
 			Label = TextOf(property, "DisplayNameAttribute"),
 			Description = DescriptionOf(property),
@@ -870,6 +873,11 @@ internal sealed class CustomTypeParser
 		if (setting.FollowsAxis && (_IsParts ? WhyNotAlong(setting) : "only a part of what an output shows can have it") is { } reason)
 		{
 			Add(CustomTypeDiagnostics.InvalidFollowing, property, property.Name, reason);
+		}
+
+		if (setting is { Products: not null, Vendor: null })
+		{
+			Add(CustomTypeDiagnostics.NoVendor, property, property.Name);
 		}
 
 		if (setting is { ShownWithoutRule: true, Value: "parts", Required: false, Nullable: false, List: false } && !_HasConstructorCode

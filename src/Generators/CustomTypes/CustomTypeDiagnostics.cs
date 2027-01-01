@@ -98,13 +98,16 @@ internal static class CustomTypeDiagnostics
 	public static readonly DiagnosticDescriptor InvalidFollowing = Error(48, "This can't follow an axis",
 		"[FollowsAxis] doesn't work on '{0}': {1}");
 
+	public static readonly DiagnosticDescriptor NoVendor = Error(49, "Products without a maker",
+		"[InputDevice] on '{0}' has Products, but no Vendor. Each maker numbers its products by itself, so set the Vendor too.");
+
 	private const string Category ="SharpSticks.Generators";
 
 	private static readonly Dictionary<string, DiagnosticDescriptor> ById = new[]
 	{
 		NotARecord, NotSupported, NotSupportedYet, NotAccessible, InvalidName, DuplicateName, UnsupportedSetting, IgnoredRequired,
 		WrongAttribute, InvalidRange, DefaultOutOfRange, UnknownDevice, DuplicateSetting, LooksLikeDevice, NoProfiles, NotPublic,
-		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid, InvalidTestValue, HiddenDefault, InvalidRest, InvalidFollowing,
+		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid, InvalidTestValue, HiddenDefault, InvalidRest, InvalidFollowing, NoVendor,
 	}.ToDictionary(static descriptor => descriptor.Id);
 
 	public static Diagnostic Create(Problem problem) => Diagnostic.Create(ById[problem.Id],

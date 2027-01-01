@@ -535,6 +535,11 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 			parts.Add($"Vendor = {vendor.ToString(CultureInfo.InvariantCulture)}");
 		}
 
+		if (setting.Products is { } products)
+		{
+			parts.Add($"Products = [{products}]");
+		}
+
 		Flag("ShownWithoutRule", setting.ShownWithoutRule);
 		Flag("FollowsAxis", setting.FollowsAxis);
 		Flag("Secret", setting.Secret);

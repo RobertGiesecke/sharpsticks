@@ -104,9 +104,10 @@ public sealed class OtherDevicePageTests
 	}
 
 	[Theory]
-	[InlineData(3, true)]
-	[InlineData(9, false)]
-	public async Task ASettingForADevice_OffersItToo_AndAddsItInTheSameStep(int vendor, bool isOffered)
+	[InlineData("3", true)]
+	[InlineData("9", false)]
+	[InlineData("3, \"products\": [64999]", false)]
+	public async Task ASettingForADevice_OffersItToo_AndAddsItInTheSameStep(string vendor, bool isOffered)
 	{
 		var kinds = $$"""
 			{ "type": "demo.stick", "category": "source", "output": "button", "label": "Demo state", "package": "SharpSticks.Demo", "properties": [{ "name": "device", "value": "inputDevice", "required": true, "vendor": {{vendor}} }] }
@@ -118,7 +119,7 @@ public sealed class OtherDevicePageTests
 		const string Field = "#custom-computed-one-settings-device";
 		if (!isOffered)
 		{
-			Assert.Equal("No Demo device is connected or in this profile.", page.Text(".custom-none"));
+			Assert.Equal(vendor == "9" ? "No Demo device is connected or in this profile." : "No device that it works with is connected or in this profile.", page.Text(".custom-none"));
 			return;
 		}
 

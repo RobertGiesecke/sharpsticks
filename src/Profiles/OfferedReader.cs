@@ -32,7 +32,10 @@ public static class OfferedEntries
 
 	/// <summary>The devices of the profile that the type has something for, by alias.</summary>
 	public static IEnumerable<string> DevicesOf(CustomSchema schema, ImmutableSortedDictionary<string, DeviceDto>? devices) => DeviceOf(schema) is not { } setting ? []
-		: DevicesFor(devices, setting).Where(device => setting.Vendor is not null || schema.DeviceEntries?.GetValueOrDefault(device) is { Entries.IsEmpty: false });
+		: DevicesFor(devices, setting).Where(device => schema.DeviceEntries?.GetValueOrDefault(device) is { } said
+			// An answer without anything in it: it can't do anything with this one.
+			? !said.Entries.IsEmpty || setting.Vendor is not null && (said.Failure is not null || !Of(schema).IsEmpty)
+			: setting.Vendor is not null);
 
 	/// <summary>What a profile knows of its devices, as the code of an extension gets it. In it is what the file has, and nothing of what is connected.</summary>
 	/// <param name="devices">See <see cref="DevicesFor"/>.</param>
@@ -60,10 +63,7 @@ public static class OfferedEntries
 	/// <param name="devices">As they are in effect, see <see cref="LoadedProfile.Devices"/>: the document of a profile can have only what differs from its library.</param>
 	/// <param name="setting">The setting.</param>
 	public static IEnumerable<string> DevicesFor(ImmutableSortedDictionary<string, DeviceDto>? devices, CustomSettingSchema setting) => (devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
-		.Where(device => !device.Value.Ignored && (setting.Vendor is not { } vendor || IsFrom(device.Value, vendor))).Select(static device => device.Key);
-
-	private static bool IsFrom(DeviceDto device, int vendor) => device.Identities?.Values
-		.Any(identity => identity.ProductGuid is { } product && ProductGuidEncoder.TryDecode(product, out var maker, out _) && maker == vendor) == true;
+		.Where(device => !device.Value.Ignored && (setting.Vendor is null || device.Value.Identities?.Values.Any(identity => setting.Takes(identity.ProductGuid)) == true)).Select(static device => device.Key);
 
 	/// <summary>What the type has whose value can be read: once, or once for each device that will do.</summary>
 	/// <param name="schema">The type.</param>

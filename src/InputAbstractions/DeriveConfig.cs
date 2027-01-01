@@ -199,9 +199,10 @@ public sealed class OfferedEntriesAttribute : Attribute;
 /// <see cref="InputDeviceAttribute"/> that is required. Leave it empty: the editor fills in the device.
 /// </summary>
 /// <remarks>
-/// With <see cref="InputDeviceAttribute.Vendor"/>, it is only asked about devices of that maker, and about all without. It is asked again
+/// With <see cref="InputDeviceAttribute.Vendor"/>, it is only asked about the devices that will do, and about all without. It is asked again
 /// when the profile knows something else of the device, also if no profile runs and if the device isn't connected. So answer from the
-/// description alone, and open no device. If it throws, the editor shows the message with the device.
+/// description alone, and open no device. If it throws, the editor shows the message with the device. Return nothing for a device
+/// that the type can't do anything with: if it offers nothing else, the editor then doesn't list it there.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class OfferedForAttribute : Attribute;
@@ -341,6 +342,12 @@ public sealed class InputDeviceAttribute : SettingAttribute
 	/// what the type offers for each of them, with the values of now. 0: any device.
 	/// </summary>
 	public int Vendor { get; init; }
+
+	/// <summary>
+	/// The USB product ids that <see cref="Vendor"/> gave the devices that will do, such as <c>[0x0404]</c>, if not all of that maker will.
+	/// Empty: all of them. A device whose number nobody knows is offered too.
+	/// </summary>
+	public int[] Products { get; init; } = [];
 }
 
 /// <summary>

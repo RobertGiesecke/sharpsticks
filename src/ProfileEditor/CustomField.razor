@@ -103,13 +103,13 @@
 			}
 			@if (Setting.Value == CustomValueKinds.InputDevice)
 			{
-				@foreach (var connectedOne in OtherDevices.Of(Work, Setting.Vendor))
+				@foreach (var connectedOne in OtherDevices.Of(Work, Setting))
 				{
 					<option value="@OtherDevices.Key(connectedOne.Current!)">@($"{OtherDevices.NameOf(connectedOne)}, {PickerControls.NotInProfile}")</option>
 				}
 			}
 		</select>
-		@if (Setting.Value == CustomValueKinds.InputDevice && options.Count == 0 && OtherDevices.Of(Work, Setting.Vendor).IsEmpty)
+		@if (Setting.Value == CustomValueKinds.InputDevice && options.Count == 0 && OtherDevices.Of(Work, Setting).IsEmpty)
 		{
 			<p class="d small custom-none">@NoDevice</p>
 		}
@@ -478,11 +478,11 @@
 	}
 
 	/// <summary>Of the maker, if only its devices will do. That is who the extension is for.</summary>
-	private string NoDevice => Setting.Vendor is not null && Of?.Package is { } package ? $"No {CustomText.Name(package)} device is connected or in this profile." : "No device is connected or in this profile.";
+	private string NoDevice => !Setting.Products.IsDefaultOrEmpty ? "No device that it works with is connected or in this profile." : Setting.Vendor is not null && Of?.Package is { } package ? $"No {CustomText.Name(package)} device is connected or in this profile." : "No device is connected or in this profile.";
 
 	private void SetOption(string? option)
 	{
-		if (Setting.Value == CustomValueKinds.InputDevice && OtherDevices.Of(Work, Setting.Vendor).FirstOrDefault(other => OtherDevices.Key(other.Current!) == option) is { Current: { } device } chosen)
+		if (Setting.Value == CustomValueKinds.InputDevice && OtherDevices.Of(Work, Setting).FirstOrDefault(other => OtherDevices.Key(other.Current!) == option) is { Current: { } device } chosen)
 		{
 			// It comes into the profile in the same step.
 			var (alias, add) = OtherDevices.Adding(Work.Document, DevicesView.Of(Work).Report.System, device, chosen.Library);

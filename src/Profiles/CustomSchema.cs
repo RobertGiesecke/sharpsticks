@@ -433,6 +433,19 @@ public sealed record CustomSettingSchema
 	/// <summary>From <see cref="InputDeviceAttribute.Vendor"/>: only devices of this maker will do. Null: any.</summary>
 	public int? Vendor { get; init; }
 
+	/// <summary>From <see cref="InputDeviceAttribute.Products"/>: only these of <see cref="Vendor"/> will do. Empty: all of them.</summary>
+	public ImmutableArray<int> Products { get; init; } = [];
+
+	/// <summary>Whether a device will do for it.</summary>
+	/// <param name="vendor">Its maker. Null if nobody knows.</param>
+	/// <param name="products">Its numbers. One of them is enough, and with none nobody knows.</param>
+	internal bool Takes(int? vendor, ImmutableArray<int> products) =>
+		Vendor is null || Vendor == vendor && (Products.IsDefaultOrEmpty || products.IsDefaultOrEmpty || products.Any(Products.Contains));
+
+	/// <inheritdoc cref="Takes(int?, ImmutableArray{int})"/>
+	internal bool Takes(Guid? device) => Vendor is null
+		|| device is { } guid && ProductGuidEncoder.TryDecode(guid, out var vendor, out var product) && Takes(vendor, [product]);
+
 	/// <summary>From <see cref="ShownWithoutRuleAttribute"/>: what the output shows while none of its rules counts.</summary>
 	public bool ShownWithoutRule { get; init; }
 
@@ -522,6 +535,17 @@ public sealed record CustomSettingSchema
 		WriteFlag("advanced", Advanced);
 		WriteFlag("offersEach", OffersEach);
 		WriteNumber("vendor", Vendor);
+		if (!Products.IsDefaultOrEmpty)
+		{
+			writer.WriteStartArray("products");
+			foreach (var product in Products)
+			{
+				writer.WriteNumberValue(product);
+			}
+
+			writer.WriteEndArray();
+		}
+
 		WriteFlag("shownWithoutRule", ShownWithoutRule);
 		WriteFlag("followsAxis", FollowsAxis);
 		WriteFlag("secret", Secret);
@@ -625,6 +649,7 @@ public sealed record CustomSettingSchema
 			Advanced = Flag("advanced"),
 			OffersEach = Flag("offersEach"),
 			Vendor = (int?)Number("vendor"),
+			Products = json.TryGetProperty("products", out var products) ? [..products.EnumerateArray().Select(static product => product.GetInt32())] : [],
 			ShownWithoutRule = Flag("shownWithoutRule"),
 			FollowsAxis = Flag("followsAxis"),
 			Secret = Flag("secret"),

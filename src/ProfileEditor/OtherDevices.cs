@@ -14,10 +14,10 @@ internal static class OtherDevices
 	private const int LongestName = 24;
 
 	/// <param name="work">The profile.</param>
-	/// <param name="vendor">Only devices of this maker. Null: all.</param>
-	public static ImmutableArray<DeviceMatch> Of(Workspace work, int? vendor = null) =>
+	/// <param name="setting">Only devices that will do for it. Null: all.</param>
+	public static ImmutableArray<DeviceMatch> Of(Workspace work, CustomSettingSchema? setting = null) =>
 		DevicesView.Of(work).Report.List is not { } list || !CanAdd(work.Document) ? []
-		: [..DevicesModel.Match(work.Document, list).Where(match => IsOther(match) && (vendor is null || match.Current!.ProductGuid is { } product && ProductGuidEncoder.TryDecode(product, out var maker, out _) && maker == vendor))];
+		: [..DevicesModel.Match(work.Document, list).Where(match => IsOther(match) && (setting is null || setting.Takes(match.Current!.ProductGuid)))];
 
 	/// <summary>What SharpSticks sends to is no input.</summary>
 	public static bool IsOther(DeviceMatch match) => match is { Alias: null, Ignored: null, Current.VirtualOutput: false };

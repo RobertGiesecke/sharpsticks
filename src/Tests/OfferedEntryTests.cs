@@ -161,6 +161,34 @@ public sealed class OfferedEntryTests
 		Assert.Contains("Parted stick state/Shift {\"field\":\"shift\"}", Lines(_Sticks, schema));
 	}
 
+	private static CustomKind With(CustomKind kind, Func<CustomSettingSchema, CustomSettingSchema> device) =>
+		kind with { Schema = kind.Schema with { Properties = [..kind.Schema.Properties.Select(setting => setting.Name == "device" ? device(setting) : setting)] } };
+
+	[Fact]
+	public void OnlyTheProductsThatItNames_Count()
+	{
+		var kind = With(Kind("test.partedStickState"), static setting => setting with { Products = [1, 77] });
+		Assert.Equal([1, 77], Assert.Single(Described(kind).Properties, static setting => setting.Name == "device").Products);
+		var asked = Asked(kind);
+		Assert.Equal(["plain"], OfferedEntries.DevicesOf(asked, _Sticks.Devices));
+		// The others aren't even asked.
+		Assert.Equal(["plain"], asked.DeviceEntries!.Keys);
+		var device = kind.Schema.Properties.Single(static setting => setting.Name == "device");
+		Assert.True(device.Takes(7, []));
+		Assert.False(device.Takes(8, [1]));
+		Assert.False(device.Takes(null, []));
+	}
+
+	/// <summary>It was asked and has nothing, so it doesn't stand there by itself as if it could do something.</summary>
+	[Fact]
+	public void AnEmptyAnswer_TakesTheTypeFromTheDevice()
+	{
+		var kind = Kind("test.partedStickState") with { Entries = null };
+		Assert.Equal(["broken", "lit", "plain"], OfferedEntries.DevicesOf(Described(kind), _Sticks.Devices));
+		// One that failed stays, or nobody would see why.
+		Assert.Equal(["broken", "lit"], OfferedEntries.DevicesOf(Asked(kind), _Sticks.Devices));
+	}
+
 	/// <summary>The page knows the values by their places, so both have to list the same.</summary>
 	[Fact]
 	public void TheProgram_ListsWhatThePageDoes()

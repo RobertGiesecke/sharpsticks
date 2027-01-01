@@ -160,7 +160,7 @@ public static class CustomEntries
 
 		return schema with
 		{
-			DeviceEntries = devices.Where(device => setting.Vendor is null || setting.Vendor == device.Value.Vendor)
+			DeviceEntries = devices.Where(device => setting.Takes(device.Value.Vendor, device.Value.Products))
 				.ToImmutableSortedDictionary(static device => device.Key, device => Ask(device.Value), devices.KeyComparer),
 		};
 

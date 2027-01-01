@@ -115,6 +115,8 @@ public sealed class CustomTypesGeneratorTests
 	[InlineData("[InputDevice] public required string Device { get; init; } [OfferedFor] public static IEnumerable<OfferedEntry<A>> For(DeviceDescription device) => [];", null)]
 	[InlineData("[InputDevice] public required InputDeviceRef Device { get; init; } [OfferedEntries] public static ImmutableArray<OfferedEntry<A>> All => []; [OfferedFor] public static ImmutableArray<OfferedEntry<A>> For(DeviceDescription device) => [];", null)]
 	[InlineData("[OfferedFor] public static IEnumerable<OfferedEntry<A>> For(DeviceDescription device) => [];", "STICKS042")]
+	[InlineData("[InputDevice(Vendor = 7, Products = [1, 2])] public required string Device { get; init; }", null)]
+	[InlineData("[InputDevice(Products = [1, 2])] public required string Device { get; init; }", "STICKS049")]
 	[InlineData("[InputDevice] public required string Device { get; init; } [OfferedFor] public static IEnumerable<OfferedEntry<A>> For() => [];", "STICKS042")]
 	[InlineData("[InputDevice] public required string Device { get; init; } [OfferedFor] public static IEnumerable<string> For(DeviceDescription device) => [];", "STICKS042")]
 	[InlineData("[InputDevice] public required string Device { get; init; } [OfferedFor] public IEnumerable<OfferedEntry<A>> For(DeviceDescription device) => [];", "STICKS042")]
