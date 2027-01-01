@@ -579,4 +579,48 @@ public sealed class OutsideSourceTests : IDisposable
 		{
 		}
 	}
+
+	// ---- May choose, may not press ----------------------------------------------------------------
+
+	private string Refused(RuntimeBuilder.BuildOptions<FakeJoystickDevice, FakeOutputDevice> options) => Assert.Throws<InvalidOperationException>(() => Build(options)).Message;
+
+	[Fact]
+	public void AMarkedSource_CantWorkARoute_InASetupInCode()
+	{
+		var rule = new FakeGame.Rule { Game = _Name };
+		var state = new FakeGame.State { Game = _Name };
+		var button = _Output.BindButton(1);
+
+		Assert.Equal("'Rule' can't be the input of a route. The game doesn't allow that.", Refused(Options(rule.RouteTo(button))));
+		Assert.Equal("'State' can't press anything, so it can't be the input of a route.", Refused(Options(state.RouteTo(button))));
+		Assert.Equal("What comes from 'Rule' can't be the input of a route. The game doesn't allow that.", Refused(Options(rule.Toggled().Inverted().RouteTo(button))));
+		Assert.Equal("What comes from 'State' can't press anything, so it can't be the input of a route.", Refused(Options(state.Inverted().RouteTo(button))));
+		Assert.Equal("'Rule' can't start a macro. The game doesn't allow that.", Refused(Options(new ButtonMacroRoute { Binding = rule, OnPress = [button.Press()], OnRelease = [button.Release()] })));
+	}
+
+	[Fact]
+	public void AMarkedSource_MayChooseALayer_ButNotOneWithSteps()
+	{
+		var rule = new FakeGame.Rule { Game = _Name };
+		var button = _Output.BindButton(1);
+		var plain = new Layer("Landing");
+		var steps = new Layer("Docking") { OnActivated = [button.Press()], OnDeactivated = [button.Release()] };
+		var above = new Layer("Above", steps);
+
+		Assert.Equal("'Rule' can't switch to 'Docking', which has steps that run when it starts or ends. The game doesn't allow that.", Refused(Options(rule.UseLayer(steps)) with { Layers = [steps] }));
+		Assert.Equal("'Rule' can't switch to 'Above', which is based on 'Docking' with its steps. The game doesn't allow that.", Refused(Options(rule.UseLayer(above)) with { Layers = [steps, above] }));
+		Assert.Equal("'Rule' can't switch to 'Landing', because that can end 'Docking', which has steps that run when it starts or ends. The game doesn't allow that.",
+			Refused(Options(_Stick.BindButton(1).CycleLayers(steps, Layer.Main), rule.UseLayer(plain)) with { Layers = [plain, steps] }));
+	}
+
+	[Fact]
+	public void AMarkedSource_ChoosesALayer()
+	{
+		var button = _Output.BindButton(1);
+		var plain = new Layer("Landing");
+		Build(Options(new FakeGame.Rule { Game = _Name }.UseLayer(plain), _Stick.BindButton(1).RouteTo(button).In(plain)) with { Layers = [plain] });
+		Game.IsGearDown = true;
+		_Stick.PressButton(1);
+		Assert.Equal([true], Step());
+	}
 }

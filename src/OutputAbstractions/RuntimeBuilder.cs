@@ -539,6 +539,12 @@ public static class RuntimeBuilder
 						],
 					};
 					var reads = runtime.TakeSourceReads();
+					// What only shows or tries something presses nothing, so there any source can be the input.
+					if (options.OpensExtensionOutputs && setup.FindPressedWithoutLeave(reads) is { } refused)
+					{
+						throw new InvalidOperationException(refused);
+					}
+
 					if (options.PossibleCircles != PossibleCircles.Ignore)
 					{
 						foreach (var circle in setup.FindCascades(reads, options.ReadBack.IsDefault ? [] : options.ReadBack))

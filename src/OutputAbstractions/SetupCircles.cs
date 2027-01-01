@@ -47,7 +47,7 @@ internal sealed class SourceReads
 /// Finds setups that lead back to themselves. The profiles find the same in what they have stored, see the
 /// validator there.
 /// </summary>
-internal sealed class SetupCircles
+internal sealed partial class SetupCircles
 {
 	/// <summary>The main one first.</summary>
 	public required IReadOnlyList<Layer> Layers { get; init; }

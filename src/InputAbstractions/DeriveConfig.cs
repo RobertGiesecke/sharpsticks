@@ -21,9 +21,9 @@ public sealed class DeriveConfigAttribute(string name) : Attribute
 /// <summary>
 /// On the class of a computed source with <see cref="DeriveConfigAttribute"/>: it may choose, but it may not press. A profile
 /// can switch modes with it, blend, or turn a curve on. It is an error there if a route, a macro or a mode with steps of its
-/// own does something because of it, also through states that are made from it.
+/// own does something because of it, also through states that are made from it. A script with such a setup doesn't start.
 /// </summary>
-/// <remarks>For data that must not press anything, for example because the rules of a game forbid it. Scripts aren't checked.</remarks>
+/// <remarks>For data that must not press anything, for example because the rules of a game forbid it.</remarks>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class ChoosesOnlyAttribute : Attribute
 {
