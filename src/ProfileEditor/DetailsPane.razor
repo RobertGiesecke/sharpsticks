@@ -81,7 +81,7 @@ else
 	@if (route is MacroRouteDto macro)
 	{
 		<label for="route-name" class="d">Name</label>
-		<input data-r="name" id="route-name" class="f" placeholder="@row.Line.Output.Origin" title="@(isInherited ? $"What this route is for. It is set in {ModeTree.Name(Work.Layers, macro.Layer)} and can be renamed there. (F2)" : "What this route is for. Empty: it is called by its steps. (F2)")" disabled="@isInherited"
+		<input data-r="name" id="route-name" class="f" placeholder="@row.Line.Output.Origin" title="@(isInherited ? $"What this route is for. It is set in {ModeTree.Name(Work.Layers, macro.Layer)} and can be renamed there. (F2)" : "What this route is for. Leave it empty to use the name of its steps. (F2)")" disabled="@isInherited"
 		       data-action="@(isInherited ? string.Empty : ActionNames.Rename(macro))" data-menu="route-rename" @bind:get="macro.Name" @bind:set="name => NameRoute(macro, row.Line.Output, name)"/>
 	}
 	@if (isFixed)

@@ -620,7 +620,7 @@ public static partial class ProfileCompiler
 		{
 			if (!_Following.Add(reference.Curve))
 			{
-				throw new InvalidOperationException("Curves refer to each other in a circle.");
+				throw new InvalidOperationException("Curves refer to each other in a loop.");
 			}
 
 			try

@@ -315,7 +315,7 @@ public sealed class StateTests : IDisposable
 	public void ACircle_IsRefusedWithItsPath()
 	{
 		var problem = Assert.Throws<InvalidOperationException>(() => Show(Button(1), new Loop("A")));
-		Assert.StartsWith("These sources read each other in a circle: A -> ", problem.Message);
+		Assert.StartsWith("These sources read each other in a loop: A -> ", problem.Message);
 		Assert.EndsWith(" -> A.", problem.Message);
 	}
 

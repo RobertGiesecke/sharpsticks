@@ -91,7 +91,7 @@ else
 			}
 			@if (_Others > 0)
 			{
-				<span class="d nm" id="others" title="What is changed there shows here at once, and the other way round.">Also open in another window</span>
+				<span class="d nm" id="others" title="Changes in one window show in the other at once.">Also open in another window</span>
 			}
 			<button class="b search-open" id="search-open" data-action="" title="Find any input, output, route, mode, curve or action. Tab switches the category. (Shift twice or @(SearchesForBrowser ? "Ctrl+K or Ctrl+F" : "Ctrl+K"))" @onclick="OpenSearch">Search<span class="search-rest"> everything</span> <span class="m">Shift Shift</span></button>
 			<button class="b" id="listen" data-action="Listen for input" title="Press or move something on your device to find its route." @onclick="Listen">Listen</button>

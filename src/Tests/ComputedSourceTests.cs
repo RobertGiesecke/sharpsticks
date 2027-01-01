@@ -376,7 +376,7 @@ public sealed class ComputedSourceTests : IDisposable
 		{
 			NormalCurve = new AxisCurve(), PrecisionCurve = new AxisCurve { Max = 0.5 }, ModifierAxes = [shaped.WithModifier(new AxisCurve())],
 		};
-		Assert.Contains("circle", Assert.Throws<InvalidOperationException>(() => Build(shaped.RouteTo(_X))).Message);
+		Assert.Contains("in a loop", Assert.Throws<InvalidOperationException>(() => Build(shaped.RouteTo(_X))).Message);
 
 		var json = Profile("""
 			"cs": { "type": "test.distance", "settings": { "axis": { "kind": "axis", "device": "stick", "axis": "x" }, "curve": { "kind": "ref", "curve": "c" } } }

@@ -23,7 +23,7 @@
 				break;
 
 			case LiveTroubleHelp.TryAgain:
-				<button class="b" id="no-live-retry" data-action="Try again to read the devices" data-why="it is being tried" title="Start reading the devices once more." disabled="@Values!.IsRetrying" @onclick="Values.RetryAsync">@(Values.IsRetrying ? "Trying…" : "Try again")</button>
+				<button class="b" id="no-live-retry" data-action="Try again to read the devices" data-why="it is being tried" title="Try reading the devices again." disabled="@Values!.IsRetrying" @onclick="Values.RetryAsync">@(Values.IsRetrying ? "Trying…" : "Try again")</button>
 				break;
 		}
 	</div>

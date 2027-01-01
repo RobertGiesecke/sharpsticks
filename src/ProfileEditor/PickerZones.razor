@@ -69,7 +69,7 @@
 					{
 						var fieldId = $"zone-{index}-state-name";
 						<label for="@fieldId">State</label>
-						<input class="f" id="@fieldId" placeholder="Not named" title="Your name for this state. Empty: it is called like what it is." data-action="Rename the state of the zone" @attributes="@(Cards.On(fieldId, end, CardOn.Text))"
+						<input class="f" id="@fieldId" placeholder="Not named" title="Your name for this state. Leave it empty for the automatic name." data-action="Rename the state of the zone" @attributes="@(Cards.On(fieldId, end, CardOn.Text))"
 						       @bind:get="name" @bind:set="text => Rename(state.Id, name, text)"/>
 						<ControlLink End="end" IsIcon="true"/>
 						<button class="q" id="@($"zone-{index}-state-unlink")" data-action="Unlink the zone from its state" title="Give this zone edges of its own again. The state stays." @onclick="() => SetState(document => Unlink(document, zone.Id))">Unlink</button>
@@ -92,7 +92,7 @@
 			<div class="zone-more">
 				@if (showsName)
 				{
-					<label title="Your name for this zone. Empty: it is called like its output."><span class="d small">@SettingFields.ZoneName</span>
+					<label title="Your name for this zone. Leave it empty to use the name of its output."><span class="d small">@SettingFields.ZoneName</span>
 						<input class="f" id="@($"zone-{index}-name")" data-action="@EditName(index)" placeholder="@Text.Zone(zone with { Name = null })" autocomplete="off" spellcheck="false" disabled="@ReadOnly" @bind:get="zone.Name" @bind:set="value => SetName(zone.Id, value)"/></label>
 				}
 				@if (showsEdge)

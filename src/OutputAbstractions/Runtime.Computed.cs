@@ -130,7 +130,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			if (path[index].Equals(source))
 			{
 				throw new InvalidOperationException(
-					$"These sources read each other in a circle: {string.Join(" -> ", path.Skip(index).Append(source))}.");
+					$"These sources read each other in a loop: {string.Join(" -> ", path.Skip(index).Append(source))}.");
 			}
 		}
 

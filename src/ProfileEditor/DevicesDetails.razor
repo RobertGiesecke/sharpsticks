@@ -59,7 +59,7 @@
 				{
 					<div class="dv-axes">
 						<div class="dv-axis"><span class="axis-each"><span class="d">Axes</span>
-							<button class="q" id="travel-reset" data-action="Reset the lowest and highest positions" title="Start the marks on the bars anew, from where the axes are now." @onclick="() => Values?.ForgetTravel(ControlsModel.DeviceGroup(row.Id!))">Reset</button></span>
+							<button class="q" id="travel-reset" data-action="Reset the lowest and highest positions" title="Reset the marks to where the axes are now." @onclick="() => Values?.ForgetTravel(ControlsModel.DeviceGroup(row.Id!))">Reset</button></span>
 							<span class="d">Range</span><span class="d">@RestText.Label</span></div>
 						@if (!isReadOnly && _View.StateOf(row.Id!) is DeviceState.Connected or DeviceState.Unknown && Unset(model, row, axes) is { Length: > 0 } unset)
 						{

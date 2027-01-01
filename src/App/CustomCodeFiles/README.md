@@ -869,7 +869,7 @@ Whoever adds your package to a profile is asked once on each PC whether it may r
 | `computed.output` | The computed source is an axis where a button is needed, or the other way round |
 | `choosing-only.route` or `choosing-only.mode` | A source with `[ChoosesOnly]` is the input of a route or a macro, or it switches a mode that has steps. Choose another input, or a mode without steps |
 | `outside.loop` | A route or macro sets a state of an extension that it also reads. Read or set another state in one of the two places |
-| `computed.cycle` | Computed sources read each other in a circle. The message names them in order. One of them has to read something else |
+| `computed.cycle` | Computed sources read each other in a loop. The message names them in order. One of them has to read something else |
 | `STICKS037` | The name in `[DeriveConfig]` is one that profiles use for their own states: `axisZone`, `program` or `buttonState`. Put your own prefix before it |
 | A setting is refused with `value.range` | It is outside the range of its attribute |
 | `value.missing` | The setting is `required`, or it is `null` and its type has no `?` |

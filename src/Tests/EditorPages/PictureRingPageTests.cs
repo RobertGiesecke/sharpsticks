@@ -38,7 +38,7 @@ public sealed class PictureRingPageTests
 	{
 		await using var page = await OpenAsync();
 		Assert.Equal(("pic-ring-p1-place", "true"), (page.FocusedId, page.One("#pic-view-p1")["aria-pressed"]));
-		Assert.Contains("round base", page.One("#zone-hint").Text, StringComparison.Ordinal);
+		Assert.Contains("align the arrows", page.One("#zone-hint").Text, StringComparison.Ordinal);
 		Assert.False(page.Has("#view-remove"));
 
 		await page.PressAsync("ArrowRight", "ArrowRight");
@@ -56,7 +56,7 @@ public sealed class PictureRingPageTests
 	public async Task TheArrow_IsLaidByTheView_AndFollowsTheRing()
 	{
 		await using var page = await OpenAsync();
-		Assert.Equal("Lay the arrow by the view", page.One("#view-lay").Text);
+		Assert.Equal("Align arrow to ring", page.One("#view-lay").Text);
 		await page.ClickAsync("#view-lay");
 		await page.UntilAsync(() => Edited(page) is { View: not null, Zones: [{ Arc.By: AxisWay.Twist }, ..] });
 		Assert.False(page.Has("#view-lay"));
@@ -102,7 +102,7 @@ public sealed class PictureRingPageTests
 		await using var page = await OpenAsync(hasTwist: false);
 		await page.UntilAsync(() => page.One("#pic-ring-p1-place")["aria-valuetext"]!.StartsWith("45%", StringComparison.Ordinal));
 		Assert.False(page.Has("#view-lay"));
-		Assert.Contains("red mark", page.One("#zone-hint").Text, StringComparison.Ordinal);
+		Assert.Contains("red dot", page.One("#zone-hint").Text, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -112,7 +112,7 @@ public sealed class PictureRingPageTests
 		await page.ClickAsync("#pic-edit");
 		Assert.False(page.Has("#pic-ring-p1-place"));
 		await page.MenuAsync("#pic-box-p1");
-		await page.ChooseInMenuAsync("View angle…");
+		await page.ChooseInMenuAsync("Camera angle…");
 		Assert.True(page.Has("#pic-ring-p1-place"));
 	}
 }

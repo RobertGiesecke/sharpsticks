@@ -180,7 +180,7 @@
 			{
 				@* A script can have anything here. The page only makes curves. *@
 				<span id="@id" tabindex="-1">@ModifierStages.Name(document, stored, new(document))</span>
-				<button class="b" type="button" id="@($"blend-lever-curve-remove{Key}")" data-action="@($"Remove the lever curve{Of}")" title="The lever then blends as it is." disabled="@ReadOnly" @onclick="() => SetCurveAsync(null)">Remove</button>
+				<button class="b" type="button" id="@($"blend-lever-curve-remove{Key}")" data-action="@($"Remove the lever curve{Of}")" title="Remove the curve. The lever blends directly." disabled="@ReadOnly" @onclick="() => SetCurveAsync(null)">Remove</button>
 			}
 		</div>
 		@if (stored is CurveDto own)

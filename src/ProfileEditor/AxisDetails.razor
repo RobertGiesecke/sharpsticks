@@ -46,7 +46,7 @@ else
 		<div class="axis-head"><span class="axis-title @(line.Control is CustomButtonTargetDto ? "breaks" : "nm")"><CardText Of="line.End">@line.End.Origin</CardText></span>
 			@if (axis is not null)
 			{
-				<button class="q" id="travel-reset" data-action="Reset the lowest and highest position" title="Start the marks on the bar anew, from where the axis is now." @onclick="() => Values?.ForgetTravel(_Place.Group!)">Reset</button>
+				<button class="q" id="travel-reset" data-action="Reset the lowest and highest position" title="Reset the marks to where the axis is now." @onclick="() => Values?.ForgetTravel(_Place.Group!)">Reset</button>
 			}
 			<AddRouteHere Work="Work" Control="line.Control" HasRoute="line.Route is not null" OnAdd="OnAdd"/></div>
 		@if (line.Control is CustomButtonTargetDto ofExtension)
@@ -87,7 +87,7 @@ else
 		@if (ReadBackMarks.OfControl(line.Control) is { } mark && Work.Document.ReadBack.OrEmpty().Contains(mark))
 		{
 			<div class="read-back" id="read-back"><span title="What SharpSticks sends to it may come back in as input. This was marked as intended, so there is no warning about it.">@ReadBackMarks.Title</span>
-				<button class="q" data-action="Warn again when it is read back" title="Take the mark away. The warning about a possible circle then comes back." @onclick="() => { Work.EndStep(); Work.Edit(document => ReadBackMarks.Remove(document, mark)); }">Remove mark</button></div>
+				<button class="q" data-action="Warn again when it is read back" title="Remove the mark. The warning about a possible loop comes back." @onclick="() => { Work.EndStep(); Work.Edit(document => ReadBackMarks.Remove(document, mark)); }">Remove mark</button></div>
 		}
 	</div>
 }

@@ -56,7 +56,7 @@
 				        title="Draw, move and resize the zones that mark buttons and axes." @onclick="ToggleEditing">Edit zones</button>
 			}
 			<button class="b" id="pic-hide" data-action="@(_IsHidden ? "Show device pictures" : "Hide device pictures")" data-about="" aria-expanded="@(_IsHidden ? "false" : "true")" aria-controls="pictures"
-			        title="@(_IsHidden ? "Show the pictures of the devices again." : "Fold the pictures away, to give the list all the room.")" @onclick="() => SetHidden(!_IsHidden)">@(_IsHidden ? "Show pictures" : "Hide")</button>
+			        title="@(_IsHidden ? "Show the pictures of the devices again." : "Hide the pictures to make room for the list.")" @onclick="() => SetHidden(!_IsHidden)">@(_IsHidden ? "Show pictures" : "Hide")</button>
 		</span>
 	</div>
 	@if (!_IsHidden && View.IsEditing && CanTake)
@@ -111,7 +111,7 @@
 				        title="Switch the zone between a rectangle and an ellipse." @onclick="() => ChangeZone(selected, zone => zone with { Shape = zone.Shape == PictureZoneShape.Ellipse ? PictureZoneShape.Rectangle : PictureZoneShape.Ellipse })">@(selected.Zone.Shape == PictureZoneShape.Ellipse ? "Rectangle" : "Ellipse")</button>
 				}
 				<button class="b @(_IsTilting ? "on" : null)" id="zone-tilt" data-menu="zone-tilt" aria-pressed="@(_IsTilting ? "true" : "false")" data-action="@(_IsTilting ? "Stop tilting zones" : "Tilt the zone")"
-				        title="@(_IsTilting ? "Drag moves zones again. (Escape)" : "Lay the zone at an angle, as the control is in the photo: drag the pin on it to where it points. Stays on for the next zones.")" @onclick="ToggleTilting">Tilt</button>
+				        title="@(_IsTilting ? "Drag moves zones again. (Escape)" : "Tilt the zone to match the photo: drag its pin to where the control points. Stays on for the next zones.")" @onclick="ToggleTilting">Tilt</button>
 				<button class="b" id="zone-delete" data-menu="zone-delete" data-action="Delete zone" title="Remove the zone from the picture. Routes are not affected. (Delete)" @onclick="() => DeleteZone(selected)">Delete zone</button>
 			}
 			else
@@ -126,7 +126,7 @@
 				<div class="pic-linked @(missing.IsEmpty || IsTilting ? null : "long")" id="zone-linked" data-about="@linked.GroupName" data-anywhere>
 					@if (IsTilting)
 					{
-						<button class="b" id="zone-flat" data-action="Lay the zone flat in the picture" data-why="it is flat already" title="@(linked.Zone.Tilt is null ? "The zone is flat in the picture. Drag its pin, or the zone itself, to tilt it." : "Neither leaned nor turned.")" disabled="@(linked.Zone.Tilt is null)" @onclick="() => SetTilt(linked, null, false)">Flat</button>
+						<button class="b" id="zone-flat" data-action="Remove the tilt" data-why="it is flat already" title="@(linked.Zone.Tilt is null ? "The zone is flat in the picture. Drag its pin, or the zone itself, to tilt it." : "Remove the tilt.")" disabled="@(linked.Zone.Tilt is null)" @onclick="() => SetTilt(linked, null, false)">Flat</button>
 						@if (LinkedZones.TiltedWith(ShownDevice, linked.Picture, linked.Zone, false).Length > 1)
 						{
 							<button class="b @(_TiltsAlone ? "on" : null)" id="zone-tilt-alone" aria-pressed="@(_TiltsAlone ? "true" : "false")" data-action="@(_TiltsAlone ? $"Tilt all parts of {NameOfAll(linked)} together" : "Tilt only this part")"
@@ -139,11 +139,11 @@
 					{
 						<button class="b" id="zone-arc-swap" data-action="Swap + and − of the arrow" title="The other end is where the axis is high." @onclick="() => ChangeZone(linked, AxisArcs.Swapped)">Swap + and −</button>
 						<button class="b @(arc.Behind ? "on" : null)" id="zone-arc-behind" aria-pressed="@(arc.Behind ? "true" : "false")" data-action="@(arc.Behind ? "Show all of the arrow in front of the device" : "Show the far half of the arrow behind the device")"
-						        title="The half of the circle that is farther away goes behind the device. For that, the picture needs a transparent background." @onclick="() => ChangeZone(linked, zone => zone with { Arc = arc with { Behind = !arc.Behind } })">Far half behind the device</button>
+						        title="Hide the far half of the arrow behind the device. This needs a picture with a transparent background." @onclick="() => ChangeZone(linked, zone => zone with { Arc = arc with { Behind = !arc.Behind } })">Far half behind the device</button>
 						@if (linked.Picture.View is not null)
 						{
-							<button class="b @(arc.By is null ? null : "on")" id="zone-arc-view" aria-pressed="@(arc.By is null ? "false" : "true")" data-action="@(arc.By is null ? "Lay the arrow by the view of the picture" : "Give the arrow a tilt of its own")"
-							        title="The arrow lies as the ring of the picture says, and follows it. Off: it has a tilt of its own." @onclick="() => ChangeZone(linked, zone => arc.By is null ? PictureViews.LaidBy(ShownDevice, linked.Picture, zone) : zone with { Arc = arc with { By = null } })">Lies by the view</button>
+							<button class="b @(arc.By is null ? null : "on")" id="zone-arc-view" aria-pressed="@(arc.By is null ? "false" : "true")" data-action="@(arc.By is null ? "Align the arrow to the ring" : "Stop following the ring")"
+							        title="On: the arrow is tilted to match the ring and moves with it. Off: you tilt it yourself." @onclick="() => ChangeZone(linked, zone => arc.By is null ? PictureViews.LaidBy(ShownDevice, linked.Picture, zone) : zone with { Arc = arc with { By = null } })">Follows the ring</button>
 						}
 						@if (arc.Gap is null)
 						{
@@ -312,20 +312,20 @@
 						<div class="pic-head">
 							@if (_Cut is { } cutting && cutting.Picture == picture.Id)
 							{
-								<button class="b" id="cut-do" data-action="Cut the picture along the line" title="Make two pictures of it, each with its zones. Undo makes it one again. (Enter)" disabled="@cutting.IsBusy" @onclick="CutAsync">Cut</button>
+								<button class="b" id="cut-do" data-action="Cut the picture along the line" title="Cut it into two pictures. Each keeps its zones. You can undo it. (Enter)" disabled="@cutting.IsBusy" @onclick="CutAsync">Cut</button>
 								<button class="b" id="cut-cancel" data-action="Leave the picture in one piece" title="Leave the picture as it is. (Escape)" disabled="@cutting.IsBusy" @onclick="EndCut">Cancel</button>
 								<span class="d" id="cut-zones" title="How many zones each of the two pictures gets.">@CutZones(picture, cutting.Line)</span>
 							}
 							else if (_Ring?.Picture == picture.Id)
 							{
-								<button class="b on" id="@($"pic-view-{picture.Id}")" aria-pressed="true" data-action="Hide the ring for the view" title="Hide the ring. The view stays. (Escape)" @onclick="EndRing">View</button>
+								<button class="b on" id="@($"pic-view-{picture.Id}")" aria-pressed="true" aria-label="Camera angle" data-action="Hide the ring" title="Hide the ring. The camera angle is kept. (Escape)" @onclick="EndRing"><span class="pic-full">Camera angle</span><span class="pic-short">Angle</span></button>
 								@if (PictureViews.Others(ShownDevice, picture) is > 0 and var others)
 								{
-									<button class="b" id="view-lay" data-action="Lay the arrows by the view" title="Those of the stick itself that have a tilt of their own. Each keeps its height and its length, and follows the ring from then on." @onclick="() => ChangeView(picture, (document, alias) => PictureViews.LayAll(document, alias, picture.Id, RingOf(picture)))">@(others == 1 ? "Lay the arrow by the view" : $"Lay {others} arrows by the view")</button>
+									<button class="b" id="view-lay" data-action="Align the arrows to the ring" title="@(others == 1 ? "Tilts the arrow to match the ring. It keeps its height and length, and moves with the ring from now on." : "Tilts the arrows for X, Y and twist to match the ring. They keep their height and length, and move with the ring from now on.")" @onclick="() => ChangeView(picture, (document, alias) => PictureViews.LayAll(document, alias, picture.Id, RingOf(picture)))">@(others == 1 ? "Align arrow to ring" : $"Align {others} arrows to ring")</button>
 								}
 								@if (picture.View is not null)
 								{
-									<button class="b" id="view-remove" data-action="Remove the view of the picture" title="The arrows stay as they are, each with a tilt of its own." @onclick="() => RemoveView(picture)">Remove view</button>
+									<button class="b" id="view-remove" aria-label="Remove camera angle" data-action="Remove camera angle" title="Removes the ring. The arrows stay where they are." @onclick="() => RemoveView(picture)"><span class="pic-full">Remove camera angle</span><span class="pic-short">Remove angle</span></button>
 								}
 							}
 							else if (View.IsEditing)
@@ -340,10 +340,10 @@
 								{
 									<button class="b" id="@($"pic-clear-{picture.Id}")" data-action="Remove background of picture" aria-label="Remove background" title="Make the background transparent, if it is all of one color. Undo brings it back." disabled="@(_Clearing == picture.File)" @onclick="() => ClearAsync(picture)"><span class="pic-full">Remove background</span><svg class="pic-short" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2h3v3H2zM8 2h3v3H8zM5 5h3v3H5zM2 8h3v3H2zM8 8h3v3H8z" fill="currentColor"></path></svg></button>
 								}
-								<button class="b" id="@($"pic-view-{picture.Id}")" aria-pressed="false" data-action="Show the ring for the view" title="Say once from where the photo was taken, with a ring on the base of the device. The arrows of axes then lie as they should." @onclick="() => ShowRing(picture)">View</button>
+								<button class="b" id="@($"pic-view-{picture.Id}")" aria-pressed="false" aria-label="Camera angle" data-action="Show the ring for the camera angle" title="Show from which angle the photo was taken, by placing a ring around the base. The axis arrows can be aligned to it." @onclick="() => ShowRing(picture)"><span class="pic-full">Camera angle</span><span class="pic-short">Angle</span></button>
 								@if (_Urls.ContainsKey(picture.File))
 								{
-									<button class="b" id="@($"pic-cut-{picture.Id}")" data-action="Cut picture in two…" title="Cut the picture along a line, for example between two views of the device. Each part is a picture of its own then, with its zones." @onclick="() => StartCutAsync(picture)">Cut…</button>
+									<button class="b" id="@($"pic-cut-{picture.Id}")" data-action="Cut picture in two…" title="Cut the picture in two, for example between two views of the device. Each part keeps its zones." @onclick="() => StartCutAsync(picture)">Cut…</button>
 								}
 								<button class="b" data-action="Remove picture" title="Take this picture and its zones off the device. Undo brings them back." aria-label="Remove picture" @onclick="() => RemovePicture(picture)"><span class="pic-full">Remove picture</span><span class="pic-short" aria-hidden="true">×</span></button>
 							}
@@ -692,8 +692,8 @@
 
 	private string Hint => _Cut is not null ? "Drag the line between the two parts, or an end of it to slant it."
 		: _Ring is { } ring ? _Views.Exists(view => view.Picture.Id == ring.Picture && PictureViews.Others(ShownDevice, view.Picture) > 0)
-			? "Lay the ring on the round base of the device, then lay the arrows by it."
-			: "Lay the ring on the round base of the device, and drag the red mark to the side that points away from you."
+			? "Place the ring around the base of the device, then align the arrows to it."
+			: "Place the ring around the base of the device, and drag the red dot to the side that faces away from you."
 		: "Drag on a picture to draw a zone, or click one to change it.";
 
 	/// <summary>The view as the ring shows it. Before anybody has moved it, it is only a proposal.</summary>

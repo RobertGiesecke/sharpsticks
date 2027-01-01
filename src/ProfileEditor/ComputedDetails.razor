@@ -17,7 +17,7 @@
 		}</div>
 	@if (!IsNamedBelow)
 	{
-		<label><span class="d">Name</span><input class="f" id="computed-name" title="Your name for this input. Empty: the name of its type. (F2)" data-action="Rename input…"
+		<label><span class="d">Name</span><input class="f" id="computed-name" title="Your name for this input. Leave it empty to use the name of its type. (F2)" data-action="Rename input…"
 			@attributes="@(Cards?.On("computed-name", Line.End, CardOn.Text))"
 			@bind:get="Line.End.Name" @bind:set="Rename"/></label>
 	}

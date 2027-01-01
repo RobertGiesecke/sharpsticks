@@ -23,7 +23,7 @@
 		<AddRouteHere Work="Work" Control="Line.Control" HasRoute="Line.Route is not null" OnAdd="OnAdd"/></div>
 	@if (!IsNamedBelow)
 	{
-		<label><span class="d">Name</span><input class="f" id="state-name" title="Your name for this state. Empty: it is called like what it is. (F2)" data-action="Rename state…"
+		<label><span class="d">Name</span><input class="f" id="state-name" title="Your name for this state. Leave it empty for the automatic name. (F2)" data-action="Rename state…"
 			@attributes="@(Cards?.On("state-name", Line.End, CardOn.Text))"
 			@bind:get="Line.End.Name" @bind:set="Rename"/></label>
 	}

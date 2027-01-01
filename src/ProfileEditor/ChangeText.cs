@@ -162,7 +162,7 @@ public sealed record ChangeText(string Item, string Setting)
 		var name = picture?.Name is { } given ? $"Picture “{given}”" : "Picture";
 		if (path.Length < 7 || path[5] != "zones")
 		{
-			return path.Length == 5 ? name : path[5] == "zones" ? $"{name}, zones" : $"{name}, {Lower(CustomText.Words(path[5]))}";
+			return path.Length == 5 ? name : path[5] == "zones" ? $"{name}, zones" : $"{name}, {(path[5] == "view" ? "camera angle" : Lower(CustomText.Words(path[5])))}";
 		}
 
 		var zone = Find(ours)?.Zones.FirstOrDefault(zone => zone.Id == path[6]) ?? Find(theirs)?.Zones.FirstOrDefault(zone => zone.Id == path[6]);
