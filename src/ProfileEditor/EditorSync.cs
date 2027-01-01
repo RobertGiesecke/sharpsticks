@@ -3,6 +3,7 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
@@ -468,6 +469,11 @@ public partial class Editor
 		}
 
 		await CatchUpAsync();
+		if (_Host.IsOtherBuild)
+		{
+			_ = LoadAgainAsync();
+		}
+
 		// The app only tells a page that has asked since it is connected.
 		_ = _App.Settings.ReloadProgramsAsync();
 		if (_Work is not { } work)
@@ -490,6 +496,24 @@ public partial class Editor
 		if (_Tab == EditorTab.Devices)
 		{
 			_ = DevicesView.Of(work).LoadAsync(_Host);
+		}
+	}
+
+	/// <summary>
+	/// The app was replaced by another version. A page from before would show problems that the new one doesn't have, and
+	/// miss what is new. What was edited goes to the app first. If it doesn't take it, the page stays.
+	/// </summary>
+	private async Task LoadAgainAsync()
+	{
+		while (FieldText.IsThere || _IsPressed)
+		{
+			await Task.Delay(_Turn, Clock);
+		}
+
+		if (await SaveAllAsync())
+		{
+			await KeepPlaceAsync();
+			((IJSInProcessRuntime)Js).InvokeVoid("location.reload");
 		}
 	}
 

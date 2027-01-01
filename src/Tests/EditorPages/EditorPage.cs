@@ -237,6 +237,9 @@ internal sealed class EditorPage : IAsyncDisposable
 	/// <summary>The browser asks before the page is closed or loaded again.</summary>
 	public bool AsksBeforeLeaving => _Browser.AsksBeforeLeaving;
 
+	/// <inheritdoc cref="FakeBrowser.Reloads"/>
+	public int Reloads => _Browser.Reloads;
+
 	/// <summary>The field's whole text is selected.</summary>
 	public bool IsSelected(string selector) => One(selector).Path == _Browser.Selected;
 

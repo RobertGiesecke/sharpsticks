@@ -79,12 +79,18 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 	{
 		Token = token;
 		var hello = await OpenAsync(endpoint);
-		_Again = () => OpenAsync(endpoint);
+		var build = BuildIn(hello);
+		_Again = async () => IsOtherBuild = BuildIn(await OpenAsync(endpoint)) != build;
 		return hello;
+
+		static string? BuildIn(JsonElement hello) => hello.TryGetProperty("build", out var text) ? text.GetString() : null;
 	}
 
+	/// <summary>The app was replaced while this page was open, so the page is still the one of the app before.</summary>
+	public bool IsOtherBuild { get; private set; }
+
 	/// <summary>Null until the app has taken this page once.</summary>
-	private Func<Task<JsonElement>>? _Again;
+	private Func<Task>? _Again;
 
 	private async Task<JsonElement> OpenAsync(Uri endpoint)
 	{

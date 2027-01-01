@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace SharpSticks.Profiles;
 
 /// <summary>
@@ -71,6 +73,9 @@ public sealed record EditorServices
 
 	/// <summary>How many bytes a picture of a device has, by the name of its file. Null for one that isn't here.</summary>
 	public Func<string, long?>? PictureSize { get; init; }
+
+	/// <summary>Which build of the app this is. A page that was opened from another one loads itself again.</summary>
+	public string Build { get; init; } = typeof(EditorServices).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? string.Empty;
 
 	/// <summary>For <see cref="ProfileSaver"/>, so that a test doesn't have to wait.</summary>
 	public TimeProvider Clock { get; init; } = TimeProvider.System;

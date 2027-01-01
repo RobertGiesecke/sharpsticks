@@ -268,10 +268,11 @@ internal sealed class EditorHost : IDisposable
 	}
 
 	/// <summary>The app ends and is started again. It knows nothing of its pages then, and they connect again by themselves.</summary>
-	public void Restart()
+	/// <param name="build">Another one if the app was replaced meanwhile.</param>
+	public void Restart(string? build = null)
 	{
 		var old = Services;
-		Services = new() { Custom = old.Custom, Builds = old.Builds, Feed = old.Feed, News = old.News, Devices = old.Devices, Status = old.Status };
+		Services = new() { Build = build ?? old.Build, Custom = old.Custom, Builds = old.Builds, Feed = old.Feed, News = old.News, Devices = old.Devices, Status = old.Status };
 		Lose();
 	}
 

@@ -695,7 +695,8 @@ public static partial class ProfileCompiler
 			_ => throw Unknown(action),
 		};
 
+		// People read this, so it doesn't name the class. Whoever debugs it has the value.
 		private static NotSupportedException Unknown(object value) =>
-			new($"'{value.GetType().Name}' can't be converted to a route.");
+			new("This version of SharpSticks doesn't know a part of this.") { Data = { ["value"] = value.GetType().FullName } };
 	}
 }

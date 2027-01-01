@@ -81,6 +81,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	/// <summary>The page has told the browser to ask before it is closed.</summary>
 	public bool AsksBeforeLeaving { get; private set; }
 
+	/// <summary>How often the page has loaded itself again.</summary>
+	public int Reloads { get; private set; }
+
 	public string? Clipboard { get; private set; }
 
 	/// <summary>Adds what Blazor's own tree doesn't have.</summary>
@@ -229,6 +232,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 				};
 			case "new Event":
 				return new EventObject(this, (string)args[0]!);
+			case "location.reload":
+				Reloads++;
+				return null;
 			case "sharpsticksTheme":
 				return null;
 			case "sharpsticksAsksBeforeLeaving":

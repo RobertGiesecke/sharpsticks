@@ -34,6 +34,24 @@ public sealed class RestartedAppTests
 		await page.UntilAsync(() => (Saved(page, "left"), Saved(page, "right"), Saved(page, "pedals")) == ("One", "Right stick", "Pedals"));
 	}
 
+	/// <summary>A page of the app before shows problems that the new one doesn't have. What was edited meanwhile isn't lost.</summary>
+	[Fact]
+	public async Task AnotherVersion_LoadsThePageAgain_AfterItHasSaved()
+	{
+		await using var page = await EditorPage.OpenAsync(new EditorHost(EditorProfiles.Flight));
+		await page.ClickAsync("#tab-devices");
+		page.Host.Restart();
+		await page.UntilAsync(() => page.Host.HasPage);
+		await RenameAsync(page, "left", "One");
+		await page.UntilAsync(() => Saved(page, "left") == "One");
+		Assert.Equal(0, page.Reloads);
+
+		page.Host.Restart("another");
+		await RenameAsync(page, "left", "Two");
+		await page.UntilAsync(() => page.Reloads == 1);
+		Assert.Equal("Two", Saved(page, "left"));
+	}
+
 	/// <summary>What waits for Apply while the profile runs, or the profile itself.</summary>
 	private static string? Saved(EditorPage page, string alias) =>
 		(page.Host.Store.ReadDraft("flight", "main") is { } draft ? ProfileJson.Parse(JsonNode.Parse(draft)!["document"]!.ToJsonString()) : page.Host.Stored("flight")).Devices![alias].Name;

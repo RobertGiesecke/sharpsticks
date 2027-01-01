@@ -580,6 +580,7 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 		return Reply(id, json =>
 		{
 			json.WriteNumber("protocol", ProtocolVersion);
+			json.WriteString("build", Services.Build);
 			json.WriteNumber("session", _Number);
 			WriteProfiles(json);
 			WriteLastPlaces(json, store, store.List());
