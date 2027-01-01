@@ -14,12 +14,47 @@ public static class OfferedEntries
 		? [..each.Options.Select(option => new CustomEntry { Name = option, Values = new() { [each.Name] = option } })]
 		: schema.Entries.OrEmpty();
 
+	/// <summary>
+	/// Everything that the type offers for a device: what it offers for each of its maker, and what it has said about this one. The
+	/// values are still without the device.
+	/// </summary>
+	/// <param name="schema">The type.</param>
+	/// <param name="device">Its alias. Null for a type that asks none.</param>
+	public static ImmutableArray<CustomEntry> Of(CustomSchema schema, string? device) => device is null || DeviceOf(schema) is not { } setting ? Of(schema)
+		: [..setting.Vendor is null ? [] : Of(schema), ..schema.DeviceEntries?.GetValueOrDefault(device)?.Entries ?? []];
+
 	/// <summary>Whether the code of the type offers anything.</summary>
-	internal static bool HasAny(CustomKind kind) => kind.Entries is not null || EachOf(kind.Schema) is not null;
+	internal static bool HasAny(CustomKind kind) => kind.Entries is not null || kind.EntriesFor is not null || EachOf(kind.Schema) is not null;
 
 	/// <summary>The device that the type asks, if it says which ones will do. Without that, nobody knows whom to ask.</summary>
 	public static CustomSettingSchema? DeviceOf(CustomSchema schema) =>
-		schema.Properties.OrEmpty().FirstOrDefault(static setting => setting is { Value: CustomValueKinds.InputDevice, Vendor: not null, Required: true, List: false });
+		schema.Properties.OrEmpty().FirstOrDefault(setting => setting is { Value: CustomValueKinds.InputDevice, Required: true, List: false } && (setting.Vendor is not null || schema.OffersForDevice));
+
+	/// <summary>The devices of the profile that the type has something for, by alias.</summary>
+	public static IEnumerable<string> DevicesOf(CustomSchema schema, ImmutableSortedDictionary<string, DeviceDto>? devices) => DeviceOf(schema) is not { } setting ? []
+		: DevicesFor(devices, setting).Where(device => setting.Vendor is not null || schema.DeviceEntries?.GetValueOrDefault(device) is { Entries.IsEmpty: false });
+
+	/// <summary>What a profile knows of its devices, as the code of an extension gets it. In it is what the file has, and nothing of what is connected.</summary>
+	/// <param name="devices">See <see cref="DevicesFor"/>.</param>
+	internal static ImmutableSortedDictionary<string, DeviceDescription> Describe(ImmutableSortedDictionary<string, DeviceDto>? devices) =>
+		(devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty).Where(static device => device.Value is { Ignored: false, Identities.Count: > 0 })
+		.ToImmutableSortedDictionary(static device => device.Key, static device => Describe(device.Value), ProfileIds.Comparer);
+
+	private static DeviceDescription Describe(DeviceDto device)
+	{
+		// The PC that it was set up on last says most about it.
+		var identities = device.Identities!.Values.OrderByDescending(static identity => identity.LastSeen).ToArray();
+		(int Vendor, int Product)[] numbers = [..identities.Select(static identity => identity.ProductGuid is { } product && ProductGuidEncoder.TryDecode(product, out var vendor, out var number) ? ((int)vendor, (int)number) : default((int, int)?)).OfType<(int, int)>()];
+		return new()
+		{
+			ProductName = identities[0].ProductName,
+			Vendor = numbers is [var (vendor, _), ..] ? vendor : null,
+			Products = [..numbers.Where(number => number.Vendor == numbers[0].Vendor).Select(static number => number.Product).Distinct()],
+			AxisCount = identities.Select(static identity => identity.Axes?.OrEmpty().Length).FirstOrDefault(static count => count is not null),
+			ButtonCount = identities.Select(static identity => identity.ButtonCount).FirstOrDefault(static count => count is not null),
+			HatCount = identities.Select(static identity => identity.HatCount).FirstOrDefault(static count => count is not null),
+		};
+	}
 
 	/// <summary>The devices that will do for a setting, by alias.</summary>
 	/// <param name="devices">As they are in effect, see <see cref="LoadedProfile.Devices"/>: the document of a profile can have only what differs from its library.</param>
@@ -40,9 +75,8 @@ public static class OfferedEntries
 			return [];
 		}
 
-		var entries = Of(schema);
-		ImmutableArray<OfferedList> lists = DeviceOf(schema) is not { } setting ? [new(schema, null, entries)]
-			: [..DevicesFor(devices, setting).Select(device => new OfferedList(schema, device, [..entries.Select(entry => On(entry, setting, device))]))];
+		ImmutableArray<OfferedList> lists = DeviceOf(schema) is not { } setting ? [new(schema, null, Of(schema))]
+			: [..DevicesOf(schema, devices).Select(device => new OfferedList(schema, device, [..Of(schema, device).Select(entry => On(entry, setting, device))]))];
 		return lists.RemoveAll(list => !list.Entries.Any(entry => IsReadable(schema, entry)));
 	}
 
@@ -62,7 +96,7 @@ public static class OfferedEntries
 
 /// <summary>The entries of a type, for one device if it asks one.</summary>
 /// <param name="Device">Its alias, which the entries have among their values. Null for a type without one.</param>
-/// <param name="Entries">In the order of <see cref="OfferedEntries.Of"/>.</param>
+/// <param name="Entries">In the order of <see cref="OfferedEntries.Of(CustomSchema, string?)"/>.</param>
 public sealed record OfferedList(CustomSchema Schema, string? Device, ImmutableArray<CustomEntry> Entries);
 
 /// <summary>What the code of an extension has made of one of its entries.</summary>

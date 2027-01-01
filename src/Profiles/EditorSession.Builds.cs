@@ -29,7 +29,7 @@ public sealed partial class EditorSession
 
 	private string? Builds(string type, JsonElement root, long? id)
 	{
-		if (type is not ("kinds.get" or "packages.agree" or "custom.reload" or "preview.get"))
+		if (type is not ("kinds.get" or "packages.agree" or "custom.reload" or "preview.get" or "entries.get"))
 		{
 			return Modifiers(type, root, id);
 		}
@@ -47,6 +47,11 @@ public sealed partial class EditorSession
 		if (type == "preview.get")
 		{
 			return Preview(builds, root, id);
+		}
+
+		if (type == "entries.get")
+		{
+			return Entries(builds, root, id);
 		}
 
 		if (type == "packages.agree")
@@ -89,6 +94,27 @@ public sealed partial class EditorSession
 			{
 				json.WritePropertyName("answer");
 				JsonSerializer.Serialize(json, answer, ProfileJsonContext.Default.GridAnswer);
+			});
+		});
+	}
+
+	/// <summary>What the user's code offers for the devices of a profile.</summary>
+	private string Entries(ICustomBuilds builds, JsonElement root, long? id)
+	{
+		if (!root.TryGetProperty("devices", out var asked) || asked.ValueKind != JsonValueKind.Object
+		    || asked.Deserialize(ProfileJsonContext.Default.ImmutableSortedDictionaryStringDeviceDescription) is not { } devices)
+		{
+			throw Invalid("entries.get needs the devices.");
+		}
+
+		var profile = NamedProfile(root);
+		return Later(id, async cancellation =>
+		{
+			var answer = await builds.EntriesAsync(profile, devices, cancellation).ConfigureAwait(false);
+			return Reply(id, json =>
+			{
+				json.WritePropertyName("answer");
+				answer.WriteTo(json);
 			});
 		});
 	}

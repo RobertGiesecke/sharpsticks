@@ -180,17 +180,13 @@ internal sealed class HostProxyServer
 		switch (request.Type)
 		{
 			case HostRequest.Kinds:
-				using (var stream = new MemoryStream())
+				return new()
 				{
-					using (var writer = new Utf8JsonWriter(stream))
-					{
-						kinds.WriteSchemas(writer, static (kind, exception) =>
-							Console.Error.WriteLine($"The preview or the entries of '{kind.Schema.Label ?? kind.Schema.Type}' failed: {exception.Message}"));
-					}
-
-					using var json = JsonDocument.Parse(stream.ToArray());
-					return new() { Kinds = json.RootElement.Clone() };
-				}
+					Kinds = Written(writer => kinds.WriteSchemas(writer, static (kind, exception) =>
+						Console.Error.WriteLine($"The preview or the entries of '{kind.Schema.Label ?? kind.Schema.Type}' failed: {exception.Message}"))),
+				};
+			case HostRequest.Entries:
+				return new() { Entries = Written(writer => CustomEntries.WriteFor(writer, kinds, request.Devices!)) };
 
 			case HostRequest.Validate:
 				return new() { Problems = HostProblem.From(ProfileValidator.Validate(Profile(request), kinds)) };
@@ -211,6 +207,18 @@ internal sealed class HostProxyServer
 			default:
 				throw new NotSupportedException($"There is no question '{request.Type}'.");
 		}
+	}
+
+	private static JsonElement Written(Action<Utf8JsonWriter> write)
+	{
+		using var stream = new MemoryStream();
+		using (var writer = new Utf8JsonWriter(stream))
+		{
+			write(writer);
+		}
+
+		using var json = JsonDocument.Parse(stream.ToArray());
+		return json.RootElement.Clone();
 	}
 
 	private SimulatedPart Instance(long number) => _Instances.GetValueOrDefault(number) ?? throw new InvalidOperationException("It isn't open.");

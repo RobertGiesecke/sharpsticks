@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace SharpSticks.Profiles;
 
 /// <summary>
@@ -55,6 +57,14 @@ public interface ICustomBuilds
 	/// <param name="cancellation">Gives up, for example because there is a newer question.</param>
 	/// <exception cref="ProfileException">The build failed, or the code hangs or crashes.</exception>
 	Task<GridAnswer> PreviewAsync(LoadedProfile profile, GridQuestion question, CancellationToken cancellation);
+
+	/// <summary>Asks the code what it offers for each of these devices, see <see cref="OfferedForAttribute"/>. Waits for the first build.</summary>
+	/// <param name="profile">Only its packages count.</param>
+	/// <param name="devices">By alias.</param>
+	/// <param name="cancellation">Gives up, for example because there is a newer question.</param>
+	/// <returns>As <see cref="CustomEntries.WriteFor"/> writes it.</returns>
+	/// <exception cref="ProfileException">The build failed, or the code hangs or crashes.</exception>
+	Task<JsonElement> EntriesAsync(LoadedProfile profile, ImmutableSortedDictionary<string, DeviceDescription> devices, CancellationToken cancellation);
 
 	/// <summary>
 	/// Makes a modifier, computed input or macro step where its code is, and keeps it. Waits for the first build. If

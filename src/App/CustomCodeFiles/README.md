@@ -564,6 +564,13 @@ Two are about what the editor offers by name, so that people find "Zoom" and not
 - `[OfferEachValue]` on a setting that is an enum: each of its values is an entry of its own. What is picked has that name and that value. Only one setting of a class can have it.
 - `[OfferedEntries]` on a static property of the class that is a list of `OfferedEntry<T>`, with `T` for the class itself: for a longer list, or for entries that set more than one setting. `Name` and `Settings` are needed. `Group` is the heading above the entry, and `Description` stands beside its name. The list is read once, when the extension is loaded, so it can't depend on anything outside. Leave a device empty in it, and the editor asks for it.
 
+Some devices of a maker can do more than others. `[OfferedFor]` on a static method says what there is for one device. It takes a `DeviceDescription` and returns a list of `OfferedEntry<T>`, in addition to the two above. The class needs exactly one required setting with `[InputDevice]`, which you leave empty: the editor fills in the device. With a `Vendor`, it is asked about the devices of that maker, and without one about every device. Then return nothing for those that you don't know.
+
+- `ProductName`, `Vendor` and `Products` of `DeviceDescription` say which device it is. `Products` has the USB product numbers, and more than one if the profile knows the device by several.
+- `AxisCount`, `ButtonCount` and `HatCount` are null if nobody knows them.
+
+The description is what the profile has stored, so the method is also asked about devices that aren't connected. Answer only from it, and don't open the device. If the method throws, the editor shows the message with the device.
+
 The Inputs tab also has a list of everything that the two give for computed sources, with what each says now, whether or not the profile uses it. If a class needs a device, give its `[InputDevice]` the `Vendor`: the list then has a heading for each device of that maker in the profile. Without that, and if an entry needs anything else, it is not in the list. Your code is only asked while somebody looks at the list. Four more properties of `OfferedEntry<T>` make that list easier to read:
 
 - `Subject` and `ValueName`: entries with the same `Subject`, such as "Landing gear", are one row, and `ValueName` is what the row says while the entry is on, such as "going down". Without them, an entry is a row of its own that says "yes" or "no".

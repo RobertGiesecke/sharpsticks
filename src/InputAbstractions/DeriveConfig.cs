@@ -193,6 +193,41 @@ public sealed class OfferEachValueAttribute : Attribute;
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class OfferedEntriesAttribute : Attribute;
 
+/// <summary>
+/// On a static method of the type that takes a <see cref="DeviceDescription"/> and returns a list of <see cref="OfferedEntry{T}"/>: what
+/// the editor offers for this one device, besides the list with <see cref="OfferedEntriesAttribute"/>. The type needs a setting with
+/// <see cref="InputDeviceAttribute"/> that is required. Leave it empty: the editor fills in the device.
+/// </summary>
+/// <remarks>
+/// With <see cref="InputDeviceAttribute.Vendor"/>, it is only asked about devices of that maker, and about all without. It is asked again
+/// when the profile knows something else of the device, also if no profile runs and if the device isn't connected. So answer from the
+/// description alone, and open no device. If it throws, the editor shows the message with the device.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class OfferedForAttribute : Attribute;
+
+/// <summary>What a profile knows of a device, whether it is connected or not. See <see cref="OfferedForAttribute"/>.</summary>
+public sealed record DeviceDescription
+{
+	/// <summary>What the device calls itself, and not the name that the user gave it.</summary>
+	public required string ProductName { get; init; }
+
+	/// <summary>The USB number of the maker. Null if nobody knows.</summary>
+	public int? Vendor { get; init; }
+
+	/// <summary>The USB numbers of the product. Several if the profile knows the device by more than one, and empty if nobody knows.</summary>
+	public ImmutableArray<int> Products { get; init; } = [];
+
+	/// <summary>How many axes it has. Null if nobody knows.</summary>
+	public int? AxisCount { get; init; }
+
+	/// <inheritdoc cref="AxisCount"/>
+	public int? ButtonCount { get; init; }
+
+	/// <inheritdoc cref="AxisCount"/>
+	public int? HatCount { get; init; }
+}
+
 /// <summary>Settings of a type that have a name, see <see cref="OfferedEntriesAttribute"/>.</summary>
 public sealed record OfferedEntry<T> where T : class
 {

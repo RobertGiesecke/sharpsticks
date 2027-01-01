@@ -57,6 +57,9 @@ public record CustomKind
 	/// <summary>What the property with <see cref="OfferedEntriesAttribute"/> has. Asked together with <see cref="Previews"/>.</summary>
 	public Func<IEnumerable<CustomEntrySource>>? Entries { get; init; }
 
+	/// <summary>Calls the method with <see cref="OfferedForAttribute"/>. Asked for each device of a profile, see <see cref="CustomEntries.WriteFor"/>.</summary>
+	public Func<DeviceDescription, IEnumerable<CustomEntrySource>>? EntriesFor { get; init; }
+
 	/// <summary>Reads the property with <see cref="TestValueAttribute"/>. Asked together with <see cref="Previews"/>.</summary>
 	public Func<object>? TestValue { get; init; }
 }

@@ -344,7 +344,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 			// The routes read the devices as they are in effect, not what the profile has otherwise than the library.
 			var profile = LoadedProfile.FromDocument(ProfileJson.Parse(text), store.ReadDeviceFile);
-			return new(profile.Document with { DeviceFile = null, Devices = profile.Devices }, IsWatch, SimulatedBuilds.KindsFromEnvironment(), SimulatedBuilds.NoDataFromEnvironment()) { Connections = SimulatedBuilds.ConnectionsFromEnvironment() };
+			return new(profile.Document with { DeviceFile = null, Devices = profile.Devices }, IsWatch, SimulatedBuilds.ForDevicesFromEnvironment(SimulatedBuilds.KindsFromEnvironment(), profile.Devices), SimulatedBuilds.NoDataFromEnvironment()) { Connections = SimulatedBuilds.ConnectionsFromEnvironment() };
 		}
 		catch (ProfileException)
 		{
@@ -517,7 +517,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			foreach (var offers in layout.Offers)
 			{
 				var schema = _Kinds.Find(offers.Type, offers.Package)!.Schema;
-				var entries = OfferedEntries.Of(schema);
+				var entries = OfferedEntries.Of(schema, offers.Device);
 				var last = entries[^1].Group;
 				var hasGroups = entries.Any(entry => entry.Group != last);
 				foreach (var (index, entry) in entries.Index())
@@ -555,12 +555,13 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		/// <summary>The entry that a state of the profile is, so that it says the same as the list. The device isn't among the values of an entry.</summary>
 		private (ImmutableArray<CustomEntry> Entries, CustomEntry Entry)? OfferOf(ComputedSourceDto state)
 		{
-			if (_Kinds.Find(state.Type, state.Package)?.Schema is not { } schema || OfferedEntries.Of(schema) is not { IsDefaultOrEmpty: false } entries)
+			if (_Kinds.Find(state.Type, state.Package)?.Schema is not { } schema)
 			{
 				return null;
 			}
 
 			var device = OfferedEntries.DeviceOf(schema)?.Name;
+			var entries = OfferedEntries.Of(schema, device is null ? null : state.Settings[device]?.ToString());
 			return entries.FirstOrDefault(entry => entry.Values.All(value => value.Key == device || JsonNode.DeepEquals(value.Value, state.Settings[value.Key]))) is { } found ? (entries, found) : null;
 		}
 

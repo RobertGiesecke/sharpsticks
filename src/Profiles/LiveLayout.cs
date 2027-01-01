@@ -19,7 +19,7 @@ internal readonly record struct LiveComputed(string Source, bool IsAxis);
 internal readonly record struct LiveProgram(string Program, ProcessConditionKind Condition);
 
 /// <summary>What a type of an extension offers by name, whether or not the profile uses it.</summary>
-/// <param name="Count">How many entries it has. The page knows them by their places in <see cref="OfferedEntries.Of"/>.</param>
+/// <param name="Count">How many entries it has. The page knows them by their places in <see cref="OfferedEntries.Of(CustomSchema, string?)"/>.</param>
 /// <param name="Device">The alias of the device that is asked. Null for a type without one.</param>
 internal readonly record struct LiveOffers(string Type, string Package, int Count, string? Device = null);
 

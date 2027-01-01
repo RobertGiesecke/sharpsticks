@@ -42,6 +42,9 @@ internal sealed record HostRequest
 	/// <summary>How the tiles of <see cref="Grid"/> look.</summary>
 	public const string Preview = "preview";
 
+	/// <summary>What the types offer for each of <see cref="Devices"/>.</summary>
+	public const string Entries = "entries";
+
 	/// <summary>Nobody waits for the answer to <see cref="Target"/> any more. Has no answer itself.</summary>
 	public const string Cancel = "cancel";
 
@@ -60,6 +63,9 @@ internal sealed record HostRequest
 	public long Target { get; init; }
 
 	public GridQuestion? Grid { get; init; }
+
+	/// <summary>By alias.</summary>
+	public ImmutableSortedDictionary<string, DeviceDescription>? Devices { get; init; }
 
 	public static JsonElement ToElement(LoadedProfile profile)
 	{
@@ -88,6 +94,9 @@ internal sealed record HostMessage
 	public string? Text { get; init; }
 
 	public JsonElement? Kinds { get; init; }
+
+	/// <summary>From <see cref="CustomEntries.WriteFor"/>.</summary>
+	public JsonElement? Entries { get; init; }
 
 	/// <summary>The answer to <see cref="HostRequest.Validate"/>, or why another question can't be answered.</summary>
 	public ImmutableArray<HostProblem>? Problems { get; init; }

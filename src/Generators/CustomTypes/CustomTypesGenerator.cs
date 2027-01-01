@@ -421,6 +421,11 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 			code.AppendLine($"\t\t\tEntries = static () => {Profiles}CustomEntries.From<{type.TypeName}>({type.TypeName}.@{entries}),");
 		}
 
+		if (type.EntriesMethod is { } entriesFor)
+		{
+			code.AppendLine($"\t\t\tEntriesFor = static device => {Profiles}CustomEntries.From<{type.TypeName}>({type.TypeName}.@{entriesFor}(device)),");
+		}
+
 		if (type.TestValue is { } testValue)
 		{
 			code.AppendLine($"\t\t\tTestValue = static () => {testValue},");

@@ -130,5 +130,5 @@ public static partial class ProfileValidator
 	public static bool ReportsNumber(CustomKinds customTypes, ComputedSourceDto source) =>
 		customTypes.Find(source, CustomCategories.Source)?.Schema is { } schema && ReportsNumber(schema);
 
-	public static bool ReportsNumber(CustomSchema schema) => schema is { Output: CustomOutputs.Axis, Package: not null } && !OfferedEntries.Of(schema).IsDefaultOrEmpty;
+	public static bool ReportsNumber(CustomSchema schema) => schema is { Output: CustomOutputs.Axis, Package: not null } && (schema.OffersForDevice || !OfferedEntries.Of(schema).IsDefaultOrEmpty);
 }

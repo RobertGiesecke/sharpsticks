@@ -125,11 +125,13 @@ public static class DirectSources
 
 		var devices = schema.Properties.OrEmpty().Where(static setting => setting is { Value: CustomValueKinds.InputDevice, List: false }).Select(static setting => setting.Name).ToHashSet();
 		// One that lacks a device or something else that it needs isn't ready to be read.
-		return OfferedEntries.IsReadable(schema, new() { Name = string.Empty, Values = settings }) ? OfferedEntries.Of(schema).FirstOrDefault(IsSame) : null;
+		return OfferedEntries.IsReadable(schema, new() { Name = string.Empty, Values = settings }) ? OfferedEntries.Of(schema, DeviceIn(schema, settings)).FirstOrDefault(IsSame) : null;
 
 		bool IsSame(CustomEntry entry) => settings.All(setting => entry.Values.ContainsKey(setting.Key) || devices.Contains(setting.Key))
 			&& entry.Values.All(setting => settings.ContainsKey(setting.Key) && JsonNode.DeepEquals(setting.Value, settings[setting.Key]));
 	}
+
+	private static string? DeviceIn(CustomSchema schema, JsonObject settings) => OfferedEntries.DeviceOf(schema) is { } setting ? settings[setting.Name]?.ToString() : null;
 
 	/// <summary>
 	/// Puts an input of the profile into every condition that uses it, and removes it. Conditions are those of modes and rules, and

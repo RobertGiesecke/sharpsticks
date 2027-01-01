@@ -112,6 +112,13 @@ public sealed class CustomTypesGeneratorTests
 	[InlineData("[OfferedEntries] public static ImmutableArray<OfferedEntry<string>> All => [];", "STICKS042")]
 	[InlineData("[OfferedEntries, ConfigIgnore] public ImmutableArray<OfferedEntry<A>> All => [];", "STICKS042")]
 	[InlineData("[OfferedEntries] private static ImmutableArray<OfferedEntry<A>> All => [];", "STICKS042")]
+	[InlineData("[InputDevice] public required string Device { get; init; } [OfferedFor] public static IEnumerable<OfferedEntry<A>> For(DeviceDescription device) => [];", null)]
+	[InlineData("[InputDevice] public required InputDeviceRef Device { get; init; } [OfferedEntries] public static ImmutableArray<OfferedEntry<A>> All => []; [OfferedFor] public static ImmutableArray<OfferedEntry<A>> For(DeviceDescription device) => [];", null)]
+	[InlineData("[OfferedFor] public static IEnumerable<OfferedEntry<A>> For(DeviceDescription device) => [];", "STICKS042")]
+	[InlineData("[InputDevice] public required string Device { get; init; } [OfferedFor] public static IEnumerable<OfferedEntry<A>> For() => [];", "STICKS042")]
+	[InlineData("[InputDevice] public required string Device { get; init; } [OfferedFor] public static IEnumerable<string> For(DeviceDescription device) => [];", "STICKS042")]
+	[InlineData("[InputDevice] public required string Device { get; init; } [OfferedFor] public IEnumerable<OfferedEntry<A>> For(DeviceDescription device) => [];", "STICKS042")]
+	[InlineData("[InputDevice] public required string Device { get; init; } [OfferedFor] private static IEnumerable<OfferedEntry<A>> For(DeviceDescription device) => [];", "STICKS042")]
 	public void WhatIsOfferedByName_IsChecked(string settings, string? id)
 	{
 		var (ids, _, errors) = Run(Compilation(Modifier(settings) + "public enum E { One, Two }"));

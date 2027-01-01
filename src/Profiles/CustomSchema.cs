@@ -192,6 +192,15 @@ public sealed record CustomSchema
 	/// </summary>
 	public ImmutableArray<CustomEntry> Entries { get; init; } = [];
 
+	/// <summary>It has a method with <see cref="OfferedForAttribute"/>, which says more about each single device.</summary>
+	public bool OffersForDevice { get; init; }
+
+	/// <summary>
+	/// What that method has answered, by the alias of the device. Each profile has other devices, so it isn't written with the rest.
+	/// Null until somebody has asked.
+	/// </summary>
+	internal ImmutableSortedDictionary<string, DeviceEntries>? DeviceEntries { get; init; }
+
 	/// <summary>
 	/// What "Hold to test" shows while there is no rule, as JSON. From <see cref="TestValueAttribute"/>, and worked out together with
 	/// <see cref="Entries"/>.
@@ -247,6 +256,11 @@ public sealed record CustomSchema
 			writer.WriteEndArray();
 		}
 
+		if (OffersForDevice)
+		{
+			writer.WriteBoolean("offersForDevice", true);
+		}
+
 		if (Shown is not null)
 		{
 			writer.WritePropertyName("shown");
@@ -291,6 +305,7 @@ public sealed record CustomSchema
 				Previews = ReadPreviews(json),
 				Grid = CustomGridSchema.Read(json),
 				Entries = json.TryGetProperty("entries", out var entries) ? [..entries.EnumerateArray().Select(CustomEntry.Read)] : [],
+				OffersForDevice = json.TryGetProperty("offersForDevice", out var offers) && offers.GetBoolean(),
 				Shown = json.TryGetProperty("shown", out var shown) ? CustomSettingSchema.Read(shown) : null,
 				TestJson = json.TryGetProperty("test", out var test) ? test.GetRawText() : null,
 				Properties = [..json.GetProperty("properties").EnumerateArray().Select(CustomSettingSchema.Read)],

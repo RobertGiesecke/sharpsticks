@@ -122,12 +122,13 @@ public static partial class ProfileCompiler
 	{
 		var kinds = (customTypes ?? CustomKinds.Empty).Runnable;
 		var compiler = new Compiler(profile, deviceIds, kinds);
+		var devices = OfferedEntries.Describe(profile.Devices);
 		return
 		[
 			..from package in packages
 			from kind in kinds
 			where OfferedEntries.HasAny(kind) && OfferedEntries.IsOf(kind.Schema, package)
-			let schema = CustomEntries.Describe(kind, kind.Schema, static _ => { })
+			let schema = CustomEntries.DescribeFor(kind, CustomEntries.Describe(kind, kind.Schema, static _ => { }), devices)
 			from list in OfferedEntries.Lists(schema, profile.Devices)
 			select new OfferedType(schema.Type, package, [..list.Entries.Select(entry => Create(schema, entry))], list.Device),
 		];

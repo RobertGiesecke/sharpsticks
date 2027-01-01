@@ -33,3 +33,4 @@ Windows comes first. Nothing on this page has run on a Linux machine: the Linux 
 - The output device (`uinput`) as a game sees it: axis ranges, button numbers, hats.
 - Apply while a profile runs: the handover between the old and the new process.
 - The editor in the default browser, started from the terminal menu.
+- Extensions that write to a device: `FindPath` gives the event file there, and an extension may need the `hidraw` one. `FindParts` finds nothing on Linux yet.

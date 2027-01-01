@@ -265,6 +265,12 @@ internal sealed partial class CustomBuilds(
 		return (await ready.Proxy.AskAsync(new() { Type = HostRequest.Preview, Grid = question }, cancellation).ConfigureAwait(false)).Grid ?? new();
 	}
 
+	public async Task<JsonElement> EntriesAsync(LoadedProfile profile, ImmutableSortedDictionary<string, DeviceDescription> devices, CancellationToken cancellation) =>
+		await ReadyAsync(profile, cancellation).ConfigureAwait(false) is { } ready
+		&& (await ready.Proxy.AskAsync(new() { Type = HostRequest.Entries, Devices = devices }, cancellation).ConfigureAwait(false)).Entries is { } entries
+			? entries
+			: throw new ProfileException(new ProfileProblem { Severity = ProblemSeverity.Error, Code = "custom.unavailable", Path = string.Empty, Message = "There is no code that could tell what it offers." });
+
 	async Task<ProfileHost> IProfileHosts.GetAsync(LoadedProfile profile) =>
 		CustomCodeNeed.UsesCustomTypes(profile) && await ReadyAsync(profile, CancellationToken.None, isHost: true).ConfigureAwait(false) is { } ready
 			? ProgramFor(profile, ready.Build.Packages) is { } version

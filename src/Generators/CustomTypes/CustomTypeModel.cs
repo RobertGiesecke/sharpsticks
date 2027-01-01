@@ -111,6 +111,9 @@ internal sealed record CustomTypeModel
 	/// <summary>The static property with [OfferedEntries].</summary>
 	public string? EntriesProperty { get; init; }
 
+	/// <summary>The static method with [OfferedFor].</summary>
+	public string? EntriesMethod { get; init; }
+
 	/// <summary>The static property with [TestValue], as an expression.</summary>
 	public string? TestValue { get; init; }
 

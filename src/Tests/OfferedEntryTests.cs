@@ -72,6 +72,115 @@ public sealed class OfferedEntryTests
 			where TInputDevice : JoystickDevice => throw new NotSupportedException();
 	}
 
+	/// <summary>Has a list for each of its maker, and more for some of them.</summary>
+	[DeriveConfig("test.partedStickState")]
+	public sealed record StickState : IComputedButtonSource
+	{
+		[OfferedEntries]
+		public static IReadOnlyList<OfferedEntry<StickState>> Known { get; } = [new() { Name = "Shift", Settings = new() { Device = default, Field = "shift" } }];
+
+		[OfferedFor]
+		public static IEnumerable<OfferedEntry<StickState>> For(DeviceDescription device) => device switch
+		{
+			{ ProductName: "Broken" } => throw new InvalidOperationException("Unlucky."),
+			{ Products: [2, ..] } => [new() { Name = $"Lamp of {device.ProductName}", Group = "Lamps", Settings = new() { Device = default, Field = $"{device.ButtonCount}" } }],
+			_ => [],
+		};
+
+		[InputDevice(Vendor = 7)] public required InputDeviceRef Device { get; init; }
+		public required string Field { get; init; }
+
+		public void FillDevices(ICollection<int> deviceIds)
+		{
+		}
+
+		public IRuntimeButtonSource CreateRuntimeSource<TInputDevice>(IRuntimeContext<TInputDevice> context)
+			where TInputDevice : JoystickDevice => throw new NotSupportedException();
+	}
+
+	private static DeviceDto Device(string name, ushort vendor, ushort product, string system = "windows") => new()
+	{
+		Name = $"My {name}", Identities = ImmutableSortedDictionary<string, DeviceIdentityDto>.Empty.Add(system, new() { ProductName = name, ProductGuid = ProductGuidEncoder.Encode(vendor, product), ButtonCount = 31 }),
+	};
+
+	private static readonly ProfileDocument _Sticks = new()
+	{
+		FormatVersion = 1, Id = "p", Name = "P",
+		Devices = new Dictionary<string, DeviceDto>
+		{
+			["plain"] = Device("Plain", 7, 1), ["lit"] = Device("Lit", 7, 2), ["broken"] = Device("Broken", 7, 2), ["other"] = Device("Other", 8, 2), ["unknown"] = new(),
+		}.ToImmutableSortedDictionary(),
+	};
+
+	/// <summary>As the page gets it: the types from one question, and what they offer for the devices from another.</summary>
+	private static CustomSchema Asked(CustomKind kind)
+	{
+		var buffer = new ArrayBufferWriter<byte>();
+		using (var writer = new Utf8JsonWriter(buffer))
+		{
+			CustomEntries.WriteFor(writer, CustomKinds.Create([kind]), OfferedEntries.Describe(_Sticks.Devices));
+		}
+
+		using var json = JsonDocument.Parse(buffer.WrittenMemory);
+		return Assert.Single(CustomEntries.WithDevices(CustomKinds.FromSchemas([Described(kind)]), json.RootElement)).Schema;
+	}
+
+	private static string[] Lines(ProfileDocument document, CustomSchema schema) =>
+		[..CustomOffer.Of([schema], document).Select(static offer => $"{offer.Group}/{offer.Text} {offer.Values.ToJsonString()}")];
+
+	[Fact]
+	public void EachDeviceOfItsMaker_HasWhatItCanDo()
+	{
+		var kind = Kind("test.partedStickState");
+		// Before anybody has asked about the devices, each has what all of them have.
+		Assert.Equal(
+		[
+			"""My Broken/Shift {"field":"shift","device":"broken"}""", """My Lit/Shift {"field":"shift","device":"lit"}""", """My Plain/Shift {"field":"shift","device":"plain"}""", "Set up yourself/Parted stick state {}",
+		], Lines(_Sticks, Described(kind)));
+
+		var asked = Asked(kind);
+		Assert.Equal(
+		[
+			"""My Broken/Shift {"field":"shift","device":"broken"}""", """My Lit/Shift {"field":"shift","device":"lit"}""", """My Lit, Lamps/Lamp of Lit {"field":"31","device":"lit"}""",
+			"""My Plain/Shift {"field":"shift","device":"plain"}""", "Set up yourself/Parted stick state {}",
+		], Lines(_Sticks, asked));
+		Assert.Equal("Unlucky.", asked.DeviceEntries!["broken"].Failure);
+		Assert.Equal("Lamp of Lit", CustomOffer.Find(asked, new() { ["device"] = "lit", ["field"] = "31" })?.Name);
+		Assert.Equal("Lamp of Lit", DirectSources.EntryOf(asked, new() { ["device"] = "lit", ["field"] = "31" })?.Name);
+		Assert.Null(DirectSources.EntryOf(asked, new() { ["device"] = "plain", ["field"] = "31" }));
+	}
+
+	/// <summary>Then it is up to the method which devices it knows.</summary>
+	[Fact]
+	public void WithoutAMaker_OnlyDevicesWithAnAnswerCount()
+	{
+		var kind = Kind("test.partedStickState");
+		var schema = Asked(kind with { Schema = kind.Schema with { Properties = [..kind.Schema.Properties.Select(static setting => setting with { Vendor = null })] } });
+		Assert.Equal(["lit", "other"], OfferedEntries.DevicesOf(schema, _Sticks.Devices));
+		Assert.Equal(["lit: Lamp of Lit", "other: Lamp of Other"], OfferedEntries.Lists(schema, _Sticks.Devices).Select(static list => $"{list.Device}: {Assert.Single(list.Entries).Name}"));
+		Assert.Contains("Parted stick state/Shift {\"field\":\"shift\"}", Lines(_Sticks, schema));
+	}
+
+	/// <summary>The page knows the values by their places, so both have to list the same.</summary>
+	[Fact]
+	public void TheProgram_ListsWhatThePageDoes()
+	{
+		var kind = Kind("test.partedStickState");
+		var inPackage = kind with { Schema = kind.Schema with { Package = "Demo.Sticks" } };
+		var types = ProfileCompiler.CompileOffers(LoadedProfile.FromDocument(_Sticks), new Dictionary<string, int> { ["plain"] = 1, ["lit"] = 2, ["broken"] = 3, ["other"] = 4 }, CustomKinds.Create([inPackage]), ["demo.sticks"]);
+		Assert.Equal(OfferedEntries.Lists(Asked(inPackage), _Sticks.Devices).Select(static list => (list.Device, list.Entries.Length)), types.Select(static type => (type.Device, type.Sources.Length)));
+	}
+
+	[Fact]
+	public void TheDescription_IsWhatTheProfileHas()
+	{
+		var two = Device("Lit", 7, 2) with { Identities = Device("Lit", 7, 2).Identities!.Add("linux", Device("Lit", 7, 9).Identities!["windows"] with { LastSeen = DateTimeOffset.UnixEpoch }) };
+		var described = OfferedEntries.Describe(ImmutableSortedDictionary<string, DeviceDto>.Empty.Add("lit", two).Add("ignored", two with { Ignored = true }).Add("unknown", new()));
+		var device = Assert.Single(described).Value;
+		Assert.Equal(("Lit", 7, 31, null), (device.ProductName, device.Vendor, device.ButtonCount, device.AxisCount));
+		Assert.Equal([9, 2], device.Products);
+	}
+
 	private static CustomSchema Described(CustomKind kind, List<Exception>? failures = null)
 	{
 		var buffer = new ArrayBufferWriter<byte>();

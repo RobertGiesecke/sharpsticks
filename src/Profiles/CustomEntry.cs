@@ -60,6 +60,11 @@ public sealed record CustomEntry
 	};
 }
 
+/// <summary>What a type offers for one device, see <see cref="OfferedForAttribute"/>.</summary>
+/// <param name="Entries">The setting with the device isn't among their values.</param>
+/// <param name="Failure">What its code threw. There are no entries then.</param>
+internal sealed record DeviceEntries(ImmutableArray<CustomEntry> Entries, string? Failure);
+
 /// <summary>One of <see cref="CustomKind.Entries"/>, with the settings as an object.</summary>
 public sealed record CustomEntrySource
 {
@@ -90,6 +95,8 @@ public static class CustomEntries
 	/// <param name="failed">Gets what goes wrong. The type is offered without entries then.</param>
 	internal static CustomSchema Describe(CustomKind kind, CustomSchema schema, Action<Exception> failed)
 	{
+		// The app passes on what the program with the code has said, without having the code.
+		schema = schema with { OffersForDevice = schema.OffersForDevice || kind.EntriesFor is not null };
 		if (kind is not { Entries: { } entries, Write: { } write })
 		{
 			return schema;
@@ -97,30 +104,113 @@ public static class CustomEntries
 
 		try
 		{
-			return schema with { Entries = [..entries().Select(entry => ToStored(entry))] };
+			return schema with { Entries = [..entries().Select(entry => ToStored(schema, write, entry))] };
 		}
 		catch (Exception exception)
 		{
 			failed(exception);
 			return schema;
 		}
+	}
 
-		CustomEntry ToStored(CustomEntrySource entry)
+	private static CustomEntry ToStored(CustomSchema schema, Action<object, CustomWriter> write, CustomEntrySource entry)
+	{
+		var writer = new CustomWriter(schema, NoProfile.Instance);
+		write(entry.Settings, writer);
+		// A device that was left empty. The form asks for it only if nothing is stored.
+		foreach (var name in writer.Values.Where(static value => value.Value is null).Select(static value => value.Key).ToArray())
 		{
-			var writer = new CustomWriter(schema, NoProfile.Instance);
-			write(entry.Settings, writer);
-			// A device that was left empty. The form asks for it only if nothing is stored.
-			foreach (var name in writer.Values.Where(static value => value.Value is null).Select(static value => value.Key).ToArray())
+			if (schema.Find(name) is { Required: true, Nullable: false })
 			{
-				if (schema.Find(name) is { Required: true, Nullable: false })
-				{
-					writer.Values.Remove(name);
-				}
+				writer.Values.Remove(name);
 			}
+		}
 
-			return entry.Entry with { Values = writer.Values };
+		return entry.Entry with { Values = writer.Values };
+	}
+
+	/// <summary>Works out what a type offers for each of the devices that it takes. Runs the user's code.</summary>
+	/// <param name="kind">With its code.</param>
+	/// <param name="schema">Its description so far.</param>
+	/// <param name="devices">By alias.</param>
+	internal static CustomSchema DescribeFor(CustomKind kind, CustomSchema schema, ImmutableSortedDictionary<string, DeviceDescription> devices)
+	{
+		if (kind is not { EntriesFor: { } entries, Write: { } write } || OfferedEntries.DeviceOf(schema) is not { } setting)
+		{
+			return schema;
+		}
+
+		return schema with
+		{
+			DeviceEntries = devices.Where(device => setting.Vendor is null || setting.Vendor == device.Value.Vendor)
+				.ToImmutableSortedDictionary(static device => device.Key, device => Ask(device.Value), devices.KeyComparer),
+		};
+
+		DeviceEntries Ask(DeviceDescription device)
+		{
+			try
+			{
+				return new([..entries(device).Select(entry => ToStored(schema, write, entry))], null);
+			}
+			// It is somebody else's code. One device that it can't cope with must not take the others with it.
+			catch (Exception exception)
+			{
+				return new([], exception.Message);
+			}
 		}
 	}
+
+	/// <summary>Writes what the types with <see cref="OfferedForAttribute"/> offer for these devices. Runs the user's code.</summary>
+	/// <param name="writer">Gets an array with one object for each of those types.</param>
+	/// <param name="kinds">With their code.</param>
+	/// <param name="devices">By alias.</param>
+	public static void WriteFor(Utf8JsonWriter writer, CustomKinds kinds, ImmutableSortedDictionary<string, DeviceDescription> devices)
+	{
+		writer.WriteStartArray();
+		foreach (var kind in kinds.Where(static kind => kind.EntriesFor is not null))
+		{
+			var schema = DescribeFor(kind, kind.Schema with { OffersForDevice = true }, devices);
+			writer.WriteStartObject();
+			writer.WriteString("type", schema.Type);
+			CustomSchema.WriteOptional(writer, "package", schema.Package);
+			writer.WriteStartObject("devices");
+			foreach (var (alias, offered) in schema.DeviceEntries ?? ImmutableSortedDictionary<string, DeviceEntries>.Empty)
+			{
+				writer.WriteStartObject(alias);
+				CustomSchema.WriteOptional(writer, "failure", offered.Failure);
+				writer.WriteStartArray("entries");
+				foreach (var entry in offered.Entries)
+				{
+					entry.Write(writer);
+				}
+
+				writer.WriteEndArray();
+				writer.WriteEndObject();
+			}
+
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+		}
+
+		writer.WriteEndArray();
+	}
+
+	/// <summary>The same types with what <see cref="WriteFor"/> has written. A type that isn't in it keeps what it had.</summary>
+	internal static CustomKinds WithDevices(CustomKinds kinds, JsonElement answer)
+	{
+		var types = answer.EnumerateArray().ToDictionary(static type => (type.GetProperty("type").GetString(), CustomSchema.Text(type, "package")?.ToLowerInvariant()), static type => type.GetProperty("devices"));
+		return CustomKinds.FromSchemas(kinds.Select(kind => !types.TryGetValue((kind.Schema.Type, kind.Schema.Package?.ToLowerInvariant()), out var devices) ? kind.Schema : kind.Schema with
+		{
+			DeviceEntries = devices.EnumerateObject().ToImmutableSortedDictionary(static device => device.Name,
+				static device => new DeviceEntries([..device.Value.GetProperty("entries").EnumerateArray().Select(CustomEntry.Read)], CustomSchema.Text(device.Value, "failure")), ProfileIds.Comparer),
+		}));
+	}
+
+	/// <summary>The same types with what the others knew about single devices. For the time until the new ones have been asked.</summary>
+	internal static CustomKinds WithDevicesOf(CustomKinds kinds, CustomKinds before) =>
+		!kinds.Any(kind => kind.Schema is { OffersForDevice: true, DeviceEntries: null } schema && before.Find(schema.Type, schema.Package)?.Schema.DeviceEntries is not null) ? kinds
+			: CustomKinds.FromSchemas(kinds.Select(kind => kind.Schema is { OffersForDevice: true, DeviceEntries: null } schema
+				? schema with { DeviceEntries = before.Find(schema.Type, schema.Package)?.Schema.DeviceEntries } : kind.Schema));
 
 	/// <summary>Works out what an output shows as a test. Runs the user's code.</summary>
 	/// <param name="kind">With its code.</param>

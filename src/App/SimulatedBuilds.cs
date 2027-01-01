@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
@@ -69,6 +70,41 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 		using var document = JsonDocument.Parse(File.ReadAllText(path));
 		return CustomKinds.ReadSchemas(document.RootElement.GetProperty("kinds"));
 	}
+
+	/// <summary>
+	/// The answer of types with <see cref="OfferedForAttribute"/>: "forDevices" in the file has a list of entries, or a text as the
+	/// failure, for each product name of each type.
+	/// </summary>
+	private static JsonElement EntriesIn(string text, CustomKinds kinds, ImmutableSortedDictionary<string, DeviceDescription> devices)
+	{
+		using var document = JsonDocument.Parse(text);
+		var answer = new JsonArray();
+		foreach (var schema in kinds.Select(static kind => kind.Schema).Where(static schema => schema.OffersForDevice))
+		{
+			var all = new JsonObject();
+			foreach (var (alias, device) in devices.Where(device => OfferedEntries.DeviceOf(schema)!.Vendor is not { } vendor || vendor == device.Value.Vendor))
+			{
+				var said = document.RootElement.TryGetProperty("forDevices", out var types) && types.TryGetProperty(schema.Type, out var products) && products.TryGetProperty(device.ProductName, out var found) ? found : default;
+				all[alias] = said.ValueKind == JsonValueKind.String
+					? new JsonObject { ["failure"] = said.GetString(), ["entries"] = new JsonArray() }
+					: new() { ["entries"] = said.ValueKind == JsonValueKind.Array ? JsonArray.Create(said.Clone()) : new JsonArray() };
+			}
+
+			answer.Add((JsonNode)new JsonObject { ["type"] = schema.Type, ["package"] = schema.Package, ["devices"] = all });
+		}
+
+		using var written = JsonDocument.Parse(answer.ToJsonString());
+		return written.RootElement.Clone();
+	}
+
+	/// <summary>The same types with what they offer for these devices.</summary>
+	public static CustomKinds ForDevicesFromEnvironment(CustomKinds kinds, ImmutableSortedDictionary<string, DeviceDto>? devices) =>
+		Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } path && kinds.Any(static kind => kind.Schema.OffersForDevice)
+			? CustomEntries.WithDevices(kinds, EntriesIn(File.ReadAllText(path), kinds, OfferedEntries.Describe(devices)))
+			: kinds;
+
+	public async Task<JsonElement> EntriesAsync(LoadedProfile profile, ImmutableSortedDictionary<string, DeviceDescription> devices, CancellationToken cancellation) =>
+		EntriesIn(_Text, (await BuildAsync(profile, cancellation).ConfigureAwait(false)).Kinds, devices);
 
 	/// <summary>The computed inputs without data, by their ids, and what they say about it. Read anew each time.</summary>
 	public static ImmutableDictionary<string, string> NoDataFromEnvironment()

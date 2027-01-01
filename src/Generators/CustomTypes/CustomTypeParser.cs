@@ -158,6 +158,7 @@ internal sealed class CustomTypeParser
 			Preview = _Preview,
 			Grid = grid,
 			EntriesProperty = entries,
+			EntriesMethod = category is null ? null : EntriesFor(settings),
 			TestValue = testValue,
 			Problems = new([.._Problems]),
 			IsUsable = category is not null && _Problems.All(static problem => problem.Id == CustomTypeDiagnostics.LooksLikeDevice.Id || problem.Id == CustomTypeDiagnostics.AdvancedRequired.Id),
@@ -616,6 +617,32 @@ internal sealed class CustomTypeParser
 			}
 
 			found = property.Name;
+		}
+
+		return found;
+	}
+
+	/// <summary>The method with [OfferedFor].</summary>
+	private string? EntriesFor(ImmutableArray<SettingModel> settings)
+	{
+		const string name = "OfferedFor";
+		string? found = null;
+		foreach (var method in BaseTypes(_Type).SelectMany(static part => part.GetMembers()).OfType<IMethodSymbol>().Where(static method => HasAttribute(method, name + "Attribute")))
+		{
+			var problem = !method.IsStatic ? "it has to be static, because there are no settings yet when it is asked"
+				: method.IsGenericMethod || !IsAccessible(method) || !IsVisible(method) ? "the generated code can't call it"
+				: method.Parameters is not [{ RefKind: RefKind.None, Type: { Name: "DeviceDescription" } }] ? "it has to take one DeviceDescription"
+				: !IsListOfEntries(method.ReturnType) ? $"it has to return a list of OfferedEntry<{_Type.Name}>"
+				: found is not null ? $"'{found}' has the entries already"
+				: settings.Count(static setting => setting is { Value: "inputDevice", Required: true, List: false }) != 1 ? "the type needs exactly one required setting with [InputDevice]"
+				: null;
+			if (problem is not null)
+			{
+				Add(CustomTypeDiagnostics.InvalidEntries, method, name, method.Name, problem);
+				continue;
+			}
+
+			found = method.Name;
 		}
 
 		return found;
