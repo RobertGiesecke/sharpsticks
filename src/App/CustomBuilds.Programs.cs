@@ -32,6 +32,15 @@ internal sealed partial class CustomBuilds
 	/// <summary>Counts what is being built or waits for it. Guarded by the gate.</summary>
 	private readonly Dictionary<string, int> _MakingPrograms = new(StringComparer.OrdinalIgnoreCase);
 
+	/// <summary>Stands for the last Apply of each profile. Guarded by the gate.</summary>
+	private readonly Dictionary<string, object> _LastApplies = new(StringComparer.OrdinalIgnoreCase);
+
+	/// <summary>
+	/// How long nothing may be applied before the program of the last version is made. It takes the PC a minute of hard work, and whoever
+	/// tries something out applies many versions that are never started again.
+	/// </summary>
+	public TimeSpan ProgramDelay { get; init; } = TimeSpan.FromMinutes(1);
+
 	/// <summary>How many programs stay for each profile.</summary>
 	public Func<int> ProgramsToKeep { get; set; } = static () => HostSettings.Default.KeptPrograms;
 
@@ -76,22 +85,35 @@ internal sealed partial class CustomBuilds
 		};
 	}
 
-	/// <summary>A version of a profile was applied. If it has custom code, it gets its own program, in the background.</summary>
+	/// <summary>
+	/// A version of a profile was applied. If it has custom code, it gets its own program, in the background and not at once: of several in
+	/// a row only the last one does.
+	/// </summary>
 	/// <param name="profile">What it says.</param>
 	/// <param name="version">Its name.</param>
 	public void Applied(LoadedProfile profile, string version)
 	{
+		var apply = new object();
+		lock (_Gate)
+		{
+			_LastApplies[profile.Document.Id] = apply;
+		}
+
 		if (CustomCodeNeed.UsesCustomTypes(profile))
 		{
 			_ = Task.Run(async () =>
 			{
 				try
 				{
-					await MakeProgramAsync(profile, version, isAsked: false, _Over.Token).ConfigureAwait(false);
+					await Task.Delay(ProgramDelay, _Over.Token).ConfigureAwait(false);
+					if (IsLast())
+					{
+						await MakeProgramAsync(profile, version, isAsked: false, _Over.Token, IsLast).ConfigureAwait(false);
+					}
 				}
 				catch (OperationCanceledException)
 				{
-					// The app ends. The next Apply makes one.
+					// The app ends, or another version was applied. The next Apply makes one.
 				}
 				catch (Exception exception)
 				{
@@ -100,6 +122,14 @@ internal sealed partial class CustomBuilds
 				}
 			});
 		}
+
+		bool IsLast()
+		{
+			lock (_Gate)
+			{
+				return ReferenceEquals(_LastApplies.GetValueOrDefault(profile.Document.Id), apply);
+			}
+		}
 	}
 
 	/// <summary>Makes the program for a version, or finds it.</summary>
@@ -107,8 +137,10 @@ internal sealed partial class CustomBuilds
 	/// <param name="version">Its name.</param>
 	/// <param name="isAsked">The user wants it. Then it stays, and it is also made for a profile without custom code.</param>
 	/// <param name="cancellation">Ends the waiting and the build.</param>
+	/// <param name="isWanted">Asked once more when it is its turn. Null if it is wanted in any case.</param>
 	/// <exception cref="ProfileException">It can't be made.</exception>
-	public async Task<ShelvedProgram> MakeProgramAsync(LoadedProfile profile, string version, bool isAsked, CancellationToken cancellation)
+	/// <exception cref="OperationCanceledException">Nobody wants it anymore.</exception>
+	public async Task<ShelvedProgram> MakeProgramAsync(LoadedProfile profile, string version, bool isAsked, CancellationToken cancellation, Func<bool>? isWanted = null)
 	{
 		var profileId = profile.Document.Id;
 		Count(1);
@@ -126,6 +158,11 @@ internal sealed partial class CustomBuilds
 				{
 					_Shelf.Change(profileId, key, about => about with { Versions = [..about.Versions.Union([version])], IsAsked = about.IsAsked || isAsked });
 					return _Shelf.Find(profileId, key) ?? known;
+				}
+
+				if (isWanted?.Invoke() == false)
+				{
+					throw new OperationCanceledException("Another version was applied in the meantime.");
 				}
 
 				var isNative = await HasNativeTools(cancellation).ConfigureAwait(false);

@@ -42,13 +42,16 @@ public abstract class CustomBuildTestBase : IDisposable
 	private protected string ProfileFolder => Path.Combine(_Home, "profiles");
 	private protected PackageFiles Files => new(PackageFolder, Path.Combine(_Home, "nuget"));
 
+	/// <summary>Read when <see cref="NewBuilds"/> makes them.</summary>
+	private protected TimeSpan _ProgramDelay;
+
 	private protected CustomBuilds NewBuilds(ICustomCode? custom = null)
 	{
 		var builds = new CustomBuilds(new(Version, PackageFolder, DebugFolder), Cache, CustomRoot, Files, custom ?? _Custom, _Sdk, _ =>
 		{
 			_Proxies++;
 			return _StartProxy();
-		}, ProfileFolder) { HasNativeTools = _ => Task.FromResult(_HasNativeTools), Say = _Said.Enqueue, AnswerClock = _Answers };
+		}, ProfileFolder) { ProgramDelay = _ProgramDelay, HasNativeTools = _ => Task.FromResult(_HasNativeTools), Say = _Said.Enqueue, AnswerClock = _Answers };
 		_AllBuilds.Add(builds);
 		return builds;
 	}

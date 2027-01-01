@@ -70,6 +70,35 @@ public sealed class CustomBuildProgramTests : CustomBuildTestBase
 		Assert.Equal((2, 2), (_Builds.Programs("test").Length, Published));
 	}
 
+	/// <summary>Somebody tries something out. Only what stays is worth the work, unless the user asks for it.</summary>
+	[Fact]
+	public async Task OfSeveralAppliesInARow_OnlyTheLastGetsAProgram()
+	{
+		CreateGlobal();
+		_ProgramDelay = TimeSpan.FromMilliseconds(400);
+		var builds = NewBuilds();
+		for (var number = 1; number <= 5; number++)
+		{
+			builds.Applied(Named($"Try {number}"), $"{number}");
+		}
+
+		await builds.MakeProgramAsync(Named("Try 2"), "2", true, CancellationToken.None).WaitAsync(_Patience);
+		Assert.True(SpinWait.SpinUntil(() => !builds.IsMakingProgram("test") && builds.Programs("test").Length == 2, _Patience));
+		await Task.Delay(200, TestContext.Current.CancellationToken);
+		Assert.Equal(["2", "5"], builds.Programs("test").SelectMany(static program => program.About.Versions).Order());
+		Assert.Equal(2, Published);
+	}
+
+	/// <summary>It had waited long enough, but another program was being made.</summary>
+	[Fact]
+	public async Task WhoIsNotWantedAnymore_WhenItIsItsTurn_IsNotMade()
+	{
+		CreateGlobal();
+		await Assert.ThrowsAsync<OperationCanceledException>(() => _Builds.MakeProgramAsync(_Profile, "1", false, CancellationToken.None, static () => false).WaitAsync(_Patience));
+		Assert.Equal(0, Published);
+		Assert.False(_Builds.IsMakingProgram("test"));
+	}
+
 	[Fact]
 	public async Task OtherCode_IsAnotherProgram()
 	{
