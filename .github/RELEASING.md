@@ -13,7 +13,7 @@ already-published versions are skipped. Authentication uses `NuGet/login@v1` and
 GitHub OIDC, with `id-token: write` on publishing jobs. No stored API key is needed.
 The NuGet username defaults to the package owner `RobertGiesecke`; set the repository
 variable `NUGET_USER` to override it. Create NuGet trusted publishing policies for
-owner `RobertGiesecke`, repository `sharpsticks`, and workflow filenames
+owner `SharpSticks`, repository `sharpsticks`, and workflow filenames
 `release-packages.yml` and `publish-nuget.yml` (no directory prefix). Leave the
 environment empty, use glob `SharpSticks.*`, and allow new packages and new versions.
 The policy's display name is not used by the workflows. Missing trust or failed

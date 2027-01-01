@@ -2,7 +2,7 @@
 
 SharpSticks reads your sticks and other controls and passes them on to virtual devices that games see. A profile says how. In this solution you write C# classes that profiles can use on that way. The app makes the NuGet package `{{id}}` of it, and profiles use that.
 
-This file has all you need to write such a class and a test for it, whether you are a person or a coding agent. The source of SharpSticks is at <https://github.com/RobertGiesecke/sharpsticks>.
+This file has all you need to write such a class and a test for it, whether you are a person or a coding agent. The source of SharpSticks is at <https://github.com/SharpSticks/sharpsticks>.
 
 Created with SharpSticks {{version}}.
 
@@ -817,7 +817,7 @@ An output with values gets its rules from `Show`, and is in `Outputs` instead of
 {{file:StatusColorTests.cs}}
 ```
 
-More examples are in the [tests of SharpSticks](https://github.com/RobertGiesecke/sharpsticks/tree/main/src/Tests).
+More examples are in the [tests of SharpSticks](https://github.com/SharpSticks/sharpsticks/tree/main/src/Tests).
 
 ## What you can't write
 
@@ -904,7 +904,7 @@ Whoever adds your package to a profile is asked once on each PC whether it may r
 
 ## Links
 
-- [SharpSticks on GitHub](https://github.com/RobertGiesecke/sharpsticks)
-- [The interfaces and built-in modifiers](https://github.com/RobertGiesecke/sharpsticks/tree/main/src/InputAbstractions). `AxisCurve.cs` is a good modifier to read, and `Macros.cs` has the built-in macro steps
-- [The fakes](https://github.com/RobertGiesecke/sharpsticks/tree/main/src/Testing)
-- [Questions and problems](https://github.com/RobertGiesecke/sharpsticks/issues)
+- [SharpSticks on GitHub](https://github.com/SharpSticks/sharpsticks)
+- [The interfaces and built-in modifiers](https://github.com/SharpSticks/sharpsticks/tree/main/src/InputAbstractions). `AxisCurve.cs` is a good modifier to read, and `Macros.cs` has the built-in macro steps
+- [The fakes](https://github.com/SharpSticks/sharpsticks/tree/main/src/Testing)
+- [Questions and problems](https://github.com/SharpSticks/sharpsticks/issues)
