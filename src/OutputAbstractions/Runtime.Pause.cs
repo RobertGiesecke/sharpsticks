@@ -228,7 +228,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	/// <summary>For a runtime that was built and can't be used: everything it has opened itself.</summary>
 	internal void DisposeWithoutDevices()
 	{
-		CloseOutsideSources();
+		IgnoreReporters();
+		RuntimeBuilder.CloseAll(_OutsideSources);
 		_Macros?.Dispose();
 		_Mouse?.Dispose();
 		_Keyboard?.Dispose();

@@ -26,7 +26,8 @@ public abstract record Connection
 public abstract record Connection<TClient> : Connection where TClient : class, IDisposable
 {
 	/// <summary>
-	/// Called once for everything that uses equal settings at the same time. The library disposes the client when the last one has ended.
+	/// Called once for everything that uses equal settings at the same time. The library disposes the client when the last one has ended,
+	/// on any thread. If somebody needs it again meanwhile, that one waits for it and gets a new client.
 	/// It must not wait for the other side: connect on a thread of your own.
 	/// </summary>
 	public abstract TClient CreateRuntimeClient(IConnectionContext context);

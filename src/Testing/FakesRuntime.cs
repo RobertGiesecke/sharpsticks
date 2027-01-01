@@ -72,6 +72,8 @@ public static class FakesRuntime
 
 		void IDisposable.Dispose() => _Implementation.Dispose();
 
+		IDisposable IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.DisposeAllButExtensions() => _Implementation.DisposeAllButExtensions();
+
 		string IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.Name => _Implementation.Name;
 
 		ImmutableArray<FakeOutputDevice> IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.OutputDevices =>

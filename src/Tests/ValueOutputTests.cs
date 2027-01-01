@@ -174,7 +174,7 @@ public sealed class ValueOutputTests : IDisposable
 		old.Dispose();
 		Assert.Equal(["lamp close", "gone close", "unlit close"], _Log.Take());
 		next.Dispose();
-		Assert.Equal(["lamp back", "lamp close", "new back", "new close", "unlit close"], _Log.Take());
+		Assert.Equal(["lamp back", "new back", "lamp close", "new close", "unlit close"], _Log.Take());
 	}
 
 	/// <summary>The rules go on in the meantime, and only say something again when the test is over.</summary>

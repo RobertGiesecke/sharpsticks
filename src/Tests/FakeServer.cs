@@ -7,11 +7,15 @@ internal static class FakeServer
 {
 	private static readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _Logs = new();
 	private static readonly ConcurrentDictionary<string, (string? Text, bool IsFault)> _Problems = new();
+	private static readonly ConcurrentDictionary<string, Task> _Closes = new();
 
 	/// <summary>Everything that happened to the clients of an address, in order: "open 1", "close 1".</summary>
 	public static string[] Log(string address) => [..Of(address)];
 
 	public static void Say(string address, string? problem, bool isFault = true) => _Problems[address] = (problem, isFault);
+
+	/// <summary>Each client of this address takes as long as this to close.</summary>
+	public static void HoldClose(string address, Task until) => _Closes[address] = until;
 
 	private static ConcurrentQueue<string> Of(string address) => _Logs.GetOrAdd(address, static _ => []);
 
@@ -43,7 +47,12 @@ internal static class FakeServer
 		public int Number => _Number;
 		public string? Problem => _Problems.GetValueOrDefault(Server.Address).Text;
 		public bool IsFault => _Problems.GetValueOrDefault(Server.Address).IsFault;
-		public void Dispose() => Of(Server.Address).Enqueue($"close {Server.Port}");
+
+		public void Dispose()
+		{
+			_Closes.GetValueOrDefault(Server.Address)?.Wait();
+			Of(Server.Address).Enqueue($"close {Server.Port}");
+		}
 	}
 
 	[DeriveConfig("test.serverButton")]
@@ -62,6 +71,27 @@ internal static class FakeServer
 		private sealed class Runtime(Client? client) : IRuntimeButtonSource
 		{
 			public bool IsPressed(InputFrame frame) => client is not null;
+		}
+	}
+
+	/// <summary>Has something open of its own, without a connection.</summary>
+	[DeriveConfig("test.serverOwn")]
+	internal sealed record Own : IComputedButtonSource
+	{
+		public required string Address { get; init; }
+
+		public void FillDevices(ICollection<int> deviceIds)
+		{
+		}
+
+		public IRuntimeButtonSource CreateRuntimeSource<TInputDevice>(IRuntimeContext<TInputDevice> context) where TInputDevice : JoystickDevice =>
+			new Runtime(new(new() { Address = Address }));
+
+		private sealed class Runtime(Client client) : IRuntimeButtonSource, IOutsideRuntimeSource
+		{
+			public bool IsAvailable => true;
+			public bool IsPressed(InputFrame frame) => false;
+			public void Dispose() => client.Dispose();
 		}
 	}
 

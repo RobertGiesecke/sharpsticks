@@ -9,6 +9,14 @@ public interface IOutputRuntimeContext<TInputDevice, TOutputDevice> : IRuntimeCo
 	void Run(CancellationToken cancellationToken, DebugLogger? debugLogger = null);
 
 	/// <summary>
+	/// The same as <see cref="IDisposable.Dispose"/>, except that the sources, outputs and connections of extensions stay open. Their
+	/// outputs are released already. It is for a runtime that has just been replaced by another one on the same thread: closing a
+	/// connection can take long, and the new one shouldn't wait for it.
+	/// </summary>
+	/// <returns>Closes the rest. Dispose it once, on any thread.</returns>
+	IDisposable DisposeAllButExtensions();
+
+	/// <summary>
 	/// Process exactly one frame: read every device's current state and apply
 	/// all button/axis routes. Intended for deterministic tests; production
 	/// code should use <see cref="Run"/>, which waits on device WaitHandles.

@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using SharpSticks.InputSynthesis.Keyboard;
 using SharpSticks.InputSynthesis.Mouse;
 
@@ -1894,11 +1895,13 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 	}
 
-	public void Dispose()
+	public void Dispose() => DisposeAllButExtensions().Dispose();
+
+	public IDisposable DisposeAllButExtensions()
 	{
 		EndTest(isLast: true);
 		_Tuning?.Dispose();
-		CloseOutsideSources();
+		IgnoreReporters();
 		_Macros?.Dispose();
 		DisposeDevices();
 		_Mouse?.Dispose();
@@ -1911,9 +1914,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_PauseWhen?.Dispose();
 		_PauseUnless?.Dispose();
 		_ConditionChanged?.Dispose();
-		using (_Connections)
+		// What they show or press ends now, and not when somebody gets around to closing them.
+		Exception? failed = null;
+		try
 		{
-			_ExtensionOutputs?.Dispose();
+			_ExtensionOutputs?.ReleaseAll();
+		}
+		catch (Exception exception)
+		{
+			failed = exception;
 		}
 
 		if (_OwnsDevices)
@@ -1921,6 +1930,26 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			foreach (var outputDevice in _OutputDevices)
 			{
 				outputDevice.Dispose();
+			}
+		}
+
+		return new ExtensionParts(_OutsideSources, _ExtensionOutputs, _Connections, failed);
+	}
+
+	/// <summary>What is left of a runtime after <see cref="DisposeAllButExtensions"/>.</summary>
+	private sealed class ExtensionParts(List<IOutsideRuntimeSource> sources, ExtensionOutputs? outputs, OpenConnections connections, Exception? failed) : IDisposable
+	{
+		public void Dispose()
+		{
+			RuntimeBuilder.CloseAll(sources);
+			using (connections)
+			{
+				outputs?.Dispose();
+			}
+
+			if (failed is not null)
+			{
+				ExceptionDispatchInfo.Throw(failed);
 			}
 		}
 	}

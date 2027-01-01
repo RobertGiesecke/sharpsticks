@@ -29,6 +29,7 @@ internal static class RunnerLoop
 		var isWatch = typeof(TOutputDevice) == typeof(WatchOutputDevice);
 		using var stop = new CancellationTokenSource();
 		using var hostStop = host.StopWhenAsked(stop);
+		var closing = Task.CompletedTask;
 		try
 		{
 			// Before reading the file, which then has everything that was asked for until now.
@@ -119,7 +120,8 @@ internal static class RunnerLoop
 						host.OfferOutputTest(isWatch ? null : next.TestOutput);
 						var old = profile;
 						profile = next;
-						old.Dispose();
+						// What an extension has open can take long to close. Here, the new state would stand still for that.
+						closing = CloseAsync(closing, old.DisposeAllButExtensions());
 						if (!isWatch && profile.IsPaused)
 						{
 							// Its mode may be gone, and it goes on somewhere else then, also if the mode is back later.
@@ -133,6 +135,7 @@ internal static class RunnerLoop
 				profile.Dispose();
 				// Releases what is still held down, before the host hears that everything is released.
 				keptOutputs?.Invoke()?.Dispose();
+				closing.Wait();
 			}
 		}
 		catch (OutputDeviceInUseException exception)
@@ -150,6 +153,20 @@ internal static class RunnerLoop
 		host.Report(new(RunnerStatus.Stopped));
 		return 0;
 	}
+
+	/// <summary>Never fails: the state that they belong to doesn't run anymore, and the new one works without them.</summary>
+	private static Task CloseAsync(Task before, IDisposable extensions) => Task.Run(async () =>
+	{
+		await before.ConfigureAwait(false);
+		try
+		{
+			extensions.Dispose();
+		}
+		catch (Exception exception)
+		{
+			Console.Error.WriteLine($"An extension could not be closed: {exception.Message}");
+		}
+	});
 
 	private static void OfferMode<TInputDevice, TOutputDevice>(ProfileRuntime<TInputDevice, TOutputDevice> profile, IRunnerHost host)
 		where TInputDevice : JoystickDevice

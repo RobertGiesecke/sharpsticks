@@ -392,10 +392,13 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 		}
 	}
 
-	public void Dispose()
+	public void Dispose() => DisposeAllButExtensions().Dispose();
+
+	/// <inheritdoc cref="IOutputRuntimeContext{TInputDevice, TOutputDevice}.DisposeAllButExtensions"/>
+	public IDisposable DisposeAllButExtensions()
 	{
 		_Supervisor?.Dispose();
-		_Runtime.Dispose();
+		var rest = _Runtime.DisposeAllButExtensions();
 		foreach (var device in OwnedInputs)
 		{
 			device.Dispose();
@@ -405,6 +408,8 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 		{
 			_Unused?.Dispose();
 		}
+
+		return rest;
 	}
 }
 

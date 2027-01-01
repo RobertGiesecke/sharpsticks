@@ -435,4 +435,37 @@ public sealed class OutsideSourceApplyTests() : ProfileWatchTestBase(new Hosts()
 			"computed": { "gear": { "type": "test.gameButton", "settings": { "game": "{{name}}" } } }, "curves": {
 			""");
 	}
+
+	[Fact]
+	public void Apply_DoesNotWait_ForWhatAnExtensionCloses()
+	{
+		var (address, close) = (Guid.NewGuid().ToString(), new TaskCompletionSource());
+		FakeServer.HoldClose(address, close.Task);
+		var own = ButtonRoute.Replace("\"fire\"", "\"own\"").Replace("""{ "kind": "button", "device": "stick", "button": 1 }""", """{ "kind": "computed", "source": "server" }""");
+		Edit(_Halved + "," + own, text => text.Replace("\"curves\": {", $$"""
+			"computed": { "server": { "type": "test.serverOwn", "settings": { "address": "{{address}}" } } }, "curves": {
+			"""), isApply: true);
+		Assert.DoesNotContain(ProfileValidator.Validate(LoadedProfile.Load(Entry().Path), CustomTypes.All), static problem => problem.Severity == ProblemSeverity.Error);
+		Assert.True(_Supervisor.SwitchToAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken));
+		Assert.Empty(_Failures);
+		var run = NextChild();
+		run.Stick.SetAxisValue(Axis.X, 0.8);
+		Until(() => Math.Abs(run.Output.GetAxisValue(Axis.X) - 0.4) < 1e-9, "The profile does not run.");
+		Assert.Equal(["open 80"], FakeServer.Log(address));
+		run.Plugged = static child => child.Stick.SetAxisValue(Axis.X, 0.8);
+
+		Edit(_Routes, isApply: true);
+		Assert.True(_Supervisor.ApplyAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken));
+		Until(() => Math.Abs(run.Output.GetAxisValue(Axis.X) - 0.8) < 1e-9, "The new state did not take over.");
+		run.Stick.SetAxisValue(Axis.X, 0.2);
+		Until(() => Math.Abs(run.Output.GetAxisValue(Axis.X) - 0.2) < 1e-9, "The new state stands still.");
+		Assert.Equal(["open 80"], FakeServer.Log(address));
+
+		// The process doesn't end before it is closed.
+		var stopping = _Supervisor.StopAsync();
+		Assert.False(run.WaitForExitAsync().Wait(50, TestContext.Current.CancellationToken));
+		close.SetResult();
+		stopping.Wait(_Patience, TestContext.Current.CancellationToken);
+		Assert.Equal(["open 80", "close 80"], FakeServer.Log(address));
+	}
 }

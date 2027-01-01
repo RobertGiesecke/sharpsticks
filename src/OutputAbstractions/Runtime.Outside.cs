@@ -15,7 +15,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	/// <summary>Not null once a source has asked for it.</summary>
 	private OutsideSignal? _OutsideSignal;
 
-	/// <summary>Held while texts are asked for and while the sources are closed. The frame never takes it.</summary>
+	/// <summary>Held while texts are asked for. The frame never takes it.</summary>
 	private readonly Lock _ProblemGate = new();
 
 	/// <summary>What can say why it doesn't work, with what it is in the setup.</summary>
@@ -160,12 +160,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 	}
 
-	private void CloseOutsideSources()
+	/// <summary>They are about to be closed. Whoever is just asking one comes to the end first.</summary>
+	private void IgnoreReporters()
 	{
 		lock (_ProblemGate)
 		{
 			_AreReportersClosed = true;
-			RuntimeBuilder.CloseAll(_OutsideSources);
 		}
 	}
 }

@@ -69,6 +69,29 @@ public sealed class ConnectionTests : IDisposable
 		}
 	}
 
+	/// <summary>What is shown ends at once. The rest can be closed on another thread, and a new one waits for it.</summary>
+	[Fact]
+	public async Task WhatTakesLongToClose_IsLeftForLater()
+	{
+		var close = new TaskCompletionSource();
+		FakeServer.HoldClose(_Address, close.Task);
+		var gear = new FakeServer.Button { Connection = Server };
+		var first = Build([gear], [new FakeServer.Light { Connection = Server }.ShowWhile(gear, 0.5)]);
+		first.ProcessFrame();
+		Assert.Equal(["open 80", "show 0.5"], Log);
+		var rest = first.DisposeAllButExtensions();
+		Assert.Equal(["open 80", "show 0.5", "release"], Log);
+
+		var closing = Task.Run(rest.Dispose, TestContext.Current.CancellationToken);
+		Assert.True(SpinWait.SpinUntil(() => Log.Contains("close light"), TimeSpan.FromSeconds(10)));
+		var next = Task.Run(() => Build([gear]), TestContext.Current.CancellationToken);
+		Assert.NotSame(next, await Task.WhenAny(next, Task.Delay(50, TestContext.Current.CancellationToken)));
+		close.SetResult();
+		await closing;
+		(await next).Dispose();
+		Assert.Equal(["open 80", "show 0.5", "release", "close light", "close 80", "open 80", "close 80"], Log);
+	}
+
 	[Fact]
 	public void APreview_OpensNothing()
 	{
