@@ -49,7 +49,15 @@ public static class PickerControls
 	/// <param name="accepts">Whether a control is a possible answer.</param>
 	/// <param name="done">Gets the answer. Returns the next question or null.</param>
 	public static PickerPage InputOfRoute(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done) =>
-		InputBut(work, title, accepts, done, control => OutsideInputs.WhyNotInput(work, control), static schema => schema.ChoosesOnly ? OutsideInputs.WhyNotInput(schema) : null);
+		InputBut(work, title, accepts, done, control => OutsideInputs.WhyNotInput(work, control), static schema => schema.ChoosesOnly ? OutsideInputs.WhyNotInput(schema) : null) with
+		{
+			// A route is listed by its input, so the expression gets a place in the States tab.
+			Above = !accepts(new ComputedButtonSourceDto { Source = string.Empty }) ? null : PickerExpressions.Custom(typed => PickerExpressions.Begin(work, typed, isOfRoute: true, (tree, prepare) =>
+			{
+				var id = States.NewExpressionId(work.Document);
+				return done(new(new ComputedButtonSourceDto { Source = id }, document => States.AddExpression(prepare?.Invoke(document) ?? document, tree, id).Document));
+			})),
+		};
 
 	/// <summary>Asks for an input. Some are listed, but can't be the answer.</summary>
 	/// <param name="work">The profile.</param>

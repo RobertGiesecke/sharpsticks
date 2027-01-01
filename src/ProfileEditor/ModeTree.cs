@@ -24,7 +24,11 @@ public sealed record ModeRow(LayerDto Layer, string Name, int Depth, int[] Hits)
 }
 
 /// <summary>Two buttons that can be held together, each for another mode, and which of the modes is active then.</summary>
-public sealed record HoldClash(HoldLayerDto Own, HoldLayerDto Other, bool OwnWins);
+public sealed record HoldClash(HoldLayerDto Own, HoldLayerDto Other, bool OwnWins)
+{
+	/// <summary>Both are buttons, and nobody holds an expression.</summary>
+	public bool IsHeld => Own.Source is not ExpressionSourceDto && Other.Source is not ExpressionSourceDto;
+}
 
 /// <summary>The modes in the order of the tree, and who inherits from whom.</summary>
 public static class ModeTree
@@ -164,6 +168,8 @@ public static class ModeTree
 			? string.Empty
 			: Controls(document, layer.Id).FirstOrDefault() switch
 			{
+				HoldLayerDto { Source: ExpressionSourceDto, Inverted: true } => "unless",
+				HoldLayerDto { Source: ExpressionSourceDto } => "while",
 				HoldLayerDto => "hold",
 				CycleLayersDto => "cycle",
 				_ => string.Empty,

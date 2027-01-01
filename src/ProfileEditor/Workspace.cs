@@ -136,6 +136,9 @@ public sealed class Workspace
 	/// <summary>The custom step whose settings are shown. Only that kind of step has some.</summary>
 	public StepPlace? Step { get; private set; }
 
+	/// <summary>The mode whose expression is shown, see <see cref="ModeCondition"/>.</summary>
+	public ConditionPlace? Condition { get; private set; }
+
 	/// <summary>The types from the user's own code and packages, and how their build goes. Null until the host has answered.</summary>
 	public CustomBuildState? Custom { get; private set; }
 
@@ -304,6 +307,7 @@ public sealed class Workspace
 		_LastKey = key;
 		_Redo.Clear();
 		Step = Step is null ? null : CustomSteps.Follow(Document, next, Step);
+		Condition = Condition is null ? null : ConditionPlace.Follow(Document, next, Condition);
 		Document = next;
 		Check();
 		Changed?.Invoke();
@@ -417,6 +421,7 @@ public sealed class Workspace
 		to.Add(new(Document, step.IsForeign) { Library = next.Followed?.Library });
 		var selected = OverrideEdits.Find(this, RouteId ?? string.Empty);
 		Step = Step is null ? null : CustomSteps.Follow(Document, next, Step);
+		Condition = Condition is null ? null : ConditionPlace.Follow(Document, next, Condition);
 		Document = next;
 		from.RemoveAt(from.Count - 1);
 		_LastKey = null;
@@ -591,6 +596,7 @@ public sealed class Workspace
 
 			_Redo.Clear();
 			Step = Step is null ? null : CustomSteps.Follow(Document, next, Step);
+			Condition = Condition is null ? null : ConditionPlace.Follow(Document, next, Condition);
 			Document = next;
 			_LastKey = null;
 			Cause = null;
@@ -678,6 +684,7 @@ public sealed class Workspace
 	{
 		LayerId = layerId;
 		Step = null;
+		Condition = null;
 		Changed?.Invoke();
 	}
 
@@ -688,6 +695,7 @@ public sealed class Workspace
 		RouteId = routeId;
 		Stage = routeId is null || stage is null ? null : new(routeId, stage);
 		Step = null;
+		Condition = null;
 		_LastKey = null;
 		Changed?.Invoke();
 	}
@@ -695,6 +703,15 @@ public sealed class Workspace
 	public void SelectStep(StepPlace? step)
 	{
 		Step = step;
+		Condition = null;
+		_LastKey = null;
+		Changed?.Invoke();
+	}
+
+	public void SelectCondition(ConditionPlace? place)
+	{
+		Condition = place;
+		Step = null;
 		_LastKey = null;
 		Changed?.Invoke();
 	}

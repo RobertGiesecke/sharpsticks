@@ -40,7 +40,7 @@
 	<div class="rules" id="value-rules" @onpointermove="Moves" @onpointerup="OnUp" @onpointercancel="Cancel">
 		<div class="rules-title"><span class="d small" title="The rules are checked from the top. The first one that holds decides.">Shows, first match counts</span>
 			<span class="rules-adds"><button class="q" id="rule-add" data-action="Add rule…" title="Choose an input, a state or a mode, and what to show then." disabled="@(schema?.Shown is null)" data-why="its extension isn’t loaded" @onclick="() => AskNew(output, schema!.Shown!)">Add rule</button>
-			@if (AxisValues.CanFollow(schema?.Shown))
+			@if (schema?.Shown is not null)
 			{
 				<button class="q" id="rule-follow" data-action="Follow an axis…" title="Choose an axis, and what to show along it." @onclick="() => AskAlong(output, schema!.Shown!)">Follow an axis</button>
 			}</span></div>
@@ -57,8 +57,16 @@
 				<button class="q mod-grip mode-grip" id="@($"{RowId(index)}-grip")" aria-label="@($"Move rule {Text(index + 1)}")" data-action="" title="Drag to reorder. Hold Ctrl to copy. Keyboard: Alt+Up or Alt+Down moves, Ctrl+D copies.">
 					<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 2h2M5 2h2M1 7h2M5 7h2M1 12h2M5 12h2" stroke="currentColor" stroke-width="2"></path></svg>
 				</button>
-				<button class="b pick-what rule-when @(IsBad(whenPath) ? "missing" : null)" id="@($"{RowId(index)}-when")" title="@(end?.Origin ?? says)" data-action="@(rule.Along is null ? $"Choose when rule {Text(index + 1)} holds…" : $"Choose the axis of rule {Text(index + 1)}…")" aria-invalid="@(IsBad(whenPath) ? "true" : null)"
-				        @attributes="@(Cards?.On($"{RowId(index)}-when", end is not null ? end : rule.When is LayerConditionDto mode ? new CardSubject.Mode(mode.Layer) : null, CardOn.Button, end?.Origin))" @onclick="() => AskWhen(output, rule, index)">@says</button>
+				@if (rule is { Along: null, When: InputConditionDto { Source: ExpressionSourceDto written } })
+				{
+					@* One line, because the whole formula is below when it is open. *@
+					<button class="b pick-what rule-when written nm @(IsBad(whenPath) ? "missing" : null)" id="@($"{RowId(index)}-when")" title="@says" aria-expanded="@(_OpenWhen == rule.Id ? "true" : "false")" aria-invalid="@(IsBad(whenPath) ? "true" : null)" data-action="@($"Edit when rule {Text(index + 1)} holds")" @onclick="() => ToggleWhen(rule.Id)">@says</button>
+				}
+				else
+				{
+					<button class="b pick-what rule-when @(IsBad(whenPath) ? "missing" : null)" id="@($"{RowId(index)}-when")" title="@(end?.Origin ?? says)" data-action="@(rule.Along is null ? $"Choose when rule {Text(index + 1)} holds…" : $"Choose the axis of rule {Text(index + 1)}…")" aria-invalid="@(IsBad(whenPath) ? "true" : null)"
+					        @attributes="@(Cards?.On($"{RowId(index)}-when", end is not null ? end : rule.When is LayerConditionDto mode ? new CardSubject.Mode(mode.Layer) : null, CardOn.Button, end?.Origin))" @onclick="() => AskWhen(output, rule, index)">@says</button>
+				}
 				@if (rule is { Along: null, When: LayerConditionDto active } && ModeTree.Find(Work.Layers, active.Layer) is not null)
 				{
 					<ModeLink Mode="@active.Layer" Name="@(new RouteText(document).Mode(active.Layer))"/>
@@ -102,6 +110,11 @@
 				{
 					<RuleAlong Work="Work" Output="output" Schema="schema" Rule="rule" Index="index" Path="@rulePath" Id="@($"{RowId(index)}-along")" High="_High" HighChanged="isHigh => (_High, _LastHigh) = (isHigh, isHigh ?? _LastHigh)"
 					           Choice="_Zones" Zone="_Zone" OnChoose="ChooseZone" OnZones="(change, edit) => ChangeZones(output.Id, rule, change, edit)" OnOnly="() => AskOnly(output, rule, index)" OnAlways="() => LetAlwaysHold(output.Id, rule.Id, index)"/>
+				}
+				@if (_OpenWhen == rule.Id && rule.When is InputConditionDto { Source: ExpressionSourceDto waits })
+				{
+					<RuleCondition @key="@($"{rule.Id}/when")" Work="Work" Expression="waits" Id="@($"{RowId(index)}-condition")" Path="@($"{rulePath}.when.source")" OnChange="edit => ChangeWhen(output.Id, rule.Id, edit)"
+					               OnOther="() => AskOther(output, rule, index)" OnState="() => MakeState(output.Id, rule.Id, waits)"/>
 				}
 				<button class="q rule-remove" id="@($"{RowId(index)}-remove")" title="Remove this rule." aria-label="@($"Remove rule {Text(index + 1)}")" @onclick="() => Remove(output.Id, rule.Id)" @onpointerdown:stopPropagation="true">×</button>
 				@foreach (var problem in Work.Problems.Where(problem => IsAbout(problem, rulePath)))
@@ -174,6 +187,9 @@
 
 	/// <summary>Which value of that zone is open for choosing. Null for none.</summary>
 	private bool? _High;
+
+	/// <summary>The rule whose expression is open.</summary>
+	private string? _OpenWhen;
 
 	/// <summary>Which end was open last, which is the one to test. It goes on when that end is closed.</summary>
 	private bool _LastHigh;
@@ -335,13 +351,13 @@
 		await OnRemoved.InvokeAsync();
 	}
 
-	private void AskNew(ValueOutputDto output, CustomSettingSchema shown) => _Picker.Open(PickerRules.When(Work, "When should it show something?", (when, prepare) =>
+	private void AskNew(ValueOutputDto output, CustomSettingSchema shown) => _Picker.Open(PickerRules.When(Work, "When should it show something?", null, (when, prepare) =>
 	{
 		var (id, rule) = (output.Id, ModeEdits.NewId(Work.Document, "or"));
 		Work.EndStep();
 		Work.Edit(document => ValueOutputEdits.ChangeRules(prepare?.Invoke(document) ?? document, id, rules => rules.Add(new() { Id = rule, When = when, Value = ValueOutputEdits.First(shown) })));
-		// What it shows is the next question.
-		_Open = rule;
+		// What it shows is the next question. Of an expression only the first part is there.
+		(_Open, _OpenWhen) = when is InputConditionDto { Source: ExpressionSourceDto } ? (null, rule) : (rule, _OpenWhen);
 		StateHasChanged();
 	}), "rule-add");
 
@@ -349,18 +365,54 @@
 	{
 		var (id, rule) = (output.Id, ModeEdits.NewId(Work.Document, "or"));
 		Work.EndStep();
-		Work.Edit(document => ValueOutputEdits.ChangeRules(prepare?.Invoke(document) ?? document, id, rules => rules.Add(new() { Id = rule, Along = along, Value = ValueOutputEdits.First(shown), HighEnd = ValueOutputEdits.First(shown) })));
+		Work.Edit(document => ValueOutputEdits.ChangeRules(prepare?.Invoke(document) ?? document, id, rules => rules.Add(ValueOutputEdits.NewAlong(rule, along, shown, RuleZones.Strip(Work, along).Lowest))));
 		// What it shows at the first end is the next question.
 		OpenZones(rule, false);
 		StateHasChanged();
 	}), "rule-follow");
 
-	private void AskWhen(ValueOutputDto output, OutputRuleDto rule, int index) => _Picker.Open(rule.Along is not null
-		? PickerRules.Along(Work, "Which axis should it follow?", (along, prepare) => Choose(output.Id, rule.Id, one => one with { Along = along }, prepare))
-		: PickerRules.When(Work, "When should it show that?", (when, prepare) => Choose(output.Id, rule.Id, one => one with { When = when }, prepare)), $"{RowId(index)}-when");
+	private void AskWhen(ValueOutputDto output, OutputRuleDto rule, int index)
+	{
+		if (rule.Along is null)
+		{
+			AskCondition(output, rule, $"{RowId(index)}-when");
+			return;
+		}
 
-	private void AskOnly(ValueOutputDto output, OutputRuleDto rule, int index) => _Picker.Open(
-		PickerRules.When(Work, "Only while what holds?", (when, prepare) => Choose(output.Id, rule.Id, one => one with { When = when }, prepare)), $"{RowId(index)}-along-only");
+		_Picker.Open(PickerRules.Along(Work, "Which axis should it follow?", (along, prepare) => Choose(output.Id, rule.Id, one => one with { Along = along }, prepare)), $"{RowId(index)}-when");
+	}
+
+	private void AskOnly(ValueOutputDto output, OutputRuleDto rule, int index)
+	{
+		if (rule.When is InputConditionDto { Source: ExpressionSourceDto })
+		{
+			ToggleWhen(rule.Id);
+			return;
+		}
+
+		AskCondition(output, rule, $"{RowId(index)}-along-only");
+	}
+
+	private void AskCondition(ValueOutputDto output, OutputRuleDto rule, string then) => _Picker.Open(PickerRules.When(Work, rule.Along is null ? "When should it show that?" : "Only while what holds?", rule.When, (when, prepare) =>
+	{
+		// An expression has only its first part now.
+		_OpenWhen = when is InputConditionDto { Source: ExpressionSourceDto } ? rule.Id : null;
+		Choose(output.Id, rule.Id, one => one with { When = when }, prepare);
+	}), then);
+
+	private void AskOther(ValueOutputDto output, OutputRuleDto rule, int index) => AskCondition(output, rule, $"{RowId(index)}-condition-other");
+
+	private void ToggleWhen(string rule) => _OpenWhen = _OpenWhen == rule ? null : rule;
+
+	private void ChangeWhen(string id, string rule, ExpressionEdit edit) => ChangeRule(id, rule, one => one with { When = new InputConditionDto { Source = edit.Tree } }, edit.Prepare, edit.Key);
+
+	private void MakeState(string id, string rule, ExpressionSourceDto tree)
+	{
+		Work.EndStep();
+		var state = States.NewExpressionId(Work.Document);
+		ChangeRule(id, rule, one => one with { When = new InputConditionDto { Source = new ComputedButtonSourceDto { Source = state } } }, document => States.AddExpression(document, tree, state).Document);
+		_OpenWhen = null;
+	}
 
 	private void Choose(string id, string rule, Func<OutputRuleDto, OutputRuleDto> change, Func<ProfileDocument, ProfileDocument>? prepare)
 	{

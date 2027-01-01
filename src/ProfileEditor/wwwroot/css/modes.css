@@ -6,6 +6,10 @@
 .ss .mode-active .go { margin-left: 4px; }
 /* "unless" is longer than "while" and "cycle". */
 .ss .mode-active.wide { grid-template-columns: 64px 76px 1fr 20px 14px; }
+/* The pane is narrow and a formula is long, so it has the whole width below. */
+.ss .mode-active.written { row-gap: 4px; }
+.ss .mode-active.written > .mode-formula { grid-row: 2; grid-column: 1 / -1; }
+.ss .mode-active.written > .mode-control-remove { grid-column: -2; }
 /* The buttons that open a picker. The rest of their looks is in pickers.css. */
 .ss .mode-text { min-height: 24px; padding: 3px 8px; overflow-wrap: anywhere; }
 .ss .mode-lists, .ss .mode-list { display: flex; flex-direction: column; }

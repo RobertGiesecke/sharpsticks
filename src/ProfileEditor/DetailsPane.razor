@@ -46,7 +46,7 @@
 			var (nameId, originId, linkId) = at == 0 ? ("nmIn", "origin-in", "link-in") : ("nmIn2", "origin-in2", "link-in2");
 			<label for="@nameId" class="d">@sources[at].Label</label>
 			<input data-r="@(at == 0 ? "input" : null)" id="@nameId" class="f" title="@($"Your name for this input. {LibraryText.WhereOf(Work.Document, end.Control)}")" disabled="@(end.Rename is null)" data-action="@(sources.Length > 1 ? at == 0 ? "Rename the first input…" : "Rename the second input…" : "Rename input…")" data-about="@end.Full" data-why="@FixedName"
-			       @attributes="@(Cards?.On(nameId, end, CardOn.Text))" @bind:get="end.Name" @bind:set="name => Rename(end, name)"/>
+			       placeholder="@(end.IsAutomatic ? end.Name : null)" @attributes="@(Cards?.On(nameId, end, CardOn.Text))" @bind:get="NameIn(end)" @bind:set="name => Rename(end, name)"/>
 			<PickerOrigin Id="@originId" Menu="route-change-input" Action="@(sources.Length > 1 ? at == 0 ? "Change the first input…" : "Change the second input…" : "Change input…")" End="end" ReadOnly="isInherited" Title="The physical control. Click to use a different one." Page="@(() => PickerRoutes.ChangeInput(Work, route, path))"/>
 			<span id="@linkId"><ControlLink End="end" IsIcon="true" Menu="route-go-input"/></span>
 			@InputRefused(route, at)
@@ -74,7 +74,7 @@ else
 <div class="names" style="@NameNeeds(hasOutput && !isFixed ? [input, output] : [input])">
 	<label for="nmIn" class="d">Input</label>
 	<input data-r="input" id="nmIn" class="f" title="@($"Your name for this input. {LibraryText.WhereOf(Work.Document, input.Control)}{(isMacro ? null : " (F2)")}")" disabled="@(input.Rename is null)" data-action="Rename input…" data-about="@input.Full" data-why="@FixedName"
-	       @attributes="@(Cards?.On("nmIn", input, CardOn.Text))" @bind:get="input.Name" @bind:set="name => Rename(input, name)"/>
+	       placeholder="@(input.IsAutomatic ? input.Name : null)" @attributes="@(Cards?.On("nmIn", input, CardOn.Text))" @bind:get="NameIn(input)" @bind:set="name => Rename(input, name)"/>
 	<PickerOrigin Id="origin-in" Menu="route-change-input" Action="Change input…" End="input" ReadOnly="isInherited" Title="The physical control. Click to use a different one." Page="@(PickerRoutes.CanChangeInput(route) ? () => PickerRoutes.ChangeInput(Work, route) : null)"/>
 	<span id="link-in"><ControlLink End="input" IsIcon="true" Menu="route-go-input"/></span>
 	@InputRefused(route, 0)
@@ -501,6 +501,8 @@ else
 }
 
 @code {
+	private static string? NameIn(Endpoint end) => end.IsAutomatic ? null : end.Name;
+
 	/// <summary>Below the row of an input: why it can't be one, as below a setting that needs a value.</summary>
 	/// <param name="route">The route.</param>
 	/// <param name="index">Which of its inputs.</param>

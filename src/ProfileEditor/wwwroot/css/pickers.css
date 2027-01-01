@@ -10,7 +10,8 @@
 .ss .pick-head { height: 27px; padding: 5px 10px 3px; font-size: 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
 /* Without room for both, the name and what is beside it get half each, or less if one needs less. */
 .ss .pick-last { border-top: 1px solid var(--line); }
-.ss .pick-last > .pick-row { border-bottom: 0; }
+.ss .pick-first { border-top: 1px solid var(--line); }
+.ss .pick-last > .pick-row, .ss .pick-first > .pick-row { border-bottom: 0; }
 .ss .row.pick-row { height: 28px; grid-template-columns: minmax(0, auto) minmax(0, auto) 84px; }
 .ss .pick-row > .d.nm.small { text-align: right; }
 .ss .row.pick-row.refused { color: var(--dim); cursor: default; }

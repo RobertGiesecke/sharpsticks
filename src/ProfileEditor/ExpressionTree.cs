@@ -10,6 +10,14 @@ namespace SharpSticks.ProfileEditor;
 /// </summary>
 public static class ExpressionTree
 {
+	/// <summary>Whether each group has something in it.</summary>
+	public static bool IsComplete(ButtonSourceDto tree) => tree switch
+	{
+		GroupSourceDto group => !group.Parts.OrEmpty().IsEmpty && group.Parts.All(IsComplete),
+		NotSourceDto not => IsComplete(not.Source),
+		_ => true,
+	};
+
 	/// <summary>A group around everything, in which the list adds its first part.</summary>
 	public static GroupSourceDto Around(ButtonSourceDto tree) => tree as GroupSourceDto ?? new() { Of = CombinationKind.All, Parts = [tree] };
 

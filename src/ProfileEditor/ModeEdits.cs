@@ -157,7 +157,8 @@ public static class ModeEdits
 	}
 
 	/// <summary>Active while the button is held, or each press goes to the next mode of the button.</summary>
-	public static ProfileDocument SetHow(ProfileDocument document, string id, string controlId, bool cycle)
+	/// <param name="inverted">Active as long as it is not held. Not together with <paramref name="cycle"/>.</param>
+	public static ProfileDocument SetHow(ProfileDocument document, string id, string controlId, bool cycle, bool inverted = false)
 	{
 		var controls = document.LayerControls.OrEmpty();
 		var index = controls.IndexOf(controls.FirstOrDefault(control => ProfileIds.Comparer.Equals(control.Id, controlId))!);
@@ -200,8 +201,8 @@ public static class ModeEdits
 							.SetItem(index, cycled with { Layers = rest })
 							.Insert(index + 1, new HoldLayerDto { Id = NewId(document, "lc"), Source = cycled.Source, Layer = id }),
 				};
-			case HoldLayerDto { Inverted: true } hold:
-				return document with { LayerControls = controls.SetItem(index, hold with { Inverted = null }) };
+			case HoldLayerDto hold when hold.Inverted is true != inverted:
+				return document with { LayerControls = controls.SetItem(index, hold with { Inverted = inverted ? true : null }) };
 			default:
 				return document;
 		}

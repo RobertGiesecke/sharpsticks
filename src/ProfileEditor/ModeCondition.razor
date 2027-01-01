@@ -1,0 +1,50 @@
+@* When a mode is active, if that is an expression of its own. In the details, because the pane of the modes is too narrow for it. *@
+@if (Work.Condition is { } place && ModeTree.Find(Work.Layers, place.Mode) is { } mode)
+{
+	var hold = ConditionPlace.Find(Work.Document, place.Control);
+	var name = ModeTree.Name(mode);
+	<section class="mode-condition" id="mode-condition" aria-label="@($"When {name} is active")" data-about="@($"when {name} is active")">
+		<div class="h"><span class="nm">When <CardText Of="new CardSubject.Mode(mode.Id)">@name</CardText> is active</span>
+			<button class="q" type="button" style="margin-left: auto" id="mode-condition-close" data-action="Close the expression of the mode" title="Hide this. The mode keeps what it has." @onclick="() => Work.SelectCondition(null)">Close</button></div>
+		<CascadingValue Name="@Of" Value="mode.Id">
+		<ConditionEditor @key="@($"{mode.Id}/{place.Typed is not null}")" Work="Work" Title="@(hold?.Inverted == true ? "Active unless" : "Active while")" Source="Source(place)" Id="@Id" Path="@place.Path(Work.Document)" Begin="@place.Typed" OnChange="edit => Set(place, edit)"/>
+		</CascadingValue>
+		@if (hold?.Source is not ExpressionSourceDto)
+		{
+			<p class="d small note" id="mode-condition-open">@(Source(place) is { } before ? $"Until the expression is complete, {new RouteText(Work.Document).Source(before).Full} stays." : "Nothing is stored until the expression is complete.")</p>
+		}
+		<div class="mode-condition-foot">
+			<PickerButton Id="mode-condition-other" Action="Choose something else for the mode…" Class="b" Title="Use a button or a state instead of this expression." Page="() => PickerModes.When(Work, place.Control)">Choose something else…</PickerButton>
+			<button class="b" id="mode-condition-state" data-action="Make the expression a state" title="It gets a place in the States tab, where others can use it too, and the mode uses it from there." disabled="@(hold?.Source is not ExpressionSourceDto)" data-why="it isn’t complete" @onclick="() => MakeState(hold!)">Make it a state</button>
+		</div>
+	</section>
+}
+
+@code {
+	private const string Id = "mode-condition";
+
+	/// <summary>The name of the value that says which mode it is.</summary>
+	public const string Of = "OfMode";
+
+	/// <summary>Where it is written.</summary>
+	public const string FieldId = Id + "-formula";
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	private ButtonSourceDto? Source(ConditionPlace place) =>
+		(ConditionPlace.Find(Work.Document, place.Control) ?? ModeTree.Controls(Work.Document, place.Mode).FirstOrDefault(control => ProfileIds.Comparer.Equals(control.Id, place.Control)))?.Source;
+
+	private void Set(ConditionPlace place, ExpressionEdit edit) =>
+		Work.Edit(document => ModeEdits.SetButton(edit.Prepare?.Invoke(document) ?? document, place.Mode, place.Control, edit.Tree), edit.Key);
+
+	private void MakeState(HoldLayerDto hold)
+	{
+		Work.EndStep();
+		Work.Edit(document =>
+		{
+			var (next, id) = States.AddExpression(document, hold.Source);
+			return ModeEdits.SetButton(next, hold.Layer, hold.Id, new ComputedButtonSourceDto { Source = id });
+		});
+		Work.SelectCondition(null);
+	}
+}

@@ -69,27 +69,44 @@
 			@if (controls.IsEmpty)
 			{
 				<div class="mode-field" id="mode-active"><span class="d">@SettingFields.Active.Label</span>
-					<PickerButton Id="mode-button-0" Menu="mode-choose-button" Action="Choose the button of the mode…" Class="b mode-text" Title="Choose the button that switches to this mode." Page="() => PickerModes.Button(Work, null)">Choose button</PickerButton></div>
+					<PickerButton Id="mode-button-0" Menu="mode-choose-button" Action="Choose when the mode is active…" Class="b mode-text" Title="Choose a button or a state for this mode, or combine several." Page="() => PickerModes.When(Work, null)">Choose…</PickerButton></div>
 			}
 			@foreach (var control in controls)
 			{
 				var source = names.Source(control.Source);
 				var isInverted = control is HoldLayerDto { Inverted: true };
-				<div class="mode-active @(isInverted ? "wide" : null)" data-control="@control.Id" data-about="@($"{source.Name}, mode {ModeTree.Name(mode)}")">
+				var expression = control.Source as ExpressionSourceDto;
+				var buttonId = $"mode-button-{controls.IndexOf(control)}";
+				<div class="mode-active @(isInverted ? "wide" : null) @(expression is null ? null : "written")" data-control="@control.Id" data-about="@($"{source.Name}, mode {ModeTree.Name(mode)}")">
 					<span class="d">@(ReferenceEquals(control, controls[0]) ? SettingFields.Active.Label : null)</span>
-					<select class="f" aria-label="How the button switches this mode" data-action="how the button switches the mode" title="While: active as long as the button is held. Cycle: each press moves to the next mode on that button."
+					<select class="f" aria-label="@(expression is null ? "How the button switches this mode" : "How the expression switches this mode")" data-action="@(expression is null ? "how the button switches the mode" : "how the expression switches the mode")" title="@(expression is null ? "While: active as long as the button is held. Cycle: each press moves to the next mode on that button." : "While: active as long as the expression is true. Unless: active as long as it is false.")"
 					        value="@(isInverted ? "unless" : control is HoldLayerDto ? "hold" : "cycle")" @onchange="args => SetHow(mode.Id, control.Id, (string)args.Value!)">
-						@if (isInverted)
+						@if (isInverted || expression is not null)
 						{
 							<option value="unless">@SettingFields.Active.Text(true)</option>
 						}
 						<option value="hold">@SettingFields.Active.Text(false)</option>
-						<option value="cycle">cycle</option>
+						@if (expression is null)
+						{
+							<option value="cycle">cycle</option>
+						}
+						else
+						{
+							<option value="cycle" disabled title="Several modes share a button there. Make a state of the expression first.">cycle, needs a button</option>
+						}
 					</select>
-					<PickerButton Id="@($"mode-button-{controls.IndexOf(control)}")" Menu="mode-change-button" MenuPart="@source.Name" Action="Change the button of the mode…" Class="b mode-text" Title="@($"{ControlHint(control, source)} Click to choose another button.")" Of="source"
-					              Page="() => PickerModes.Button(Work, control.Id)">@source.Name</PickerButton>
-					<span><ControlLink End="source" IsIcon="true" Menu="mode-go-button"/></span>
-					<button class="q" style="padding: 0" title="The button no longer switches to this mode." aria-label="Remove button" data-action="Remove the button of the mode" @onclick="() => Work.Edit(document => ModeEdits.RemoveButton(document, mode.Id, control.Id))">×</button>
+					@if (expression is not null)
+					{
+						<WrittenFormula Work="Work" Expression="expression" Id="@buttonId" Class="mode-formula" Action="Edit the expression of the mode" Title="Click to edit it in the details." IsOpen="Work.Condition?.Control == control.Id"
+						                OnOpen="() => Work.SelectCondition(Work.Condition?.Control == control.Id ? null : new(mode.Id, control.Id))"/>
+					}
+					else
+					{
+						<PickerButton Id="@buttonId" Menu="mode-change-button" MenuPart="@source.Name" Action="Change when the mode is active…" Class="b mode-text" Title="@($"{ControlHint(control, source)} Click to choose something else.")" Of="source"
+						              Page="() => PickerModes.When(Work, control.Id)">@source.Name</PickerButton>
+						<span><ControlLink End="source" IsIcon="true" Menu="mode-go-button"/></span>
+					}
+					<button class="q mode-control-remove" style="padding: 0" title="@(expression is null ? "The button no longer switches to this mode." : "Remove the expression. The mode is then no longer switched by it.")" aria-label="@(expression is null ? "Remove button" : "Remove expression")" data-action="@(expression is null ? "Remove the button of the mode" : "Remove the expression of the mode")" @onclick="() => RemoveControl(mode.Id, control.Id)">×</button>
 				</div>
 			}
 		}
@@ -99,9 +116,9 @@
 			var (winner, loser) = clash.OwnWins ? (ModeTree.Name(mode), other) : (other, ModeTree.Name(mode));
 			var swapId = $"mode-wins-{clash.Own.Id}-{clash.Other.Id}";
 			<div class="mode-wins" data-clash="@clash.Other.Layer" data-about="@($"mode {ModeTree.Name(mode)}")">
-				<span>If <CardText Of="new CardSubject.Mode(clash.Other.Layer)">@other</CardText> is held too, <b>@winner</b> wins.</span>
-				<button class="q" id="@swapId" data-action="@($"Let {loser} win over {winner} when both are held")"
-				        title="@($"Only one mode is active at a time. Swap, and {loser} wins when the buttons of both are held.")"
+				<span>If <CardText Of="new CardSubject.Mode(clash.Other.Layer)">@other</CardText> is @(clash.IsHeld ? "held" : "active") too, <b>@winner</b> wins.</span>
+				<button class="q" id="@swapId" data-action="@($"Let {loser} win over {winner} when both are {(clash.IsHeld ? "held" : "active")}")"
+				        title="@(clash.IsHeld ? $"Only one mode is active at a time. Swap, and {loser} wins when the buttons of both are held." : $"Only one mode is active at a time. Swap, and {loser} wins when both would be active.")"
 				        @onclick="() => Work.Edit(document => ModeEdits.SwapWinner(document, clash.Own.Id, clash.Other.Id))">Swap</button>
 			</div>
 		}
@@ -234,6 +251,16 @@
 		}
 	}
 
+	private void RemoveControl(string id, string controlId)
+	{
+		if (Work.Condition?.Control == controlId)
+		{
+			Work.SelectCondition(null);
+		}
+
+		Work.Edit(document => ModeEdits.RemoveButton(document, id, controlId));
+	}
+
 	private void Select(string layerId)
 	{
 		Work.SelectRoute(null);
@@ -358,7 +385,7 @@
 		Work.Edit(document => ModeEdits.SetParent(document, id, parentId), describe: OverrideReferences.Describe);
 
 	private void SetHow(string id, string controlId, string how) =>
-		Work.Edit(document => ModeEdits.SetHow(document, id, controlId, how == "cycle"));
+		Work.Edit(document => ModeEdits.SetHow(document, id, controlId, how == "cycle", how == "unless"));
 
 	private string ControlHint(LayerControlDto control, Endpoint source) => control switch
 	{

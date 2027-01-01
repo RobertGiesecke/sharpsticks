@@ -13,7 +13,7 @@
 .ss .ctl-devices .b.ctl-other.on { color: var(--tx); }
 .ss .ctl-devices .b:not(.ctl-other) + .ctl-other { margin-left: 10px; }
 .ss .ctl-devices .b.ctl-drop { box-shadow: inset 2px 0 var(--ac); }
-.ss .ctl-scopes { gap: 4px; font-weight: 400; }
+.ss .ctl-scopes { flex-wrap: wrap; height: auto; gap: 4px; font-weight: 400; }
 .ss .ctl-scopes > .d { margin-right: 4px; }
 .ss .ctl-filter { margin-left: 6px; }
 .ss .ctl-keys { flex: 1; min-height: 0; display: flex; flex-direction: column; }

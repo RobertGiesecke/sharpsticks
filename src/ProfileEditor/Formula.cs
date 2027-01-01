@@ -123,6 +123,10 @@ public sealed class Formula
 
 	public static Formula Parse(string text, FormulaScope scope) => new(text, scope);
 
+	/// <summary>Whether a text says more than one name does: it has a word such as "and", a comparison, or a name in brackets.</summary>
+	public static bool IsWritten(string text) =>
+		text.Contains('[') || Read(text).Any(static token => token.Kind is FormulaTokenKind.And or FormulaTokenKind.Or or FormulaTokenKind.Not or FormulaTokenKind.Sign);
+
 	// ---- The words -------------------------------------------------------------------------------
 
 	private static ImmutableArray<FormulaToken> Read(string text)

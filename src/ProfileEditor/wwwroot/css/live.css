@@ -127,6 +127,16 @@
 .ss .formula-text, .ss .formula-tips, .ss .formula > textarea { box-sizing: border-box; margin: 0; padding: 6px 8px; border: 0; width: 100%; font: 12px/20px "IBM Plex Mono", ui-monospace, Consolas, monospace; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: break-word; tab-size: 2; }
 .ss .formula > .formula-text { min-height: 72px; }
 .ss .formula-text { color: var(--tx); background: none; }
+.ss .written-formula { display: block; width: 100%; padding: 0; text-align: left; cursor: pointer; }
+.ss .written-formula:hover, .ss .written-formula[aria-expanded=true] { border-color: var(--ac); }
+.ss .written-formula.missing { border-color: var(--bad); }
+.ss .written-formula > .formula-text { min-height: 0; padding: 3px 8px; }
+.ss .mode-condition { display: flex; flex-direction: column; gap: 8px; }
+.ss .mode-condition > :not(.h) { margin: 0 12px; padding-inline: 0; }
+/* The mode says already what stays. */
+.ss .mode-condition:has(> #mode-condition-open) .formula-problem > .d { display: none; }
+.ss .mode-condition-foot { display: flex; gap: 8px; }
+.ss .mode-condition-foot > :last-child { margin-left: auto; }
 .ss .formula > textarea { position: absolute; inset: 0; height: 100%; resize: none; background: none; color: transparent; caret-color: var(--tx); outline: none; overflow: hidden; }
 /* Only for the tooltips of the boxes: the field is above the text. */
 .ss .formula > .formula-tips { position: absolute; inset: 0; z-index: 1; color: transparent; background: none; pointer-events: none; user-select: none; }

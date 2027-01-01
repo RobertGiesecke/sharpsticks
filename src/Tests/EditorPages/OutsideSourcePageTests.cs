@@ -279,10 +279,12 @@ public sealed class OutsideSourcePageTests
 		await page.FocusAsync("#picker-text");
 		await page.TypeAsync("gear");
 		Assert.True(page.Has("#pick-list .pick-row.refused"));
-		Assert.False(page.Has("#pick-list .pick-row.on"));
+		Assert.False(page.Has("#picker .pick-row.on"));
 		await page.PressAsync("Enter");
 		Assert.True(page.Has("#picker"));
 		// The arrow keys get there, to read why.
+		await page.PressAsync("ArrowDown");
+		Assert.True(page.Has(".pick-first > .pick-row.on"));
 		await page.PressAsync("ArrowDown");
 		Assert.True(page.Has("#pick-list .pick-row.refused.on"));
 	}

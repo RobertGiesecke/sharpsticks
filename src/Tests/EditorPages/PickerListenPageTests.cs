@@ -38,8 +38,8 @@ public sealed class PickerListenPageTests
 		Assert.Empty(Heard(page));
 	}
 
-	// The lines under the first heading, if that is the one for them.
-	private static string[] Heard(EditorPage page) => page.All("#pick-list .pick-head, #pick-list .pick-row").ToArray() is [{ Text: "Detected" }, .. var rows]
+	// The lines under the first heading, if that is the one for them. Above it is only what is always offered.
+	private static string[] Heard(EditorPage page) => page.All("#pick-list .pick-head, #pick-list .pick-row").SkipWhile(static row => row.HasClass("pick-row")).ToArray() is [{ Text: "Detected" }, .. var rows]
 		? [..rows.TakeWhile(static row => row.HasClass("pick-row")).Select(static row => row.Text)]
 		: [];
 	private static string On(EditorPage page) => page.One("#pick-list .pick-row.on").Text;

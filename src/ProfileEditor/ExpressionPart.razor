@@ -1,6 +1,7 @@
 @* What has to be true, as a list or as a formula. Both can do the same. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
+<LiveWatch @key="Work"/>
 <div class="expression-head"><span class="d">@Title</span><LiveTerm Work="Work" Part="Tree"/>
 	<span class="joined" role="group" aria-label="@Title">
 		<button type="button" class="b @(_IsFormula ? null : "on")" id="@($"{Id}-as-list")" aria-pressed="@(_IsFormula ? "false" : "true")" data-action="Show the expression as a list" title="Parts in groups that can be dragged." @onclick="() => Show(isFormula: false)">List</button>
@@ -9,7 +10,7 @@
 </div>
 @if (_IsFormula)
 {
-	<FormulaEditor Work="Work" Tree="Tree" Id="@Id" Path="@Path" Self="@Self" OnChange="OnChange"/>
+	<FormulaEditor Work="Work" Tree="Tree" Id="@Id" Path="@Path" Self="@Self" Begin="@Begin" OnChange="OnChange"/>
 }
 else
 {
@@ -30,9 +31,13 @@ else
 	/// <inheritdoc cref="ExpressionEditor.Self"/>
 	[Parameter] public string? Self { get; set; }
 
+	/// <inheritdoc cref="FormulaEditor.Begin"/>
+	[Parameter] public string? Begin { get; set; }
+
 	[Parameter] public EventCallback<ExpressionEdit> OnChange { get; set; }
 
-	protected override void OnInitialized() => _IsFormula = FormulaSettings.IsFormula(Js);
+	// Who begins one writes it.
+	protected override void OnInitialized() => _IsFormula = Begin is not null || FormulaSettings.IsFormula(Js);
 
 	private void Show(bool isFormula)
 	{

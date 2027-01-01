@@ -100,7 +100,7 @@ public static class Menus
 			[
 				new("mode-add", "Add child mode"),
 				new("mode-rename", "Rename"),
-				new("mode-choose-button", "Choose its button…"),
+				new("mode-choose-button", "Choose when it is active…"),
 				new("mode-change-button", "Change its button…") { TitleOfPart = "Change its button {0}…" },
 				new("mode-go-button", "Go to its button") { TitleOfPart = "Go to its button {0}" },
 			],

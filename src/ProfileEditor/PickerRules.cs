@@ -18,13 +18,21 @@ internal static class PickerRules
 
 	/// <param name="work">The profile.</param>
 	/// <param name="title">The question.</param>
+	/// <param name="now">What the rule waits for already.</param>
 	/// <param name="done">Gets the answer, and what the profile needs for it first, such as a new input.</param>
-	public static PickerPage When(Workspace work, string title, Action<OutputConditionDto, Func<ProfileDocument, ProfileDocument>?> done)
+	public static PickerPage When(Workspace work, string title, OutputConditionDto? now, Action<OutputConditionDto, Func<ProfileDocument, ProfileDocument>?> done)
 	{
 		var inputs = PickerControls.Input(work, title, static control => control is ButtonSourceDto, picked => Done(new InputConditionDto { Source = (ButtonSourceDto)picked.Value }, picked.Prepare));
 		var modes = PickerControls.Mode(work, title, picked => Done(new LayerConditionDto { Layer = picked.Value }, picked.Prepare));
 		return inputs with
 		{
+			Above = PickerExpressions.Custom(typed => PickerExpressions.Begin(work, typed, isOfRoute: false, (tree, prepare) => Done(new InputConditionDto { Source = tree }, prepare))),
+			InUse = now switch
+			{
+				InputConditionDto input => PickerExpressions.InUse(work.Document, input.Source),
+				LayerConditionDto mode => item => item.Of is CardSubject.Mode other && ProfileIds.Comparer.Equals(other.Id, mode.Layer),
+				_ => null,
+			},
 			// The main one last: it always holds, so it only makes sense behind all other rules.
 			Items = [..inputs.Items, ..modes.Items.Skip(1).Concat(modes.Items.Take(1)).Select((item, index) => item with
 			{

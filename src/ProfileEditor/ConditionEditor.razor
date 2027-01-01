@@ -1,0 +1,51 @@
+@* An expression in a place that can have a button or a mode too. The profile only gets it when it is complete, and until then keeps what it has. *@
+<ExpressionPart Work="Work" Title="@Title" Tree="_Draft ?? Source ?? _Nothing" Id="@Id" Path="@Path" Begin="@Begin" OnChange="ChangeAsync"/>
+
+@code {
+	private static readonly GroupSourceDto _Nothing = new() { Of = InputAbstractions.CombinationKind.All, Parts = [] };
+
+	// As far as somebody has come with it.
+	private ButtonSourceDto? _Draft;
+	private ButtonSourceDto? _Last;
+
+	[Parameter] public string Title { get; set; } = "True when";
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>What the profile has. Null for nothing yet.</summary>
+	[Parameter, EditorRequired] public ButtonSourceDto? Source { get; set; }
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <inheritdoc cref="ExpressionEditor.Path"/>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	/// <inheritdoc cref="FormulaEditor.Begin"/>
+	[Parameter] public string? Begin { get; set; }
+
+	/// <summary>Only for a complete one.</summary>
+	[Parameter] public EventCallback<ExpressionEdit> OnChange { get; set; }
+
+	protected override void OnParametersSet()
+	{
+		if (!Equals(_Last, Source))
+		{
+			(_Last, _Draft) = (Source, null);
+		}
+	}
+
+	private Task ChangeAsync(ExpressionEdit edit)
+	{
+		if (ExpressionTree.IsComplete(edit.Tree))
+		{
+			_Draft = null;
+			return OnChange.InvokeAsync(edit);
+		}
+
+		_Draft = edit.Tree;
+		if (edit.Prepare is { } prepare)
+		{
+			Work.Edit(prepare, edit.Key);
+		}
+
+		return Task.CompletedTask;
+	}
+}

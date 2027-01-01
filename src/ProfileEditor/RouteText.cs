@@ -37,6 +37,9 @@ public sealed record Endpoint(
 	/// </summary>
 	public object? Control { get; init; }
 
+	/// <summary>It has no name of the user's, and what it is stands in place of that.</summary>
+	public bool IsAutomatic { get; init; }
+
 	/// <summary>Where it points if it is a direction of a hat, also of one that the device reports as buttons. Null for everything else.</summary>
 	public HatDirection? Points { get; init; }
 
@@ -348,7 +351,7 @@ public sealed class RouteText(ProfileDocument document)
 	// Without a name of its own it is called like its type, so it always has one.
 	private Endpoint Computed(string id, object control) => States.Find(document, id) is { } state
 		? new(States.Name(document, state), States.GroupName, $"{States.GroupName}, {States.Label(document, id)}", IsNamed: true,
-			(changed, to) => States.Rename(changed, id, to)) { Control = control }
+			(changed, to) => States.Rename(changed, id, to)) { Control = control, IsAutomatic = state.Name is null or "" }
 		: ComputedInputs.Find(document, id) is { } source
 		? new(ComputedInputs.Name(document, source), ComputedInputs.GroupName,
 			(CustomNames.DevicesOf(document, source) is { } devices ? $"{devices}, " : null) + (CustomNames.HasLabel(source) ? null : $"{ComputedInputs.GroupName}, ") + CustomNames.OfType(source), IsNamed: true,

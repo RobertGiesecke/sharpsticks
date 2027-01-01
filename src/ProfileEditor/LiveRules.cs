@@ -13,6 +13,9 @@ internal sealed class RulesNow
 	/// <param name="IsKnown">False for one that this page can't work out.</param>
 	private readonly record struct Condition(string? Key, string? Mode, bool IsKnown, AxisPlace? Along, ImmutableArray<OutputZoneDto> Zones)
 	{
+		/// <summary>In place of a key and a mode.</summary>
+		public ExpressionNow? Expression { get; init; }
+
 		/// <summary>Without the margin at the edges that the running profile has. Where nobody can tell, it holds.</summary>
 		public bool IsInZone(LiveValues values) => Zones.IsDefault || Along?.Read(values) is not { } at || RuleZones.At(Zones, at) >= 0;
 	}
@@ -29,12 +32,13 @@ internal sealed class RulesNow
 			..output.Rules.OrEmpty().Select(rule => rule.When switch
 			{
 				LayerConditionDto mode => new Condition(null, mode.Layer, true, Along(rule), rule.Zones ?? default),
+				InputConditionDto { Source: ExpressionSourceDto expression } => new(null, null, true, Along(rule), rule.Zones ?? default) { Expression = new(work, expression) },
 				InputConditionDto input when ControlsModel.Find(work, text.Source(input.Source)) is { } spot => new(LiveControl.KeyOf(spot.Group, spot.Origin), null, true, Along(rule), rule.Zones ?? default),
 				null when rule.Along is not null => new(null, null, true, Along(rule), rule.Zones ?? default),
 				_ => default,
 			}),
 		];
-		Keys = [.._Conditions.Select(static condition => condition.Key).Concat(_Conditions.Select(static condition => condition.Along?.Key)).OfType<string>().Distinct()];
+		Keys = [.._Conditions.Select(static condition => condition.Key).Concat(_Conditions.Select(static condition => condition.Along?.Key)).OfType<string>().Concat(_Conditions.SelectMany(static condition => condition.Expression?.Keys ?? [])).Distinct()];
 
 		AxisPlace? Along(OutputRuleDto rule) => rule.Along is { } axis ? new AxisPlace(work, axis) : null;
 	}
@@ -59,7 +63,7 @@ internal sealed class RulesNow
 				return null;
 			}
 
-			var holds = mode is not null ? IsActive(mode, values.Mode ?? LayerDto.MainId) : key is null || (values.Controls.Of(key)?.Value is { } value && value != 0.0);
+			var holds = condition.Expression is { } expression ? expression.Find(values) == true : mode is not null ? IsActive(mode, values.Mode ?? LayerDto.MainId) : key is null || (values.Controls.Of(key)?.Value is { } value && value != 0.0);
 			if (holds && along?.HasData(values) != false && condition.IsInZone(values))
 			{
 				return index;

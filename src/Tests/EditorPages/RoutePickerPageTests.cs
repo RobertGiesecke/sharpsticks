@@ -66,16 +66,25 @@ public sealed class RoutePickerPageTests
 		await page.ClickAsync("#route-add");
 		Assert.Equal("picker-text", page.FocusedId);
 
+		// The expression is the first line, but not the one that is chosen by itself.
+		Assert.Equal("true", page.All("#picker .pick-row")[1]["aria-selected"]);
 		await page.PressAsync("ArrowUp");
-		Assert.Equal("true", page.All("#pick-list .pick-row")[^1]["aria-selected"]);
+		Assert.Equal("true", page.All("#picker .pick-row")[0]["aria-selected"]);
+		await page.PressAsync("ArrowUp");
+		Assert.Equal("true", page.All("#picker .pick-row")[^1]["aria-selected"]);
 		await page.PressAsync("ArrowDown");
-		Assert.Equal("true", page.All("#pick-list .pick-row")[0]["aria-selected"]);
+		Assert.Equal("true", page.All("#picker .pick-row")[0]["aria-selected"]);
 
 		await page.TypeAsync("trgr");
-		Assert.Equal("Trigger", page.Text("#pick-row-0 .nm"));
-		Assert.Equal("Trgr", string.Concat(page.All("#pick-row-0 mark").Select(static mark => mark.Text)));
+		Assert.Equal("Trigger", page.Text("#pick-row-1 .nm"));
+		Assert.Equal("Trgr", string.Concat(page.All("#pick-row-1 mark").Select(static mark => mark.Text)));
+		// Then it can only be an expression, and something may have that name.
 		await page.FillAsync("#picker-text", "zzzz");
-		Assert.True(page.Has("#picker-none"));
+		Assert.False(page.Has("#picker-none"));
+		Assert.Equal(ProfileEditor.PickerExpressions.CustomText, page.Text("#picker .pick-row.on .nm"));
+		Assert.Contains("zzzz", page.Text("#pick-list"), StringComparison.Ordinal);
+		await page.FillAsync("#picker-text", "zzzz and");
+		Assert.DoesNotContain("zzzz", page.Text("#pick-list"), StringComparison.Ordinal);
 
 		await page.PressAsync("Escape");
 		Assert.False(page.Has("#picker"));
@@ -289,7 +298,7 @@ public sealed class RoutePickerPageTests
 		await IsOneStepAsync(page, Buttons, before);
 
 		await page.ClickAsync("[aria-label='Remove button']");
-		Assert.Equal("Choose button", Buttons());
+		Assert.Equal("Choose…", Buttons());
 		await IsOneStepAsync(page, Buttons, "Left trigger");
 
 		await AskAsync(page, "#mode-button-0", "Second stage");

@@ -182,6 +182,10 @@ else
 				{
 					<ProblemsList Work="work" Note="@(IsStartBlocked ? "Start is not possible until these are fixed." : Unsaved)" OnGo="GoToAsync" OnClose="() => { _ShowProblems = false; }"/>
 				}
+				else if (work.Condition is not null)
+				{
+					<ModeCondition Work="work"/>
+				}
 				else if (work.Step is { IsOfMode: true })
 				{
 					<CustomStepForm Work="work"/>
@@ -383,6 +387,7 @@ else
 	private bool _ShowProblems;
 	private bool _Applying;
 	private StepPlace? _Step;
+	private ConditionPlace? _Condition;
 
 	private const string LostText = "Lost connection to SharpSticks";
 	private const string LostTip = "Trying again every 2 seconds. Your changes stay here and are saved then. If SharpSticks was started again, open the editor from its icon in the tray.";
@@ -865,14 +870,14 @@ else
 	{
 		ShowNotice(_Work!);
 		TakeStep(_Work!);
-		if (_Work!.Step is { } step && step != _Step)
+		if (_Work!.Step is { } step && step != _Step || _Work.Condition is { } condition && condition != _Condition)
 		{
 			// Its settings take the place of the list.
 			_ShowProblems = false;
 			_ShowSettings = false;
 		}
 
-		_Step = _Work.Step;
+		(_Step, _Condition) = (_Work.Step, _Work.Condition);
 		// It may say what isn't true anymore, or belong to a link that is gone.
 		_Cards.Close();
 		DropMenu();

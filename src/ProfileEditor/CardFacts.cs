@@ -572,6 +572,8 @@ public sealed record CardFacts
 			var button = text.Source(control.Source).Full;
 			return control switch
 			{
+				HoldLayerDto { Source: ExpressionSourceDto, Inverted: true } => $"unless {button}",
+				HoldLayerDto { Source: ExpressionSourceDto } => $"while {button}",
 				HoldLayerDto { Inverted: true } => $"unless {button} is held",
 				HoldLayerDto => $"while {button} is held",
 				_ => $"next with each press of {button}",

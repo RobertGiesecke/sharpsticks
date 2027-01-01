@@ -1,0 +1,21 @@
+@* The expression that a rule waits for, below the rule. *@
+<div class="along rule-condition" id="@Id" role="group" aria-label="When the rule holds" @onpointerdown:stopPropagation="true">
+	<ConditionEditor Work="Work" Title="Holds while" Source="Expression" Id="@Id" Path="@Path" OnChange="OnChange"/>
+	<div class="mode-condition-foot">
+		<button class="b pick-what" id="@($"{Id}-other")" data-action="Choose something else for the rule…" title="Use a button, a state or a mode instead of this expression." @onclick="OnOther">Choose something else…</button>
+		<button class="b" id="@($"{Id}-state")" data-action="Make the expression a state" title="It gets a place in the States tab, where others can use it too, and the rule uses it from there." @onclick="OnState">Make it a state</button>
+	</div>
+</div>
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ExpressionSourceDto Expression { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <inheritdoc cref="ExpressionEditor.Path"/>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	[Parameter] public EventCallback<ExpressionEdit> OnChange { get; set; }
+	[Parameter] public EventCallback OnOther { get; set; }
+	[Parameter] public EventCallback OnState { get; set; }
+}

@@ -254,6 +254,9 @@ public sealed class ControlsModel
 
 		/// <summary>The controls that the texts name, in the same order.</summary>
 		public List<Endpoint> Ends { get; } = [];
+		/// <summary>What is between the texts. A comma isn't enough beside an expression.</summary>
+		public string Between { get; set; } = ", ";
+
 		public RouteDto? Route { get; set; }
 		public bool InProfile { get; set; }
 		public bool InMode { get; set; }
@@ -487,7 +490,7 @@ public sealed class ControlsModel
 			}
 		}
 
-		foreach (var control in work.Document.LayerControls.OrEmpty().Where(control => model.Id(control.Source) == wanted))
+		foreach (var control in work.Document.LayerControls.OrEmpty().Where(control => Read(control.Source).Any(source => model.Id(source) == wanted)))
 		{
 			foreach (var layer in Switched(control).Select(id => ModeTree.Find(work.Layers, id)).OfType<LayerDto>())
 			{
@@ -585,19 +588,17 @@ public sealed class ControlsModel
 
 		foreach (var control in _Document.LayerControls.OrEmpty())
 		{
-			if (Id(control.Source) is not { } id)
+			foreach (var id in Read(control.Source).Select(Id).OfType<ControlId>().Distinct())
 			{
-				continue;
-			}
-
-			var usage = Use(id);
-			usage.InProfile = usage.InMode = true;
-			foreach (var layerId in Switched(control))
-			{
-				usage.IsOwn |= IsCurrent(layerId);
-				if (_Work.Layers.FirstOrDefault(layer => ProfileIds.Comparer.Equals(layer.Id, layerId)) is { } layer)
+				var usage = Use(id);
+				usage.InProfile = usage.InMode = true;
+				foreach (var layerId in Switched(control))
 				{
-					usage.Say($"mode {ModeName(layer)}");
+					usage.IsOwn |= IsCurrent(layerId);
+					if (_Work.Layers.FirstOrDefault(layer => ProfileIds.Comparer.Equals(layer.Id, layerId)) is { } layer)
+					{
+						usage.Say($"mode {ModeName(layer)}");
+					}
 				}
 			}
 		}
@@ -641,6 +642,9 @@ public sealed class ControlsModel
 			}
 		}
 	}
+
+	/// <summary>The inputs of what a mode or a rule waits for: those in its expression, or the only one.</summary>
+	internal static IEnumerable<object> Read(ButtonSourceDto source) => source is ExpressionSourceDto ? Expressions.Inputs(source) : [source];
 
 	/// <summary>The inputs that custom steps read.</summary>
 	private IEnumerable<ControlId> InSteps(ImmutableArray<MacroActionDto>? steps) => steps.OrEmpty().OfType<CustomActionDto>()
@@ -705,6 +709,7 @@ public sealed class ControlsModel
 				{
 					case InputConditionDto input:
 						usage.InMode = true;
+						usage.Between = input.Source is ExpressionSourceDto ? " · " : usage.Between;
 						var end = _Text.Source(input.Source);
 						if (axis is null)
 						{
@@ -1033,9 +1038,9 @@ public sealed class ControlsModel
 		{
 			Origin = id.Origin,
 			End = end,
-			Use = string.Join(", ", usage.Texts),
+			Use = string.Join(usage.Between, usage.Texts),
 			Uses = [..usage.Texts],
-			UseEnd = usage.Ends.Count == 0 ? null : Endpoint.Join(usage.Ends, ", "),
+			UseEnd = usage.Ends.Count == 0 ? null : Endpoint.Join(usage.Ends, usage.Between),
 			Route = usage.Route,
 			InProfile = usage.InProfile,
 			InMode = usage.InMode,

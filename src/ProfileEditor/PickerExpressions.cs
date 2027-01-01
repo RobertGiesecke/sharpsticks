@@ -10,22 +10,73 @@ internal static class PickerExpressions
 
 	private static readonly PickerRefusal _NoNumbers = new("This version can’t compare numbers yet.") { IsSentence = true };
 
+	public const string CustomText = "Custom expression…";
+
+	/// <summary>The line that makes an expression in a place that can have a button too. It stands above all others.</summary>
+	/// <param name="begin">Gets what was typed, unless that was the name of this line. Returns the next question or null.</param>
+	/// <param name="whyNot">Why there can't be one here. Null if there can.</param>
+	public static PickerItem Custom(Func<string, PickerPage?> begin, string? whyNot = null) => new()
+	{
+		Text = CustomText, Sub = whyNot is null ? "states, buttons, modes and axes together" : string.Empty,
+		Refusal = whyNot is null ? null : new(whyNot) { IsSentence = true },
+		Choose = () => begin(string.Empty),
+		ChooseWith = typed => begin(ControlsFilter.Together(CustomText, typed.Trim()) is null ? typed : string.Empty),
+	};
+
+	/// <summary>Whether a line is what such a place has now, so that the list opens with it.</summary>
+	/// <param name="document">The profile.</param>
+	/// <param name="source">What the place has. Null for nothing.</param>
+	public static Func<PickerItem, bool>? InUse(ProfileDocument document, ButtonSourceDto? source)
+	{
+		if (source is null)
+		{
+			return null;
+		}
+
+		if (source is ExpressionSourceDto)
+		{
+			return static item => item.Text == CustomText;
+		}
+
+		var end = new RouteText(document).SourceOf(source);
+		return item => item.Of is CardSubject.Control { End: var other } && (other.Group, other.Origin) == (end.Group, end.Origin);
+	}
+
+	/// <summary>An expression for a place that needs one at once: what was typed, if that is one, or its first part. More can be added afterwards.</summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="typed">See <see cref="Custom"/>.</param>
+	/// <param name="isOfRoute">It presses something, so nothing in it may be there only to choose.</param>
+	/// <param name="done">Gets the expression, and what the profile needs for it first.</param>
+	public static PickerPage? Begin(Workspace work, string typed, bool isOfRoute, Func<ButtonSourceDto, Func<ProfileDocument, ProfileDocument>?, PickerPage?> done)
+	{
+		if (typed.Length > 0 && Formula.Parse(typed, FormulaScope.Of(work, null, null)) is { Problem: null, Tree: { } tree } && (!isOfRoute || Expressions.Inputs(tree).All(input => OutsideInputs.WhyNotInput(work, input) is null)))
+		{
+			return done(tree, null);
+		}
+
+		PickerPage? next = null;
+		return Part(work, "Choose the first part. You can add more afterwards.", self: null, (input, prepare) => next = done(ExpressionTree.Around(ExpressionTree.PartOf(input)), prepare), isOfRoute, () => next);
+	}
+
 	/// <summary>Asks for something that is true or false, or for an axis.</summary>
 	/// <param name="work">The profile.</param>
 	/// <param name="title">The question.</param>
 	/// <param name="self">The state that the expression is of. Neither this one nor what reads it can be a part. Null if it is of something else.</param>
 	/// <param name="done">Gets an <see cref="AxisSourceDto"/> or a <see cref="ButtonSourceDto"/>, and what the profile needs for it first.</param>
-	public static PickerPage Part(Workspace work, string title, string? self, Action<object, Func<ProfileDocument, ProfileDocument>?> done)
+	/// <param name="isOfRoute">See <see cref="Begin"/>.</param>
+	/// <param name="next">The question after this one.</param>
+	/// <param name="mode">The mode that the expression is at. It can't say when it is active itself.</param>
+	public static PickerPage Part(Workspace work, string title, string? self, Action<object, Func<ProfileDocument, ProfileDocument>?> done, bool isOfRoute = false, Func<PickerPage?>? next = null, string? mode = null)
 	{
 		var inputs = PickerControls.InputBut(work, title, control => (control is ButtonSourceDto || PickerStates.IsAxis(control)) && !Reads(work, control, self), picked =>
 		{
 			done(picked.Value, picked.Prepare);
-			return null;
-		}, control => WhyNot(work, control), WhyNot);
+			return next?.Invoke();
+		}, control => WhyNot(work, control) ?? (isOfRoute ? OutsideInputs.WhyNotInput(work, control) : null), schema => WhyNot(schema) ?? (isOfRoute && schema.ChoosesOnly ? OutsideInputs.WhyNotInput(schema) : null));
 		var modes = PickerControls.Mode(work, title, picked =>
 		{
 			done(new LayerSourceDto { Layer = picked.Value }, picked.Prepare);
-			return null;
+			return next?.Invoke();
 		});
 		// Not the main one, which is always active.
 		var isState = inputs.Items.ToLookup(static item => item.Group == States.GroupName || item.Mark?.Line.IsState == true);
@@ -34,7 +85,7 @@ internal static class PickerExpressions
 			Items =
 			[
 				..isState[true].Select(static item => item with { Group = States.GroupName }),
-				..modes.Items.Skip(1).Select(static item => item with { Group = ModesGroup, Category = "Mode" }),
+				..modes.Items.Skip(1).Where(item => mode is null || item.Of is not CardSubject.Mode { Id: var id } || !ProfileIds.Comparer.Equals(id, mode)).Select(static item => item with { Group = ModesGroup, Category = "Mode" }),
 				..isState[false].Select(static item => item.Group.Length > 0 ? item : item with { Group = "Inputs" }),
 			],
 		};

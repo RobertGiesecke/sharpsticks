@@ -66,19 +66,22 @@ public static class ExpressionText
 		if (source is LayerSourceDto mode)
 		{
 			var called = ModeTree.Name(document.Layers.OrEmpty(), mode.Layer);
-			return IsTwice(document, called, isState: false) ? $"[{PickerExpressions.ModesGroup}.{called}]" : called;
+			return IsTwice(document, called, isState: false) ? Of(PickerExpressions.ModesGroup, called) : Plain(called);
 		}
 
 		// A text inside of the text would read like a part of this one.
 		if (ComputedInputs.IdIn(source) is { } id && States.Find(document, id) is { } state)
 		{
-			return States.ShortOf(document, source) ?? (States.Name(document, state, depth + 1) is var name && state.Name is { Length: > 0 } && IsTwice(document, name, isState: true) ? $"[{States.GroupName}.{name}]" : name);
+			return States.ShortOf(document, source) ?? (States.Name(document, state, depth + 1) is var name && state.Name is { Length: > 0 } && IsTwice(document, name, isState: true) ? Of(States.GroupName, name) : Plain(name));
 		}
 
 		var end = new RouteText(document).SourceOf(source);
-		// As a formula has it, see FormulaScope.
-		return end.IsNamed ? IsTwice(document, end.Name, isState: false) ? $"[{end.Group}.{end.Name}]" : end.Name
-			: States.AliasOf(source) is null ? end.Name : $"[{end.Group}.{end.Name}]";
+		return end.IsNamed && !IsTwice(document, end.Name, isState: false) || !end.IsNamed && States.AliasOf(source) is null ? Plain(end.Name) : Of(end.Group, end.Name);
+
+		static string Of(string group, string name) => Plain($"{group}.{name}");
+
+		// In brackets only if it would read like more than one part. A formula that somebody writes has them always.
+		static string Plain(string name) => Formula.IsWritten(name) ? $"[{name}]" : name;
 	}
 
 	private static readonly ConditionalWeakTable<ProfileDocument, (HashSet<string> All, HashSet<string> States)[]> _Twice = [];

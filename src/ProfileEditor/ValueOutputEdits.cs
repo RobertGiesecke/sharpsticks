@@ -138,7 +138,10 @@ internal static class ValueOutputEdits
 
 		if (rule.When is InputConditionDto input)
 		{
-			yield return input.Source;
+			foreach (var source in ControlsModel.Read(input.Source))
+			{
+				yield return source;
+			}
 		}
 	}
 
@@ -205,6 +208,15 @@ internal static class ValueOutputEdits
 		}
 
 		return rule.Value is not { } value ? "nothing" : rule is { Along: not null, HighEnd: { } high } ? Value(document, schema, value, high) : Value(document, schema, value);
+	}
+
+	/// <summary>A new rule along an axis: one zone that fades. If nothing of the value can fade, there are two, because one would always show the same.</summary>
+	public static OutputRuleDto NewAlong(string id, AxisSourceDto along, CustomSettingSchema shown, double lowest)
+	{
+		var middle = (lowest + 1.0) / 2.0;
+		return AxisValues.CanFollow(shown)
+			? new() { Id = id, Along = along, Value = First(shown), HighEnd = First(shown) }
+			: new() { Id = id, Along = along, Zones = [new() { From = lowest, To = middle, Value = First(shown) }, new() { From = middle, To = 1.0, Value = First(shown) }] };
 	}
 
 	/// <summary>The same where there is little room: without the edges of the zones.</summary>

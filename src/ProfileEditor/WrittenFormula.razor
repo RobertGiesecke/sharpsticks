@@ -1,0 +1,33 @@
+@* An expression as a formula over as many lines as it needs, which opens it for editing. What is true now is underlined. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<LiveWatch @key="Work"/>
+<button class="formula written-formula @Class" type="button" id="@Id" data-action="@Action" title="@Title" aria-label="@_Formula.Text" aria-expanded="@(IsOpen ? "true" : "false")" @onclick="OnOpen"><FormulaText Work="Work" Formula="_Formula"/></button>
+
+@code {
+	private Formula _Formula = null!;
+	private (ProfileDocument Document, ExpressionSourceDto Expression, FormulaStyle Style)? _Of;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ExpressionSourceDto Expression { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public string Action { get; set; } = null!;
+	[Parameter, EditorRequired] public string Title { get; set; } = null!;
+	[Parameter] public string? Class { get; set; }
+	[Parameter] public bool IsOpen { get; set; }
+	[Parameter] public EventCallback OnOpen { get; set; }
+
+	// The same one as long as nothing changes, so that its boxes aren't made again for each render.
+	protected override void OnParametersSet()
+	{
+		var style = FormulaSettings.Style(Js);
+		if (_Of is var (document, expression, before) && ReferenceEquals(document, Work.Document) && ReferenceEquals(expression, Expression) && before == style)
+		{
+			return;
+		}
+
+		_Of = (Work.Document, Expression, style);
+		var scope = FormulaScope.Of(Work, Expression, null);
+		_Formula = Formula.Parse(Formula.Canonical(Expression) is { } tree ? Formula.Write(tree, scope, style) : string.Empty, scope);
+	}
+}

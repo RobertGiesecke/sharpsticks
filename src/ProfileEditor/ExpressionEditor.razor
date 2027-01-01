@@ -34,6 +34,9 @@
 
 	[CascadingParameter] public ControlCards? Cards { get; set; }
 
+	/// <summary>The mode whose expression this is, see <see cref="PickerExpressions.Part"/>.</summary>
+	[CascadingParameter(Name = ModeCondition.Of)] public string? OfMode { get; set; }
+
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public ButtonSourceDto Tree { get; set; } = null!;
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;
@@ -171,7 +174,7 @@
 		_Prepare = prepare;
 		done(input);
 		_Prepare = null;
-	});
+	}, mode: OfMode);
 
 	// What the profile needs for the input that was just chosen, such as a new one from an extension.
 	private Func<ProfileDocument, ProfileDocument>? _Prepare;

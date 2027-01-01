@@ -387,7 +387,7 @@ public static class ProblemPlace
 	private static string Device(ProfileDocument document, string alias) =>
 		document.Devices?.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Key, alias)) is { Key: not null, Value.Name: { Length: > 0 } name } ? name : alias;
 
-	/// <summary>The button of a mode: "Button that switches to Gimbals".</summary>
+	/// <summary>The button of a mode: "Button that switches to Gimbals". Or its expression: "When Gimbals is active".</summary>
 	private static string Switch(ProfileDocument document, LayerControlDto control)
 	{
 		var layers = document.Layers.OrEmpty();
@@ -397,6 +397,6 @@ public static class ProblemPlace
 			CycleLayersDto cycle => string.Join(", ", cycle.Layers.OrEmpty().Select(layer => ModeTree.Name(layers, layer))),
 			_ => string.Empty,
 		};
-		return modes.Length > 0 ? $"Button that switches to {modes}" : "Button that switches modes";
+		return control.Source is ExpressionSourceDto ? $"When {(modes.Length > 0 ? modes : "a mode")} is active" : modes.Length > 0 ? $"Button that switches to {modes}" : "Button that switches modes";
 	}
 }

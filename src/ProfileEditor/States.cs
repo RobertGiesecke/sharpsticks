@@ -237,8 +237,11 @@ public static class States
 
 	// Everything below changes the profile.
 
-	public static (ProfileDocument Document, string Id) AddExpression(ProfileDocument document, ButtonSourceDto tree) =>
-		Add(document, BuiltInSources.Expression, isInverted: false, new() { [Setting.Condition] = Node(tree) });
+	/// <param name="id">See <see cref="NewExpressionId"/>, if something has to know it before. Null makes one.</param>
+	public static (ProfileDocument Document, string Id) AddExpression(ProfileDocument document, ButtonSourceDto tree, string? id = null) =>
+		Add(document, BuiltInSources.Expression, isInverted: false, new() { [Setting.Condition] = Node(tree) }, id);
+
+	public static string NewExpressionId(ProfileDocument document) => ModeEdits.NewId(document, "expression");
 
 	public static ComputedSourceDto WithTree(ComputedSourceDto state, ButtonSourceDto tree) => With(state, Setting.Condition, Node(tree)) with { Inverted = null };
 
@@ -306,11 +309,11 @@ public static class States
 		? (document, known.Id)
 		: Add(document, BuiltInSources.ButtonState, isInverted: false, new() { [Setting.Button] = Node(button), [Setting.How] = Setting.Toggle });
 
-	private static (ProfileDocument Document, string Id) Add(ProfileDocument document, string type, bool isInverted, JsonObject settings)
+	private static (ProfileDocument Document, string Id) Add(ProfileDocument document, string type, bool isInverted, JsonObject settings, string? id = null)
 	{
 		var kind = Kinds.First(kind => kind.Type == type);
 		var used = All(document).Where(entry => entry.State.Type == type).Select(entry => int.Parse(entry.Label.AsSpan(kind.Label.Length + 1), CultureInfo.InvariantCulture));
-		var id = ModeEdits.NewId(document, string.Create(CultureInfo.InvariantCulture, $"{kind.Id}{Free(used)}"));
+		id ??= ModeEdits.NewId(document, string.Create(CultureInfo.InvariantCulture, $"{kind.Id}{Free(used)}"));
 		var state = new ComputedSourceDto { Type = type, Inverted = isInverted ? true : null, Settings = settings };
 		return (document with { Computed = (document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty).SetItem(id, state) }, id);
 	}

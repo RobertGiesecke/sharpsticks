@@ -103,6 +103,9 @@ else if (_Formula.Problem is null)
 
 	[CascadingParameter] public LiveValues? Values { get; set; }
 
+	/// <summary>The mode whose expression this is, see <see cref="PickerExpressions.Part"/>.</summary>
+	[CascadingParameter(Name = ModeCondition.Of)] public string? OfMode { get; set; }
+
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public ButtonSourceDto Tree { get; set; } = null!;
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;
@@ -114,6 +117,9 @@ else if (_Formula.Problem is null)
 	[Parameter] public string? Self { get; set; }
 
 	[Parameter] public string Label { get; set; } = "Formula";
+
+	/// <summary>Set if somebody has just begun to write it: the caret goes into it, behind this text.</summary>
+	[Parameter] public string? Begin { get; set; }
 
 	[Parameter] public EventCallback<ExpressionEdit> OnChange { get; set; }
 
@@ -175,6 +181,26 @@ else if (_Formula.Problem is null)
 
 	protected override void OnAfterRender(bool firstRender)
 	{
+		if (firstRender && Begin is { } begin)
+		{
+			_IsOpen = _IsFocusDue = true;
+			if (begin.Length > 0)
+			{
+				Put(begin, begin.Length);
+				// It was ended with Enter, so a number at its end doesn't go on.
+				Send();
+			}
+			else
+			{
+				_Selection = (_Text.Length, _Text.Length);
+				_SelectNext = _Selection;
+				Find();
+			}
+
+			StateHasChanged();
+			return;
+		}
+
 		if (_IsFocusDue)
 		{
 			_IsFocusDue = false;
@@ -453,9 +479,9 @@ else if (_Formula.Problem is null)
 			case FormulaPlace.Join:
 				Deafen();
 				var (and, or) = _Style == FormulaStyle.Signs ? ("&&", "||") : ("and", "or");
-				_Offers = [..((Offer[])[Sign(and, "both of them"), Sign(or, "at least one of them")]).Where(offer => offer.Text.StartsWith(_Caret.Typed, StringComparison.OrdinalIgnoreCase))];
+				_Offers = [..((Offer[])[Sign(and, "both of them"), Sign(or, "at least one of them")]).Where(offer => offer.Text.Length > _Caret.Typed.Length && offer.Text.StartsWith(_Caret.Typed, StringComparison.OrdinalIgnoreCase))];
 				// The formula can be over here. Then Enter ends it.
-				_Pick = _Caret.Typed.Length > 0 ? 0 : -1;
+				_Pick = _Caret.Typed.Length > 0 && _Offers.Count > 0 ? 0 : -1;
 				break;
 			case FormulaPlace.Nothing:
 				Deafen();
@@ -475,7 +501,7 @@ else if (_Formula.Problem is null)
 		{
 			_Page = known = (Work.Document, isBeside, _Caret.Axis?.Label, isBeside && _Caret.Axis is { } axis
 				? PickerExpressions.Other(Work, new() { Value = (AxisSourceDto)axis.Source, Sign = CompareSign.Less }, Self, (other, prepare) => Take(other!, prepare))
-				: PickerExpressions.Part(Work, string.Empty, Self, Take));
+				: PickerExpressions.Part(Work, string.Empty, Self, Take, mode: OfMode));
 		}
 
 		Hear(known.Page, isBeside, _Caret.Axis?.Label);

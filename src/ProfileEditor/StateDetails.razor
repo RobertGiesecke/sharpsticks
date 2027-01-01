@@ -136,6 +136,14 @@ else
 		<label title="Turns the state around: true where it would be false. A zone is then true outside, a program while it is not in front or not running, a button while it is not held or switched off."><input type="checkbox" id="state-invert" data-action="Invert the state" @bind:get="state.Inverted == true" @bind:set="Invert"/>@SettingFields.Invert.Label</label>
 		<LiveState Work="Work" Origin="@Line.Origin" State="state" Axis="axis" Reading="reading" IsLost="wait is not null"/>
 		}
+		else if (States.Tree(state) is { } whole)
+		{
+			@foreach (var hold in Work.Document.LayerControls.OrEmpty().OfType<HoldLayerDto>().Where(hold => hold.Source is ComputedButtonSourceDto reads && ProfileIds.Comparer.Equals(reads.Source, id)))
+			{
+				var mode = ModeTree.Name(Work.Layers, hold.Layer);
+				<button class="b" data-copy-to="@hold.Layer" data-action="@($"Copy the expression into {mode}")" title="@($"{mode} gets the expression itself in place of this state. Later changes here don’t reach it.")" @onclick="() => CopyInto(hold, whole)">Copy into @mode</button>
+			}
+		}
 		<button class="b @(state.Type == BuiltInSources.Expression ? "alone" : null)" id="state-remove" data-menu="state-remove" data-action="Remove state" data-why="it is still used" disabled="@(uses.Count > 0)" title="@(uses.Count > 0 ? "It is still used. Remove its routes and mode switches first." : "Remove this state from the profile.")" @onclick="RemoveAsync">Remove state</button>
 	</div>
 	@if (_Refused == (Work.Document, Line.Origin))
@@ -189,6 +197,14 @@ else
 
 	/// <summary>The route of the state. Not while this is about several zones.</summary>
 	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	private void CopyInto(HoldLayerDto hold, ButtonSourceDto tree)
+	{
+		Work.EndStep();
+		Work.Edit(document => ModeEdits.SetButton(document, hold.Layer, hold.Id, tree));
+		Work.SelectLayer(hold.Layer);
+		Work.SelectCondition(new(hold.Layer, hold.Id));
+	}
 
 	protected override void OnParametersSet()
 	{

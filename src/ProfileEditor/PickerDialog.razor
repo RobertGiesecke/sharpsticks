@@ -47,8 +47,13 @@
 			</div>
 			@* A row must not take the focus from the text field. *@
 			<div @onmousedown:preventDefault="true">
+				@if (Above is not null && _Rows is [var always, ..])
+				{
+					@* It stays there while the others scroll. *@
+					<div class="pick-first @(question.HasMarks ? "with-marks" : null)">@Line(always, 0)</div>
+				}
 				<LiveScreen class="@(question.HasMarks ? "pick-list with-marks" : "pick-list")" Id="pick-list" role="listbox" aria-label="@question.Title" @onmouseover="Over" @onmousemove="Move" @onmouseleave="Leave"
-				            Routes="[.._Rows.Select(static row => row.Item.Mark?.RouteId)]" Scrolled="@(() => _View.Scroll(ModeDom.ScrollTop(Js, "pick-list")))">
+				            Routes="[.._Rows.Skip(Above is null ? 0 : 1).Select(static row => row.Item.Mark?.RouteId)]" Scrolled="@(() => _View.Scroll(ModeDom.ScrollTop(Js, "pick-list")))">
 					@if (question.HasMarks)
 					{
 						<ListMarks View="_View"/>
@@ -57,7 +62,7 @@
 					{
 						@Said(question)
 					}
-					@for (var number = 0; number < _Rows.Count; number++)
+					@for (var number = Above is null ? 0 : 1; number < _Rows.Count; number++)
 					{
 						var index = number;
 						var row = _Rows[index];
@@ -104,6 +109,9 @@
 	private readonly Stack<(PickerPage Page, string Typed)> _Before = new();
 	/// <summary>-1 if none is selected, see <see cref="First"/>.</summary>
 	private int _Index;
+
+	// The first of the lines then, in a place of its own.
+	private PickerItem? Above => _Page?.Above;
 
 	private PickerItem? Selected => _Index >= 0 && _Index < _Rows.Count ? _Rows[_Index].Item : null;
 	private string? _Opener;
@@ -237,6 +245,32 @@
 
 	// The control that was probably meant, until somebody types: then the text says which one is.
 	private int First()
+	{
+		if (_Page?.InUse is { } inUse && _Typed.Trim().Length == 0 && _HeardRows == 0 && _Rows.FindIndex(row => row.Item.Refusal is null && inUse(row.Item)) is >= 0 and var now)
+		{
+			return now;
+		}
+
+		if (_Page?.Above is not { } above)
+		{
+			return Meant();
+		}
+
+		_Rows.RemoveAt(0);
+		var other = Meant();
+		if (other < 0 && _Typed.Trim().Length > 0 && !Formula.IsWritten(_Typed) && _Rows.Exists(static row => row.Item.Refusal is not null))
+		{
+			// What was typed is there and can't be used, so a quick Enter must not make an expression of it.
+			_Rows.Insert(0, new(above, [], [], null));
+			return -1;
+		}
+
+		var isAbove = (other >= 0 || _Typed.Trim().Length > 0) && PickerSearch.IsAbove(above, _Rows.ElementAtOrDefault(other)?.Item, _Typed);
+		_Rows.Insert(0, new(above, [], [], null));
+		return isAbove ? 0 : other + 1;
+	}
+
+	private int Meant()
 	{
 		var first = FirstOf();
 		// Not one that may have been on before: only a click says that it is meant.
@@ -414,6 +448,12 @@
 			_Rows.InsertRange(end, _Found.Select((item, index) => new PickerRow(item, [], [], index == 0 ? _Page!.SearchName : null)));
 		}
 
+		if (_Page!.Above is not null && Formula.IsWritten(_Typed))
+		{
+			// Nobody gives something a name like that.
+			_Rows.RemoveAll(row => row.Item.IsNew && row.Item.Text.Contains(_Typed.Trim(), StringComparison.Ordinal));
+		}
+
 		var used = PickerSearch.Used(_Heard.Listed.Select(static entry => entry.Item), _Typed);
 		_HeardRows = used.Count;
 		if (used.Count > 0)
@@ -426,7 +466,12 @@
 			_Rows.InsertRange(0, used);
 		}
 
-		_View.Show(_Rows.Select(static row => (row.Item.Mark, row.Heading is not null, row.Item.Refusal?.Lines ?? 0)));
+		if (_Page!.Above is { } above)
+		{
+			_Rows.Insert(0, new(above, [], [], null));
+		}
+
+		_View.Show(_Rows.Skip(Above is null ? 0 : 1).Select(static row => (row.Item.Mark, row.Heading is not null, row.Item.Refusal?.Lines ?? 0)));
 	}
 
 	/// <summary>The devices have reported something, or the app has heard something.</summary>
@@ -598,7 +643,7 @@
 		// Closed first, because the answer changes the profile and that renders the whole page.
 		var (page, typed) = (_Page!, _Typed);
 		End();
-		var following = row.Item.Choose();
+		var following = row.Item.ChooseWith is { } choose ? choose(typed.TrimStart()) : row.Item.Choose();
 		if (following is null)
 		{
 			_Before.Clear();
@@ -764,14 +809,17 @@
 			{
 				<span class="pick-warn"> · @refusal</span>
 			}</span>
-		<span class="d small right">@(index < _HeardRows ? Reaction(row.Item) : row.Item.Category)</span>
+		<span class="d small right">@(IsHeard(index) ? Reaction(row.Item) : row.Item.Category)</span>
 		@if (row.Item.Refusal is { IsSentence: true, Text: var why })
 		{
 			<span class="small pick-why" style="height: @(row.Item.Refusal.Lines * 17)px">@why</span>
 		}
 	</button>;
 
-	private bool IsUnsure(PickerRow row, int index) => index < _HeardRows && Heard(row.Item) is { IsUnsure: true };
+	/// <summary>The line is one of those that just reacted. Above them is only what is always offered.</summary>
+	private bool IsHeard(int index) => index - (_Page?.Above is null ? 0 : 1) is >= 0 and var at && at < _HeardRows;
+
+	private bool IsUnsure(PickerRow row, int index) => IsHeard(index) && Heard(row.Item) is { IsUnsure: true };
 
 	private RenderFragment? Said(PickerPage question) => question.Search is null && Note(question) is { Length: > 0 } note
 		? @<p class="@(_IsRefused ? "bad" : "d") pick-none" id="picker-none">@note</p>
@@ -784,7 +832,8 @@
 			return _Refusal ?? (_Rows.TrueForAll(static row => ReferenceEquals(row.Item, _ChooseFile)) ? page.Hint : null);
 		}
 
-		return _Rows.Any(static row => !row.Item.IsNew || row.Item.IsTyped) ? null
+		// Nor if Enter takes the text as an expression.
+		return page.Above is not null && ReferenceEquals(Selected, page.Above) || _Rows.Any(row => (!row.Item.IsNew || row.Item.IsTyped) && !ReferenceEquals(row.Item, page.Above)) ? null
 			: _Typed.Length > 0 ? $"No match for “{_Typed}” in this list."
 			: page.Hint.Length > 0 ? page.Hint
 			: "Nothing here yet.";

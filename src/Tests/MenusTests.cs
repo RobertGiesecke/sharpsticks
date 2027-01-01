@@ -22,7 +22,7 @@ public sealed partial class MenusTests
 	{
 		MenuControl[] always = [On("mode-add", "Add child"), On("mode-rename", keys: "F2"), On("mode-delete", "Delete mode")];
 
-		Assert.Equal(["Add child mode", "Rename [F2]", "Choose its button…", "/ Delete mode"], Lines("mode", [..always, On("mode-choose-button", "Choose button")]));
+		Assert.Equal(["Add child mode", "Rename [F2]", "Choose when it is active…", "/ Delete mode"], Lines("mode", [..always, On("mode-choose-button", "Choose…")]));
 		Assert.Equal(["Add child mode", "Rename [F2]", "Change its button…", "Go to its button", "/ Delete mode"],
 			Lines("mode", [..always, On("mode-change-button", "Pinky", "Pinky"), On("mode-go-button", "", "Pinky")]));
 		Assert.Equal(["Add child mode", "Rename [F2]", "Change its button Pinky…", "Change its button Hat east…", "Go to its button Pinky", "Go to its button Hat east", "/ Delete mode"],

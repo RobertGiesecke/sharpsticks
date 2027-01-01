@@ -70,14 +70,21 @@ public sealed class AxisRulePageTests
 		await page.UntilAsync(() => Edited(page)[0] is var rule && rule.Value!["red"]?.ToString() == "full" && rule.HighEnd!["red"]?.ToString() != "full");
 	}
 
+	/// <summary>It has plain zones, and two of them from the beginning.</summary>
 	[Fact]
-	public async Task WhatCantFollowAnAxis_HasNoButtonForIt()
+	public async Task WhatCantFade_GetsZonesWithoutAFade()
 	{
 		var (page, _) = await OpenAsync(Profile("globals.gauge"));
 		await using var _1 = page;
+		await page.ClickAsync("#rule-follow");
+		await page.ClickAsync(page.All("#pick-list .pick-row").First(static row => row.One(".nm").Text == "Brake lever"));
 
-		Assert.True(page.Has("#rule-add"));
-		Assert.False(page.Has("#rule-follow"));
+		await page.UntilAsync(() => Edited(page) is [{ Value: null, HighEnd: null, Zones: [{ From: -1.0, To: 0.0, FadeTo: null }, { From: 0.0, To: 1.0, FadeTo: null }] }]);
+		await page.UntilAsync(() => page.Has("#rule-0-along-zones"));
+		Assert.False(page.Has("#rule-0-along-fade"));
+		await page.EnterAsync("#rule-0-along-zones", "3");
+		await page.UntilAsync(() => Edited(page)[0].Zones is { Length: 3 });
+		Assert.False(page.Has("#to-fix"), page.Has("#to-fix") ? page.Text("#to-fix") : null);
 	}
 
 	/// <summary>The steps are those of the device, so a strip of three colors has hard edges.</summary>

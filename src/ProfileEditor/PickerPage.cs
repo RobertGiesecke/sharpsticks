@@ -116,6 +116,9 @@ public sealed record PickerItem
 
 	/// <summary>Does what the line stands for. Returns the next question, or null if that was the last.</summary>
 	public required Func<PickerPage?> Choose { get; init; }
+
+	/// <summary>In place of <see cref="Choose"/>, for a line that goes on with what was typed.</summary>
+	public Func<string, PickerPage?>? ChooseWith { get; init; }
 }
 
 /// <summary>
@@ -130,6 +133,15 @@ public sealed record PickerPage
 
 	/// <summary>The heading above its lines while there is another one above theirs, such as for the controls that were just used.</summary>
 	public string Heading { get; init; } = "All";
+
+	/// <summary>
+	/// A line above all others, also above the controls that react, whatever is typed. Enter only takes it if nothing else fits, or if
+	/// its own name is typed.
+	/// </summary>
+	public PickerItem? Above { get; init; }
+
+	/// <summary>Which line is the answer that there is already. The list opens with it, until something is typed or used.</summary>
+	public Func<PickerItem, bool>? InUse { get; init; }
 
 	/// <summary>The lines that create something, from what the user typed.</summary>
 	public Func<string, ImmutableArray<PickerItem>>? Create { get; init; }
@@ -268,6 +280,15 @@ public static class PickerSearch
 			IsAll(item, filter) ? 0
 			: Match(item with { OnlyFiltered = false }, filter) is var (score, _, _, _) && score is < 3 or 1000 ? 1
 			: 2;
+	}
+
+	/// <summary>Whether the text says that the line above all others is meant, see <see cref="PickerPage.Above"/>.</summary>
+	/// <param name="other">The line that Enter would take without that one. Null if there is none.</param>
+	public static bool IsAbove(PickerItem above, PickerItem? other, string typed)
+	{
+		var filter = typed.Trim();
+		return other is null or { IsNew: true } or { Refusal: not null }
+			|| filter.Length > 0 && ControlsFilter.Together(above.Text, filter) is not null && ControlsFilter.Together(other.Text, filter) is null && !IsAll(other, filter);
 	}
 
 	/// <summary>The text is all of a name of the item, not only a part of one: "b1" is Button 1, and not Button 14.</summary>
