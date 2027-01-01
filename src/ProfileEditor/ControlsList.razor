@@ -1,6 +1,7 @@
 @* The list of the Inputs and Outputs tabs: every control of one device, your name for it, and what it does. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
+@inject TimeProvider Clock
 @implements IDisposable
 <div class="h">
 	@Tabs
@@ -14,7 +15,7 @@
 	else
 	{
 		<span class="ctl-devices">
-			@foreach (var group in _Groups.Where(static group => group.Id != States.Group))
+			@foreach (var group in _Groups.Where(static group => group.Id != States.Group && group.Other is null))
 			{
 				var id = $"group-{Id(group.Id)}";
 				var device = group.Device;
@@ -25,6 +26,12 @@
 				        @ondragover:preventDefault="@(_Dragged is not null)" @ondragover="NoOp" @ondrop="() => Drop(group)" @ondrop:preventDefault="true"
 				        @attributes="card" @onkeydown="args => OnTabKeyAsync(args, group, card)" @onclick="() => SelectGroup(group)">@group.Name<LiveMoved Group="@(IsOutputs ? null : group.Id)"/></button>
 			}
+			@foreach (var group in _Groups.Where(static group => group.Other is not null))
+			{
+				var label = OtherDevices.Short(group.Name);
+				<button class="b ctl-other @(group.Id == _Place.Group ? "on" : null)" @key="group.Id" id="@($"group-{Id(group.Id)}")" data-other="@group.Name" data-action="@(group.Id == _Place.Group ? "" : $"Show {group.Name}, which is not in this profile")"
+				        title="@(label == group.Name ? "Connected, but not in this profile." : $"{group.Name}. Connected, but not in this profile.")" @onclick="() => SelectGroup(group)">@label</button>
+			}
 			@if (!IsOutputs)
 			{
 				<button class="b ctl-follow @(_View.Follows ? "on" : null)" id="controls-follow" data-action="@(_View.Follows ? "Stop following moved inputs" : "Follow moved inputs")" aria-pressed="@(_View.Follows ? "true" : "false")"
@@ -33,6 +40,17 @@
 		</span>
 	}
 </div>
+@if (Group?.Other is { } other)
+{
+	<div class="wait plain" id="controls-other" role="status">
+		<span>@Group.Name is connected, but not in this profile.</span>
+		<button class="b" id="other-add" data-action="@($"Add {Group.Name} to this profile")" title="@(other.Library is null ? "Give it a name and use it as an additional device." : "Use it as an additional device, with everything the library knows of it.")"
+		        @onclick="() => AddOther(other)">@(other.Library is null ? "Add to profile…" : "Add to profile")</button>
+		<button class="b" id="other-ignore" data-action="@($"Ignore {Group.Name}")" title="This profile then never listens to it and never offers it. The Devices tab can bring it back." @onclick="() => IgnoreOther(other)">Ignore</button>
+	</div>
+}
+else
+{
 <div class="h ctl-scopes">
 	<span class="d">Show</span>
 	@foreach (var scope in Scopes())
@@ -53,7 +71,11 @@
 		<button class="q" id="computed-add" data-action="New computed input…" title="An axis or a button that code works out from other inputs." @onclick="AddComputed">New computed input</button>
 	}
 </div>
-@if (Group?.Wait is { } wait)
+}
+@if (Group?.Other is not null)
+{
+}
+else if (Group?.Wait is { } wait)
 {
 	<div class="wait" id="controls-waits" role="status" data-device="@wait.Alias">
 		<span>@(Lines.IsEmpty ? $"{wait.Text.TrimEnd('.')}, and this profile uses none of its controls." : $"{wait.Text} Its controls are listed as the profile has them.")</span>
@@ -128,13 +150,17 @@ else if (!IsOutputs && !IsStates)
 				</div>
 			}
 		}
-		@if (_Rows.Count == 0 && (!Lines.IsEmpty || Group?.Wait is null))
+		@if (_Rows.Count == 0 && Group?.Other is null && (!Lines.IsEmpty || Group?.Wait is null))
 		{
 			<p class="d ctl-empty" id="controls-empty">@EmptyText</p>
 		}
 	</LiveScreen>
 </div>
 <PickerDialog @ref="_Picker"/>
+@if (!IsOutputs && DevicesView.Of(Work).Question is { } question)
+{
+	<DevicesPicker @key="question" Question="question" Host="Values?.Host" OnClose="CloseQuestion"/>
+}
 
 @code {
 	private PickerDialog _Picker = null!;
@@ -304,6 +330,7 @@ else if (!IsOutputs && !IsStates)
 			Values!.ControlsChanged -= OnControlsChanged;
 			Values.Offers.Changed -= OnReportedChanged;
 			_Reported?.Request.Dispose();
+			_Ears?.Dispose();
 		}
 	}
 
@@ -322,6 +349,70 @@ else if (!IsOutputs && !IsStates)
 			Follow(last);
 			StateHasChanged();
 		}
+	}
+
+	private void AddOther(DeviceMatch other)
+	{
+		if (DevicesView.Of(Work).Model.Rows.FirstOrDefault(row => row.Section == DevicesSection.OtherInputs && row.Current is { } device && ListenClient.IsSame(device, other.Current!)) is { } row)
+		{
+			DevicesQuestions.Add(Work, row);
+		}
+	}
+
+	private void IgnoreOther(DeviceMatch other)
+	{
+		Work.EndStep();
+		Work.Edit(document => LibraryEdits.Ignore(document, DevicesView.Of(Work).Report.System, other.Current!, other.Library));
+	}
+
+	private void CloseQuestion()
+	{
+		DevicesView.Of(Work).Ask(null);
+		ModeDom.Focus(Js, "controls");
+	}
+
+	// The profile only reports its own devices, so the app listens to the others.
+	private PickerEars? _Ears;
+
+	private void ListenToOthers()
+	{
+		var wanted = Values is not null && !IsOutputs && !IsStates && !IsReported && _View.Follows && _Groups.Any(static group => group.Other is not null);
+		if (wanted == _Ears is not null)
+		{
+			return;
+		}
+
+		_Ears?.Dispose();
+		_Ears = wanted ? new(PickerControls.OnOtherDevices(Work), Values!, Clock, () => ModeDom.FocusOf(Js), OnOtherHeard) : null;
+	}
+
+	private void OnOtherHeard()
+	{
+		// An axis of a new device may tremble. Only one that was moved on purpose leads there.
+		if (_Ears is not { } ears || !ears.Update() || ears.Heard.Likely is not { } heard || !heard.IsButton && heard.Amount < HeardList<PickerItem>.Meant)
+		{
+			return;
+		}
+
+		var found = _Groups.FirstOrDefault(group => group.Id == heard.Item.Outside);
+		ears.Clear();
+		if (found is not null && found.Id != _Place.Group && !IsTyping() && DevicesView.Of(Work).Question is null)
+		{
+			SelectGroup(found);
+			StateHasChanged();
+		}
+	}
+
+	/// <summary>The tab to go on with when the selected one is gone: the same device if it has come into the profile, else the one beside it.</summary>
+	private string Beside(ImmutableArray<ControlGroup> before)
+	{
+		// The states have no tab here.
+		before = before.RemoveAll(static group => group.Id == States.Group);
+		var tabs = _Groups.RemoveAll(static group => group.Id == States.Group);
+		var index = before.FirstOrDefault(group => group.Id == _Place.Group) is { } gone ? before.IndexOf(gone) : 0;
+		return index > 0 && before[index].Other?.Current is { } device && DevicesView.Of(Work).Model.Rows.FirstOrDefault(row => row.Section == DevicesSection.Inputs && row.Current is { } now && ListenClient.IsSame(now, device)) is { Id: { } alias }
+			&& _Groups.FirstOrDefault(group => ProfileIds.Comparer.Equals(group.Device, alias)) is { } added ? added.Id
+			: tabs[Math.Min(index, tabs.Length - 1)].Id;
 	}
 
 	private bool IsTyping()
@@ -365,8 +456,11 @@ else if (!IsOutputs && !IsStates)
 
 	protected override void OnParametersSet()
 	{
-		if (!ReferenceEquals(_Shown, Work))
+		var isOther = !ReferenceEquals(_Shown, Work);
+		if (isOther)
 		{
+			_Ears?.Dispose();
+			_Ears = null;
 			_Shown = Work;
 			_Document = null;
 			if (_View is not null)
@@ -412,12 +506,18 @@ else if (!IsOutputs && !IsStates)
 		_Document = Work.Document;
 		_LayerId = Work.Layer.Id;
 		_LiveVersion = live?.Version ?? 0;
-		_Groups = IsOutputs ? ControlsModel.Outputs(Work) : ReportedThings.WithInputs(Work, live);
+		var before = isOther ? [] : _Groups;
+		_Groups = IsOutputs ? ControlsModel.Outputs(Work)
+			:
+			[
+				..ReportedThings.WithInputs(Work, live),
+				..OtherDevices.Of(Work).Select(static match => new ControlGroup(OtherDevices.Key(match.Current!), OtherDevices.NameOf(match), null, []) { Other = match }),
+			];
 
 		// Without the shared device file no device is chosen, and the list says why.
 		if (Group is null)
 		{
-			_Place.Group = !IsOutputs && _Document is { DeviceFile: not null, Devices: null } ? null : _Groups[0].Id;
+			_Place.Group = !IsOutputs && _Document is { DeviceFile: not null, Devices: null } ? null : Beside(before);
 			_Place.Origin = null;
 		}
 		else if (Lines.FirstOrDefault(line => line.Twin is not null && line.Is(_Place.Origin)) is { } line)
@@ -433,6 +533,7 @@ else if (!IsOutputs && !IsStates)
 	protected override void OnAfterRender(bool firstRender)
 	{
 		AskForReported();
+		ListenToOthers();
 		if (_FocusName)
 		{
 			_FocusName = false;

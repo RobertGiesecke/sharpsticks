@@ -9,6 +9,9 @@
 @supports (flex-basis: calc-size(max-content, size)) {
 	.ss .ctl-devices .b { flex: 1 1 calc-size(max-content, min(size, 200px)); max-width: max-content; }
 }
+.ss .ctl-devices .b.ctl-other { color: var(--dim); }
+.ss .ctl-devices .b.ctl-other.on { color: var(--tx); }
+.ss .ctl-devices .b:not(.ctl-other) + .ctl-other { margin-left: 10px; }
 .ss .ctl-devices .b.ctl-drop { box-shadow: inset 2px 0 var(--ac); }
 .ss .ctl-scopes { gap: 4px; font-weight: 400; }
 .ss .ctl-scopes > .d { margin-right: 4px; }

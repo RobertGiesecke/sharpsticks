@@ -499,10 +499,19 @@ else if (_Formula.Problem is null)
 
 		_Pick = typed.Length == 0 && heard?.Likely is { } likely && _Offers.FindIndex(offer => ReferenceEquals(offer.Item, likely.Item)) is >= 0 and var reacted ? reacted
 			: rows.Count == 0 ? -1 : PickerSearch.First(rows, used.Count, typed);
-		// The one that is called exactly so, and not one in whose name it is too.
-		if (typed.Length > 0 && used.Count == 0 && FormulaScope.Key(typed) is var key && _Offers.FindIndex(offer => offer.Refusal is null && FormulaScope.Key(offer.Text) == key) is >= 0 and var exact)
+		// The one that is called exactly so, else one that starts like that, and not one in whose name it is somewhere too.
+		if (typed.Length > 0 && used.Count == 0 && FormulaScope.Key(typed) is { Length: > 0 } key)
 		{
-			_Pick = exact;
+			var close = _Offers.FindIndex(offer => offer.Refusal is null && FormulaScope.Key(offer.Text) == key);
+			if (close < 0)
+			{
+				close = _Offers.FindIndex(offer => offer.Refusal is null && FormulaScope.Key(offer.Text).StartsWith(key, StringComparison.Ordinal));
+			}
+
+			if (close >= 0)
+			{
+				_Pick = close;
+			}
 		}
 
 		if (_Pick >= 0 && _Pick < _Offers.Count && _Offers[_Pick].Refusal is not null)

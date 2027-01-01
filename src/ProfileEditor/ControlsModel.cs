@@ -125,6 +125,9 @@ public sealed record ControlGroup(string Id, string Name, string? Hint, Immutabl
 
 	/// <summary>Why its controls report nothing. They are still listed, as the profile has them.</summary>
 	public DeviceWait? Wait { get; init; }
+
+	/// <summary>A connected device that isn't in the profile, so it has no controls here yet. See <see cref="OtherDevices"/>.</summary>
+	public DeviceMatch? Other { get; init; }
 }
 
 /// <summary>Something that uses an input or output, and where that is.</summary>

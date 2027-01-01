@@ -215,17 +215,18 @@ public sealed class FormulaPageTests
 		await UntilAsync(page, "A key");
 	}
 
-	[Fact]
-	public async Task Tab_TakesWhatIsCalledExactlySo()
+	[Theory]
+	[InlineData("landing", "Landing")]
+	[InlineData("pink", "Pinky")]
+	public async Task Tab_TakesWhatIsCalledSo_AndNotWhatOnlyContainsIt(string typed, string expected)
 	{
-		var (page, _) = await OpenAsync(""" "lights": { "type": "buttonState", "name": "Landing lights", "settings": { "button": { "kind": "button", "device": "left", "button": 2 }, "how": "held" } }, """);
+		var (page, _) = await OpenAsync(""" "lights": { "type": "buttonState", "name": "No Pinky, no Landing", "settings": { "button": { "kind": "button", "device": "left", "button": 2 }, "how": "held" } }, """);
 		await using var closes = page;
 		await EmptyAsync(page);
-		await page.TypeAsync("landing");
-		Assert.Contains("Landing lights", Offers(page), StringComparison.Ordinal);
+		await page.TypeAsync(typed);
 		await page.PressAsync("Tab");
-		await UntilAsync(page, "Landing");
-		Assert.Equal("[Landing]", Shown(page).Trim());
+		await UntilAsync(page, expected);
+		Assert.Equal($"[{expected}]", Shown(page).Trim());
 	}
 
 	[Fact]

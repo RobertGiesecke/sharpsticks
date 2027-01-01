@@ -260,7 +260,7 @@
 
 	// The message names the type and the setting as the code does. Here it stands below the field.
 	private string Say(ProfileProblem problem, CustomSchema schema) => problem.Code == "value.missing" && problem.Message.Contains($"'{schema.Type}'", StringComparison.Ordinal)
-		? "This needs a value."
+		? schema.Properties.OrEmpty().FirstOrDefault(setting => problem.Path.EndsWith($".{setting.Name}", StringComparison.Ordinal))?.Value == CustomValueKinds.InputDevice ? "Choose a device." : "This needs a value."
 		: ProblemText.Message(Work, problem);
 
 	private void Change(string name, CustomEdit edit)
