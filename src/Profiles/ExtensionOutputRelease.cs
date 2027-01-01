@@ -7,7 +7,7 @@ namespace SharpSticks.Profiles;
 public static class ExtensionOutputRelease
 {
 	/// <summary>
-	/// What <see cref="Run"/> needs of a profile: also the devices of the library, because an output can be on one of them. Null if it has
+	/// What <c>Run</c> needs of a profile: also the devices of the library, because an output can be on one of them. Null if it has
 	/// no such outputs. One with a step of an extension may have some that only the code knows.
 	/// </summary>
 	public static ProfileDocument? NeededFor(LoadedProfile profile) =>
@@ -20,9 +20,13 @@ public static class ExtensionOutputRelease
 	/// <param name="customTypes">The custom types this program contains.</param>
 	/// <param name="synthesizer">For outputs that press keys.</param>
 	/// <param name="failed">Gets what goes wrong with one of them. The others are released all the same.</param>
-	public static void Run(ProfileDocument document, CustomKinds customTypes, IInputSynthesizer? synthesizer, Action<Exception> failed)
+	public static void Run(ProfileDocument document, CustomKinds customTypes, IInputSynthesizer? synthesizer, Action<Exception> failed) =>
+		Run(LoadedProfile.FromDocument(document), customTypes, synthesizer, failed);
+
+	internal static void Run(LoadedProfile profile, CustomKinds customTypes, IInputSynthesizer? synthesizer, Action<Exception> failed)
 	{
-		var trial = new ProfileCompiler.Trial(LoadedProfile.FromDocument(document), customTypes.Runnable);
+		var document = profile.Document;
+		var trial = new ProfileCompiler.Trial(profile, customTypes.Runnable);
 		var targets = new HashSet<ButtonTarget>();
 		foreach (var target in CustomOutputUses.Of(document, customTypes))
 		{
@@ -34,7 +38,8 @@ public static class ExtensionOutputRelease
 			Try(() => ((IMacroAction)trial.Create(step)).FillTargets(targets));
 		}
 
-		var context = new Context(synthesizer);
+		var connections = new OpenConnections();
+		var context = new Context(synthesizer, connections);
 		foreach (var target in targets.Where(static target => target.IsOfExtension))
 		{
 			Try(() =>
@@ -59,6 +64,8 @@ public static class ExtensionOutputRelease
 			});
 		}
 
+		Try(connections.Dispose);
+
 		void Try(Action action)
 		{
 			try
@@ -73,9 +80,11 @@ public static class ExtensionOutputRelease
 		}
 	}
 
-	private sealed class Context(IInputSynthesizer? synthesizer) : IButtonSinkContext, IButtonStateSink, IOutputSinkContext
+	private sealed class Context(IInputSynthesizer? synthesizer, OpenConnections connections) : IButtonSinkContext, IButtonStateSink, IOutputSinkContext
 	{
 		public IInputSynthesizer? Synthesizer => synthesizer;
+
+		public TClient Open<TClient>(Connection<TClient> connection) where TClient : class, IDisposable => connections.Open(connection);
 
 		/// <summary>The buttons of output devices are released by the app.</summary>
 		public IButtonStateSink CreateOutputButtonSink(OutputButtonBinding binding) => this;

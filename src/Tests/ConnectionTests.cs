@@ -95,6 +95,20 @@ public sealed class ConnectionTests : IDisposable
 		Assert.All(log.Select(static (entry, index) => (entry, index)), static step => Assert.Equal(step.index % 2 == 0 ? "open 80" : "close 80", step.entry));
 	}
 
+	// ---- After a crash ------------------------------------------------------------------------------
+
+	/// <summary>Two outputs that share one: it is opened once, and closed after both.</summary>
+	[Fact]
+	public void TheReleaseAfterACrash_OpensTheConnectionOfAnOutput()
+	{
+		const string output = """{ "id": "ID", "type": "test.serverLight", "values": {}, "rules": [ { "id": "ID-w", "when": { "kind": "input", "source": { "kind": "button", "device": "stick", "button": 1 } }, "value": 1 } ] }""";
+		var profile = Load(Json("").Replace("\"routes\":", $"\"valueOutputs\": [ {output.Replace("ID", "one")}, {output.Replace("ID", "two")} ], \"routes\":"));
+		var failures = new List<Exception>();
+		ExtensionOutputRelease.Run(profile with { Document = ExtensionOutputRelease.NeededFor(profile)!, Connections = new() { Connections = [Stored("a")] } }, CustomTypes.All, null, failures.Add);
+		Assert.Empty(failures);
+		Assert.Equal(["open 80", "release", "close light", "release", "close light", "close 80"], FakeServer.Log(_Address));
+	}
+
 	// ---- In a profile -----------------------------------------------------------------------------
 
 	private StoredConnection Stored(string id, string? name = null, int port = 80, string? profile = null) => new()
