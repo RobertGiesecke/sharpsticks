@@ -37,7 +37,7 @@
 	}
 	@if (schema?.ChoosesOnly == true)
 	{
-		<p class="d note" id="computed-chooses">It may choose modes and curves. It can’t be the input of a route or a macro, or switch a mode with steps.</p>
+		<p class="d note" id="computed-chooses">@(schema.ChoosesOnlyReason is { } reason ? $"{reason} You can use this for modes, curves and lights." : "This can’t press anything. You can use it for modes, curves and lights.")</p>
 	}
 	<CustomForm @key="@($"{Line.Origin} {source.Type}")" Work="Work" Type="@source.Type" Package="@source.Package" Category="@CustomCategories.Source" Values="source.Settings"
 	            Path="@ComputedInputs.Path(Id)" OnChange="Change"/>

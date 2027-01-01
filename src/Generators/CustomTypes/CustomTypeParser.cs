@@ -129,6 +129,7 @@ internal sealed class CustomTypeParser
 			Output = category != "source" ? null : _IsAxisSource ? "axis" : "button",
 			IsCentered = _IsAxisSource && !Implements(_Type, Library + "IUncenteredComputedAxisSource"),
 			ChoosesOnly = category == "source" && HasAttribute(_Type, "ChoosesOnlyAttribute"),
+			ChoosesOnlyReason = category == "source" && TextOf(_Type, "ChoosesOnlyAttribute")?.Trim() is { Length: > 0 } reason ? reason : null,
 			Label = TextOf(_Type, "DisplayNameAttribute"),
 			Description = DescriptionOf(_Type),
 			Location = LocationOf(_Type),

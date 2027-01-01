@@ -81,7 +81,7 @@ public static partial class ProfileCompiler
 		private bool HasNoClass(string id) =>
 			_Document.Computed?.TryGetValue(id, out var source) == true && customTypes.Find(source.Type, source.Package)?.Create is null;
 
-		/// <summary>See <see cref="ProfileCompiler.Compile(LoadedProfile,IReadOnlyDictionary{string,int},CustomKinds,bool,bool)"/>.</summary>
+		/// <summary>See <see cref="ProfileCompiler.Compile(LoadedProfile,IReadOnlyDictionary{string,int},CustomKinds,bool,bool,bool)"/>.</summary>
 		public bool IsWatch { get; init; }
 
 		private bool IsButton(string id) => _Document.Computed!.TryGetValue(id, out var source)

@@ -94,6 +94,9 @@ internal sealed record CustomTypeModel
 	/// <summary>It has [ChoosesOnly].</summary>
 	public bool ChoosesOnly { get; init; }
 
+	/// <summary>The sentence in [ChoosesOnly].</summary>
+	public string? ChoosesOnlyReason { get; init; }
+
 	public string? Label { get; init; }
 	public string? Description { get; init; }
 	public SourceLocation? Location { get; init; }

@@ -5,6 +5,9 @@ namespace SharpSticks.Profiles;
 // Sources that may choose something, but may not press anything, see ChoosesOnlyAttribute.
 public static partial class ProfileValidator
 {
+	/// <summary>A route is worked by a source that must not press anything.</summary>
+	internal const string PressesWithoutLeave = "choosing-only.route";
+
 	private sealed partial class Walker
 	{
 		/// <summary>By id under <c>computed</c>: the source with the mark that it is or that it reads, or null.</summary>
@@ -23,10 +26,9 @@ public static partial class ProfileValidator
 				var isMacro = _Routes[index] is MacroRouteDto;
 				foreach (var (path, value) in InputsOf(_Routes[index]))
 				{
-					if (WhyNot(value) is { } reason)
+					if (WhyNot(value, isMacro ? "can't start a macro" : "can't be the input of a route") is { } reason)
 					{
-						Error("choosing-only.route", $"routes[{index}].{path}",
-							isMacro ? $"{reason}, so it can't start a macro." : $"{reason}, so it can't be the input of a route.");
+						Error(PressesWithoutLeave, $"routes[{index}].{path}", reason);
 					}
 				}
 			}
@@ -34,7 +36,8 @@ public static partial class ProfileValidator
 			var controls = _Document.LayerControls.OrEmpty();
 			for (var index = 0; index < controls.Length; index++)
 			{
-				if (WhyNot(ToJson(controls[index].Source)) is not { } reason)
+				var source = ToJson(controls[index].Source);
+				if (WhyNot(source, string.Empty) is null)
 				{
 					continue;
 				}
@@ -48,7 +51,7 @@ public static partial class ProfileValidator
 				// One of them is enough to say what is wrong. The other modes often only say the same from their side.
 				if (targets.Select(ModeOf).Where(static mode => mode >= 0).SelectMany(target => StepsBySwitching(index, target)).FirstOrDefault() is { } problem)
 				{
-					Error("choosing-only.mode", $"layerControls[{index}].source", $"{reason}, so {problem}.");
+					Error("choosing-only.mode", $"layerControls[{index}].source", WhyNot(source, problem)!);
 				}
 			}
 		}
@@ -73,8 +76,10 @@ public static partial class ProfileValidator
 		private static JsonElement ToJson(ButtonSourceDto source) => JsonSerializer.SerializeToElement(source, ProfileJsonContext.Default.ButtonSourceDto);
 		private static JsonElement ToJson(AxisSourceDto source) => JsonSerializer.SerializeToElement(source, ProfileJsonContext.Default.AxisSourceDto);
 
-		/// <returns>The start of the message, or null if the input may do everything.</returns>
-		private string? WhyNot(JsonElement input)
+		/// <param name="input">A source.</param>
+		/// <param name="what">What it can't do.</param>
+		/// <returns>The message, or null if the input may do everything.</returns>
+		private string? WhyNot(JsonElement input, string what)
 		{
 			var used = string.Empty;
 			if (MarkedIn(input, ref used) is not { } marked)
@@ -83,9 +88,14 @@ public static partial class ProfileValidator
 			}
 
 			var (usedName, markedName) = (NameOfComputed(used), NameOfComputed(marked));
-			return used == marked
-				? $"'{markedName}' may only choose modes and curves"
-				: $"'{usedName}' comes from '{markedName}', which may only choose modes and curves";
+			var reason = customTypes.Find(_Computed[marked], CustomCategories.Source)?.Schema.ChoosesOnlyReason;
+			return (used == marked, reason) switch
+			{
+				(true, null) => $"'{markedName}' can't press anything, so it {what}.",
+				(true, _) => $"'{markedName}' {what}. {reason}",
+				(false, null) => $"'{usedName}' comes from '{markedName}', which can't press anything, so it {what}.",
+				(false, _) => $"'{usedName}' comes from '{markedName}', so it {what}. {reason}",
+			};
 		}
 
 		private string NameOfComputed(string id) => _Computed[id] is var source && !string.IsNullOrWhiteSpace(source.Name)
@@ -164,8 +174,8 @@ public static partial class ProfileValidator
 			foreach (var mode in entered.Where(HasSteps))
 			{
 				yield return mode == target
-					? $"it can't switch to '{NameOf(_Layers[mode])}', which has steps of its own"
-					: $"it can't switch to '{NameOf(_Layers[target])}', which is based on '{NameOf(_Layers[mode])}' with its steps";
+					? $"can't switch to '{NameOf(_Layers[mode])}', which has steps of its own"
+					: $"can't switch to '{NameOf(_Layers[target])}', which is based on '{NameOf(_Layers[mode])}' with its steps";
 			}
 
 			for (var mode = 0; mode < _Layers.Length; mode++)
@@ -174,7 +184,7 @@ public static partial class ProfileValidator
 				{
 					foreach (var left in WithBases(mode).Except(entered).Where(HasSteps))
 					{
-						yield return $"it can't switch to '{NameOf(_Layers[target])}', because that can end '{NameOf(_Layers[left])}', which has steps of its own";
+						yield return $"can't switch to '{NameOf(_Layers[target])}', because that can end '{NameOf(_Layers[left])}', which has steps of its own";
 					}
 				}
 			}

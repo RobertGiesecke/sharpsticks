@@ -263,7 +263,7 @@ public sealed class OutsideSourcePageTests
 		await page.ClickAsync("#origin-in");
 		var row = Assert.Single(page.All("#pick-list .pick-row.refused"));
 		Assert.Contains("Gear down", row.Text, StringComparison.Ordinal);
-		Assert.Contains("may only choose modes and curves", row.Text, StringComparison.Ordinal);
+		Assert.EndsWith("can’t press anything", row.One("[title]").Text, StringComparison.Ordinal);
 		await page.ClickAsync("#pick-list .pick-row.refused");
 		// The question stays.
 		Assert.True(page.Has("#picker"));
@@ -286,6 +286,25 @@ public sealed class OutsideSourcePageTests
 		await using var page = await EditorPage.OpenAsync(new EditorHost(Kinds, WithRoute("gear")).With(Connected));
 		await page.ClickAsync("[data-route=press]");
 		await page.UntilAsync(() => page.Has(".names > .input-refused"));
-		Assert.EndsWith("may only choose modes and curves, so it can't be the input of a route.", page.Text(".input-refused"), StringComparison.Ordinal);
+		Assert.EndsWith("can't press anything, so it can't be the input of a route.", page.Text(".input-refused"), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task TheReasonOfTheExtension_IsInTheDetails_ThePickerAndTheProblem()
+	{
+		const string reason = "The game doesn't allow that.";
+		var kinds = Kinds.Replace("\"choosesOnly\": true", $"\"choosesOnly\": true, \"choosesOnlyReason\": \"{reason}\"", StringComparison.Ordinal);
+		await using var page = await EditorPage.OpenAsync(new EditorHost(kinds, WithRoute("gear")).With(Connected));
+		await page.ClickAsync("[data-route=press]");
+		await page.UntilAsync(() => page.Has(".names > .input-refused"));
+		Assert.EndsWith($"can't be the input of a route. {reason}", page.Text(".input-refused"), StringComparison.Ordinal);
+		await page.ClickAsync("#origin-in");
+		Assert.EndsWith(reason, page.One("#pick-list .pick-row.refused [title]").Text, StringComparison.Ordinal);
+		await page.PressAsync("Escape");
+
+		await page.ClickAsync("#tab-states");
+		await page.ClickAsync("main [data-control='GEAR']");
+		Assert.Equal($"{reason} You can use this for modes, curves and lights.", page.Text("#computed-chooses"));
+		Assert.False(page.Has("#source-try"));
 	}
 }

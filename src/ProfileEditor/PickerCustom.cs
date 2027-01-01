@@ -111,7 +111,7 @@ public static class PickerCustom
 		SaysGroup = offer.Name is not null,
 		Category = offer.Schema.Output == CustomOutputs.Button ? "Button" : "Axis",
 		Group = offer.Group ?? string.Empty,
-		Refusal = isOfRoute && offer.Schema.ChoosesOnly ? OutsideInputs.MayOnlyChoose : null,
+		Refusal = isOfRoute && offer.Schema.ChoosesOnly ? OutsideInputs.WhyNotInput(offer.Schema) : null,
 		Of = offer.Card,
 		Choose = () => done(ComputedInputs.New(work.Document, offer, name)),
 	};

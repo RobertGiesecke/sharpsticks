@@ -235,7 +235,7 @@ public abstract class SimulatedPart : IDisposable
 	{
 		prepared = Complete(prepared, _CustomTypes);
 		var deviceIds = DeviceMatching.AssignIds(prepared.Devices, DeviceMatching.CurrentPlatform);
-		var compiled = ProfileCompiler.Compile(prepared, deviceIds, _CustomTypes);
+		var compiled = ProfileCompiler.Compile(prepared, deviceIds, _CustomTypes, isTunable: false, isWatch: false, isTrial: Kind == SimulatedKind.Source);
 		var sink = new SimulatedSink(prepared.Document.Outputs);
 		var (route, probe) = Listen(compiled.Routes[0], prepared, sink);
 		var runtime = StatefulModifiers.Collect(() => RuntimeBuilder.Build(new RuntimeBuilder.BuildOptions<SimulatedInput, SimulatedOutput>

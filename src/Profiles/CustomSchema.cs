@@ -166,6 +166,9 @@ public sealed record CustomSchema
 	/// <summary>From <see cref="ChoosesOnlyAttribute"/>. Not written if it isn't, so an older package has none.</summary>
 	public bool ChoosesOnly { get; init; }
 
+	/// <summary>Why, from <see cref="ChoosesOnlyAttribute.Reason"/>. Null if the extension doesn't say it.</summary>
+	public string? ChoosesOnlyReason { get; init; }
+
 	public required ImmutableArray<CustomSettingSchema> Properties { get; init; }
 
 	/// <summary>What it shows, only for <see cref="CustomCategories.ValueOutput"/>.</summary>
@@ -227,6 +230,7 @@ public sealed record CustomSchema
 		if (ChoosesOnly)
 		{
 			writer.WriteBoolean("choosesOnly", true);
+			WriteOptional(writer, "choosesOnlyReason", ChoosesOnlyReason);
 		}
 
 		WriteOptional(writer, "preview", Preview);
@@ -282,6 +286,7 @@ public sealed record CustomSchema
 				Centered = json.TryGetProperty("centered", out var centered) && centered.GetBoolean(),
 				Code = Text(json, "code"),
 				ChoosesOnly = json.TryGetProperty("choosesOnly", out var choosesOnly) && choosesOnly.GetBoolean(),
+				ChoosesOnlyReason = Text(json, "choosesOnlyReason"),
 				Preview = Text(json, "preview"),
 				Previews = ReadPreviews(json),
 				Grid = CustomGridSchema.Read(json),

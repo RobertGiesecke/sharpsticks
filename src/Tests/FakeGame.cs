@@ -166,6 +166,21 @@ internal sealed class FakeGame
 			where TInputDevice : JoystickDevice => new Button { Game = Game }.CreateRuntimeSource(context);
 	}
 
+	/// <summary>The same, and it says why.</summary>
+	[DeriveConfig("test.gameRule")]
+	[ChoosesOnly("The game doesn't allow that.")]
+	internal sealed record Rule : IComputedButtonSource
+	{
+		public required string Game { get; init; }
+
+		public void FillDevices(ICollection<int> deviceIds)
+		{
+		}
+
+		public IRuntimeButtonSource CreateRuntimeSource<TInputDevice>(IRuntimeContext<TInputDevice> context)
+			where TInputDevice : JoystickDevice => new Button { Game = Game }.CreateRuntimeSource(context);
+	}
+
 	/// <summary>The lever of the game.</summary>
 	[DeriveConfig("test.gameAxis")]
 	internal sealed record GameAxis : IComputedAxisSource

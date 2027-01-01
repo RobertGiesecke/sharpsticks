@@ -8,7 +8,8 @@ public static class OutsideInputs
 	/// <summary>What a row says of one without data. That is nothing to fix: most of the time, the game just isn't running.</summary>
 	public const string NoData = "no data";
 
-	public const string MayOnlyChoose = "may only choose modes and curves";
+	/// <summary>The line in the picker of one that is marked with <see cref="CustomSchema.ChoosesOnly"/>.</summary>
+	public static string WhyNotInput(CustomSchema schema) => schema.ChoosesOnlyReason ?? "can’t press anything";
 
 	/// <summary>
 	/// The id of the input from outside that this one is or is made from. Null if there is none. One that reads other inputs has
@@ -24,8 +25,9 @@ public static class OutsideInputs
 	public static string? WhyNotInput(Workspace work, object control) => Behind(work, control).FirstOrDefault(static found => found.Schema?.ChoosesOnly == true) switch
 	{
 		{ Id: null } => null,
-		var found when ProfileIds.Comparer.Equals(found.Id, ComputedInputs.IdIn(control)) => MayOnlyChoose,
-		var found => $"comes from {ComputedInputs.Name(work.Document, found.Source)}, which {MayOnlyChoose}",
+		var found when ProfileIds.Comparer.Equals(found.Id, ComputedInputs.IdIn(control)) => WhyNotInput(found.Schema!),
+		{ Schema.ChoosesOnlyReason: { } reason } found => $"comes from {ComputedInputs.Name(work.Document, found.Source)}. {reason}",
+		var found => $"comes from {ComputedInputs.Name(work.Document, found.Source)}, which can’t press anything",
 	};
 
 	/// <summary>The computed input and all that it reads, also through others.</summary>

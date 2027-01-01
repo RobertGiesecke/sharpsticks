@@ -25,7 +25,20 @@ public sealed class DeriveConfigAttribute(string name) : Attribute
 /// </summary>
 /// <remarks>For data that must not press anything, for example because the rules of a game forbid it. Scripts aren't checked.</remarks>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
-public sealed class ChoosesOnlyAttribute : Attribute;
+public sealed class ChoosesOnlyAttribute : Attribute
+{
+	public ChoosesOnlyAttribute()
+	{
+	}
+
+	/// <param name="reason">Why, as a whole sentence for the user: "The game doesn't allow its data to press anything."</param>
+	public ChoosesOnlyAttribute(string reason)
+	{
+		Reason = reason;
+	}
+
+	public string? Reason { get; }
+}
 
 /// <summary>
 /// The types with <see cref="DeriveConfigAttribute"/> of a program, for whoever makes a profile of it. A program that

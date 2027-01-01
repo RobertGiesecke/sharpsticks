@@ -23,6 +23,7 @@ internal static class TypeDescription
 		Flag(json, "centered", type.IsCentered);
 		Text(json, "code", type.Code);
 		Flag(json, "choosesOnly", type.ChoosesOnly);
+		Text(json, "choosesOnlyReason", type.ChoosesOnlyReason);
 		Preview(json, type.Preview);
 		Grid(json, type.Grid);
 		if (type.Shown is { } shown)

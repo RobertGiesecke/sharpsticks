@@ -366,6 +366,7 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		if (type.ChoosesOnly)
 		{
 			code.AppendLine("\t\t\t\tChoosesOnly = true,");
+			Optional(code, "\t\t\t\t", "ChoosesOnlyReason", type.ChoosesOnlyReason);
 		}
 
 		Optional(code, "\t\t\t\t", "Preview", PreviewText(type.Preview));

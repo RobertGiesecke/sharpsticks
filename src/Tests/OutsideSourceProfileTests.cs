@@ -59,13 +59,37 @@ public sealed class OutsideSourceProfileTests
 			Refused(Profile(Made, AxisRoute().Replace("""{ "kind": "axis", "device": "stick", "axis": "x" }""", Read("axis")))));
 	}
 
+	private static string MessageOf(string profile) => Problems(profile).Single(static problem => problem.Code.StartsWith("choosing-only.", StringComparison.Ordinal)).Message;
+
 	[Fact]
 	public void TheMessage_NamesBoth()
 	{
-		Assert.Equal("'In a menu' may only choose modes and curves, so it can't be the input of a route.", MessageOf(Read("state")));
-		Assert.Equal("'toggle' comes from 'In a menu', which may only choose modes and curves, so it can't be the input of a route.", MessageOf(Read("toggle")));
+		Assert.Equal("'In a menu' can't press anything, so it can't be the input of a route.", MessageOf(Profile(Made, ButtonRouteOf(Read("state")))));
+		Assert.Equal("'toggle' comes from 'In a menu', which can't press anything, so it can't be the input of a route.", MessageOf(Profile(Made, ButtonRouteOf(Read("toggle")))));
+	}
 
-		static string MessageOf(string source) => Problems(Profile(Made, ButtonRouteOf(source))).Single(static problem => problem.Code == "choosing-only.route").Message;
+	[Fact]
+	public void TheMessage_HasTheReasonOfTheExtension_AndNamesTheModeWithSteps()
+	{
+		var made = Made.Replace("test.gameState", "test.gameRule");
+		Assert.Equal("'In a menu' can't be the input of a route. The game doesn't allow that.", MessageOf(Profile(made, ButtonRouteOf(Read("state")))));
+		Assert.Equal("'toggle' comes from 'In a menu', so it can't be the input of a route. The game doesn't allow that.", MessageOf(Profile(made, ButtonRouteOf(Read("toggle")))));
+
+		const string mode = """{ "id": "a", "name": "Landing", "onActivated": [ { "kind": "pressKey", "key": "B" }, { "kind": "releaseKey", "key": "B" } ] }""";
+		var hold = $$"""{ "kind": "hold", "id": "h", "layer": "a", "source": {{Read("state")}} }""";
+		Assert.Equal("'In a menu' can't switch to 'Landing', which has steps of its own. The game doesn't allow that.", MessageOf(Profile(made, layers: mode, layerControls: hold)));
+		Assert.Equal("'In a menu' can't press anything, so it can't switch to 'Landing', which has steps of its own.", MessageOf(Profile(Made, layers: mode, layerControls: hold)));
+	}
+
+	/// <summary>Trying it out presses nothing. The route for that is none of the profile's.</summary>
+	[Theory]
+	[InlineData("state")]
+	[InlineData("toggle")]
+	public void AMarkedSource_CanBeTriedOut(string id)
+	{
+		var profile = Load(Profile(Made));
+		using var part = SimulatedPart.Open(ModifierSimulator.PrepareSource(profile, profile.Document.Computed![id]), CustomTypes.All);
+		Assert.Equal(0, part.Step(new(), 4).Output);
 	}
 
 	[Fact]
@@ -116,7 +140,8 @@ public sealed class OutsideSourceProfileTests
 	[Fact]
 	public void TheMark_IsInTheSchema_AndAnOlderPackageHasNone()
 	{
-		Assert.Equal(["test.gameState"], CustomTypes.All.Where(static kind => kind.Schema.ChoosesOnly).Select(static kind => kind.Schema.Type));
+		Assert.Equal([("test.gameRule", "The game doesn't allow that."), ("test.gameState", null)],
+			CustomTypes.All.Where(static kind => kind.Schema.ChoosesOnly).Select(static kind => (kind.Schema.Type, kind.Schema.ChoosesOnlyReason)).Order());
 
 		var buffer = new ArrayBufferWriter<byte>();
 		using (var writer = new Utf8JsonWriter(buffer))
@@ -126,6 +151,11 @@ public sealed class OutsideSourceProfileTests
 
 		var json = Encoding.UTF8.GetString(buffer.WrittenSpan);
 		Assert.True(MarkIn(json));
+		using (var written = JsonDocument.Parse(json))
+		{
+			Assert.Equal("The game doesn't allow that.", CustomKinds.ReadSchemas(written.RootElement).Find("test.gameRule")!.Schema.ChoosesOnlyReason);
+		}
+
 		var older = json.Replace("\"choosesOnly\":true,", string.Empty, StringComparison.Ordinal);
 		Assert.NotEqual(json, older);
 		Assert.False(MarkIn(older));

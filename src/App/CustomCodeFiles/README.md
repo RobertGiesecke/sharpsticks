@@ -363,7 +363,7 @@ This is `Extensions/WordInFile.cs`, a button that follows a text file:
 - **Without data, everything is let go**, as when a stick is unplugged: the button is released, the axis is at rest, and a macro runs the steps for the release. States made from it are off, also inverted ones. When the data is back, it counts at once.
 - **The new one opens before the old one closes.** When a changed profile is applied, both are there for a moment. If only one connection is possible, open it through `SharedConnections`, as described under [Outputs](#rules). Sources with equal settings already share one runtime object.
 
-If a source is only meant to choose something, add `[ChoosesOnly]` to its record. It can then switch modes and curves, but the profile check refuses it as the input of a route or a macro, also through a state, and for modes with steps for entering or leaving. That keeps a game from pressing buttons in itself, which some games don't allow.
+If a source is only meant to choose something, add `[ChoosesOnly]` to its record. It can then switch modes and curves, but the profile check refuses it as the input of a route or a macro, also through a state, and for modes with steps for entering or leaving. That keeps a game from pressing buttons in itself, which some games don't allow. Say why in a whole sentence, as in `[ChoosesOnly("The game doesn't allow its data to press anything.")]`. The editor shows it wherever such an input can't be chosen.
 
 ### A connection that several share
 

@@ -82,14 +82,16 @@ public static partial class ProfileCompiler
 	/// The profile is only read, to show values. So <see cref="CompiledProfile.UnusedStates"/> has those of the user's own classes
 	/// too: somebody who has just added one wants to see whether it works, before anything uses it.
 	/// </param>
+	/// <param name="isTrial">Its route only hears what an input gives, and presses nothing. So it can have one that must not press anything.</param>
 	internal static CompiledProfile Compile(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds,
-		CustomKinds? customTypes, bool isTunable, bool isWatch)
+		CustomKinds? customTypes, bool isTunable, bool isWatch, bool isTrial = false)
 	{
 		// A description alone is enough for an editor, but not to run anything.
 		var runnable = (customTypes ?? CustomKinds.Empty).Runnable;
-		var problems = ProfileValidator.Validate(profile, runnable);
-		return problems.Any(static problem => problem.Severity == ProblemSeverity.Error)
-			? throw new ProfileException([..problems.Where(static problem => problem.Severity == ProblemSeverity.Error)])
+		var errors = ProfileValidator.Validate(profile, runnable)
+			.RemoveAll(problem => problem.Severity != ProblemSeverity.Error || (isTrial && problem.Code == ProfileValidator.PressesWithoutLeave));
+		return errors.Length > 0
+			? throw new ProfileException(errors)
 			: new Compiler(profile, deviceIds, runnable) { IsTunable = isTunable, IsWatch = isWatch }.Run();
 	}
 
