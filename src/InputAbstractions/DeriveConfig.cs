@@ -360,6 +360,12 @@ public readonly record struct InputDeviceRef(int DeviceId)
 	/// </summary>
 	public string? FindPath() => Identity is { } identity ? ConnectedInputDevices.FindPath(identity) : null;
 
+	/// <summary>
+	/// The paths of all parts of this very device that have an interface class, such as <see cref="ConnectedInputDevices.HidInterface"/>. See
+	/// <see cref="ConnectedInputDevices.FindParts"/>.
+	/// </summary>
+	public ImmutableArray<string> FindParts(Guid interfaceClass) => Identity is { } identity ? ConnectedInputDevices.FindParts(identity, interfaceClass) : [];
+
 	/// <summary>What it is called doesn't count: another name doesn't make it another device.</summary>
 	public bool Equals(InputDeviceRef other) => DeviceId == other.DeviceId && Equals(Identity, other.Identity);
 

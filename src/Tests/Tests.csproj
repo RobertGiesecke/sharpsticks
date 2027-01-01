@@ -47,6 +47,7 @@
         <Compile Include="..\Generators\AxisFallbacks.cs;..\Generators\TypedHats.cs" LinkBase="Generators" />
         <Compile Include="..\DirectInput\ReadFailureText.cs" LinkBase="DirectInput" />
         <Compile Include="..\DirectInput\WindowsProcessWatcher.cs" LinkBase="DirectInput" />
+        <Compile Include="..\DirectInput\WindowsDeviceParts.cs" LinkBase="DirectInput" />
         <EmbeddedResource Include="..\Generators\included-files\GenerateDeviceInfosAttribute.cs" LogicalName="GenerateDeviceInfosAttribute.cs" />
     </ItemGroup>
 

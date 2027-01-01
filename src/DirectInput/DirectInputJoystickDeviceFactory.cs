@@ -42,6 +42,8 @@ public sealed class DirectInputJoystickDeviceFactory : IJoystickDeviceFactory<Di
 
 	public IDeviceWatcher? WatchDevices() => WindowsDeviceWatcher.TryStart();
 
+	public ImmutableArray<string> FindParts(string path, Guid interfaceClass) => WindowsDeviceParts.Find(path, interfaceClass);
+
 	public ImmutableArray<AvailableInputDevice> EnumerateAvailableInputs()
 	{
 		try

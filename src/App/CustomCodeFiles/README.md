@@ -500,7 +500,7 @@ These chapters are about the settings of anything you write here.
 | `string` | Text | Text field |
 | An `enum` | One of several values | List |
 | `TimeSpan` | A duration | Number field with "ms" in its name |
-| `InputDeviceRef` | An input device. `Name` is the one of the product, `Identity` has the ids by which it is found, and `FindPath()` gives the path of this very device while it is connected. Its `DeviceId` is an `int` | List of devices |
+| `InputDeviceRef` | An input device. `Name` is the one of the product, `Identity` has the ids by which it is found, and `FindPath()` gives the path of this very device while it is connected. If another part of the device takes the messages, `FindParts(ConnectedInputDevices.HidInterface)` gives the paths of all of them, also of a part that isn't HID if you give it the interface class of its driver. `ConnectedInputDevices.Changed` says when to look again. Its `DeviceId` is an `int` | List of devices |
 | `OutputDeviceRef` | A virtual device. Its `DeviceId` is a `uint` | List of outputs |
 | `Key`, `MouseButton` | A key or mouse button, by name and not whether it is pressed | List |
 | `IAxisSource` | Any axis, of a device or the mouse | Input picker |

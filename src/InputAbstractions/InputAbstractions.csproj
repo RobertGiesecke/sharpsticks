@@ -15,5 +15,6 @@
         <!-- What a blend holds goes along to the next runtime. -->
         <InternalsVisibleTo Include="$(PackageRootName).Config"/>
         <InternalsVisibleTo Include="$(PackageRootName).Profiles"/>
+        <InternalsVisibleTo Include="$(PackageRootName).Tests"/>
     </ItemGroup>
 </Project>

@@ -18,6 +18,10 @@ public interface IJoystickDeviceFactory
 	/// Starts to watch for devices that are plugged in or pulled out, or returns null when the
 	/// backend can't tell. The caller disposes it.
 	IDeviceWatcher? WatchDevices() => null;
+
+	/// The paths of everything that belongs to the same device as <paramref name="path"/> and has this interface class, or
+	/// nothing when the backend can't tell. It only reads what the system has stored, and asks no device.
+	ImmutableArray<string> FindParts(string path, Guid interfaceClass) => [];
 }
 
 public interface IJoystickDeviceFactory<T> : IJoystickDeviceFactory

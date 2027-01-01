@@ -1,4 +1,4 @@
-﻿namespace SharpSticks.OutputAbstractions;
+namespace SharpSticks.OutputAbstractions;
 
 public abstract class CombinedDeviceFactoryBase<TInput, TOutput> : ICombinedDeviceFactory<TInput, TOutput>
 	where TInput : JoystickDevice
@@ -28,6 +28,10 @@ public abstract class CombinedDeviceFactoryBase<TInput, TOutput> : ICombinedDevi
 
 	public ImmutableArray<AvailableInputDevice> EnumerateAvailableInputs() =>
 		_JoystickDeviceFactory.EnumerateAvailableInputs();
+
+	public IDeviceWatcher? WatchDevices() => _JoystickDeviceFactory.WatchDevices();
+
+	public ImmutableArray<string> FindParts(string path, Guid interfaceClass) => _JoystickDeviceFactory.FindParts(path, interfaceClass);
 
 	public IHostInputFactory? HostInput => _JoystickDeviceFactory.HostInput;
 

@@ -1,5 +1,6 @@
 using SharpSticks.ProfileEditor;
 using SharpSticks.Profiles;
+using ModeStepKind = SharpSticks.ProfileEditor.ModeStepKind;
 
 namespace SharpSticks.Tests;
 
