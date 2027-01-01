@@ -152,6 +152,7 @@ else if (_Formula.Problem is null)
 	[Parameter] public EventCallback<bool> OnWaiting { get; set; }
 
 	private bool _SaidWaiting;
+	private ButtonSourceDto? _Given;
 
 	private bool IsWaiting => (_Formula.Problem is not null || !Equals(_Formula.Tree, _Known)) && _Text != Written();
 
@@ -167,8 +168,11 @@ else if (_Formula.Problem is null)
 	protected override void OnParametersSet()
 	{
 		var (isFirst, style, tree) = (_Document is null, FormulaSettings.Style(Js), Formula.Canonical(Tree));
-		var hasChanged = isFirst || !Equals(tree, _Known) || style != _Style;
-		_Known = tree;
+		// What is around this can be drawn once more before it has what was just sent. That is no change, and the text stays.
+		var isNew = isFirst || !Equals(tree, _Given);
+		var hasChanged = isNew && !Equals(tree, _Known) || isFirst || style != _Style;
+		_Given = tree;
+		_Known = isNew ? tree : _Known;
 		_Style = style;
 		if (!ReferenceEquals(_Document, Work.Document))
 		{
@@ -514,6 +518,11 @@ else if (_Formula.Problem is null)
 		}
 	}
 
+	/// <summary>"Height over ground, Demo Game" and not "Demo Game value": the sign that comes next says that it is a number.</summary>
+	private string WithoutType(PickerItem item) => item.Mark?.Line is not { } line ? item.Sub
+		: (line.Thing?.Values[0].Offer.Schema ?? ComputedInputs.Schema(Work.Kinds, ComputedInputs.Find(Work.Document, ComputedInputs.IdIn(line.Control!) ?? string.Empty))) is { Package: { } package } schema
+			? item.Sub.Replace(CustomText.Name(schema), ReportedThings.NameOf(Work.Kinds!, package), StringComparison.Ordinal) : item.Sub;
+
 	private void FindAgain()
 	{
 		(_Offers, _Says, _IsRevealDue) = ([], null, true);
@@ -583,7 +592,7 @@ else if (_Formula.Problem is null)
 		foreach (var (item, index) in rows.Select(static (row, index) => (row.Item, index)))
 		{
 			var heading = index < used.Count ? PickerSearch.Detected : item.Group;
-			_Offers.Add(new(item.Text, item.Sub, () => Take(item))
+			_Offers.Add(new(item.Text, WithoutType(item), () => Take(item))
 			{
 				Heading = heading.Length > 0 && heading != last ? heading : null, Refusal = item.Refusal?.Text, Item = item,
 				Control = item.Of switch { CardSubject.Control { End.Control: { } control } when control is ButtonSourceDto or AxisSourceDto => control, CardSubject.Mode mode => new LayerSourceDto { Layer = mode.Id }, _ => null },

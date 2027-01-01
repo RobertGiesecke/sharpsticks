@@ -51,7 +51,7 @@
 	            Path="@ComputedInputs.Path(Id)" OnChange="Change"/>
 	@if (number is not null)
 	{
-		<p class="d note" id="computed-compares">A number, not an axis. Expressions can compare it, such as “@Line.End.Name &gt; @ExpressionText.Number(ValueNumbers.Middle(number))”.</p>
+		<p class="d note" id="computed-compares">A number, not an axis. You can compare it in an expression, such as @Line.End.Name &gt; @ValueNumbers.WithUnit(ValueNumbers.Middle(number), number).</p>
 	}
 	@if (schema is not null && number is null)
 	{
@@ -79,7 +79,8 @@
 		var whyNot = DirectOffers.WhyState(Work, Id);
 		<button class="b computed-direct" id="computed-direct" data-menu="computed-direct" data-action="Read it directly" disabled="@(whyNot is not null)"
 		        title="@(whyNot ?? "Removes this state. What uses it reads it directly then.")" @onclick="ReadDirectly">Read it directly</button>
-		@if (whyNot is not null)
+		@* "Not used in any mode." stands above already. *@
+		@if (whyNot is not null && uses.Count > 0)
 		{
 			<span class="d small" id="computed-direct-why">@whyNot</span>
 		}

@@ -113,7 +113,7 @@
 .ss .term-say > label { display: block; }
 .ss .term-say > label > .d { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .ss .term-say > label > .f { width: 62px; }
-.ss .term-say > .term-other { padding: 0 5px; max-width: 110px; }
+.ss .term-say > .term-other { padding: 0 5px; max-width: 140px; }
 .ss .term > .term-say > .term-sign { width: 40px; padding: 0 2px; }
 /* Both ends and the name have to fit beside each other. The arrow keys still count up and down. */
 .ss .term.term-range { grid-template-columns: 10px 14px auto minmax(0, 1fr) auto 16px; gap: 3px 4px; }
@@ -171,8 +171,8 @@
 .ss .offers { border: 1px solid var(--ac); border-radius: 3px; background: var(--pane); margin-top: -4px; max-height: 216px; overflow-y: auto; }
 .ss .offers > p { margin: 0; padding: 3px 8px; }
 .ss .offers > p.in { border-top: 1px solid var(--line); background: var(--up); }
-.ss .offers.with-now > .offer { grid-template-columns: minmax(40%, auto) minmax(0, 1fr) 50px; }
-.ss .offer { display: grid; grid-template-columns: minmax(40%, auto) minmax(0, 1fr); gap: 10px; padding: 2px 8px; cursor: pointer; }
+.ss .offers.with-now > .offer { grid-template-columns: 42% minmax(0, 1fr) 50px; }
+.ss .offer { display: grid; grid-template-columns: 42% minmax(0, 1fr); gap: 10px; padding: 2px 8px; cursor: pointer; }
 .ss .offer.cur { background: var(--sel); }
 .ss .offer.refused { cursor: default; color: var(--dim); }
 .ss .offer > .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

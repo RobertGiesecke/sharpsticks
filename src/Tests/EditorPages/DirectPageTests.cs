@@ -64,7 +64,7 @@ public sealed class DirectPageTests
 		// There can be a hundred of these, so nobody sees them unasked.
 		Assert.DoesNotContain(page.All("#picker .pick-row .nm"), static name => name.Text == "Landed");
 		await page.AnswerAsync("Landed");
-		await page.UntilAsync(() => When(page) == "Demo Game.Landed");
+		await page.UntilAsync(() => When(page) == "Landed");
 		Assert.Contains("\"kind\": \"extension\"", Written(page), StringComparison.Ordinal);
 		Assert.DoesNotContain("\"computed\": {", Written(page), StringComparison.Ordinal);
 		Assert.Contains("Landed", page.Text("#mode-button-0"), StringComparison.Ordinal);
@@ -99,18 +99,18 @@ public sealed class DirectPageTests
 		await page.ClickAsync("#mode-button-0");
 		await page.FillAsync("#picker-text", "[demo game.decoupled] and [Brake lever] < 0.5 and not [trigger]");
 		await page.PressAsync("Enter");
-		await page.UntilAsync(() => When(page) == "Demo Game.Decoupled and Brake lever < 0.5 and not Trigger");
+		await page.UntilAsync(() => When(page) == "Decoupled and Brake lever < 0.5 and not Trigger");
 		await page.UntilAsync(() => page.Has(Field));
 
 		// What nothing reads any more is gone from the profile, and it can come back.
 		await page.FillAsync(Field, "[Trigger] and [Demo Game.Landed]");
-		await page.UntilAsync(() => When(page) == "Trigger and Demo Game.Landed");
+		await page.UntilAsync(() => When(page) == "Trigger and Landed");
 		Assert.Single(page.Host.Edited("direct").Computed!);
 		await page.FillAsync(Field, "[Trigger]");
 		await page.UntilAsync(() => When(page) == "Trigger");
 		Assert.Null(page.Host.Edited("direct").Computed);
 		await page.FillAsync(Field, "[Trigger] or [Left stick, Demo Stick.Shift]");
-		await page.UntilAsync(() => When(page) == "Trigger or Left stick, Demo Stick.Shift" || When(page) == "Trigger or [Left stick, Demo Stick.Shift]");
+		await page.UntilAsync(() => When(page) == "Trigger or Shift");
 	}
 
 	[Fact]
@@ -126,7 +126,7 @@ public sealed class DirectPageTests
 		await page.TypeAsync("deco");
 		await page.UntilAsync(() => page.All(".offer .nm").Any(static offer => offer.Text == "Decoupled"));
 		await page.PressAsync("Enter");
-		await page.UntilAsync(() => When(page) == "Demo Game.Decoupled");
+		await page.UntilAsync(() => When(page) == "Decoupled");
 		Assert.Equal("[Demo Game.Decoupled]", page.One(Field).Value.Replace('\u00a0', ' ').Trim());
 	}
 
@@ -140,7 +140,7 @@ public sealed class DirectPageTests
 		await page.ClickAsync(page.All("main .row.ctl").Single(static row => row.Text.Contains("On the ground", StringComparison.Ordinal)));
 		Assert.False(page.Has("#computed-direct-why"));
 		await page.ClickAsync("#computed-direct");
-		await page.UntilAsync(() => When(page) == "Demo Game.Landed");
+		await page.UntilAsync(() => When(page) == "Landed");
 		Assert.DoesNotContain("On the ground", Written(page), StringComparison.Ordinal);
 	}
 
@@ -152,8 +152,10 @@ public sealed class DirectPageTests
 		await page.ClickAsync("#tab-inputs");
 		await page.ClickAsync("[data-device=Computed]");
 		await page.ClickAsync(page.All("main .row.ctl").Single(static row => row.Text.Contains("On the ground", StringComparison.Ordinal)));
-		Assert.Equal("Nothing uses it yet.", page.Text("#computed-direct-why"));
 		Assert.NotNull(page.One("#computed-direct")["disabled"]);
+		Assert.Equal("Nothing uses it yet.", page.One("#computed-direct")["title"]);
+		// The line above says it already.
+		Assert.False(page.Has("#computed-direct-why"));
 	}
 
 	/// <summary>Then only the file says what it is.</summary>

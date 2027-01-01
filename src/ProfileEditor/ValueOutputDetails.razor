@@ -57,7 +57,7 @@
 				<button class="q mod-grip mode-grip" id="@($"{RowId(index)}-grip")" aria-label="@($"Move rule {Text(index + 1)}")" data-action="" title="Drag to reorder. Hold Ctrl to copy. Keyboard: Alt+Up or Alt+Down moves, Ctrl+D copies.">
 					<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 2h2M5 2h2M1 7h2M5 7h2M1 12h2M5 12h2" stroke="currentColor" stroke-width="2"></path></svg>
 				</button>
-				@if (rule is { Along: null, When: InputConditionDto { Source: ExpressionSourceDto written } })
+				@if (rule is { Along: null, When: InputConditionDto { Source: var written } } && (written is ExpressionSourceDto || _OpenWhen == rule.Id))
 				{
 					@* One line, because the whole formula is below when it is open. *@
 					<button class="b pick-what rule-when written nm @(IsBad(whenPath) ? "missing" : null)" id="@($"{RowId(index)}-when")" title="@says" aria-expanded="@(_OpenWhen == rule.Id ? "true" : "false")" aria-invalid="@(IsBad(whenPath) ? "true" : null)" data-action="@($"Edit when rule {Text(index + 1)} holds")" @onclick="() => ToggleWhen(rule.Id)">@says</button>
@@ -111,7 +111,8 @@
 					<RuleAlong Work="Work" Output="output" Schema="schema" Rule="rule" Index="index" Path="@rulePath" Id="@($"{RowId(index)}-along")" High="_High" HighChanged="isHigh => (_High, _LastHigh) = (isHigh, isHigh ?? _LastHigh)"
 					           Choice="_Zones" Zone="_Zone" OnChoose="ChooseZone" OnZones="(change, edit) => ChangeZones(output.Id, rule, change, edit)" OnOnly="() => AskOnly(output, rule, index)" OnAlways="() => LetAlwaysHold(output.Id, rule.Id, index)"/>
 				}
-				@if (_OpenWhen == rule.Id && rule.When is InputConditionDto { Source: ExpressionSourceDto waits })
+				@* Also while it is a single button: who writes "[Trigger] or …" has one on the way. *@
+				@if (_OpenWhen == rule.Id && rule.When is InputConditionDto { Source: var waits })
 				{
 					<RuleCondition @key="@($"{rule.Id}/when")" Work="Work" Expression="waits" Id="@($"{RowId(index)}-condition")" Path="@($"{rulePath}.when.source")" OnChange="edit => ChangeWhen(output.Id, rule.Id, edit)"
 					               OnOther="() => AskOther(output, rule, index)" OnState="() => MakeState(output.Id, rule.Id, waits)"/>
@@ -406,7 +407,7 @@
 
 	private void ChangeWhen(string id, string rule, ExpressionEdit edit) => ChangeRule(id, rule, one => one with { When = new InputConditionDto { Source = edit.Tree } }, edit.Prepare, edit.Key);
 
-	private void MakeState(string id, string rule, ExpressionSourceDto tree)
+	private void MakeState(string id, string rule, ButtonSourceDto tree)
 	{
 		Work.EndStep();
 		var state = States.NewExpressionId(Work.Document);

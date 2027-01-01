@@ -48,18 +48,16 @@ public static class ComputedInputs
 	/// <summary>What the number of a value is like. Null for everything else, such as an axis.</summary>
 	/// <param name="work">The profile.</param>
 	/// <param name="input">Also one that an extension offers and the profile doesn't read yet.</param>
-	internal static NumberFacts? NumberOf(Workspace work, object? input)
-	{
-		if (input is not ComputedAxisSourceDto { Source: var id })
-		{
-			return null;
-		}
+	internal static NumberFacts? NumberOf(Workspace work, object? input) => NumberOf(work.Document, work.Kinds, input)
+		?? (input is ComputedAxisSourceDto { Source: var id } && Find(work.Document, id) is null && DirectSources.IsDirect(id) && DirectOffers.All(work).TryGetValue(id, out var offer)
+			? NumberOf(offer.Schema, offer.NewValues(work.Document)) : null);
 
-		var (schema, settings) = Find(work.Document, id) is { } source ? (Schema(work.Kinds, source), source.Settings)
-			: DirectSources.IsDirect(id) && DirectOffers.All(work).TryGetValue(id, out var offer) ? (offer.Schema, offer.NewValues(work.Document))
-			: (null, []);
-		return schema is { Output: CustomOutputs.Value } ? OfferedEntries.NumberOf(schema, settings) ?? new() : null;
-	}
+	/// <summary>The same for one that the profile has.</summary>
+	internal static NumberFacts? NumberOf(ProfileDocument document, CustomKinds? kinds, object? input) =>
+		input is ComputedAxisSourceDto { Source: var id } && Find(document, id) is { } source ? NumberOf(Schema(kinds, source), source.Settings) : null;
+
+	private static NumberFacts? NumberOf(CustomSchema? schema, System.Text.Json.Nodes.JsonObject settings) =>
+		schema is { Output: CustomOutputs.Value } ? OfferedEntries.NumberOf(schema, settings) ?? new() : null;
 
 	/// <summary>Whether it goes from 0 to 1 and rests at 0. Assumed not to while its type isn't known.</summary>
 	public static bool IsUncentered(ProfileDocument document, CustomKinds? kinds, string id) =>

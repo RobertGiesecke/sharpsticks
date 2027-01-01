@@ -286,7 +286,6 @@ public sealed class ControlsModel
 		/// <summary>The controls that the texts name, in the same order.</summary>
 		public List<Endpoint> Ends { get; } = [];
 		/// <summary>What is between the texts. A comma isn't enough beside an expression.</summary>
-		public string Between { get; set; } = ", ";
 
 		public RouteDto? Route { get; set; }
 		public bool InProfile { get; set; }
@@ -740,11 +739,10 @@ public sealed class ControlsModel
 				{
 					case InputConditionDto input:
 						usage.InMode = true;
-						usage.Between = input.Source is ExpressionSourceDto ? " · " : usage.Between;
 						var end = _Text.Source(input.Source);
 						if (axis is null)
 						{
-							usage.Say(end.Full, end);
+							usage.Say(ExpressionText.NameOf(_Document, input.Source), end);
 						}
 						else
 						{
@@ -1080,9 +1078,9 @@ public sealed class ControlsModel
 		{
 			Origin = id.Origin,
 			End = end,
-			Use = string.Join(usage.Between, usage.Texts),
+			Use = string.Join(", ", usage.Texts),
 			Uses = [..usage.Texts],
-			UseEnd = usage.Ends.Count == 0 ? null : Endpoint.Join(usage.Ends, usage.Between),
+			UseEnd = usage.Ends.Count == 0 ? null : Endpoint.Join(usage.Ends, ", "),
 			Route = usage.Route,
 			InProfile = usage.InProfile,
 			InMode = usage.InMode,

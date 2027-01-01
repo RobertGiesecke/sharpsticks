@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using SharpSticks.InputAbstractions;
@@ -35,11 +36,15 @@ public static class ExpressionText
 	/// <summary>All of it, for a text that somebody reads and doesn't edit.</summary>
 	public static string Describe(ProfileDocument document, ButtonSourceDto tree) => Describe(document, tree, 0);
 
-	internal static string Describe(ProfileDocument document, ButtonSourceDto tree, int depth) => Write(ExpressionTree.Tidy(tree), source => Name(document, source, depth), isInside: false);
+	internal static string Describe(ProfileDocument document, ButtonSourceDto tree, int depth) => Write(ExpressionTree.Tidy(tree), source => Name(document, source, depth), value => CustomNames.UnitOf(document, value), isInside: false);
+
+	/// <summary>An input where there is no heading above it: without the extension, unless something else has the name too.</summary>
+	public static string NameOf(ProfileDocument document, object source) =>
+		DirectSources.IsDirect(ComputedInputs.IdIn(source)) ? Name(document, source, 0) : new RouteText(document).SourceOf(source).Full;
 
 	public static string Cut(string text) => text.Length <= MostInName ? text : string.Concat(text.AsSpan(0, MostInName - 1).TrimEnd(), "…");
 
-	private static string Write(ButtonSourceDto part, Func<object, string> nameOf, bool isInside)
+	private static string Write(ButtonSourceDto part, Func<object, string> nameOf, Func<AxisSourceDto, string?> unitOf, bool isInside)
 	{
 		switch (part)
 		{
@@ -47,20 +52,22 @@ public static class ExpressionText
 				var parts = group.Parts.OrEmpty();
 				var isTurned = group.Of is CombinationKind.None or CombinationKind.NotAll;
 				var text = parts.IsEmpty ? "nothing yet"
-					: string.Join(group.Of is CombinationKind.All or CombinationKind.NotAll ? " and " : " or ", parts.Select(inner => Write(inner, nameOf, parts.Length > 1)));
+					: string.Join(group.Of is CombinationKind.All or CombinationKind.NotAll ? " and " : " or ", parts.Select(inner => Write(inner, nameOf, unitOf, parts.Length > 1)));
 				return isTurned ? parts.Length == 1 && parts[0] is not (GroupSourceDto or CompareSourceDto or RangeSourceDto or NotSourceDto) ? $"not {text}" : $"not ({text})"
 					: isInside && parts.Length > 1 ? $"({text})" : text;
 			case NotSourceDto not:
-				return $"not {Write(not.Source, nameOf, isInside: true)}";
+				return $"not {Write(not.Source, nameOf, unitOf, isInside: true)}";
 			case CompareSourceDto compare:
-				return $"{nameOf(compare.Value)} {Sign(compare.Sign)} {(compare.Other is { } other ? nameOf(other) : compare.Number is { } number ? Number(number) : "?")}";
+				return $"{nameOf(compare.Value)} {Sign(compare.Sign)} {(compare.Other is { } other ? nameOf(other) : compare.Number is { } number ? WithUnit(number, compare.Value) : "?")}";
 			case RangeSourceDto range:
-				return $"{End(range.Lower)} {Than(range.Lower)} {nameOf(range.Value)} {Than(range.Upper)} {End(range.Upper)}";
+				return $"{End(range.Lower)} {Than(range.Lower)} {nameOf(range.Value)} {Than(range.Upper)} {(range.Upper is { Other: null, Number: { } high } ? WithUnit(high, range.Value) : End(range.Upper))}";
 			default:
 				return nameOf(part);
 		}
 
 		string End(RangeLimitDto limit) => limit.Other is { } other ? nameOf(other) : limit.Number is { } number ? Number(number) : "?";
+
+		string WithUnit(double number, AxisSourceDto value) => unitOf(value) is { } unit ? $"{Number(number)} {unit}" : Number(number);
 
 		static string Than(RangeLimitDto limit) => Sign(limit.IsIncluded ? CompareSign.LessOrEqual : CompareSign.Less);
 	}
@@ -82,7 +89,7 @@ public static class ExpressionText
 		}
 
 		var end = new RouteText(document).SourceOf(source);
-		return DirectSources.IsDirect(ComputedInputs.IdIn(source)) ? Of(end.Group, end.Name)
+		return DirectSources.IsDirect(ComputedInputs.IdIn(source)) ? IsTwice(document, end.Name, isState: false) ? Of(end.Group, end.Name) : Plain(end.Name)
 			: end.IsNamed && !IsTwice(document, end.Name, isState: false) || !end.IsNamed && States.AliasOf(source) is null ? Plain(end.Name) : Of(end.Group, end.Name);
 
 		static string Of(string group, string name) => Plain($"{group}.{name}");
@@ -103,7 +110,8 @@ public static class ExpressionText
 				[
 					..(device.Axes?.Values ?? []).Select(static axis => axis.Name), ..(device.Buttons?.Values ?? []).Select(static button => button.Name), ..(device.Hats?.Values ?? []).Select(static hat => hat.Name),
 				])
-				.Concat((document.Computed?.Values ?? []).Where(static source => !States.Is(source)).Select(static source => source.Name))
+				.Concat((document.Computed?.Values ?? []).Where(static source => !States.Is(source) && source.Name is { Length: > 0 }).Select(static source => source.Name))
+				.Concat((document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty).Where(static source => DirectSources.IsDirect(source.Key)).Select(source => CustomNames.Direct(document, source.Value).Name))
 				.Concat(document.Layers.OrEmpty().Select(static layer => layer.Name));
 			return [(Of(states.Concat(others)), Of(states))];
 		})[0];

@@ -136,6 +136,41 @@ public sealed class MeasuredValuePageTests
 		await page.UntilAsync(() => page.All("main .row.ctl").Single(static row => row["data-control"] == "HEIGHT").One(".live-number").Text.Length == 0);
 	}
 
+	/// <summary>Each time that a part is complete, the rule is stored and the page drawn again. What is typed next still goes to the end.</summary>
+	[Fact]
+	public async Task TypingGoesOn_WhileTheRuleIsStored()
+	{
+		var (page, _) = await OpenAsync();
+		await using var closes = page;
+		await OpenRuleAsync(page);
+		await page.TypeAsync("[Trigger] or [Pinky] or [Demo Game.Landed] or [Gimbal button]");
+		Assert.Equal("[Trigger] or [Pinky] or [Demo Game.Landed] or [Gimbal button]", page.One(Field).Value.Replace('\u00a0', ' '));
+	}
+
+	/// <summary>The extension is only there where two things have the same name.</summary>
+	[Theory]
+	[InlineData("", "Landed or Height over ground < 50 m")]
+	[InlineData(""" "other": { "type": "demo.old", "package": "Demo.Game", "name": "Landed", "settings": { "field": "before" } } """, "Demo Game.Landed or Height over ground < 50 m")]
+	public async Task AListNamesWhatARuleReads_WithoutTheExtension(string computed, string expected)
+	{
+		var (page, _) = await OpenAsync(computed);
+		await using var closes = page;
+		await OpenRuleAsync(page);
+		await page.TypeAsync("[Demo Game.Landed] or [Demo Game.Height over ground] < 50");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Waits(page).Contains("\"number\": 50", StringComparison.Ordinal));
+		Assert.Contains(expected, page.Text("#controls .row.ctl"), StringComparison.Ordinal);
+		// A line breaks before "or", not inside of the comparison.
+		Assert.Contains("ground]\u00a0<\u00a050", await ReopenedAsync(), StringComparison.Ordinal);
+
+		async Task<string> ReopenedAsync()
+		{
+			await page.ClickAsync("#rule-0-condition-as-list");
+			await page.ClickAsync("#rule-0-condition-as-formula");
+			return page.One(Field).Value;
+		}
+	}
+
 	/// <summary>A number that is in a name too is still a number.</summary>
 	[Fact]
 	public async Task ANumberBehindASign_IsNeverTakenForAName()

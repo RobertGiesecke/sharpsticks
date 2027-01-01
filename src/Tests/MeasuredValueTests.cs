@@ -270,7 +270,7 @@ public sealed class MeasuredValueTests : IDisposable
 		var compiled = ProfileCompiler.Compile(profile, new Dictionary<string, int> { ["stick"] = 0 }, CustomTypes.All);
 		var again = ProfileExporter.Export(new() { Name = "again", Routes = compiled.Routes, CustomTypes = CustomTypes.All }).Document;
 		// The names of what it only reads are not in a script.
-		Assert.Equal(ExpressionOf(profile.Document), ExpressionOf(again).Replace("Your own code.Measured: Fine", "Crime stat", StringComparison.Ordinal).Replace("Your own code.Measured: Height", "Height over ground", StringComparison.Ordinal));
+		Assert.Equal(ExpressionOf(profile.Document), ExpressionOf(again).Replace("Measured: Fine", "Crime stat", StringComparison.Ordinal).Replace("Measured: Height", "Height over ground", StringComparison.Ordinal));
 
 		var ran = CompiledScript.Run(ProfileScript.Export(profile, CustomTypes.All, "1.2.3").Text, InScript);
 		Assert.Equal(Plain(((ButtonToTargetRoute)Assert.Single(compiled.Routes)).Source), Plain(((ButtonToTargetRoute)Assert.Single(ran.Routes)).Source));

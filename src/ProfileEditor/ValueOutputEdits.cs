@@ -197,7 +197,7 @@ internal static class ValueOutputEdits
 		_ => "nothing",
 	};
 
-	public static string Axis(ProfileDocument document, AxisSourceDto along) => new RouteText(document).Source(along).Full;
+	public static string Axis(ProfileDocument document, AxisSourceDto along) => ExpressionText.NameOf(document, along);
 
 	/// <summary>What a rule shows: "red full", or "red off → full" along an axis.</summary>
 	public static string Value(ProfileDocument document, CustomSchema? schema, OutputRuleDto rule)
@@ -247,7 +247,7 @@ internal static class ValueOutputEdits
 	/// <summary>What a rule waits for, by the user's name.</summary>
 	public static string Condition(ProfileDocument document, OutputConditionDto condition) => condition switch
 	{
-		InputConditionDto input => new RouteText(document).Source(input.Source).Full,
+		InputConditionDto input => ExpressionText.NameOf(document, input.Source),
 		LayerConditionDto mode => $"mode {new RouteText(document).Mode(mode.Layer)}",
 		_ => "something this version doesn’t know",
 	};

@@ -46,6 +46,9 @@ internal static class CustomNames
 		return new(name, group, $"{group}, {name}");
 	}
 
+	/// <summary>What the value of a comparison is in, such as "m". Null if it has none.</summary>
+	public static string? UnitOf(ProfileDocument document, AxisSourceDto value) => ComputedInputs.NumberOf(document, Kinds, value)?.Unit;
+
 	/// <summary>"Virpil shift: Left stick, Shift 3".</summary>
 	public static string OfOutput(ProfileDocument document, ICustomDto target) =>
 		Which(document, target) is { Length: > 0 } which ? $"{OfType(target)}: {which}" : OfType(target);

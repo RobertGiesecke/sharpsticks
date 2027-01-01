@@ -153,7 +153,7 @@
 			               OnChange="number => SetLimit(path, isLower, known => known with { Number = number }, id)" OnDone="Work.EndStep"/>
 		}
 		<PickerButton Id="@($"{id}-other")" Class="@(limit.Other is null ? "b term-other" : "b term-other pick-what")" Title="@(limit.Other is { } shown ? $"{End(shown).Full}" : $"Take another {KindOf(range)} as the {what} limit instead of a number.")" Label="@(limit.Other is null ? $"Take another {KindOf(range)} as the {what} limit" : null)" Of="@(limit.Other is { } other ? End(other) : null)" Action=""
-		              Page="() => PickerExpressions.Other(Work, range.Value, limit.Other is not null, Self, (axis, prepare) => SetLimitAxis(range, path, isLower, axis, prepare))">@(limit.Other is { } axis ? LimitText(range, axis) : "▾")</PickerButton>
+		              Page="() => PickerExpressions.Other(Work, range.Value, limit.Other is not null, Self, (axis, prepare) => SetLimitAxis(range, path, isLower, axis, prepare))">@(limit.Other is { } axis ? LimitText(range, axis) : "▾")@ExtensionOf(limit.Other)</PickerButton>
 	</text>;
 
 	private RenderFragment LimitSign(RangeSourceDto range, string name, ImmutableArray<int> path, bool isLower) => @<select class="f term-sign" id="@($"{LimitId(path, isLower)}-sign")" title="@LimitTip(range, isLower)" aria-label="@($"Whether {name} can be exactly at the {(isLower ? "lower" : "upper")} limit")" @bind:get="@((isLower ? range.Lower : range.Upper).IsIncluded ? "included" : "excluded")" @bind:set="how => SetLimitSign(path, isLower, how)">
@@ -201,7 +201,7 @@
 					               OnChange="number => SetNumber(path, number)" OnDone="Work.EndStep"/>
 				}
 				<PickerButton Id="@($"{RowId(path)}-other")" Class="@(compare.Other is null ? "b term-other" : "b term-other pick-what")" Title="@(compare.Other is { } shown ? End(shown).Origin : $"Compare it with another {KindOf(compare)} instead of a number.")" Label="@(compare.Other is null ? $"Compare it with another {KindOf(compare)}" : null)" Of="@(compare.Other is { } other ? End(other) : null)" Action=""
-				              Page="() => PickerExpressions.Other(Work, compare.Value, compare.Other is not null, Self, (axis, prepare) => SetOther(path, axis, prepare))">@(compare.Other is { } axis ? End(axis).Full : "▾")</PickerButton>
+				              Page="() => PickerExpressions.Other(Work, compare.Value, compare.Other is not null, Self, (axis, prepare) => SetOther(path, axis, prepare))">@(compare.Other is { } axis ? ShortOf(axis) : "▾")@ExtensionOf(compare.Other)</PickerButton>
 			}
 			else
 			{
@@ -396,7 +396,14 @@
 	}
 
 	/// <summary>With its device if that isn't the one of the value: "Y" alone would be taken for the one of the same stick.</summary>
-	private string LimitText(RangeSourceDto range, AxisSourceDto axis) => End(axis) is var end && end.Group == End(range.Value).Group ? end.Name : end.Full;
+	private string LimitText(RangeSourceDto range, AxisSourceDto axis) => End(axis) is var end && end.Group == End(range.Value).Group ? end.Name : ShortOf(axis);
+
+	/// <summary>A value of an extension by its own name, because that is what somebody looks for. The extension is behind it and is cut off first.</summary>
+	private string ShortOf(AxisSourceDto axis) => End(axis) is var end && IsDirect(axis) ? end.Name : end.Full;
+
+	private RenderFragment? ExtensionOf(AxisSourceDto? axis) => axis is not null && IsDirect(axis) ? @<span class="d small"> @End(axis).Group</span> : null;
+
+	private static bool IsDirect(AxisSourceDto axis) => DirectSources.IsDirect(ComputedInputs.IdIn(axis));
 
 	/// <summary>An axis as a limit can need more room than one line has.</summary>
 	private bool IsWide(RangeSourceDto range) => NumberOf(range) is { } number && (number.Unit is not null || ((RangeLimitDto[])[range.Lower, range.Upper]).Any(static limit => limit.Number is { } typed && ExpressionText.Number(typed).Length > 4))

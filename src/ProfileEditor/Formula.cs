@@ -575,6 +575,8 @@ public sealed class Formula
 
 	// ---- Writing ---------------------------------------------------------------------------------
 
+	private const int MostInLine = 36;
+
 	public static string Write(ButtonSourceDto tree, FormulaScope scope, FormulaStyle style)
 	{
 		var (and, or, not) = style == FormulaStyle.Signs ? (" && ", " || ", "!") : (" and ", " or ", "not ");
@@ -591,13 +593,16 @@ public sealed class Formula
 				case NotSourceDto inner:
 					return $"{not}{Part(inner.Source, isInside: true)}";
 				case CompareSourceDto compare:
-					return $"{Name(compare.Value)} {Sign(compare.Sign, style)} {(compare.Other is { } other ? Name(other) : Write(compare.Number ?? 0.0))}";
+					return Together($"{Name(compare.Value)} {Sign(compare.Sign, style)} {(compare.Other is { } other ? Name(other) : Write(compare.Number ?? 0.0))}");
 				case RangeSourceDto range:
-					return $"{End(range.Lower)} {Than(range.Lower)} {Name(range.Value)} {Than(range.Upper)} {End(range.Upper)}";
+					return Together($"{End(range.Lower)} {Than(range.Lower)} {Name(range.Value)} {Than(range.Upper)} {End(range.Upper)}");
 				default:
 					return Name(part);
 			}
 		}
+
+		// A line breaks between two comparisons and not inside of one, as long as it fits into a line.
+		static string Together(string text) => text.Length <= MostInLine ? text.Replace(' ', '\u00a0') : text;
 
 		string End(RangeLimitDto limit) => limit.Other is { } other ? Name(other) : Write(limit.Number ?? 0.0);
 
