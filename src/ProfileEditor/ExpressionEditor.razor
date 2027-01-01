@@ -466,6 +466,8 @@
 			}
 
 			ModeDom.Capture(Js, Id, args.PointerId);
+			// It hears Escape then.
+			ModeDom.Focus(Js, $"{RowId(drag.From)}-grip");
 		}
 
 		var isCopy = args.CtrlKey || args.MetaKey;
@@ -534,6 +536,9 @@
 	{
 		switch (args)
 		{
+			case { Key: "Escape" }:
+				Cancel();
+				break;
 			case { AltKey: true, Key: "ArrowUp" or "ArrowDown" }:
 				ModeDom.PreventDefault(Js);
 				if (ExpressionTree.Step(_Top, path, args.Key == "ArrowUp") is var (group, index))

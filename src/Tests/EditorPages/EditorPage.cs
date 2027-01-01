@@ -183,7 +183,15 @@ internal sealed class EditorPage : IAsyncDisposable
 	/// <param name="y">How far below the top of the window the pointer is.</param>
 	/// <param name="x">How far from its left side.</param>
 	public Task PointerAsync(string selector, string name, double y, bool isCtrl = false, double x = 0.0) => DoAsync(() =>
-		RaiseAsync(_Renderer.Page.One(selector).Path, $"onpointer{name}", new PointerEventArgs { Type = $"pointer{name}", ClientX = x, ClientY = y, Buttons = name == "up" ? 0 : 1, CtrlKey = isCtrl }));
+	{
+		var path = name is "move" or "up" && _Browser.Captured is { } captured ? captured : _Renderer.Page.One(selector).Path;
+		if (name != "move")
+		{
+			_Browser.Captured = null;
+		}
+
+		return RaiseAsync(path, $"onpointer{name}", new PointerEventArgs { Type = $"pointer{name}", ClientX = x, ClientY = y, Buttons = name == "up" ? 0 : 1, CtrlKey = isCtrl });
+	});
 
 	/// <inheritdoc cref="PageNavigation.Open"/>
 	public Task FollowAsync(string link) => DoAsync(() =>
@@ -670,6 +678,12 @@ internal sealed class EditorPage : IAsyncDisposable
 		}
 
 		_Renderer.Failure?.Throw();
+		// Who looks for one of them gets the first, which can be the wrong one.
+		if (_Renderer.Page.All("[id]").CountBy(static element => element.Id!).FirstOrDefault(static id => id.Value > 1).Key is { } twice)
+		{
+			throw new InvalidOperationException($"The id '{twice}' is on the page more than once.");
+		}
+
 		if (Host.Stray is { } stray)
 		{
 			throw new InvalidOperationException(stray);

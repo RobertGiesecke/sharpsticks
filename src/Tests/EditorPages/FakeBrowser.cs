@@ -61,6 +61,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	/// <summary>Events that a script has caused. They are raised after the one that is handled now.</summary>
 	public Queue<(ElementPath Path, string Name, EventArgs Args)> Caused { get; } = [];
 
+	/// <summary>The element that gets the events of the pointer until it is let go, wherever it is.</summary>
+	public ElementPath? Captured { get; set; }
+
 	/// <summary>Null while the page itself has it, as after the element with the focus is gone.</summary>
 	public PageElement? Focused => _Focus is { } path ? Renderer.At(path) : null;
 
@@ -531,7 +534,10 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 					var width = browser.Widths.GetValueOrDefault(element.Path);
 					var left = browser.Lefts.GetValueOrDefault(element.Path);
 					return new { left, top, right = left + width, bottom = top + height, width, height, x = left, y = top };
-				case "scrollIntoView" or "scrollBy" or "setPointerCapture":
+				case "setPointerCapture":
+					browser.Captured = element.Path;
+					return null;
+				case "scrollIntoView" or "scrollBy":
 					return null;
 				default:
 					throw Unknown(name);

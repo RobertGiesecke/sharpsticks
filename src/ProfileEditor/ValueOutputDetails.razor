@@ -448,6 +448,12 @@
 			return;
 		}
 
+		// What is below the rule has keys of its own, such as those that move a condition.
+		if (ModeDom.IsFrom(Js, ".along *"))
+		{
+			return;
+		}
+
 		var (to, copy) = args switch
 		{
 			{ CtrlKey: true, Key: "d" or "D" } => (index + 1, true),

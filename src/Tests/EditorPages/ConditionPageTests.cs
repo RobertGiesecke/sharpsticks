@@ -207,4 +207,61 @@ public sealed class ConditionPageTests
 		await page.UntilAsync(() => Rules() is [{ When: InputConditionDto { Source: ComputedButtonSourceDto } }]);
 		Assert.Single(page.Host.Edited("condition").Computed!);
 	}
+
+	/// <summary>The rule around the expression has the same keys, and is dragged too.</summary>
+	[Fact]
+	public async Task APartOfARulesExpression_IsMovedAndCopied_AndTheRuleStays()
+	{
+		var (page, _) = await OpenAsync($$"""
+			"valueOutputs": [{ "id": "lamp", "type": "contoso.lamp", "values": {}, "rules": [
+				{ "id": "one", "when": { "kind": "input", "source": {{Both}} }, "value": 1 }, { "id": "two", "when": { "kind": "input", "source": { "kind": "button", "device": "left", "button": 2 } }, "value": 2 } ] }]
+			""", "main", Lamp);
+		await using var closes = page;
+		string[] Rules() => [..page.Host.Edited("condition").ValueOutputs!.Value[0].Rules.OrEmpty().Select(rule => ExpressionText.Describe(page.Host.Edited("condition"), ((InputConditionDto)rule.When!).Source))];
+		const string List = "#rule-0-condition";
+
+		await page.ClickAsync("#tab-outputs");
+		await page.ClickAsync("[data-device=Extensions]");
+		await page.ClickAsync(page.All("#controls .row.ctl")[0]);
+		await page.ClickAsync("#rule-0-when");
+		if (!page.Has($"{List}-0"))
+		{
+			await page.ClickAsync($"{List}-as-list");
+		}
+
+		await PlaceAsync();
+		await page.PointerAsync($"{List}-0", "down", 41, isCtrl: true);
+		await page.PointerAsync(List, "move", 52, isCtrl: true);
+		await page.PointerAsync(List, "move", 85, isCtrl: true);
+		Assert.Contains("Copy: Left trigger", page.Text($"{List}-ghost"), StringComparison.Ordinal);
+		await page.PressAsync("Escape");
+		Assert.False(page.Has($"{List}-ghost"));
+		await page.PointerAsync(List, "up", 85, isCtrl: true);
+
+		await page.PointerAsync($"{List}-0", "down", 41, isCtrl: true);
+		await page.PointerAsync(List, "move", 52, isCtrl: true);
+		await page.PointerAsync(List, "move", 85, isCtrl: true);
+		await page.PointerAsync(List, "up", 85, isCtrl: true);
+		await page.UntilAsync(() => Rules() is ["Left trigger and Brake lever > 0.2 and Left trigger", "Gimbal button"]);
+
+		await page.FocusAsync($"{List}-1-grip");
+		await page.PressAsync("Ctrl+d");
+		await page.UntilAsync(() => Rules() is ["Left trigger and Brake lever > 0.2 and Brake lever > 0.2 and Left trigger", "Gimbal button"]);
+		await page.FocusAsync($"{List}-0-grip");
+		await page.PressAsync("Alt+ArrowDown");
+		await page.UntilAsync(() => Rules() is ["Brake lever > 0.2 and Left trigger and Brake lever > 0.2 and Left trigger", "Gimbal button"]);
+
+		// Its own grip still moves the rule.
+		await page.FocusAsync("#rule-0-grip");
+		await page.PressAsync("Alt+ArrowDown");
+		await page.UntilAsync(() => Rules() is ["Gimbal button", _]);
+
+		async Task PlaceAsync()
+		{
+			await page.PlaceAsync(List, 0, 90, 380);
+			await page.PlaceAsync($"{List}-all", 0, 28, 380);
+			await page.PlaceAsync($"{List}-0", 30, 28, 380);
+			await page.PlaceAsync($"{List}-1", 60, 28, 380);
+		}
+	}
 }

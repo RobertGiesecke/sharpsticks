@@ -3,7 +3,7 @@
 {
 	var hold = ConditionPlace.Find(Work.Document, place.Control);
 	var name = ModeTree.Name(mode);
-	<section class="mode-condition" id="mode-condition" aria-label="@($"When {name} is active")" data-about="@($"when {name} is active")">
+	<section class="mode-condition" aria-label="@($"When {name} is active")" data-about="@($"when {name} is active")">
 		<div class="h"><span class="nm">When <CardText Of="new CardSubject.Mode(mode.Id)">@name</CardText> is active</span>
 			<button class="q" type="button" style="margin-left: auto" id="mode-condition-close" data-action="Close the expression of the mode" title="Hide this. The mode keeps what it has." @onclick="() => Work.SelectCondition(null)">Close</button></div>
 		<CascadingValue Name="@Of" Value="mode.Id">
