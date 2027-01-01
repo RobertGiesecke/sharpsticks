@@ -46,6 +46,9 @@ public static class CustomText
 
 	public const string NeedsPermission = "This profile’s extensions need your permission.";
 
+	/// <summary>What the user allows with it.</summary>
+	public const string WhatPackagesCan = "A package can do everything you can do on this PC, and its code already runs while it is built.";
+
 	/// <summary>Why the code has to be loaded again.</summary>
 	public static string StaleTitle(CustomBuildState state) =>
 		$"Your code was built at {Time(state.Built)}. The editor still uses the code from {Time(state.Loaded)}.";

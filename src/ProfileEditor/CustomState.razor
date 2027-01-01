@@ -46,7 +46,7 @@ else if (Newest == CustomBuildStatus.Failed)
 			{
 				<p>@package.Id has code on this PC that SharpSticks didn’t create.</p>
 			}
-			<p class="d small">A package can do everything you can do on this PC, and its code already runs while it is built.</p>
+			<p class="d small">@CustomText.WhatPackagesCan</p>
 			<button class="b" id="packages-agree" title="It is built then, and runs with every profile that uses it. You are asked again when it changes on this PC without SharpSticks." disabled="@_IsAsking" @onclick="AgreeAsync">@(packages.Length > 0 ? "Allow these packages to run on this PC" : "Allow this code to run on this PC")</button>
 		</div>
 	}

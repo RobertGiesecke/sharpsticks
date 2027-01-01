@@ -447,6 +447,7 @@ public partial class Editor
 			_VersionStamp++;
 			_OldDraft = null;
 			_FocusNext = FocusList;
+			FollowPackages(work);
 		}
 		catch (HostException exception) when (exception.Code == StaleCode)
 		{

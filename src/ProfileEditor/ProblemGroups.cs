@@ -38,6 +38,17 @@ public static class ProblemGroups
 		"output.button", "output.axis", "button.missing", "axis.missing", "hat.missing", FocusWarnings.StateCode,
 	];
 
+	/// <summary>Those that are gone as soon as the packages may run, and all others.</summary>
+	/// <param name="packages">Those that the user is asked about.</param>
+	public static (ImmutableArray<ProfileProblem> Waiting, ImmutableArray<ProfileProblem> Others) Waiting(ImmutableArray<ProfileProblem> problems, ImmutableArray<PackageDto> packages)
+	{
+		var parts = problems.OrEmpty().ToLookup(problem => packages.Any(package => ProfileValidator.IsUnknownTypeOf(problem, package.Id)));
+		return ([..parts[true]], [..parts[false]]);
+	}
+
+	public static string WaitingText(int problems, int packages) =>
+		$"{(problems == 1 ? "1 thing needs" : $"{problems} things need")} {(packages == 1 ? "this extension" : "these extensions")}.";
+
 	public static ImmutableArray<ProblemGroup> Of(ImmutableArray<ProfileProblem> problems)
 	{
 		var heads = new List<ProfileProblem>();

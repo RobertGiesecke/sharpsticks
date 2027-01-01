@@ -93,7 +93,14 @@
 	</div>
 	@if (Row is { NeedsPermission: true, IsOther: false })
 	{
-		<p class="d small">Its code may not run on this PC yet. “Packages to allow” at the top asks for that.</p>
+		<div class="ext-group" id="ext-permission">
+			<p class="d small">@CustomText.WhatPackagesCan</p>
+			<button class="b" id="ext-agree" data-action="Allow this extension to run on this PC" title="It is built then, and runs with every profile that uses it. You are asked again when it changes on this PC without SharpSticks." disabled="@_IsAgreeing" @onclick="AgreeAsync">Allow it to run on this PC</button>
+			@if (_Refused is not null)
+			{
+				<span class="bad" role="status">@_Refused</span>
+			}
+		</div>
 	}
 	@foreach (var error in Row.Errors)
 	{
@@ -238,6 +245,28 @@
 	private RenderFragment Go(string text, Place? place) => place is null || Cards is null
 		? @<span class="nm">@text</span>
 		: @<a class="q nm ext-use" href="@Cards.Href(place)" draggable="false" data-action="@($"Go to {text}")" data-about="" @onclick="args => Cards.FollowAsync(args, () => OnGo.InvokeAsync(place))">@text</a>;
+
+	private bool _IsAgreeing;
+	private string? _Refused;
+
+	private async Task AgreeAsync()
+	{
+		(_IsAgreeing, _Refused) = (true, null);
+		try
+		{
+			// As the app has asked for it, if the page knows that already.
+			var asked = (Work.Custom?.PackagesToAgree).OrEmpty().Where(package => package.Is(Row.Id)).ToImmutableArray();
+			await Work.Code!.AgreeAsync(asked.IsEmpty ? [new() { Id = Row.Id, Version = Row.HasSource ? CustomBuildState.SourceVersion : Row.Version! }] : asked);
+		}
+		catch (HostException exception)
+		{
+			_Refused = CustomErrors.Message(exception, Work);
+		}
+		finally
+		{
+			_IsAgreeing = false;
+		}
+	}
 
 	private void Open() => Ask(ExtensionPages.OpenWith(Work, Row));
 

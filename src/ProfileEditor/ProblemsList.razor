@@ -6,7 +6,23 @@
 	<p class="small d problems-note" id="problems-note" role="status">@Note</p>
 }
 <CustomState Work="Work" IsList="true"/>
-@foreach (var group in ProblemGroups.Of(Work.Problems))
+@{ var (waiting, others) = ProblemGroups.Waiting(Work.Problems, (Work.Custom?.PackagesToAgree).OrEmpty()); }
+@if (!waiting.IsEmpty)
+{
+	@* The box above says what to do. What each of them is matters only to who wants to know. *@
+	<div class="problem-more problem-waiting">
+		<button class="q" id="problems-waiting" data-more="@waiting.Length" aria-expanded="@(_ShowsWaiting ? "true" : "false")" data-action="@(_ShowsWaiting ? "Hide" : "Show") what needs these extensions" data-about=""
+		        title="@(_ShowsWaiting ? "Hide them." : "Show them. They are fine as soon as the extensions may run.")" @onclick="() => { _ShowsWaiting = !_ShowsWaiting; }">@ProblemGroups.WaitingText(waiting.Length, Work.Custom!.PackagesToAgree.Length)</button>
+	</div>
+	@if (_ShowsWaiting)
+	{
+		@foreach (var problem in waiting)
+		{
+			@Line(problem, null)
+		}
+	}
+}
+@foreach (var group in ProblemGroups.Of(others))
 {
 	var key = KeyOf(group.Head);
 	var isOpen = _Open.Contains(key);
@@ -31,6 +47,7 @@
 
 @code {
 	private readonly HashSet<string> _Open = [];
+	private bool _ShowsWaiting;
 
 	[CascadingParameter] public ControlCards Cards { get; set; } = null!;
 

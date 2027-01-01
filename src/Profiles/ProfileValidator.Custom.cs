@@ -14,6 +14,11 @@ public static partial class ProfileValidator
 	/// <summary>Its package is there, or it is in none, but not the type.</summary>
 	internal static bool IsUnknownType(ProfileProblem problem) => problem.Code is "modifier.custom.unknown" or "action.custom.unknown" or "source.custom.unknown" or "target.custom.unknown" or "output.custom.unknown";
 
+	/// <summary>Whether all that is wrong is that the code of this package isn't here.</summary>
+	internal static bool IsUnknownTypeOf(ProfileProblem problem, string package) => IsUnknownType(problem) && problem.Message.EndsWith(FromPackage(package), StringComparison.OrdinalIgnoreCase);
+
+	private static string FromPackage(string package) => $" from the package '{package}'.";
+
 	private sealed partial class Walker
 	{
 		/// <summary>Null in the browser as long as nobody has said what the PC has.</summary>
@@ -47,7 +52,7 @@ public static partial class ProfileValidator
 				{
 					Error(code, path, custom.Package is null
 						? $"This needs the {what} '{custom.Type}'."
-						: $"This needs the {what} '{custom.Type}' from the package '{custom.Package}'.");
+						: $"This needs the {what} '{custom.Type}'{FromPackage(custom.Package)}");
 				}
 
 				return;

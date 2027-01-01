@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using SharpSticks.App;
 using SharpSticks.Profiles;
 using static SharpSticks.Tests.EditorPages.EditorProfiles;
@@ -19,7 +20,7 @@ public sealed class ExtensionPageTests
 			{ "package": "Other.Tools", "version": "3.0.0" }
 		],
 		"global": [ { "package": "Script.One", "version": "1.0.2" } ],
-		"online": [ { "package": "Acme.Curves", "versions": [ "2.0.0", "1.5.0", "1.0.0" ], "by": "acme" } ]
+		"online": [ { "package": "Acme.Curves", "versions": [ "2.0.0", "1.5.0", "1.0.0" ], "by": "acme" }, { "package": "Contoso.Levers", "versions": [ "3.1.0" ], "by": "contoso" } ]
 		""";
 
 	private static readonly ProfileDocument _Profile = Change("Extensions",
@@ -33,9 +34,9 @@ public sealed class ExtensionPageTests
 	private const string Version = "#ext-version";
 	private const string For = "#ext-for";
 
-	private static async Task<EditorPage> OpenAsync(string extension)
+	private static async Task<EditorPage> OpenAsync(string extension, bool isRunning = false)
 	{
-		var page = await EditorPage.OpenAsync(new EditorHost(string.Empty, Extensions, [_Profile, Change("Second")]));
+		var page = await EditorPage.OpenAsync(new EditorHost(string.Empty, Extensions, [_Profile, Change("Second")]) { IsRunning = isRunning });
 		await page.ClickAsync("#tab-profile");
 		await page.UntilAsync(() => page.Has($"[data-extension='{extension}']"));
 		await page.ClickAsync($"[data-extension='{extension}']");
@@ -228,6 +229,53 @@ public sealed class ExtensionPageTests
 		await page.UntilAsync(() => page.Has("#ext-update"));
 		Assert.Equal("Update to 2.0.0", page.Text("#ext-update"));
 		Assert.Contains("Statenot allowed yet", page.Text(".ext-facts"), StringComparison.Ordinal);
+	}
+
+	/// <summary>The file of an open profile gets another package from outside, as with an older version or from another PC.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task APackageFromOutside_IsAskedFor_AndCanBeAllowedInItsDetails(bool isEdited)
+	{
+		await using var page = await OpenAsync("Mine.Extensions", isRunning: isEdited);
+		// The other one is asked for already.
+		await page.UntilAsync(() => page.Has("#custom-state"));
+		await page.ClickAsync("#custom-state");
+		Assert.DoesNotContain("Contoso.Levers", page.Text("#packages"), StringComparison.Ordinal);
+		if (isEdited)
+		{
+			await page.ClickAsync("[data-mode=landing]");
+			await page.EnterAsync("#mode-name", "Down");
+			await page.UntilAsync(() => page.Text("#apply") == "Apply 1");
+		}
+
+		var profile = page.Host.Stored(_Profile.Id);
+		page.Host.ChangeFile(profile with
+		{
+			Packages = [..profile.Packages.OrEmpty(), new() { Id = "Contoso.Levers", Version = "3.1.0" }],
+			Computed = Enumerable.Range(1, 3).ToImmutableSortedDictionary(static number => $"new{number}", static _ => new ComputedSourceDto { Type = "contoso.lever", Package = "Contoso.Levers", Settings = [] }, ProfileIds.Comparer),
+		});
+		if (isEdited)
+		{
+			await page.UntilAsync(() => page.Has("#draft-question"));
+			await page.ClickAsync("#draft-discard");
+		}
+
+		await page.UntilAsync(() => page.Text("#packages").Contains("Contoso.Levers", StringComparison.Ordinal));
+		Assert.Equal("Packages to allow", page.Text("#custom-state"));
+		Assert.Equal("3 things need these extensions.", page.Text("#problems-waiting"));
+		Assert.DoesNotContain(page.All(".problem-why"), static why => why.Text.Contains("Contoso.Levers", StringComparison.Ordinal));
+		await page.ClickAsync("#problems-waiting");
+		Assert.Equal(3, page.All(".problem-why").Count(static why => why.Text.Contains("Contoso.Levers", StringComparison.Ordinal)));
+
+		await page.ClickAsync("#custom-state");
+		await page.ClickAsync("[data-extension='Contoso.Levers']");
+		await page.UntilAsync(() => page.Has("#ext-agree"));
+		Assert.Contains("everything you can do on this PC", page.Text("#ext-permission"), StringComparison.Ordinal);
+		await page.ClickAsync("#ext-agree");
+		await page.UntilAsync(() => !page.Has("#ext-permission"));
+		await page.ClickAsync("#custom-state");
+		Assert.DoesNotContain("Contoso.Levers", page.Text("#packages"), StringComparison.Ordinal);
 	}
 
 	[Fact]

@@ -365,6 +365,7 @@ public partial class Editor
 		if (work == _Work)
 		{
 			SaveDraftSoon();
+			FollowPackages(work);
 		}
 		else
 		{
@@ -373,6 +374,15 @@ public partial class Editor
 			{
 				_Unapplied.Remove(work.Key);
 			}
+		}
+	}
+
+	/// <summary>Other packages can have come from outside, and nobody has been asked yet whether they may run. If edits are still to be saved, that does the same.</summary>
+	private void FollowPackages(Workspace work)
+	{
+		if (!HasUnsavedDraft(work) && work.Code is { } code)
+		{
+			_ = code.FollowPackagesAsync(work.Document);
 		}
 	}
 
