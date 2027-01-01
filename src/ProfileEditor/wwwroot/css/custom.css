@@ -16,6 +16,13 @@
 .ss .custom-number input[type=range].centered { background: linear-gradient(var(--line), var(--line)) center / 1px 14px no-repeat; }
 .ss .custom-number input[type=number] { width: 72px; flex: none; }
 .ss .custom-number input:not([type]) { flex: 1; min-width: 0; }
+/* Without a value, nothing of the track is filled, which would look like the lowest one. */
+.ss .custom-number input[type=range].different { accent-color: var(--line); }
+.ss .custom-number input[type=range].different::-webkit-slider-thumb { opacity: 0; }
+.ss .custom-number input[type=range].different::-moz-range-thumb { opacity: 0; }
+/* The word fits without the arrows, and not in the font of the numbers. */
+.ss .custom-number > .different ~ input[type=number]:placeholder-shown { appearance: textfield; padding: 0 5px; font-family: inherit; }
+.ss .custom-number > .different ~ input[type=number]:placeholder-shown::-webkit-inner-spin-button { display: none; }
 .ss .custom-number:not(:has(input[type=range])) input[type=number] { flex: 1; width: auto; }
 .ss .custom-number .custom-step { width: 52px; flex: none; padding: 0; text-align: left; font-size: 12px; }
 .ss .custom-number .custom-now, .ss .custom-hear { flex: none; padding: 0 6px; }
@@ -87,6 +94,8 @@
 .ss #output-test-state { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ss .swatch-pick { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 0 6px 0 3px; text-align: left; }
 .ss .swatch-pick .nm { min-width: 0; }
+/* Which of several the fields below it belong to. */
+.ss .swatch-pick[aria-expanded=true] { border-color: var(--ac); }
 .ss .swatch-pick.missing { color: var(--bad); border-color: var(--bad); }
 .ss .palette { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 2px; }
 /* A grid to choose from. The tiles of a color are one picture with a pixel for each, so that thousands of them cost nothing. */
@@ -140,6 +149,9 @@
 .ss .along-row, .ss .along-ends { display: flex; align-items: center; gap: 8px; }
 .ss .along-row > .d:first-child, .ss .along-ends > .d:first-child { flex: none; width: 70px; }
 .ss .along-row > .f { width: 84px; }
+/* As high as with fields, so nothing moves when another zone is selected. */
+.ss .along-several { min-height: 26px; }
+.ss .along-row.along-several > .d:first-child { width: auto; min-width: 70px; }
 .ss .along-right { margin-left: auto; }
 .ss .along-ends { flex-wrap: wrap; gap: 4px; }
 /* Wide enough for the number of any color. */

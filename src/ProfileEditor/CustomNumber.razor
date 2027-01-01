@@ -13,7 +13,7 @@
 <div class="custom-number">
 	@if (Kind.HasSlider)
 	{
-		<input id="@sliderId" type="range" class="@(Kind is { IsLog: false, Min: < 0.0, Max: > 0.0 } ? "centered" : null)" aria-label="@Name" title="@($"{Tip} Drag, or use the arrow keys. Hold Shift for finer steps.".TrimStart())" data-action="@($"Move the slider of {Name}")"
+		<input id="@sliderId" type="range" class="@(Kind is { IsLog: false, Min: < 0.0, Max: > 0.0 } ? "centered" : null) @(IsDifferent ? "different" : null)" aria-label="@Name" title="@($"{Tip} Drag, or use the arrow keys. Hold Shift for finer steps.".TrimStart())" data-action="@($"Move the slider of {Name}")"
 		       min="@SliderMath.Text(low)" max="@SliderMath.Text(high)" step="@(Kind.IsLog ? "any" : SliderMath.Text(step))" disabled="@ReadOnly"
 		       @bind:get="SliderMath.Text(SliderMath.ToSlider(Kind, number ?? (Kind.IsLog ? 1.0 : Math.Clamp(0.0, low, high))))" @bind:set="value => Slide(value, number, step)" @bind:event="oninput"
 		       @onkeydown="args => OnKey(args, true, number, step)" @onkeyup="() => { _Nudge = 0.0; }" @onchange="OnDone"
@@ -23,7 +23,7 @@
 	{
 		<button class="b custom-now" type="button" id="@(Id + "-now")" data-action="@($"Set {Name} to where the input is now")" title="Use where the input of this route is right now." @onclick="UseNow">Now</button>
 	}
-	@if (Kind.IsLog)
+	@if (Kind.IsLog && !IsDifferent)
 	{
 		<svg class="custom-mini" width="28" height="20" viewBox="0 0 28 20" aria-hidden="true"><path d="@SliderMath.Mini(shown ?? 1.0)" stroke="currentColor" stroke-width="1.5" fill="none"></path></svg>
 	}
@@ -66,6 +66,10 @@
 	[Parameter] public double? Usual { get; set; }
 
 	[Parameter] public string? Placeholder { get; set; }
+
+	/// <summary>It stands for several values that aren't the same, so the slider has no knob until it is moved.</summary>
+	[Parameter] public bool IsDifferent { get; set; }
+
 	[Parameter] public string? Css { get; set; }
 	[Parameter] public string? Invalid { get; set; }
 	[Parameter] public bool ReadOnly { get; set; }

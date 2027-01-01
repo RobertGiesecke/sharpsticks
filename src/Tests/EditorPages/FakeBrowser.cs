@@ -571,6 +571,10 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 			{
 				browser.Type(Now, (string)value!);
 			}
+			else if (name == "indeterminate")
+			{
+				Call(value is true ? "setAttribute" : "removeAttribute", ["data-mixed", "true"]);
+			}
 			else if (name is not ("scrollTop" or "scrollLeft"))
 			{
 				throw Unknown(name);

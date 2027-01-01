@@ -13,7 +13,7 @@
 	{
 		var chosen = Chosen(layout);
 		<div class="cg-plot @(layout.HasLines ? "lines" : null) @(IsColor ? null : "texts")" id="@PlotId" tabindex="@(ReadOnly ? "-1" : "0")" role="application" aria-roledescription="grid to choose from" aria-disabled="@(ReadOnly ? "true" : null)"
-		     aria-label="@($"{Name}: {(chosen is var (atColumn, atRow) ? TextOf(layout, atColumn, atRow) : "nothing chosen")}")" title="@Tip(layout)" data-action=""
+		     aria-label="@($"{Name}: {(chosen is var (atColumn, atRow) ? TextOf(layout, atColumn, atRow) : IsDifferent ? "different" : "nothing chosen")}")" title="@Tip(layout)" data-action=""
 		     style="@($"--columns:{Text(layout.Columns)};--rows:{Text(layout.Rows)};--tile-width:{Text(layout.Width)}px;--tile-height:{Text(layout.Height)}px")"
 		     data-columns="@Text(layout.Columns)" data-rows="@Text(layout.Rows)" data-chosen="@(chosen is var (column, row) ? $"{Text(column)},{Text(row)}" : null)"
 		     @onpointerdown="OnDown" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp" @onpointerleave="() => { _Pointed = null; }" @onkeydown="OnKeyAsync" @onkeyup="Work.EndStep">
@@ -101,6 +101,9 @@
 	[Parameter, EditorRequired] public string Path { get; set; } = null!;
 
 	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>It stands for several values that aren't the same, so no tile is the chosen one.</summary>
+	[Parameter] public bool IsDifferent { get; set; }
 
 	/// <summary>What is the default anyway isn't stored.</summary>
 	[Parameter] public bool LeavesOutUsual { get; set; }
@@ -273,7 +276,7 @@
 
 	// ---- Tiles -------------------------------------------------------------------------------------
 
-	private (int Column, int Row)? Chosen(GridLayout layout) => Across.IndexOf(Values) is { } column && Down.IndexOf(Values) is { } row
+	private (int Column, int Row)? Chosen(GridLayout layout) => !IsDifferent && Across.IndexOf(Values) is { } column && Down.IndexOf(Values) is { } row
 		? (Across.TileOf(column, layout.Columns), Down.TileOf(row, layout.Rows))
 		: null;
 
@@ -385,7 +388,7 @@
 
 		ModeDom.PreventDefault(Js);
 		var by = args.ShiftKey ? 10 : 1;
-		var (column, row) = (Across.IndexOf(Values), Down.IndexOf(Values));
+		var (column, row) = IsDifferent ? (null, null) : (Across.IndexOf(Values), Down.IndexOf(Values));
 		// With nothing chosen, the first arrow only chooses the first tile.
 		Choose(column is null || row is null ? column ?? 0 : Math.Clamp(column.Value + right * by, 0, Across.Count - 1),
 			column is null || row is null ? row ?? 0 : Math.Clamp(row.Value + down * by, 0, Down.Count - 1));

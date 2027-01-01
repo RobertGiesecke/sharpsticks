@@ -253,6 +253,13 @@ public static class ModeDom
 		}
 	}
 
+	/// <summary>The dash in a check box that is on for some and off for others. Only a script can set it.</summary>
+	public static void SetMixed(IJSRuntime js, string elementId, bool isMixed)
+	{
+		using var element = Find(js, elementId);
+		element?.SetValue("indeterminate", isMixed);
+	}
+
 	public static string? GetAttribute(IJSRuntime js, string elementId, string name)
 	{
 		using var element = Find(js, elementId);

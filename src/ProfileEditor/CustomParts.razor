@@ -1,4 +1,5 @@
 @* A value that is made of parts, such as a color. If its type has a preview or a grid, a button shows what is set and opens the rest. *@
+@using System.Collections.Immutable
 @using System.Text.Json
 @using System.Text.Json.Nodes
 @using Microsoft.JSInterop
@@ -7,13 +8,15 @@
 	var id = CustomText.FieldId(Path);
 	var node = Value is { ValueKind: JsonValueKind.Object } json ? JsonNode.Parse(json.GetRawText()) as JsonObject : null;
 	var isColor = Setting.Preview == CustomPreviews.Color;
+	var isDifferent = Setting.Parts.OrEmpty().Any(part => IsHere(part) && IsDifferent(part));
 	if (Looks.Of(Work, Of, PlaceOf, Setting, node) is { IsKnown: true } look)
 	{
 		// Until there is an answer, the last one stays. Otherwise it would flicker while a slider moves.
 		_Look = look.Text;
 	}
 
-	var said = Value is not { } value ? "Choose…" : !isColor && _Look is { Length: > 0 } text ? text : CustomText.One(Work, Setting, value);
+	var seen = isDifferent ? null : _Look;
+	var said = isDifferent ? "Different" : Value is not { } value ? "Choose…" : !isColor && seen is { Length: > 0 } text ? text : CustomText.One(Work, Setting, value);
 	var isBad = Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && CustomText.IsAbout(problem, Path));
 }
 @if (IsPlain || (!isColor && Setting.Grid is null))
@@ -25,16 +28,16 @@ else
 	<button type="button" class="b swatch-pick @(isBad ? "missing" : null)" id="@id" aria-expanded="@(IsOpen ? "true" : "false")" disabled="@ReadOnly" aria-invalid="@(isBad ? "true" : null)" title="@said" aria-label="@($"{Name}: {said}")" data-action="@($"Choose {Name}…")" @onclick="Toggle" @onkeydown="OnKey">
 		@if (isColor)
 		{
-			<span class="swatch @(_Look is null ? "none" : null)" style="@(_Look is null ? null : $"background: {_Look}")"></span>
+			<span class="swatch @(seen is null ? "none" : null)" style="@(seen is null ? null : $"background: {seen}")"></span>
 		}
-		<span class="nm">@(isColor ? _Look ?? said : said)</span>
+		<span class="nm">@(isColor ? seen ?? said : said)</span>
 	</button>
 	@if (IsOpen && !ReadOnly)
 	{
 		<div class="palette" id="@($"{id}-palette")" role="group" aria-label="@Name">
 			@if (Setting.Grid is { } grid)
 			{
-				<ChoiceGrid Id="@($"{id}-grid")" Work="Work" Of="Of" Place="@PlaceOf" Grid="grid" Settings="Setting.Parts.OrEmpty()" Preview="@Setting.Preview" Previews="Setting.Previews" Values="node" Path="@Path" Name="@Name" OnChange="OnChange" OnEscape="CloseAsync"/>
+				<ChoiceGrid Id="@($"{id}-grid")" Work="Work" Of="Of" Place="@PlaceOf" Grid="grid" Settings="Setting.Parts.OrEmpty()" Preview="@Setting.Preview" Previews="Setting.Previews" Values="node" Path="@Path" Name="@Name" IsDifferent="isDifferent" OnChange="ChangeAll" OnEscape="CloseAsync"/>
 			}
 			<div class="parts">@Fields(node)</div>
 		</div>
@@ -57,6 +60,12 @@ else
 
 	/// <summary>Null if nothing is stored.</summary>
 	[Parameter] public JsonElement? Value { get; set; }
+
+	/// <summary>
+	/// All values that it stands for, if there are several. Then <see cref="Value"/> is the one that the others start from in a grid, and a
+	/// part that isn't the same in all of them says so.
+	/// </summary>
+	[Parameter] public ImmutableArray<JsonElement> Values { get; set; }
 
 	/// <summary>Where the problems of this value are.</summary>
 	[Parameter, EditorRequired] public string Path { get; set; } = null!;
@@ -106,15 +115,28 @@ else
 	}
 
 	private RenderFragment Fields(JsonObject? node) => @<text>
-		@foreach (var part in Setting.Parts.OrEmpty().Where(part => Shows?.Invoke(part) != false))
+		@foreach (var part in Setting.Parts.OrEmpty().Where(IsHere))
 		{
 			var path = $"{Path}.{part.Name}";
-			JsonElement? value = node?[part.Name] is { } stored ? CustomValueJson.ToElement(stored) : null;
+			var isDifferent = IsDifferent(part);
+			JsonElement? value = !isDifferent && node?[part.Name] is { } stored ? CustomValueJson.ToElement(stored) : null;
 			// A slider needs more room than a list.
 			<label class="part @(part is { Ranged: true, Choices: null } ? "wide" : null)" data-part="@part.Name"><span class="d nm" title="@part.Description">@CustomText.Label(part)</span>
-				<CustomField Work="Work" Setting="part" Value="value" Path="@path" ReadOnly="ReadOnly" OnChange="edit => Change(node, part, edit, path)"/></label>
+				<CustomField Work="Work" Setting="part" Value="value" Path="@path" ReadOnly="ReadOnly" IsDifferent="isDifferent" OnChange="edit => Change(node, part, edit, path)"/></label>
 		}
 	</text>;
+
+	private bool IsHere(CustomSettingSchema part) => Shows?.Invoke(part) != false;
+
+	// A part that isn't there has its default.
+	private bool IsDifferent(CustomSettingSchema part) => Values is { IsDefault: false, Length: > 1 } && Values.Select(value => PartOf(value, part)).ToArray() is var all && all.Any(one => !JsonNode.DeepEquals(one, all[0]));
+
+	private static JsonNode? PartOf(JsonElement value, CustomSettingSchema part) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty(part.Name, out var stored) ? JsonNode.Parse(stored.GetRawText())
+		: part.DefaultJson is { } json ? JsonNode.Parse(json)
+		: null;
+
+	/// <summary>A tile only chooses what the grid names. The other parts have fields of their own, and stay as each value has them.</summary>
+	private void ChangeAll(CustomEdit edit) => OnChange(edit with { Parts = [..Setting.Grid!.Across.OrEmpty(), ..Setting.Grid.Down.OrEmpty()] });
 
 	private void Change(JsonObject? before, CustomSettingSchema part, CustomEdit edit, string path)
 	{
@@ -128,7 +150,7 @@ else
 			parts[part.Name] = edit.Value;
 		}
 
-		OnChange(edit with { Value = parts, IsRemoved = false, Path = edit.Path.Length > 0 ? edit.Path : path });
+		OnChange(edit with { Value = parts, IsRemoved = false, Parts = [part.Name], Path = edit.Path.Length > 0 ? edit.Path : path });
 	}
 
 	private async Task OnKey(KeyboardEventArgs args)

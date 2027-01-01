@@ -265,6 +265,98 @@ public sealed class AxisRulePageTests
 		Assert.Equal("full", Edited(page)[0].Zones!.Value[0].Value["red"]?.ToString());
 	}
 
+	private const string Four = $$"""{ "id": "four", {{Lever}}, "zones": [{ "from": -1, "to": -0.5, "value": { "red": "full" } }, { "from": -0.5, "to": 0, "value": { "red": "half", "green": "half" }, "fadeTo": { "green": "full" } }, { "from": 0, "to": 0.5, "value": { "red": "full", "blinks": true } }, { "from": 0.5, "to": 1, "value": { "green": "full" } }] }""";
+
+	/// <summary>Opens the rule and selects the zones from one to another, as on the bar.</summary>
+	private static async Task SelectAsync(EditorPage page, int first, int last)
+	{
+		await page.FocusAsync("#rule-0-along-bar");
+		await page.PressAsync("Home");
+		for (var zone = 0; zone < last; zone++)
+		{
+			await page.PressAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "ArrowRight", ShiftKey = zone >= first });
+		}
+	}
+
+	private static string Values(EditorPage page, bool isFadeTo = false) => string.Join(" ", Edited(page)[0].Zones!.Value.Select(zone => (isFadeTo ? zone.FadeTo : zone.Value)?.ToJsonString().Replace("\"", string.Empty) ?? "-"));
+
+	/// <summary>Each fades by itself. The ones that do already keep what they fade to, and one undo takes all of it back.</summary>
+	[Fact]
+	public async Task SeveralZones_FadeTogether()
+	{
+		var (page, _) = await OpenAsync(Profile("contoso.glow", Four));
+		await using var _1 = page;
+		await page.ClickAsync("#rule-0-ends");
+		await SelectAsync(page, 0, 2);
+		await page.UntilAsync(() => page.Text("#rule-0-along-range") == "−1 to 0.5");
+		Assert.Contains("Zones 1 to 3", page.Text("#rule-0-along"), StringComparison.Ordinal);
+		Assert.False(page.Has("#rule-0-along-from"));
+		Assert.Equal("Let zones 1 to 3 fade to another value", page.One("#rule-0-along-fade")["data-action"]);
+		Assert.Equal(("mixed", "true", false), (page.One("#rule-0-along-fade")["aria-checked"], page.One("#rule-0-along-fade")["data-mixed"], page.One("#rule-0-along-fade").IsChecked));
+		Assert.Single(page.All("#rule-0-along .along-end"));
+
+		await page.ClickAsync("#rule-0-along-fade");
+		await page.UntilAsync(() => Values(page, true) == "{red:full} {green:full} {red:full,blinks:true} -");
+		Assert.Equal((null, null, true), (page.One("#rule-0-along-fade")["aria-checked"], page.One("#rule-0-along-fade")["data-mixed"], page.One("#rule-0-along-fade").IsChecked));
+		Assert.Equal(2, page.All("#rule-0-along .along-end").Count());
+
+		await page.ClickAsync("#rule-0-along-swap");
+		await page.UntilAsync(() => Values(page) == "{red:full} {green:full} {red:full,blinks:true} {green:full}" && Values(page, true).Contains("{red:half,green:half}", StringComparison.Ordinal));
+		await page.ClickAsync("#undo");
+		await page.ClickAsync("#undo");
+		await page.UntilAsync(() => Values(page, true) == "- {green:full} - -");
+		await page.ClickAsync("#rule-0-along-fade");
+		await page.ClickAsync("#rule-0-along-fade");
+		await page.UntilAsync(() => Values(page, true) == "- - - -");
+	}
+
+	/// <summary>A field changes only its own part, and what isn't the same everywhere says so.</summary>
+	[Fact]
+	public async Task SeveralZones_KeepWhatWasNotChanged()
+	{
+		var (page, _) = await OpenAsync(Profile("contoso.glow", Four));
+		await using var _1 = page;
+		await page.ClickAsync("#rule-0-ends");
+		await SelectAsync(page, 1, 3);
+		await page.UntilAsync(() => page.Has("#rule-0-along-range"));
+		var pick = page.All("#rule-0-along .along-end .swatch-pick").First();
+		Assert.Equal(("Different", "what zones 2 to 4 show: Different"), (pick.Text, pick["aria-label"]));
+		if (pick["aria-expanded"] != "true")
+		{
+			await page.ClickAsync(pick);
+		}
+
+		var green = page.All("#rule-0-along select").First(static field => field["id"]!.EndsWith("-green", StringComparison.Ordinal));
+		Assert.Equal("Different", green.All("option").Single(option => option["value"] == green.Value).Text);
+		await page.ChooseAsync(green, "Half");
+		await page.UntilAsync(() => Values(page) == "{red:full} {red:half,green:half} {red:full,blinks:true,green:half} {green:half}");
+		Assert.Equal("half", page.One($"#{green["id"]}").Value);
+
+		// What can't fade is the same at both ends of a zone.
+		var blinks = page.All("#rule-0-along input[type=checkbox]").Single(static box => box["id"] != "rule-0-along-fade");
+		Assert.Equal(("mixed", false), (blinks["aria-checked"], blinks.IsChecked));
+		await page.ClickAsync(blinks);
+		await page.UntilAsync(() => Edited(page)[0].Zones!.Value.Skip(1).All(static zone => zone.Value["blinks"]?.ToString() == "true") && Edited(page)[0].Zones!.Value[1].FadeTo!["blinks"]?.ToString() == "true");
+		Assert.Null(Edited(page)[0].Zones!.Value[0].Value["blinks"]);
+	}
+
+	[Fact]
+	public async Task SeveralZonesWithANumber_SayThatItIsDifferent_AndGetTheSame()
+	{
+		var (page, _) = await OpenAsync(Profile("globals.dpi", $$"""{ "id": "speed", {{Lever}}, "zones": [{ "from": -1, "to": 0, "value": 400 }, { "from": 0, "to": 1, "value": 800, "fadeTo": 1600 }] }"""));
+		await using var _1 = page;
+		await page.ClickAsync("#rule-0-ends");
+		await SelectAsync(page, 0, 1);
+		await page.UntilAsync(() => page.Has("#rule-0-along-range"));
+		var number = page.One("#rule-0-along .along-end input[type=number]");
+		Assert.Equal(("Different", ""), (number["placeholder"], number.Value ?? ""));
+
+		await page.EnterAsync($"#{number["id"]}", "1000");
+		await page.UntilAsync(() => Edited(page)[0].Zones!.Value is [{ FadeTo: null }, { FadeTo: not null }] zones && zones.All(static zone => zone.Value.ToString() == "1000"));
+		await page.ClickAsync("#undo");
+		await page.UntilAsync(() => Values(page) == "400 800");
+	}
+
 	[Fact]
 	public async Task InAGap_TheNextRuleCounts()
 	{

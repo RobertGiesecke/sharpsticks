@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json.Nodes;
 using SharpSticks.ProfileEditor;
 using SharpSticks.Profiles;
@@ -82,6 +83,40 @@ public sealed class ChoiceGridPageTests
 		// The whole drag is one step.
 		await page.ClickAsync("#undo");
 		await page.UntilAsync(() => Value(page)["hue"]!.GetValue<int>() == 0);
+	}
+
+	/// <summary>A tile gives all selected zones its color. What has a field of its own below the grid stays as each has it.</summary>
+	[Fact]
+	public async Task ATile_ColorsAllSelectedZones()
+	{
+		static string Zone(double from, double to, string value) => FormattableString.Invariant($$"""{ "from": {{from}}, "to": {{to}}, "value": {{value}} }""");
+		var host = new EditorHost(Kinds, Change("Lamp",
+			$$""" "packages": [{ "id": "Contoso.Stick", "version": "1.0.0" }], "valueOutputs": [{ "id": "lamp", "type": "contoso.hue", "package": "Contoso.Stick", "values": {}, "rules": [{ "id": "one", "along": { "kind": "axis", "device": "left", "axis": "slider1" }, "zones": [{{Zone(-1, 0, """{ "hue": 0, "saturation": 65535, "blinks": true }""")}}, {{Zone(0, 0.5, """{ "hue": 30000, "saturation": 100 }""")}}, {{Zone(0.5, 1, """{ "hue": 9, "saturation": 9 }""")}}] }] }] """)).With(Connected);
+		_ = new LiveRun(host);
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("#tab-outputs");
+		await page.ClickAsync("[data-device=Extensions]");
+		await page.ClickAsync(page.All("#controls .row.ctl")[0]);
+		await page.ClickAsync("#rule-0-ends");
+		await page.FocusAsync("#rule-0-along-bar");
+		await page.PressAsync("Home");
+		await page.PressAsync("Shift+ArrowRight");
+		await page.UntilAsync(() => page.Has("#rule-0-along-range"));
+		if (!page.Has(Plot))
+		{
+			await page.ClickAsync("#rule-0-along .along-end .swatch-pick");
+		}
+
+		var id = $"#{page.One(Plot)["id"]}";
+		await page.PointerAsync(id, "down", 0.0, x: 319.0);
+		await page.PointerAsync(id, "up", 0.0, x: 319.0);
+		ImmutableArray<OutputZoneDto> zones = [];
+		await page.UntilAsync(() => (zones = host.Edited("lamp").ValueOutputs!.Value[0].Rules!.Value[0].Zones!.Value)[0].Value["hue"]!.GetValue<int>() > 60000);
+		Assert.Equal((zones[0].Value["hue"]!.ToJsonString(), zones[0].Value["saturation"]!.ToJsonString()), (zones[1].Value["hue"]!.ToJsonString(), zones[1].Value["saturation"]!.ToJsonString()));
+		Assert.Equal(("true", null, "9"), (zones[0].Value["blinks"]?.ToJsonString(), zones[1].Value["blinks"]?.ToJsonString(), zones[2].Value["hue"]!.ToJsonString()));
+
+		await page.ClickAsync("#undo");
+		await page.UntilAsync(() => host.Edited("lamp").ValueOutputs!.Value[0].Rules!.Value[0].Zones!.Value is [var first, var second, _] && first.Value["hue"]!.ToJsonString() == "0" && second.Value["hue"]!.ToJsonString() == "30000");
 	}
 
 	[Fact]

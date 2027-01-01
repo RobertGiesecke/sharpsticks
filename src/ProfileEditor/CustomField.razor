@@ -3,6 +3,8 @@
 @using System.Text.Json.Nodes
 @using SharpSticks.InputSynthesis.Keyboard
 @using SharpSticks.InputSynthesis.Mouse
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
 @{
 	var id = CustomText.FieldId(Path);
 	var isBad = IsLacking || Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && CustomText.IsAbout(problem, Path));
@@ -18,9 +20,10 @@
 {
 	case var _ when Setting.Choices is { IsDefaultOrEmpty: false } numbers && Value is null or { ValueKind: JsonValueKind.Number or JsonValueKind.Null }:
 		var number = Value is { ValueKind: JsonValueKind.Number } stored ? stored.GetDouble() : (double?)null;
-		var choice = IsNull ? None : number is { } picked ? CustomText.Number(picked) : Unset;
+		var choice = IsDifferent ? Different : IsNull ? None : number is { } picked ? CustomText.Number(picked) : Unset;
 		<select id="@id" class="f @css" aria-label="@name" title="@tip" aria-invalid="@invalid" disabled="@ReadOnly" @bind:get="choice" @bind:set="SetChoice">
-			@if (!IsEntry || Value is null)
+			@DifferentOption
+			@if (!IsEntry || (Value is null && !IsDifferent))
 			{
 				<option value="@Unset">@(Setting.Required ? "Choose…" : UsualText)</option>
 			}
@@ -43,8 +46,8 @@
 		or CustomValueKinds.PerSecond or CustomValueKinds.Duration or CustomValueKinds.Number or CustomValueKinds.Integer or CustomValueKinds.ButtonNumber:
 		@if (SliderMath.Of(Setting) is { } limits && (Value is null or { ValueKind: JsonValueKind.Number }))
 		{
-			<CustomNumber Id="@id" Name="@name" Kind="limits" Tip="@tip" Css="@css" Invalid="@invalid" ReadOnly="ReadOnly" Placeholder="@Placeholder" OnDone="Work.EndStep"
-			              Value="@(Value?.GetDouble())" Usual="@(Usual is { ValueKind: JsonValueKind.Number } usual ? usual.GetDouble() : null)"
+			<CustomNumber Id="@id" Name="@name" Kind="limits" Tip="@tip" Css="@css" Invalid="@invalid" ReadOnly="ReadOnly" Placeholder="@Placeholder" IsDifferent="IsDifferent" OnDone="Work.EndStep"
+			              Value="@(Value?.GetDouble())" Usual="@(!IsDifferent && Usual is { ValueKind: JsonValueKind.Number } usual ? usual.GetDouble() : null)"
 			              OnChange="@(number => SetNumber(number is { } stored ? CustomText.Number(stored) : null))"/>
 			break;
 		}
@@ -66,7 +69,7 @@
 		break;
 	case CustomValueKinds.Boolean:
 		<input id="@id" type="checkbox" class="custom-check" aria-label="@name" title="@tip" disabled="@ReadOnly"
-		       @bind:get="Shown?.ValueKind == JsonValueKind.True" @bind:set="value => Set(JsonValue.Create(value))"/>
+		       aria-checked="@(IsDifferent ? "mixed" : null)" @bind:get="!IsDifferent && Shown?.ValueKind == JsonValueKind.True" @bind:set="value => Set(JsonValue.Create(value))"/>
 		break;
 	case CustomValueKinds.Enum or CustomValueKinds.MouseButton or CustomValueKinds.InputDevice or CustomValueKinds.OutputDevice or CustomValueKinds.Layer:
 		var options = Options();
@@ -79,8 +82,9 @@
 			        CustomValueKinds.Layer => new CardSubject.Mode(plain),
 			        _ => null,
 		        }, CardOn.Field))"
-		        @bind:get="@(Value is null ? Unset : IsNull ? None : plain)" @bind:set="SetOption">
-			@if (!IsEntry || Value is null)
+		        @bind:get="@(IsDifferent ? Different : Value is null ? Unset : IsNull ? None : plain)" @bind:set="SetOption">
+			@DifferentOption
+			@if (!IsEntry || (Value is null && !IsDifferent))
 			{
 				<option value="@Unset">@(Setting.Required ? "Choose…" : UsualText)</option>
 			}
@@ -283,6 +287,9 @@
 	// Not values that a setting could have: a name of an option can't have a space in front.
 	private const string Unset = " unset";
 	private const string None = " none";
+	private const string Different = " different";
+
+	private bool _WasDifferent;
 
 	[CascadingParameter] public ControlCards? Cards { get; set; }
 
@@ -309,6 +316,9 @@
 
 	[Parameter] public bool ReadOnly { get; set; }
 
+	/// <summary>It stands for several values that aren't the same. <see cref="Value"/> is null then.</summary>
+	[Parameter] public bool IsDifferent { get; set; }
+
 	/// <summary>It needs a value. Only for what no problem of the profile is about.</summary>
 	[Parameter] public bool IsLacking { get; set; }
 
@@ -333,7 +343,7 @@
 		{ } value => value.GetRawText(),
 	};
 
-	private string? Placeholder => IsEntry ? null
+	private string? Placeholder => IsDifferent ? "Different" : IsEntry ? null
 		: IsNull || Setting.DefaultJson == "null" ? "none"
 		: Setting.DefaultJson is not null && Usual is { } usual ? CustomText.One(Work, Setting with { Value = CustomValueKinds.Text }, usual)
 		: Setting.Required ? "needed"
@@ -346,7 +356,24 @@
 		_ => $"{CustomText.One(Work, Setting, Usual!.Value)} (usual)",
 	};
 
-	private string EmptyText => Empty ?? (Setting.Required ? "Choose…" : IsNull || Setting.DefaultJson == "null" ? "None" : "Usual");
+	private string EmptyText => IsDifferent ? "Different" : Empty ?? (Setting.Required ? "Choose…" : IsNull || Setting.DefaultJson == "null" ? "None" : "Usual");
+
+	// Says what there is, and can't be chosen.
+	private RenderFragment DifferentOption => @<text>
+		@if (IsDifferent)
+		{
+			<option value="@Different" hidden>Different</option>
+		}
+	</text>;
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (Setting.Value == CustomValueKinds.Boolean && (IsDifferent || _WasDifferent))
+		{
+			_WasDifferent = IsDifferent;
+			ModeDom.SetMixed(Js, CustomText.FieldId(Path), IsDifferent);
+		}
+	}
 
 	private RenderFragment ClearButton => @<text>
 		@if (!ReadOnly && !IsEntry && !Setting.Required && Value is not null)
@@ -465,7 +492,7 @@
 
 		switch (option)
 		{
-			case null:
+			case null or Different:
 				break;
 			case Unset:
 				Remove();
