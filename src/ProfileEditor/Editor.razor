@@ -145,7 +145,7 @@ else
 		{
 			<SettingsPage OnClose="CloseSettings">@NoticesNow</SettingsPage>
 		}
-		<div class="body @(_ShowSettings ? "off" : null)">
+		<div class="body @(_ShowSettings ? "off" : null)" id="@DetailsSplit.RowId">
 			<ModePane Work="work" IsRunning="@(Word == "running" && ShowsRunning)" PausedMode="@(ShowsRunning ? StartText.PausedMode(OpenProfile) : null)"/>
 			<main @onclick="MainClick" @onkeydown="MainKey">
 				@switch (_Tab)
@@ -173,7 +173,8 @@ else
 					<PicturesPane Work="work" Tab="_Tab" OnGo="GoAsync"/>
 				}
 			</main>
-			<aside aria-label="Details">
+			<DetailsSplit/>
+			<aside aria-label="Details" id="@DetailsSplit.PaneId">
 				@if (_Contested is not null)
 				{
 					<p class="br-contested small" id="contested" role="status">Also being changed in another window: @_Contested.Label</p>

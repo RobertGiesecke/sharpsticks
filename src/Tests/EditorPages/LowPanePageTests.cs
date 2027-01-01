@@ -151,4 +151,43 @@ public sealed class LowPanePageTests
 		await page.ReloadAsync();
 		Assert.Contains("height:500px", page.One("#pictures")["style"], StringComparison.Ordinal);
 	}
+
+	[Fact]
+	public async Task TheDetails_CanBeMadeWider_AsFarAsTheListsKeepTheirRoom()
+	{
+		const string Split = "#details-split", Pane = "#details-pane", Stored = "sharpsticks.detailsWidth";
+		var (page, _) = await OpenAsync();
+		await using var __ = page;
+		await PlaceAsync(412.0);
+		await page.PointerAsync(Split, "down", 0.0, x: 1000.0);
+		await page.PointerAsync(Split, "up", 0.0, x: 1000.0);
+		Assert.Null(page.Local(Stored));
+
+		await page.PointerAsync(Split, "down", 0.0, x: 1000.0);
+		await page.PointerAsync(Split, "move", 0.0, x: 900.0);
+		Assert.Equal("--details: 512px", page.One(Pane)["style"]);
+		await page.PointerAsync(Split, "move", 0.0, x: 100.0);
+		await page.PointerAsync(Split, "up", 0.0, x: 100.0);
+		Assert.Equal("632", page.Local(Stored));
+		await page.ReloadAsync();
+		Assert.Equal("--details: 632px", page.One(Pane)["style"]);
+
+		await PlaceAsync(412.0);
+		await page.FocusAsync(Split);
+		await page.PressAsync("ArrowRight");
+		Assert.Equal("388", page.Local(Stored));
+		Assert.True(page.One(Pane).Has("data-narrow"));
+		await page.PressAsync("ArrowLeft");
+		Assert.Equal("436", page.Local(Stored));
+		Assert.False(page.One(Pane).Has("data-narrow"));
+		await page.DoubleClickAsync(Split);
+		Assert.Equal("auto", page.Local(Stored));
+		Assert.Null(page.One(Pane)["style"]);
+
+		async Task PlaceAsync(double width)
+		{
+			await page.PlaceAsync("#page-body", 0.0, 900.0, 1400.0);
+			await page.PlaceAsync(Pane, 0.0, 900.0, width, 1400.0 - width);
+		}
+	}
 }

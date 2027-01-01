@@ -50,7 +50,8 @@
 .ss aside .share-name label { min-width: 68px; }
 .ss aside .share-name .f { flex: 1 1 140px; width: auto; }
 .ss aside .share-name .bad { flex: 1 1 100%; padding-left: 72px; }
-.ss aside .curve-graph { width: calc(100% - 24px); height: auto; aspect-ratio: 388 / 268; margin: 4px 12px 0; display: block; background: var(--bg); touch-action: none; user-select: none; cursor: crosshair; flex: none; }
+/* A curve doesn't get better above a certain size, and what is below it would be out of sight. */
+.ss aside .curve-graph { width: min(100% - 24px, 536px); height: auto; aspect-ratio: 388 / 268; margin: 4px 12px 0; display: block; background: var(--bg); touch-action: none; user-select: none; cursor: crosshair; flex: none; }
 .ss aside .curve-graph.quarter { aspect-ratio: 388 / 134; }
 /* A label can need two lines. The fields of a row line up all the same. */
 .ss aside .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; align-items: end; }
@@ -118,7 +119,7 @@
 /* The help of a custom type keeps the empty lines between its paragraphs. */
 .ss aside .note { margin: 0; padding: 8px 12px; white-space: pre-line; }
 .ss aside .zones { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
-.ss aside .zones > svg, .ss aside svg.many { width: 100%; height: auto; aspect-ratio: 388 / 74; display: block; outline-offset: 2px; background: var(--bg); touch-action: none; user-select: none; }
+.ss aside .zones > svg, .ss aside svg.many { width: min(100%, 536px); height: auto; aspect-ratio: 388 / 74; display: block; outline-offset: 2px; background: var(--bg); touch-action: none; user-select: none; }
 .ss aside svg.many:focus { outline: none; }
 .ss aside svg.many:focus-visible { outline: 2px solid var(--ac); }
 .ss aside .many .zone-edge { cursor: ew-resize; }

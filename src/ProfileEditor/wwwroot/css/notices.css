@@ -10,7 +10,7 @@
 /* At the lower right, over the details. It is the last thing in that pane and stays at its lower edge, so the pane has
    as much room below its last control as the notices are high: a control under them can be scrolled clear. A click
    beside a notice goes to what is under it. */
-.ss .toasts { position: sticky; bottom: 0; flex: none; width: 388px; margin: auto 12px 0 auto; display: flex; flex-direction: column; gap: 6px; z-index: 4; pointer-events: none; }
+.ss .toasts { position: sticky; bottom: 0; flex: none; width: min(388px, 100% - 24px); margin: auto 12px 0 auto; display: flex; flex-direction: column; gap: 6px; z-index: 4; pointer-events: none; }
 .ss .toasts:has(> *) { padding: 12px 0; }
 /* Buttons with long names go below the text, so that it always has room. */
 .ss .toast { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; background: var(--up); border: 1px solid var(--bad); border-radius: 4px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }

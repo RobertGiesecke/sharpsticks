@@ -63,10 +63,6 @@
 .ss .computed-remove, .ss .computed-direct { align-self: flex-start; }
 /* The States tab. */
 .ss .state-adds { margin-left: auto; display: flex; gap: 4px; }
-/* Beside six tabs there is no room for them on a narrow page, so they get a line of their own. */
-@media (max-width: 1440px) {
-	.ss main > .h:has(> .state-adds) { height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 3px; padding-block: 2px; }
-}
 /* The narrowest page that is supported: "Add route" stays whole. */
 @media (max-width: 1240px) {
 	.ss main > .h { gap: 4px; }
