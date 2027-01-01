@@ -156,7 +156,7 @@ public sealed class ExpressionProfileTests
 		var profile = Load(Profile("", layerControls: Hold(_Ready, "other"), layers: $"{Layer("landing")}, {Layer("other")}"));
 		var script = ProfileScript.Export(profile, CustomTypes.All, "1.2.3");
 		Assert.Contains(" & (", script.Text, StringComparison.Ordinal);
-		Assert.Contains("landing.IsActive)).UseLayer(other)", script.Text, StringComparison.Ordinal);
+		Assert.Contains("modes.Landing.IsActive)).UseLayer(modes.Other)", script.Text, StringComparison.Ordinal);
 		var again = Import(CompiledScript.Run(script.Text));
 		Assert.Null(again.Computed);
 		Assert.Equal(CombinationKind.All, Assert.IsType<GroupSourceDto>(Assert.Single(again.LayerControls!.Value).Source).Of);
@@ -190,5 +190,81 @@ public sealed class ExpressionProfileTests
 		var (id, state) = Assert.Single(exported.Computed!);
 		Assert.Equal(("Far", null), (state.Name, state.Inverted));
 		Assert.Equal(new NotSourceDto { Source = new ComputedButtonSourceDto { Source = id } }, Assert.IsType<GroupSourceDto>(exported.LayerControls!.Value[0].Source).Parts[0]);
+	}
+
+	private static string Zone(string name, string range, string axis = AxisX) =>
+		$$"""{ "type": "axisZone", "name": "{{name}}", "settings": { "axis": {{axis}}, {{range}} } }""";
+
+	/// <summary>Zones are at their device, states and modes in a group each, and a state that another one uses is a variable before them.</summary>
+	[Fact]
+	public void AScript_HasItsZonesStatesAndModesInGroups()
+	{
+		var low = Zone("Low", "\"min\": -1, \"max\": -0.5");
+		var high = Zone("High", "\"min\": 0.5, \"max\": 1");
+		var left = Zone("Left", "\"min\": -1, \"max\": 0", AxisX.Replace("\"x\"", "\"y\""));
+		var computed = $"""
+			"low": {low}, "high": {high}, "left": {left},
+			"ready": {State(Group("all", Button1, Read("low")), """, "name": "Ready" """)},
+			"go": {State(Group("any", Read("ready"), Read("high"), Button2), """, "name": "Go" """)}
+			""";
+		var routes = string.Join(", ", Route(Read("go"), 3), Route(Read("left"), 4), Route(Read("ready"), 5));
+		var profile = Load(Profile(computed, routes, $"{Hold(Read("go"))}, {Hold(Button2, "other")}", $"{Layer("landing")}, {Layer("other")}"));
+		var script = ProfileScript.Export(profile, CustomTypes.All, "1.2.3");
+		Assert.Empty(script.Notes);
+		Assert.Contains("""
+					) switch
+					{
+						var (x, y) => (
+							Self: stick,
+							Axes: (
+								X: x,
+								Y: y
+							),
+							Buttons: (
+								Button1: stick.BindButton(1),
+								Button2: stick.BindButton(2)
+							),
+							Zones: (
+								Low: x.InZone(-1, -0.5).Named("Low"),
+								High: x.InZone(0.5, 1).Named("High"),
+								Left: y.InZone(-1, 0).Named("Left")
+							)
+						),
+					},
+			""".ReplaceLineEndings("\n"), script.Text, StringComparison.Ordinal);
+		Assert.Contains("""
+			var ready = (Stick.Buttons.Button1 & Stick.Zones.Low).Named("Ready");
+
+			var states = (
+				Ready: ready,
+				Go: (ready | Stick.Zones.High | Stick.Buttons.Button2).Named("Go")
+			);
+
+			var modes = (
+				Landing: new Layer("Landing"),
+				Other: new Layer("Other")
+			);
+			""".ReplaceLineEndings("\n"), script.Text, StringComparison.Ordinal);
+		Assert.Contains("Stick.Zones.Left.RouteTo(", script.Text, StringComparison.Ordinal);
+		var again = Import(CompiledScript.Run(script.Text));
+		Assert.Equal(["Go", "High", "Left", "Low", "Ready"], again.Computed!.Values.Select(static state => state.Name).Order());
+	}
+
+	/// <summary>C# has no tuple of one.</summary>
+	[Fact]
+	public void AScript_HasASingleOne_InAnObject()
+	{
+		var computed = $"""
+			"low": {Zone("Low", "\"min\": -1, \"max\": -0.5")}, "go": {State(Group("all", Button1, Button2), """, "name": "Go" """)}
+			""";
+		var script = ProfileScript.Export(Load(Profile(computed, $"{Route(Read("go"))}, {Route(Read("low"), 4)}", Hold(Button2))), CustomTypes.All, "1.2.3");
+		foreach (var part in (string[])[
+			"stick.BindAxis(Axis.X) switch\n", "\tvar x => (\n", "Zones: new\n", "\tLow = x.InZone(", "var states = new\n{\n\tGo = (", "var modes = new\n{\n\tLanding = new Layer(",
+		])
+		{
+			Assert.Contains(part, script.Text, StringComparison.Ordinal);
+		}
+
+		Assert.Equal(["Go", "Low"], Import(CompiledScript.Run(script.Text)).Computed!.Values.Select(static state => state.Name).Order());
 	}
 }

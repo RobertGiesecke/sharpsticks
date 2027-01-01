@@ -414,7 +414,7 @@ public sealed class ValueOutputProfileTests : IDisposable
 			""");
 		Assert.Equal(2, run.Shown.Length);
 		Assert.Contains("Color { Red = Full, Green = Medium }", run.Shown[0].ToString()! + string.Join(" ", Rules(run.Shown[0])));
-		Assert.Contains(".ShowWhile(Layer.Main, new Color { Green = Level.Full })", script.Text);
+		Assert.Contains(".ShowWhile(Layer.Main, new() { Green = Level.Full })", script.Text);
 
 		static string[] Rules(OutputRules output) => [..((System.Collections.IEnumerable)output.GetType().GetProperty("Rules")!.GetValue(output)!).Cast<object>().Select(static rule => rule.ToString()!)];
 

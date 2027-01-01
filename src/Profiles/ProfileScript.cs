@@ -62,10 +62,13 @@ public static partial class ProfileScript
 		/// <summary>What the routes call the inputs and outputs that something uses.</summary>
 		private readonly Dictionary<string, string> _Controls = new(StringComparer.Ordinal);
 
-		/// <summary>Curves and computed sources. One that uses another one comes after it.</summary>
-		private readonly StringBuilder _Shared = new();
+		private const string StatesVariable = "states";
+		private const string ModesVariable = "modes";
 
-		private readonly Dictionary<string, string?> _SharedNames = new(StringComparer.Ordinal);
+		/// <summary>Curves, connections and computed sources. One that uses another one comes after it.</summary>
+		private readonly List<Common> _Shared = [];
+
+		private readonly Dictionary<string, Common?> _SharedNames = new(StringComparer.Ordinal);
 
 		/// <summary>The routes that something refers to. Only they need a name.</summary>
 		private readonly HashSet<string> _NamedRoutes = new(
@@ -80,6 +83,8 @@ public static partial class ProfileScript
 				_Names.Reserve(ScriptNames.Pascal(setting.Name, "Option"));
 			}
 
+			_Names.Reserve(StatesVariable);
+			_Names.Reserve(ModesVariable);
 			// A variable with the name of a namespace or a type would hide it.
 			foreach (var code in customTypes.SelectMany(static kind => SettingsOf(kind.Schema).Select(static setting => setting.Code).Prepend(kind.Schema.Code)).OfType<string>())
 			{
@@ -107,7 +112,7 @@ public static partial class ProfileScript
 			var routes = Lines(_Document.LayerControls.OrEmpty().Select(control => Try(() => [Control(control)], $"the button for a mode “{control.Id}”"))
 				.Concat(_Document.Routes.OrEmpty().Select(route => Try(() => [..Route(route), ..Zones(route)], $"the route “{route.Id}”"))));
 			var valueOutputs = Lines(_Document.ValueOutputs.OrEmpty().Select(output => Try(() => [ValueOutput(output)], $"the output “{output.Name ?? output.Id}”")));
-			var layers = string.Concat(_Document.Layers.OrEmpty().Where(static layer => !ProfileIds.IsMain(layer.Id)).Select(Layer));
+			var layers = Grouped(ModesVariable, _Document.Layers.OrEmpty().Where(static layer => !ProfileIds.IsMain(layer.Id)).Select(layer => (_Layers[layer.Id][(ModesVariable.Length + 1)..], Layer(layer))));
 			var readBack = Lines(_Document.ReadBack.OrEmpty().Select((entry, index) => Try(() => [ReadBack(entry)], $"entry {index + 1} of what is read again on purpose")));
 			var paused = Lines((_Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty).SelectMany(output => (output.Value.WhilePaused ?? ImmutableSortedDictionary<string, PausedAxisDto>.Empty).Select(axis => Try(() => [WhilePaused(output.Key, axis.Key, axis.Value)], $"where “{axis.Key}” stays while the profile is paused"))));
 			var main = _Document.Layers.OrEmpty().FirstOrDefault(static layer => ProfileIds.IsMain(layer.Id)) is { } mainLayer ? MainLayer(mainLayer) : null;
@@ -120,7 +125,8 @@ public static partial class ProfileScript
 			var script = new StringBuilder();
 			AppendHeader(script);
 			AppendDevices(script);
-			Section(script, _Shared);
+			Section(script, string.Concat(_Shared.Where(static shared => shared.Variable is not null).Select(static shared => $"var {shared.Variable} = {shared.Expression};\n")));
+			Section(script, Grouped(StatesVariable, _Shared.Where(static shared => shared.Member is not null).Select(static shared => (shared.Member!, shared.Variable ?? shared.Expression))));
 			Section(script, layers);
 			script.Append("\nBuildAndRunAsConsole(new()\n{\n\tName = ").Append(ScriptNames.Literal(profile.Name)).Append(",\n");
 			script.Append(main);
@@ -152,6 +158,10 @@ public static partial class ProfileScript
 		/// <summary>Also the parts of values, and what an output shows.</summary>
 		private static IEnumerable<CustomSettingSchema> SettingsOf(CustomSchema schema) =>
 			schema.Properties.OrEmpty().Concat(schema.Shown is { } shown ? [shown] : []).SelectMany(static setting => setting.Parts.OrEmpty().Prepend(setting));
+
+		/// <summary>One variable for all of a kind, such as <c>states.GearDown</c>.</summary>
+		private static string Grouped(string variable, IEnumerable<(string Name, string Expression)> members) =>
+			members.ToList() is { Count: > 0 } some ? $"var {variable} = {ScriptDevice.Group(some)};\n" : "";
 
 		private static void Section(StringBuilder script, object text)
 		{
@@ -301,6 +311,7 @@ public static partial class ProfileScript
 		private void NameLayers()
 		{
 			var titles = new HashSet<string>(ProfileIds.Comparer) { LayerDto.MainId };
+			var members = new ScriptNames();
 			foreach (var layer in _Document.Layers.OrEmpty().Where(static layer => !ProfileIds.IsMain(layer.Id)))
 			{
 				// Two can have the same title, and a script knows them by nothing else.
@@ -312,7 +323,7 @@ public static partial class ProfileScript
 				}
 
 				_LayerTitles[layer.Id] = title;
-				_Layers[layer.Id] = _Names.Unique(title, "mode");
+				_Layers[layer.Id] = $"{ModesVariable}.{members.Member(title, "Mode")}";
 			}
 		}
 
@@ -324,7 +335,7 @@ public static partial class ProfileScript
 
 		private string Layer(LayerDto layer)
 		{
-			var start = $"var {_Layers[layer.Id]} = new Layer({LayerTitle(layer.Id)}{(layer.Base is { } parent && !ProfileIds.IsMain(parent) ? ", " + LayerTitle(parent) : null)})";
+			var start = $"new Layer({LayerTitle(layer.Id)}{(layer.Base is { } parent && !ProfileIds.IsMain(parent) ? ", " + LayerTitle(parent) : null)})";
 			var blocks = layer.Blocks.OrEmpty().Select(block => Try(() => [..Block(block)], $"a block of the mode “{layer.Name ?? layer.Id}”")).ToArray();
 			var body = Lines(
 			[
@@ -333,7 +344,7 @@ public static partial class ProfileScript
 				[blocks.Length > 0 ? $"Blocks =\n[\n{Lines(blocks, 1)}]" : null],
 				..Actions(layer),
 			], 1);
-			return start + (body.Length > 0 ? $"\n{{\n{body}}};\n" : ";\n");
+			return start + (body.Length > 0 ? $"\n{{\n{body}}}" : null);
 		}
 
 		private string? MainLayer(LayerDto layer)

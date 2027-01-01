@@ -417,17 +417,58 @@ public static partial class ProfileScript
 		private string? ModifierList(ImmutableArray<ModifierDto> modifiers) =>
 			modifiers.OrEmpty() is { Length: > 0 } some ? List(some.Select(modifier => Modifier(modifier)!)) : null;
 
+		/// <summary>Something that several places use. A state is in the group of them, and has a variable too if something before that group uses it.</summary>
+		private sealed class Common
+		{
+			public required string Expression { get; init; }
+
+			/// <summary>Null without a need for one.</summary>
+			public string? Variable { get; set; }
+
+			/// <summary>What a state is called in the group.</summary>
+			public string? Member { get; init; }
+
+			/// <summary>What everything calls a zone that is at its device.</summary>
+			public string? Reference { get; init; }
+		}
+
+		private readonly ScriptNames _StateNames = new();
+
 		private string Curve(string id) => Definition("curve " + id.ToUpperInvariant(), $"the curve “{id}”", "curve", () =>
 			_Document.Curves?.GetValueOrDefault(id) is { } curve
 				? (Modifier(curve)!, curve.Name ?? id)
 				: throw Unknown($"the curve “{id}”"));
 
-		private string Computed(string id) => Definition("source " + id.ToUpperInvariant(), $"the source “{id}”", "source", () =>
-			_Document.Computed?.GetValueOrDefault(id) is { } computed
-				? (Named(Inverted(BuiltInSources.Find(computed.Type, computed.Package) is { Schema: var schema } ? State(schema, computed) : Custom(computed), computed),
+		private string Computed(string id)
+		{
+			var source = _Document.Computed?.GetValueOrDefault(id) ?? throw Unknown($"the source “{id}”");
+			var builtIn = BuiltInSources.Find(source.Type, source.Package)?.Schema;
+			var schema = builtIn ?? customTypes.Find(source.Type, source.Package)?.Schema;
+			return Definition("source " + id.ToUpperInvariant(), $"the source “{id}”", "source", () =>
+				(Named(Inverted(builtIn is not null ? State(builtIn, source) : Custom(source), source),
 					// The name of a button or a program is that of the state that it only stands for, and nothing would find it again.
-					BuiltInSources.Underlying(computed) is null ? computed.Name : null), computed.Name ?? id)
-				: throw Unknown($"the source “{id}”"));
+					BuiltInSources.Underlying(source) is null ? source.Name : null), source.Name ?? id),
+				isState: schema?.Output == CustomOutputs.Button, ZoneOf(source));
+		}
+
+		/// <summary>The axis of a device that a state is a zone of. Null for every other state, also for a zone of something computed.</summary>
+		private (ScriptDevice Device, string Axis)? ZoneOf(ComputedSourceDto source)
+		{
+			if (source.Type != BuiltInSources.AxisZone || source.Package is not null || source.Settings[BuiltInSources.Settings.Axis] is not { } json)
+			{
+				return null;
+			}
+
+			try
+			{
+				return CustomValueJson.Read(CustomValueJson.ToElement(json), ProfileJsonContext.Default.AxisSourceDto) is DeviceAxisSourceDto axis ? (Device(axis.Device), ModifierAxis(axis)) : null;
+			}
+			catch (Exception exception) when (IsWrongValue(exception))
+			{
+				// Whoever writes the state says what is wrong.
+				return null;
+			}
+		}
 
 		private static string Inverted(string code, ComputedSourceDto source) => source.Inverted != true ? code : (IsJoined(code) ? $"({code})" : code) + ".Inverted()";
 
@@ -467,11 +508,12 @@ public static partial class ProfileScript
 		private int _DefinitionDepth;
 
 		/// <summary>The variable of something with an id. It is written when it is needed for the first time, so after what it uses itself.</summary>
-		private string Definition(string key, string what, string kind, Func<(string Expression, string Name)> write)
+		/// <returns>What to call it here. That is another name in something that comes before the group of states.</returns>
+		private string Definition(string key, string what, string kind, Func<(string Expression, string Name)> write, bool isState = false, (ScriptDevice Device, string Axis)? zone = null)
 		{
 			if (_SharedNames.TryGetValue(key, out var known))
 			{
-				return known ?? throw new NotWrittenException($"{char.ToUpperInvariant(what[0])}{what[1..]} uses itself.");
+				return Name(known ?? throw new NotWrittenException($"{char.ToUpperInvariant(what[0])}{what[1..]} uses itself."), null);
 			}
 
 			_SharedNames.Add(key, null);
@@ -479,18 +521,47 @@ public static partial class ProfileScript
 			try
 			{
 				var (expression, name) = write();
-				var variable = _Names.Unique(name, kind);
-				_Shared.Append("var ").Append(variable).Append(" = ").Append(expression).Append(";\n");
-				_SharedNames[key] = variable;
-				return variable;
+				var shared = new Common
+				{
+					Expression = expression,
+					Member = isState && zone is null ? _StateNames.Member(name, "State") : null,
+					Reference = zone is var (device, axis) ? device.AddZone(axis, name, expression[axis.Length..], _Names) : null,
+				};
+				if (zone is null)
+				{
+					_Shared.Add(shared);
+				}
+
+				_SharedNames[key] = shared;
+				_DefinitionDepth--;
+				return Name(shared, name);
+			}
+			catch
+			{
+				_DefinitionDepth--;
+				throw;
 			}
 			finally
 			{
-				_DefinitionDepth--;
 				if (_SharedNames[key] is null)
 				{
 					_SharedNames.Remove(key);
 				}
+			}
+
+			string Name(Common shared, string? name)
+			{
+				if (shared.Reference is { } reference)
+				{
+					return reference;
+				}
+
+				if (_DefinitionDepth == 0 && shared.Member is { } member)
+				{
+					return $"{StatesVariable}.{member}";
+				}
+
+				return shared.Variable ??= _Names.Unique(name ?? shared.Member, kind);
 			}
 		}
 
@@ -603,11 +674,10 @@ public static partial class ProfileScript
 			_ => throw Unknown(condition),
 		};
 
-		/// <summary>A value of several parts.</summary>
+		/// <summary>A value of several parts. Its type is known from where it is.</summary>
 		private string Parts(CustomSettingSchema setting, JsonElement json)
 		{
-			var type = setting.Code ?? ScriptNames.Pascal(setting.Name, "Value");
-			return Create(type, json.EnumerateObject().Select(value =>
+			return "new()" + Braces(json.EnumerateObject().Select(value =>
 			{
 				var part = setting.Parts.OrEmpty().FirstOrDefault(part => part.Name == value.Name) ?? throw new FormatException();
 				return Setting(part.PropertyCode ?? ScriptNames.Pascal(part.Name, "Part"), Value(part, value.Value));
