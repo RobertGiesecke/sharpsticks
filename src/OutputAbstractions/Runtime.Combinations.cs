@@ -14,8 +14,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		public required double Number { get; init; }
 
-		/// <summary>The lowest that the value can be.</summary>
+		/// <summary>The lowest that an axis can be. Not a number for a value, which has no ends.</summary>
 		public required double Lowest { get; init; }
+
+		/// <summary>See <see cref="IComputedValueSource.IsWhole"/>.</summary>
+		public required bool IsWhole { get; init; }
+
 		public required CompareSign Sign { get; init; }
 
 		/// <summary>The other end of a range. It has to hold too, for the same value.</summary>
@@ -65,9 +69,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var (value, other) = RegisterInputs(compared, () => (AddAxisSource(compared.Value).Index, compared.Other is { } source ? AddAxisSource(source).Index : -1));
 		CheckCompared(compared.Value, compared.Other, compared.Number);
 
-		if (compared.Sign is CompareSign.Equal or CompareSign.NotEqual)
+		if (compared.Sign is CompareSign.Equal or CompareSign.NotEqual && !IsWhole(compared.Value))
 		{
-			throw new InvalidOperationException("An axis is hardly ever exactly at a place. Use less or greater.");
+			throw new InvalidOperationException(compared.Value is IComputedValueSource
+				? "Only a whole number is ever exactly the same as another one. Use less or greater."
+				: "An axis is hardly ever exactly at a place. Use less or greater.");
 		}
 
 		return AddComputed(new()
@@ -75,7 +81,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			Kind = ComputedKind.Compared, Slot = _ButtonSourceRegistry!.Count, AxisInputs = other < 0 ? [value] : [value, other], ButtonInputs = [],
 			Comparison = new()
 			{
-				Value = value, Other = other, Number = compared.Number, Sign = compared.Sign, Lowest = AxisArithmetic.Lowest(compared.Value),
+				Value = value, Other = other, Number = compared.Number, Sign = compared.Sign, Lowest = Lowest(compared.Value), IsWhole = IsWhole(compared.Value),
 			},
 		}, compared);
 	}
@@ -85,9 +91,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var (value, lower, upper) = RegisterInputs(range, () => (AddAxisSource(range.Value).Index, Add(range.Lower), Add(range.Upper)));
 		CheckCompared(range.Value, range.Lower.Other, range.Lower.Number);
 		CheckCompared(range.Value, range.Upper.Other, range.Upper.Number);
-		if (lower < 0 && upper < 0 && RangeState.IsEmpty(range.Lower.Number, range.Upper.Number, range.Lower.IsIncluded, range.Upper.IsIncluded))
+		if (lower < 0 && upper < 0 && RangeState.IsEmpty(range.Lower.Number, range.Upper.Number, range.Lower.IsIncluded, range.Upper.IsIncluded, IsWhole(range.Value)))
 		{
-			throw new InvalidOperationException($"No number is from {range.Lower.Number} to {range.Upper.Number}.");
+			throw new InvalidOperationException($"No {(IsWhole(range.Value) ? "whole number" : "number")} is from {range.Lower.Number} to {range.Upper.Number}.");
 		}
 
 		return AddComputed(new()
@@ -100,12 +106,20 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		Comparison Limit(RangeLimit limit, int other, bool isLower, Comparison? next) => new()
 		{
-			Value = value, Other = other, Number = limit.Number, Sign = limit.Sign(isLower), Lowest = AxisArithmetic.Lowest(range.Value), Upper = next,
+			Value = value, Other = other, Number = limit.Number, Sign = limit.Sign(isLower), Lowest = Lowest(range.Value), IsWhole = IsWhole(range.Value), Upper = next,
 		};
 	}
 
-	private void CheckCompared(IAxisSource value, IAxisSource? other, double number)
+	private static double Lowest(INumberSource value) => value is IAxisSource axis ? AxisArithmetic.Lowest(axis) : double.NaN;
+	private static bool IsWhole(INumberSource value) => value is IComputedValueSource { IsWhole: true };
+
+	private void CheckCompared(INumberSource value, INumberSource? other, double number)
 	{
+		if (other is not null && value is IAxisSource != other is IAxisSource)
+		{
+			throw new InvalidOperationException("The place of an axis and a number that was measured can't be compared with each other.");
+		}
+
 		if (IsNumber(value) || IsNumber(other))
 		{
 			throw new InvalidOperationException("The number that an extension reports can't be compared. Its place on an axis would be something else than that number.");
@@ -113,12 +127,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		if (!double.IsFinite(number))
 		{
-			throw new InvalidOperationException("An axis can only be compared with a real number.");
+			throw new InvalidOperationException("An axis or a value can only be compared with a real number.");
 		}
 	}
 
-	//TODO: compare it as the number that it is, once an extension can report values that are no axes.
-	private bool IsNumber(IAxisSource? source)
+	/// <summary>An axis of an older extension, whose place is made from a number.</summary>
+	private bool IsNumber(INumberSource? source)
 	{
 		if ((source is ComputedAxisBinding binding ? binding.Source : source) is not IComputedAxisSource computed)
 		{
@@ -225,7 +239,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		return slot.IsOn = Holds(comparison, other, slot.IsOn) && (comparison.Upper is null || Holds(comparison.Upper, upper, slot.IsOn));
 
-		bool Holds(Comparison part, double with, bool wasOn) => ComparedState.Holds(value, part.Sign, with, ComparedState.MarginAt(part.Sign, with, part.Lowest), wasOn);
+		bool Holds(Comparison part, double with, bool wasOn) => ComparedState.Holds(value, part.Sign, with, MarginOf(part, with), wasOn);
+
+		static double MarginOf(Comparison part, double with) => double.IsNaN(part.Lowest)
+			? ComparedState.MarginAt(with, part.IsWhole)
+			: ComparedState.MarginAt(part.Sign, with, part.Lowest);
 
 		bool ReadUpper(Comparison part, out double result)
 		{

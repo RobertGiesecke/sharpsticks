@@ -604,7 +604,7 @@ else if (!IsOutputs && !IsStates)
 	private static string UseOf(ControlLine line) => line.IsNewOfType || line.IsGeneral ? string.Empty : line.Use.Length > 0 ? line.Use : line.Control is ValueOutputDto ? "No rule"
 		: line.Thing is not null || line.Offered is not null ? line.IsAdded ? AddedText : "Not used"
 		// A state is there for modes and rules as much as for routes.
-		: line.IsState ? "Not used"
+		: line.IsState || line.Number is not null ? "Not used"
 		: "No route";
 
 	private static int[]? Part(int[]? hits, int from, int to) => ControlsFilter.Part(hits, from, to);

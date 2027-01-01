@@ -45,6 +45,22 @@ public static class ComputedInputs
 	/// <summary>Whether it is on or off, as a state is.</summary>
 	public static bool IsButton(CustomKinds? kinds, ComputedSourceDto? source) => Schema(kinds, source)?.Output == CustomOutputs.Button;
 
+	/// <summary>What the number of a value is like. Null for everything else, such as an axis.</summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="input">Also one that an extension offers and the profile doesn't read yet.</param>
+	internal static NumberFacts? NumberOf(Workspace work, object? input)
+	{
+		if (input is not ComputedAxisSourceDto { Source: var id })
+		{
+			return null;
+		}
+
+		var (schema, settings) = Find(work.Document, id) is { } source ? (Schema(work.Kinds, source), source.Settings)
+			: DirectSources.IsDirect(id) && DirectOffers.All(work).TryGetValue(id, out var offer) ? (offer.Schema, offer.NewValues(work.Document))
+			: (null, []);
+		return schema is { Output: CustomOutputs.Value } ? OfferedEntries.NumberOf(schema, settings) ?? new() : null;
+	}
+
 	/// <summary>Whether it goes from 0 to 1 and rests at 0. Assumed not to while its type isn't known.</summary>
 	public static bool IsUncentered(ProfileDocument document, CustomKinds? kinds, string id) =>
 		Schema(kinds, Find(document, id)) is { Output: CustomOutputs.Axis, Centered: false };
@@ -95,6 +111,10 @@ public static class ComputedInputs
 	/// <summary>The one that is just what an extension offers by name. Null if the profile has none.</summary>
 	public static string? IdOf(ProfileDocument document, CustomOffer offer) => document.Computed?
 		.FirstOrDefault(entry => entry.Value.Inverted != true && !DirectSources.IsDirect(entry.Key) && offer.IsLike(document, entry.Value.Type, entry.Value.Package, entry.Value.Settings)).Key;
+
+	/// <summary>What its extension calls it, if the profile has another name for it: "CrimeStat" of one named "Crime". Else null.</summary>
+	public static string? OfferedName(ProfileDocument document, CustomKinds kinds, ComputedSourceDto source) =>
+		Schema(kinds, source) is { } schema && DirectSources.EntryOf(schema, source.Settings) is { Name: var name } && !name.Equals(Name(document, source), StringComparison.OrdinalIgnoreCase) ? name : null;
 
 	/// <summary>The devices that its settings name, such as "Left stick". Two sticks can both have a "Zoom". Null for none.</summary>
 	public static string? DevicesOf(ProfileDocument document, CustomSchema? schema, ComputedSourceDto source)

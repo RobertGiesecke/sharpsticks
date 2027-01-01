@@ -14,7 +14,10 @@ internal sealed record LiveRoute(string Id, bool IsMacro, ImmutableArray<string>
 internal sealed record LiveDevice(string Id, ImmutableArray<Axis> Axes, ImmutableArray<int> Buttons, ImmutableArray<int> Hats);
 
 /// <summary>A computed input or a state, by its id in the profile.</summary>
-internal readonly record struct LiveComputed(string Source, bool IsAxis);
+internal readonly record struct LiveComputed(string Source, bool IsAxis, bool IsValue = false)
+{
+	public RuntimeControlKind Kind => IsValue ? RuntimeControlKind.ComputedValue : IsAxis ? RuntimeControlKind.ComputedAxis : RuntimeControlKind.ComputedButton;
+}
 
 internal readonly record struct LiveProgram(string Program, ProcessConditionKind Condition);
 
@@ -36,7 +39,7 @@ internal readonly record struct LiveEntry(RuntimeControlKind Kind, int Group, in
 	public int Size => Kind switch
 	{
 		RuntimeControlKind.Axis => 1 + 3 * sizeof(int),
-		RuntimeControlKind.MouseAxis or RuntimeControlKind.ComputedAxis => 1 + sizeof(long),
+		RuntimeControlKind.MouseAxis or RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedValue => 1 + sizeof(long),
 		_ => 1,
 	};
 }
@@ -107,7 +110,7 @@ internal sealed class LiveLayout
 		..MouseAxes.Select(axis => new LiveEntry(RuntimeControlKind.MouseAxis, MouseGroup, (int)axis)),
 		..MouseButtons.Select(button => new LiveEntry(RuntimeControlKind.MouseButton, MouseGroup, button)),
 		..Keys.Select((_, place) => new LiveEntry(RuntimeControlKind.Key, KeyboardGroup, place)),
-		..Computed.Select(static (source, place) => new LiveEntry(source.IsAxis ? RuntimeControlKind.ComputedAxis : RuntimeControlKind.ComputedButton, -1, place)),
+		..Computed.Select(static (source, place) => new LiveEntry(source.Kind, -1, place)),
 		..Programs.Select(static (_, place) => new LiveEntry(RuntimeControlKind.Condition, -1, place)),
 	];
 
@@ -186,6 +189,11 @@ internal sealed class LiveLayout
 				json.WriteBoolean("axis", true);
 			}
 
+			if (source.IsValue)
+			{
+				json.WriteBoolean("value", true);
+			}
+
 			json.WriteEndObject();
 		});
 		List("programs", Programs, program =>
@@ -255,7 +263,7 @@ internal sealed class LiveLayout
 				MouseAxes = List(mouse, "axes", static axis => ControlNames.TryParseMouseAxis(axis.GetString()!, out var known) ? known : throw new JsonException()),
 				MouseButtons = List(mouse, "buttons", static button => Read(new MouseButtonJsonConverter(), button).Index),
 				Keys = List(keyboard, "keys", static key => Read(new KeyJsonConverter(), key)),
-				Computed = List(root, "computed", static source => new LiveComputed(Text(source, "source"), Is(source, "axis"))),
+				Computed = List(root, "computed", static source => new LiveComputed(Text(source, "source"), Is(source, "axis"), Is(source, "value"))),
 				Programs = List(root, "programs", static program => new LiveProgram(Text(program, "program"),
 					Text(program, "condition") == "running" ? ProcessConditionKind.Running : ProcessConditionKind.Focused)),
 				Offers = List(root, "offers", static offers => new LiveOffers(Text(offers, "type"), Text(offers, "package"), offers.GetProperty("count").GetInt32(),

@@ -16,7 +16,7 @@ public static partial class ProfileValidator
 			{
 				var path = $"computed.{id}";
 				CheckCustom(source, CustomCategories.Source, path);
-				if (source.Inverted == true && OutputOf(source) == CustomOutputs.Axis)
+				if (source.Inverted == true && OutputOf(source) is CustomOutputs.Axis or CustomOutputs.Value)
 				{
 					Error("computed.inverted.axis", $"{path}.inverted", "Only a button can be inverted here. Invert the axis where it is used.");
 				}

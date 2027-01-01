@@ -491,7 +491,7 @@ public static partial class ProfileExporter
 
 		// ---- Sources and targets ----------------------------------------------------------------
 
-		private AxisSourceDto Source(IAxisSource axisSource) => axisSource switch
+		private AxisSourceDto Source(INumberSource axisSource) => axisSource switch
 		{
 			AxisBinding axis => DeviceAxis(axis),
 			MouseAxisBinding mouse => new MouseAxisSourceDto
@@ -499,7 +499,7 @@ public static partial class ProfileExporter
 				Axis = mouse.Axis, Mode = Unless(mouse.Mode, MouseAxisMode.VirtualStick), CountsPerUnit = mouse.CountsPerUnit,
 				Invert = Unless(mouse.Invert, false), Recenter = mouse.Recenter is { } recenter ? Source(recenter) : null,
 			},
-			IComputedAxisSource computed => ComputedAxis(computed),
+			IComputedAxisSource or IComputedValueSource => ComputedAxis(axisSource),
 			ComputedAxisBinding computed => ComputedAxis(computed.Source, computed.Invert, computed.Deadzone),
 			_ => new UnsupportedAxisSourceDto { Description = Describe(axisSource), Reason = Unsupported },
 		};

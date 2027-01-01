@@ -3,6 +3,12 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
+/// <summary>What a question takes where an axis is a possible answer. The profile stores a value like an axis, but it is a number without ends.</summary>
+internal enum NumberKinds
+{
+	Axes, Values, Both,
+}
+
 /// <summary>Why a line can't be chosen.</summary>
 public sealed record PickerRefusal(string Text)
 {

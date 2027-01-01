@@ -14,7 +14,7 @@
 @if (_Offers.Count > 0)
 {
 	@* A line must not take the focus from the text. *@
-	<div class="offers @(_Offers.Exists(static offer => offer.Control is not null) ? "with-now" : null)" id="@($"{Id}-offers")" role="listbox" aria-label="What fits here" @onmousedown:preventDefault="true">
+	<div class="offers @(_Offers.Exists(static offer => offer.Control is not null || offer.Thing is not null) ? "with-now" : null)" id="@($"{Id}-offers")" role="listbox" aria-label="What fits here" @onmousedown:preventDefault="true">
 		@if (_Says is not null)
 		{
 			<p class="d small">@_Says</p>
@@ -27,15 +27,32 @@
 			{
 				<p class="d small in">@offer.Heading</p>
 			}
-			<div class="offer @(index == _Pick ? "cur" : null) @(offer.Refusal is null ? null : "refused")" id="@OfferId(index)" role="option" aria-selected="@(index == _Pick ? "true" : "false")" aria-disabled="@(offer.Refusal is null ? null : "true")" title="@offer.Refusal" @onclick="() => Choose(index)">
-				<span class="nm">@offer.Text</span><span class="d small nm">@(offer.Refusal ?? offer.Sub)</span>
-				@if (offer.Control is { } control)
+			<div class="offer @(index == _Pick ? "cur" : null) @(offer.Refusal is null ? null : "refused")" id="@OfferId(index)" role="option" aria-selected="@(index == _Pick ? "true" : "false")" aria-disabled="@(offer.Refusal is null ? null : "true")" @onclick="() => Choose(index)">
+				<span class="nm">@offer.Text</span><span class="d small nm">@offer.Sub</span>
+				@if (offer.Refusal is { } why)
+				{
+					@* All of it, in lines of its own. What it is now helps nobody who can't take it. *@
+					<span class="small offer-why">@why</span>
+				}
+				else if (offer.Control is { } control)
 				{
 					<LiveOperand Work="Work" Control="control"/>
+				}
+				else if (offer.Thing is { } thing)
+				{
+					<OfferNow Thing="thing"/>
 				}
 			</div>
 		}
 	</div>
+}
+else if (_Says is not null)
+{
+	<p class="d small" id="@($"{Id}-says")">@_Says</p>
+}
+@if (IsWaiting && _Formula.Problem is null && (_Offers.Count == 0 || _Pick < 0))
+{
+	<p class="d small" id="@($"{Id}-waits")" role="status">Press Enter to use it.</p>
 }
 @if (_Formula.Problem is { } problem && !IsWriting)
 {
@@ -73,6 +90,9 @@ else if (_Formula.Problem is null)
 		public string? Refusal { get; init; }
 		public object? Control { get; init; }
 		public PickerItem? Item { get; init; }
+
+		/// <summary>The value of an extension that the profile doesn't read yet.</summary>
+		public ReportedThing? Thing { get; init; }
 	}
 
 	private PickerDialog _Dialog = null!;
@@ -102,6 +122,7 @@ else if (_Formula.Problem is null)
 
 	// What was typed, for Ctrl+Z: the browser forgets its own as soon as the page puts a name into a box.
 	private readonly List<(string Text, int Caret)> _Steps = [];
+	private List<(string Package, IDisposable Request)> _Asked = [];
 	private int _Step;
 	private bool _IsTyping;
 
@@ -126,6 +147,13 @@ else if (_Formula.Problem is null)
 	[Parameter] public string? Begin { get; set; }
 
 	[Parameter] public EventCallback<ExpressionEdit> OnChange { get; set; }
+
+	/// <summary>The text isn't what is in use, or is so again.</summary>
+	[Parameter] public EventCallback<bool> OnWaiting { get; set; }
+
+	private bool _SaidWaiting;
+
+	private bool IsWaiting => (_Formula.Problem is not null || !Equals(_Formula.Tree, _Known)) && _Text != Written();
 
 	/// <summary>Nobody has to read what is wrong with something that isn't finished. A name that nothing starts with is wrong already.</summary>
 	private bool IsWriting => _Offers.Count > 0 || _IsOpen && _Formula.Tokens.Any(token => token.To == _Selection.To && token.Kind == FormulaTokenKind.Number);
@@ -185,6 +213,12 @@ else if (_Formula.Problem is null)
 
 	protected override void OnAfterRender(bool firstRender)
 	{
+		if (IsWaiting != _SaidWaiting)
+		{
+			_SaidWaiting = !_SaidWaiting;
+			_ = OnWaiting.InvokeAsync(_SaidWaiting);
+		}
+
 		if (firstRender && Begin is { } begin)
 		{
 			_IsOpen = _IsFocusDue = true;
@@ -464,6 +498,24 @@ else if (_Formula.Problem is null)
 
 	private void Find()
 	{
+		FindAgain();
+		Ask();
+	}
+
+	/// <summary>Asks the extensions for what is listed now.</summary>
+	private void Ask()
+	{
+		string[] packages = [.._Offers.Select(static offer => offer.Thing?.Package).OfType<string>().Distinct(ProfileIds.Comparer)];
+		if (!packages.SequenceEqual(_Asked.Select(static asked => asked.Package)))
+		{
+			var before = _Asked;
+			_Asked = Values is { } values ? [..packages.Select(package => (package, values.ShowOffers(package)))] : [];
+			before.ForEach(static asked => asked.Request.Dispose());
+		}
+	}
+
+	private void FindAgain()
+	{
 		(_Offers, _Says, _IsRevealDue) = ([], null, true);
 		if (!_IsOpen)
 		{
@@ -478,7 +530,11 @@ else if (_Formula.Problem is null)
 			case FormulaPlace.Sign:
 				Deafen();
 				// Behind a number, the axis is on the other side.
-				_Offers = _Caret.Axis is null ? [Sign("<", "the axis is above it"), Sign(">", "the axis is below it")] : [Sign("<", "below"), Sign(">", "above")];
+				_Offers = _Caret.Axis is null ? [Sign("<", "what comes is above it"), Sign(">", "what comes is below it")] :
+				[
+					Sign("<", "below"), Sign(">", "above"),
+					.._Caret.Axis.Number is { IsWhole: true } ? [Sign(Formula.Sign(CompareSign.Equal, _Style), "exactly this"), Sign(Formula.Sign(CompareSign.NotEqual, _Style), "anything else")] : Array.Empty<Offer>(),
+				];
 				_Pick = 0;
 				break;
 			case FormulaPlace.Join:
@@ -531,6 +587,7 @@ else if (_Formula.Problem is null)
 			{
 				Heading = heading.Length > 0 && heading != last ? heading : null, Refusal = item.Refusal?.Text, Item = item,
 				Control = item.Of switch { CardSubject.Control { End.Control: { } control } when control is ButtonSourceDto or AxisSourceDto => control, CardSubject.Mode mode => new LayerSourceDto { Layer = mode.Id }, _ => null },
+				Thing = item.Mark?.Line.Thing is { Number: not null } thing ? thing : null,
 			});
 			last = heading;
 		}
@@ -557,11 +614,14 @@ else if (_Formula.Problem is null)
 			_Pick = _Offers.FindIndex(static offer => offer.Refusal is null);
 		}
 
-		_Says = _Offers.Count == 0 ? null : isBeside && _Caret.Axis is { } beside ? $"Compare {beside.Plain} with a number, or choose:"
+		_Says = isBeside && _Caret.Axis is { } beside ? $"Compare {beside.Plain} with a number{About(beside.Number)}{(_Offers.Count > 0 ? ", or choose:" : ".")}"
+			: _Offers.Count == 0 ? null
 			: $"{(box is null ? "Type to find it" : "Choose another one")}{(_Ears?.Ears.IsListening == true ? ", or press it on the device" : null)}.";
 
+		static string? About(NumberFacts? number) => number is null ? null : ValueNumbers.Usual(number) is { } usual ? $", usually {usual}" : number.Unit is { } unit ? $" in {unit}" : null;
+
 		bool Fits(PickerItem item) => (group.Length == 0 || FormulaScope.Key($"{item.Group} {item.Sub}").Contains(group, StringComparison.Ordinal))
-			&& (box is not { Beside: null } || item.Of is not CardSubject.Control { End.Control: { } control } || control is AxisSourceDto == box.Term.IsAxis);
+			&& (box is not { Beside: null } || item.Of is not CardSubject.Control { End.Control: { } control } || control is AxisSourceDto == box.Term.IsCompared && ComputedInputs.NumberOf(Work, control) is null == box.Term.Number is null);
 	}
 
 	private bool Choose(int index)
@@ -659,5 +719,10 @@ else if (_Formula.Problem is null)
 		}
 	}
 
-	public void Dispose() => Deafen();
+	public void Dispose()
+	{
+		Deafen();
+		_Asked.ForEach(static asked => asked.Request.Dispose());
+		_Asked.Clear();
+	}
 }

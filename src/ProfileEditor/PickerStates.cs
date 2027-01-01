@@ -132,7 +132,7 @@ public static class PickerStates
 	/// <summary>Asks for the first part of a new expression.</summary>
 	/// <inheritdoc cref="AddZone"/>
 	public static PickerPage AddExpression(Workspace work, Action<string> added) => PickerExpressions.Part(work, "Choose the first part. You can add more afterwards.", self: null, (input, prepare) =>
-		added(Add(work, document => States.AddExpression(prepare?.Invoke(document) ?? document, ExpressionTree.Around(ExpressionTree.PartOf(input))))));
+		added(Add(work, document => States.AddExpression(prepare?.Invoke(document) ?? document, ExpressionTree.Around(ExpressionTree.PartOf(input, ComputedInputs.NumberOf(work, input)))))));
 
 	public static string AddProgram(Workspace work) => Add(work, States.AddProgram);
 

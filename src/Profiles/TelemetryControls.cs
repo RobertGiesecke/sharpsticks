@@ -95,7 +95,7 @@ internal sealed class TelemetryControls
 			from device in devices
 			let index = device.Controls.IndexOf(source.Control)
 			where index >= 0
-			select (Live: new LiveComputed(source.Id, source.Control.Kind == RuntimeControlKind.ComputedAxis), Device: device, Index: index)).ToArray();
+			select (Live: new LiveComputed(source.Id, source.Control.Kind == RuntimeControlKind.ComputedAxis, source.Control.Kind == RuntimeControlKind.ComputedValue), Device: device, Index: index)).ToArray();
 		Joysticks =
 		[
 			.._Joysticks.Select(static device => new LiveDevice(device.Name!, [..device.NumbersOf(RuntimeControlKind.Axis).Select(static axis => (Axis)axis)],
@@ -225,7 +225,7 @@ internal sealed class TelemetryControls
 
 	private static bool IsJoystick(RuntimeControlKind kind) =>
 		kind is RuntimeControlKind.Axis or RuntimeControlKind.Button or RuntimeControlKind.Hat;
-	private static bool IsComputed(RuntimeControlKind kind) => kind is RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedButton;
+	private static bool IsComputed(RuntimeControlKind kind) => kind is RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedValue or RuntimeControlKind.ComputedButton;
 
 	private static Device? Create(ImmutableArray<RuntimeControl> all, Func<RuntimeControl, bool> belongs, string? alias = null,
 		JoystickReader? reader = null)

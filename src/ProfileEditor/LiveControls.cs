@@ -285,8 +285,8 @@ public sealed class LiveControls(TimeProvider clock)
 			case RuntimeControlKind.MouseAxis:
 				ReadMouseAxis(control, sample.Value, (MouseAxis)entry.Number == MouseAxis.Wheel, changed);
 				break;
-			case RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedButton:
-				ReadComputed(control, !sample.IsAvailable ? null : entry.Kind == RuntimeControlKind.ComputedAxis ? sample.Position : sample.Value, changed);
+			case RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedButton or RuntimeControlKind.ComputedValue:
+				ReadComputed(control, !sample.IsAvailable ? null : entry.Kind == RuntimeControlKind.ComputedButton ? sample.Value : sample.Position, entry.Kind == RuntimeControlKind.ComputedValue, changed);
 				break;
 			default:
 				Set(control, sample.Value != 0 ? 1.0 : 0.0, changed);
@@ -541,7 +541,7 @@ public sealed class LiveControls(TimeProvider clock)
 	internal static string HatOrigin(int number) => LiveHatControls.Origin(number);
 
 	/// <param name="value">Null if it can't be worked out.</param>
-	private void ReadComputed(LiveControl control, double? value, Action<string> changed)
+	private void ReadComputed(LiveControl control, double? value, bool isNumber, Action<string> changed)
 	{
 		var isUnavailable = value is null;
 		if (control.IsUnavailable != isUnavailable)
@@ -556,7 +556,8 @@ public sealed class LiveControls(TimeProvider clock)
 		}
 
 		Set(control, value, changed);
-		if (value is not { } now || Math.Abs(now - control.Baseline) <= Moved)
+		// A number changes by itself all the time. Nobody has moved it.
+		if (isNumber || value is not { } now || Math.Abs(now - control.Baseline) <= Moved)
 		{
 			return;
 		}

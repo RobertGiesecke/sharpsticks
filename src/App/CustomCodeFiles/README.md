@@ -267,7 +267,7 @@ A step can't read inputs: it has no `InputFrame`. It can't have a modifier as a 
 
 ## Computed sources
 
-A computed source is an axis or a button that no device has. It reads other inputs and works out one value from them: an axis from two buttons, the difference of two toe brakes, a button that needs two others held. Routes use it like any other input.
+A computed source is an axis, a button or a number that no device has. It reads other inputs and works out one value from them: an axis from two buttons, the difference of two toe brakes, a button that needs two others held. Routes use it like any other input.
 
 In the editor, they are called computed inputs. Where you choose the input of a route, those of the profile are in the group "Computed", and "New computed input…" makes one from your classes. The tab "Inputs" has the same group. Select one there to change its name and settings, and to see which inputs it reads and what uses it. While live values are shown and a route uses it, its value is there too.
 
@@ -285,6 +285,7 @@ Which interfaces they implement depends on what you want:
 | An axis that rests in the middle, from -1 to 1 | `IComputedAxisSource` | `IRuntimeAxisSource` |
 | An axis like a lever, from 0 to 1 | `IUncenteredComputedAxisSource` | `IRuntimeAxisSource` |
 | A button | `IComputedButtonSource` | `IRuntimeButtonSource` |
+| A number as it was measured, such as a speed in m/s | `IComputedValueSource` | `IRuntimeValueSource` |
 
 This is `Extensions/ButtonAxis.cs`, an axis that takes some time to move:
 
@@ -305,7 +306,7 @@ What [the settings record](#the-settings-record) of a modifier needs, this one n
 | Member | When it is called | What it has to do |
 | --- | --- | --- |
 | `void FillDevices(ICollection<int> deviceIds)` | Before the start | Call `FillDevices` of every setting that is an axis or a button, as in a modifier |
-| `CreateRuntimeSource<TInputDevice>(IRuntimeContext<TInputDevice> context)` | Once, at the start | Register the inputs you want to read, and create the runtime object. It returns an `IRuntimeAxisSource` or an `IRuntimeButtonSource`. The constraint `where TInputDevice : JoystickDevice` is part of the signature |
+| `CreateRuntimeSource<TInputDevice>(IRuntimeContext<TInputDevice> context)` | Once, at the start | Register the inputs you want to read, and create the runtime object. It returns an `IRuntimeAxisSource`, an `IRuntimeButtonSource` or an `IRuntimeValueSource`. The constraint `where TInputDevice : JoystickDevice` is part of the signature |
 
 `context` offers the same as in a modifier. The inputs are settings, so whoever uses the source chooses them. A macro step can't be a setting here.
 
@@ -323,12 +324,18 @@ For a button:
 bool IsPressed(InputFrame frame)
 ```
 
+For a number, the same as for an axis:
+
+```
+double GetValue(InputFrame frame)
+```
+
 - It is called once per frame, before all modifiers and routes, however many routes use the source. There is no `ApplyMode`, so you can keep state in ordinary fields.
 - You read the inputs from `frame`, with the slots you registered, as in a modifier.
 - **If the value changes while the inputs stand still**, as with the time in `ButtonAxis`, add `IContinuousRuntimeModifier` to the runtime object, and take the time from `context.TimeSource`. Without it, the next frame only comes with the next input.
 - While the profile is paused, your method isn't called. If you measure time, add `ISuspendableRuntimeModifier` as `ButtonAxis` does, to learn how long the pause took. Without it, the next difference you measure includes that time.
 - While one of the inputs can't be read, the source can't be read either: the axis is 0 and the button is released. Your method isn't called then.
-- Values beyond the range are cut off. `NaN` counts as an axis that can't be read.
+- Values of an axis beyond its range are cut off. `NaN` counts as an axis or a number that can't be read.
 - Be quick, create no objects and don't throw, for the same reasons as in `Apply` of a modifier.
 
 ### What can use it
@@ -338,6 +345,16 @@ Routes of axes, buttons and macros can, and so can the controls of modes, the st
 Fine axis routes, absolute-to-relative routes, the levers of a blend and modifiers of the kind `axisValue` can too. Those need a position, so a profile can't use an axis of the mouse there.
 
 Inversion and deadzone belong to the route and not to the source. In code, a route gets its own with `new ComputedAxisBinding { Source = …, Invert = true, Deadzone = 0.1 }`.
+
+### Numbers
+
+A speed, a height or the percent of a battery is no axis: it has no end where it stops. Use `IComputedValueSource` for those, and give the number in its own unit. Expressions compare it, in the editor as "[Height] < 50" and in a script as `height < 50`. A route, a lever or an axis zone can't take one. Three properties of the record say what the number is like, and you can leave out each of them:
+
+- `Unit`: what it is in, such as `m/s`. For a share, use `%` and give numbers from 0 to 100.
+- `IsWhole`: it is always a whole number. Only such a number can be compared with `=` and `<>`. Others also change back a little later than at the number itself, 1 % of it, so that nothing flickers.
+- `UsualRange`: where it usually is, such as `new(0, 200)`. It limits nothing. The editor begins with it when somebody compares the number.
+
+All three may depend on the settings. The editor also asks for them without a running profile, so answer from the settings alone. While you don't know the number, return `NaN`. An expression with it then doesn't hold, and its opposite doesn't either.
 
 ### Data from outside
 
@@ -575,7 +592,7 @@ The Inputs tab also has a list of everything that the two give for computed sour
 
 - `Subject` and `ValueName`: entries with the same `Subject`, such as "Landing gear", are one row, and `ValueName` is what the row says while the entry is on, such as "going down". Without them, an entry is a row of its own that says "yes" or "no".
 - `IsCombination`: the entry is on for several of the others, such as "down or going down". The row says the exact one then.
-- `Unit`: what a number is in, such as `m/s`. The editor shows the real number if the runtime object also implements `IReportsNumber`, and a share in percent if not.
+- `Unit`: what a number is in, such as `m/s`. An `IComputedValueSource` says it itself, so you can leave it out there. For an axis, the editor shows a share in percent.
 
 ### A grid to choose from
 

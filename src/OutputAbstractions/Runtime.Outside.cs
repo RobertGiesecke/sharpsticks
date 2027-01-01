@@ -59,7 +59,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	{
 		if (_OpensOutsideSources && slot.Outside!.IsAvailable)
 		{
-			if (slot.Axis is not null && slot.Loss != 0)
+			if (slot.Button is null && slot.Loss != 0)
 			{
 				slot.Loss = 0;
 				_RecoveringStates--;
@@ -71,7 +71,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		// As with a lost device: released and at rest, unless the setup wants it to be unavailable.
 		var isNeutral = _LostIsNeutral;
-		if (slot.Axis is not null)
+		if (slot.Button is null)
 		{
 			if (isNeutral && slot.Loss == 0)
 			{
@@ -80,7 +80,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			}
 
 			_AxisValues[slot.Slot] = 0.0;
-			_AxisAvailable[slot.Slot] = isNeutral;
+			// A value has no rest, so it isn't there.
+			_AxisAvailable[slot.Slot] = isNeutral && slot.Axis is not null;
 			_AxisLost[slot.Slot] = isNeutral ? LossCause.Outside : LossCause.None;
 		}
 		else
@@ -104,7 +105,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		for (var number = 0; number < _ComputedSlotBuilder!.Count; number++)
 		{
 			var slot = _ComputedSlotBuilder[number];
-			if (_ComputedSourceBuilder![number] is { } source && (slot.Axis as object ?? slot.Button) is IReportsProblem reporter)
+			if (_ComputedSourceBuilder![number] is { } source && slot.Custom is IReportsProblem reporter)
 			{
 				reporters.Add((source, reporter));
 			}

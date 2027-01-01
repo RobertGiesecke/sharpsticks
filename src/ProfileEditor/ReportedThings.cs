@@ -15,7 +15,13 @@ public sealed record ReportedValue(CustomOffer Offer, CustomEntry Entry, int Ind
 	internal const int Unlisted = int.MaxValue;
 
 	/// <summary>It is a number and not on or off.</summary>
-	public bool IsNumber => Offer.Schema.Output == CustomOutputs.Axis;
+	public bool IsNumber => Offer.Schema.Output is CustomOutputs.Axis or CustomOutputs.Value;
+
+	/// <summary>Expressions can compare it. An axis of an extension only has places.</summary>
+	public bool IsValue => Offer.Schema.Output == CustomOutputs.Value;
+
+	/// <summary>What its number is in. An entry can leave it to its type.</summary>
+	public string? Unit => Entry.Number?.Unit ?? Offer.Schema.Number?.Unit ?? Entry.Unit;
 
 	/// <summary>What the thing is while this is on.</summary>
 	public string Name => Entry.ValueName is { Length: > 0 } name ? name : IsNumber ? "Number" : "yes";
@@ -88,7 +94,7 @@ internal readonly record struct ReportedNow(string Text, double? Share, bool IsL
 		if (thing.Number is { } number && values?.Of(number) is { HasData: true } read)
 		{
 			return read.State == OfferedState.Number
-				? new(ReportedThings.Text(read.Number, number.Entry.Unit), null, false, true)
+				? new(ReportedThings.Text(read.Number, number.Unit), null, false, true)
 				: new(ReportedThings.Share(read.Number), Math.Clamp(read.Number, 0.0, 1.0), false, true);
 		}
 

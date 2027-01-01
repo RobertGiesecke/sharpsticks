@@ -4,7 +4,7 @@
 {
 	<LiveMark IsButton="true" Style="@(_IsLit ? LiveMark.Lit : null)"/>
 }
-else if (Thing.Number is { Entry.Unit: null or "" })
+else if (Thing.Number is { IsValue: false, Entry.Unit: null or "" })
 {
 	<LiveMark Class="ctl-bar" IsButton="false" Style="@_Style"/>
 }

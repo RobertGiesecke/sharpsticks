@@ -12,7 +12,7 @@ public static class CustomCategories
 	public const string MacroAction = "macroAction";
 
 	/// <summary>
-	/// An <see cref="IComputedAxisSource"/> or <see cref="IComputedButtonSource"/>, or one of
+	/// An <see cref="IComputedAxisSource"/>, <see cref="IComputedValueSource"/> or <see cref="IComputedButtonSource"/>, or one of
 	/// <see cref="BuiltInSources"/>, stored as <see cref="ComputedSourceDto"/>. <see cref="CustomSchema.Output"/>
 	/// says which.
 	/// </summary>
@@ -43,6 +43,9 @@ public static class CustomOutputs
 {
 	public const string Axis = "axis";
 	public const string Button = "button";
+
+	/// <summary>A number in its own unit, see <see cref="IComputedValueSource"/>.</summary>
+	public const string Value = "value";
 }
 
 /// <summary>What the value of a setting means. A newer library can have more of them.</summary>
@@ -160,6 +163,12 @@ public sealed record CustomSchema
 	/// <summary>Only for an axis: it goes from -1 to 1 and rests in the middle. Otherwise from 0 to 1.</summary>
 	public bool Centered { get; init; }
 
+	/// <summary>
+	/// What its number is like, only for <see cref="CustomOutputs.Value"/>. An entry can say something else, see <see cref="OfferedEntries.NumberOf"/>.
+	/// Only the program with the code knows it, so null if nobody has asked yet.
+	/// </summary>
+	public NumberFacts? Number { get; init; }
+
 	/// <summary>What the code calls the class, with its namespace. Null from an older package.</summary>
 	public string? Code { get; init; }
 
@@ -234,6 +243,7 @@ public sealed record CustomSchema
 			writer.WriteBoolean("centered", Centered);
 		}
 
+		Number?.Write(writer);
 		WriteOptional(writer, "code", Code);
 
 		if (ChoosesOnly)
@@ -298,6 +308,7 @@ public sealed record CustomSchema
 				Description = Text(json, "description"),
 				Output = Text(json, "output"),
 				Centered = json.TryGetProperty("centered", out var centered) && centered.GetBoolean(),
+				Number = NumberFacts.Read(json),
 				Code = Text(json, "code"),
 				ChoosesOnly = json.TryGetProperty("choosesOnly", out var choosesOnly) && choosesOnly.GetBoolean(),
 				ChoosesOnlyReason = Text(json, "choosesOnlyReason"),
@@ -347,6 +358,50 @@ public sealed record CustomSchema
 
 	internal static string? Text(JsonElement json, string name) =>
 		json.TryGetProperty(name, out var value) ? value.GetString() : null;
+}
+
+/// <summary>What the number of an <see cref="IComputedValueSource"/> is like.</summary>
+public sealed record NumberFacts
+{
+	/// <inheritdoc cref="IComputedValueSource.Unit"/>
+	public string? Unit { get; init; }
+
+	/// <inheritdoc cref="IComputedValueSource.IsWhole"/>
+	public bool IsWhole { get; init; }
+
+	/// <inheritdoc cref="IComputedValueSource.UsualRange"/>
+	public NumberRange? UsualRange { get; init; }
+
+	internal static NumberFacts Of(IComputedValueSource value) => new()
+	{
+		Unit = string.IsNullOrWhiteSpace(value.Unit) ? null : value.Unit.Trim(), IsWhole = value.IsWhole,
+		// A bar with no length shows nothing.
+		UsualRange = value.UsualRange is { } range && double.IsFinite(range.From) && double.IsFinite(range.To) && range.From < range.To ? range : null,
+	};
+
+	internal void Write(Utf8JsonWriter writer)
+	{
+		writer.WriteStartObject("number");
+		CustomSchema.WriteOptional(writer, "unit", Unit);
+		if (IsWhole)
+		{
+			writer.WriteBoolean("whole", true);
+		}
+
+		if (UsualRange is var (from, to))
+		{
+			writer.WriteNumber("from", from);
+			writer.WriteNumber("to", to);
+		}
+
+		writer.WriteEndObject();
+	}
+
+	internal static NumberFacts? Read(JsonElement json) => !json.TryGetProperty("number", out var number) ? null : new()
+	{
+		Unit = CustomSchema.Text(number, "unit"), IsWhole = number.TryGetProperty("whole", out var whole) && whole.GetBoolean(),
+		UsualRange = number.TryGetProperty("from", out var from) && number.TryGetProperty("to", out var to) ? new(from.GetDouble(), to.GetDouble()) : null,
+	};
 }
 
 /// <summary>One setting of a custom type.</summary>

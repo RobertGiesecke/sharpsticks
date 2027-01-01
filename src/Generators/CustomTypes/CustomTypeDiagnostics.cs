@@ -10,7 +10,7 @@ internal static class CustomTypeDiagnostics
 		"'{0}' needs to be a record that is neither abstract nor generic, with a constructor without parameters");
 
 	public static readonly DiagnosticDescriptor NotSupported = Error(21, "This can't be used in profiles",
-		"'{0}' has [DeriveConfig], which works for exactly one of IAxisModifier, IMacroAction, ButtonTarget, OutputTarget<T>, IComputedAxisSource and IComputedButtonSource");
+		"'{0}' has [DeriveConfig], which works for exactly one of IAxisModifier, IMacroAction, ButtonTarget, OutputTarget<T>, IComputedAxisSource, IComputedValueSource and IComputedButtonSource");
 
 	public static readonly DiagnosticDescriptor NotSupportedYet = Error(22, "This can't be used in profiles yet",
 		"'{0}' is an {1}, which profiles can't use yet: {2}");

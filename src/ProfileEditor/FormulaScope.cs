@@ -15,7 +15,7 @@ public sealed record FormulaTerm(string Group, string? Name, string? Control, ob
 	/// <summary>What the formula calls it. No two have the same.</summary>
 	public string Label { get; init; } = string.Empty;
 
-	/// <summary>Where an axis begins and ends. Null for what is only true or false.</summary>
+	/// <summary>Where an axis begins and ends. Null for a value, which has no ends, and for what is only true or false.</summary>
 	public (double Low, double High)? Range { get; init; }
 
 	/// <summary>Why it can't be in this formula. Null if it can.</summary>
@@ -33,7 +33,11 @@ public sealed record FormulaTerm(string Group, string? Name, string? Control, ob
 	/// <summary>All of the formula then, which the name cuts off.</summary>
 	public string? Whole { get; init; }
 
-	public bool IsAxis => Source is AxisSourceDto;
+	/// <summary>What its number is like, if it is a value.</summary>
+	public NumberFacts? Number { get; init; }
+
+	/// <summary>It is an axis or a value, and so neither true nor false by itself.</summary>
+	public bool IsCompared => Source is AxisSourceDto;
 
 	/// <summary>Without its group.</summary>
 	public string Plain => Short ?? Name ?? Control ?? Label;
@@ -225,6 +229,7 @@ public sealed class FormulaScope
 			select new FormulaTerm(called.Group, null, called.Name, DirectOffers.Reference(schema, entry.Key))
 			{
 				Range = schema.Output == CustomOutputs.Axis ? (schema.Centered == false ? 0.0 : -1.0, 1.0) : null,
+				Number = schema.Output == CustomOutputs.Value ? OfferedEntries.NumberOf(schema, entry.Value.NewValues(work.Document)) ?? new() : null,
 				Refusal = PickerExpressions.WhyNot(schema)?.Text,
 			};
 
@@ -238,19 +243,21 @@ public sealed class FormulaScope
 			}
 
 			var end = text.SourceOf(source);
-			if (ComputedInputs.IdIn(source) is { } direct && DirectSources.IsDirect(direct))
+			if (ComputedInputs.IdIn(source) is { } read && DirectSources.IsDirect(read))
 			{
-				DirectOffers.Remember(work, direct);
-				return new(end.Group, null, end.Name, source) { Range = source is AxisSourceDto read ? ExpressionText.Range(work, read) : null, Refusal = PickerExpressions.WhyNot(work, source)?.Text };
+				DirectOffers.Remember(work, read);
+				var direct = ComputedInputs.NumberOf(work, source);
+				return new(end.Group, null, end.Name, source) { Number = direct, Range = source is AxisSourceDto place && direct is null ? ExpressionText.Range(work, place) : null, Refusal = PickerExpressions.WhyNot(work, source)?.Text };
 			}
 
+			var number = ComputedInputs.NumberOf(work, source);
 			var (hardware, isNamed) = (end.Origin[end.DeviceLength..], end.IsNamed || ComputedInputs.IdIn(source) is not null);
 			return new(ComputedInputs.IdIn(source) is { } id && States.Find(work.Document, id) is not null ? States.GroupName : end.Group.Length > 0 ? end.Group : "Inputs", isNamed ? end.Name : null, ComputedInputs.IdIn(source) is not null ? null : isNamed ? hardware : end.Name, source)
 			{
 				IsUnnamed = ComputedInputs.IdIn(source) is { } state && ComputedInputs.Find(work.Document, state)?.Name is null or "",
 				Short = States.ShortOf(work.Document, source),
 				Whole = States.WholeOf(work.Document, source),
-				Range = source is AxisSourceDto axis ? ExpressionText.Range(work, axis) : null,
+				Number = number, Range = source is AxisSourceDto axis && number is null ? ExpressionText.Range(work, axis) : null,
 				Refusal = PickerExpressions.Reads(work, source, self) ? "An expression can’t be a part of itself." : PickerExpressions.WhyNot(work, source)?.Text,
 			};
 		}

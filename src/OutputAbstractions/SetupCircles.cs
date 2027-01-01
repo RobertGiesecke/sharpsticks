@@ -353,7 +353,7 @@ internal sealed partial class SetupCircles
 				case LayerState active:
 					// The main one is always on, so nothing changes it.
 					return LayerId(active.Layer) is > 0 and var mode ? [modes[mode]] : [];
-				case IComputedAxisSource or IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton or CombinedState or ComparedState or RangeState:
+				case IComputedAxisSource or IComputedValueSource or IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton or CombinedState or ComparedState or RangeState:
 					return
 					[
 						..readers.Contains(source) ? [PartOf(source)] : Array.Empty<int>(),

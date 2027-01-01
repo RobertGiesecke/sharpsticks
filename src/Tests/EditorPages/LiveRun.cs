@@ -143,12 +143,15 @@ internal sealed class LiveRun : IProfileTelemetry
 	/// <summary>The computed inputs that are axes. All others are buttons.</summary>
 	public ImmutableArray<string> ComputedAxes { get; init; } = [];
 
+	/// <summary>Those that are values.</summary>
+	public ImmutableArray<string> ComputedValues { get; init; } = [];
+
 	public void MoveComputed(string id, double? value) => SetComputed(id, new ControlSample(value is not null, 0, Position: value ?? 0.0));
 
 	private void SetComputed(string id, ControlSample sample)
 	{
 		var layout = _Layout!;
-		var place = layout.Entries.Index().Single(entry => entry.Item.Kind is RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedButton && layout.Computed[entry.Item.Number].Source == id).Index;
+		var place = layout.Entries.Index().Single(entry => entry.Item.Kind is RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedValue or RuntimeControlKind.ComputedButton && layout.Computed[entry.Item.Number].Source == id).Index;
 		_Controls[layout.Entries[place]] = sample;
 		SendControls(false, [place]);
 	}
@@ -244,7 +247,7 @@ internal sealed class LiveRun : IProfileTelemetry
 			Routes = [..routes.Select(id => profile.Routes!.Value.Single(route => route.Id == id)).Select(route => new LiveRoute(route.Id, false, [..PartsOf(route), ..StepsOf(profile, route)]))],
 			MouseAxes = controls ? MouseAxes : [],
 			Offers = extensions.IsEmpty ? [] : [..Offers.Select((offers, index) => new LiveOffers(offers.Type, offers.Package, offers.Values.Length, index < OfferedDevices.Length ? OfferedDevices[index] : null))],
-			Computed = !controls ? [] : [..(profile.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty).Keys.Select(source => new LiveComputed(source, ComputedAxes.Contains(source)))],
+			Computed = !controls ? [] : [..(profile.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty).Keys.Select(source => new LiveComputed(source, ComputedAxes.Contains(source), ComputedValues.Contains(source)))],
 			Devices = !controls ? [] :
 			[
 				..profile.Devices!.Select(static device => new LiveDevice(device.Key,

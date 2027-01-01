@@ -1,0 +1,19 @@
+@* The number that a value has now, where the row of an axis has its bar. *@
+@inherits LivePart
+<span class="small live-number" title="@_Text">@_Text</span>
+
+@code {
+	private string? _Text;
+
+	[Parameter, EditorRequired] public string Group { get; set; } = null!;
+	[Parameter, EditorRequired] public ControlLine Line { get; set; } = null!;
+
+	protected override string Key => LiveControl.KeyOf(Group, Line.Origin);
+
+	protected override bool Update()
+	{
+		var before = _Text;
+		_Text = Values?.Controls.Of(FollowedKey) is { IsUnavailable: false, Value: { } value } ? ReportedThings.Text(value, Line.Number?.Unit) : null;
+		return _Text != before;
+	}
+}

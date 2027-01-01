@@ -1,12 +1,15 @@
 namespace SharpSticks.InputAbstractions;
 
+/// <summary>What gives a number, and so can be compared: an axis by its place, or a value by what was measured.</summary>
+public interface INumberSource : IFillDevices;
+
 /// <summary>
 /// An axis input as declared in a profile (a joystick axis via <see cref="AxisBinding"/>).
 /// Only used while the runtime is built: each distinct source is registered once with
 /// <see cref="IRuntimeContext.RegisterAxisSource"/> and read per frame through the
 /// returned <see cref="AxisSourceSlot"/>, so the frame loop never dispatches on it.
 /// </summary>
-public interface IAxisSource : IFillDevices;
+public interface IAxisSource : INumberSource;
 
 /// <summary>
 /// A button input as declared in a profile (a joystick button via <see cref="ButtonBinding"/>).
@@ -17,6 +20,9 @@ public interface IButtonSource : IFillDevices;
 
 /// <summary>Index of a registered <see cref="IAxisSource"/> in the per-frame <see cref="InputFrame"/>.</summary>
 public readonly record struct AxisSourceSlot(int Index);
+
+/// <summary>Index of a registered <see cref="IComputedValueSource"/> in the per-frame <see cref="InputFrame"/>.</summary>
+public readonly record struct ValueSourceSlot(int Index);
 
 /// <summary>Index of a registered <see cref="IButtonSource"/> in the per-frame <see cref="InputFrame"/>.</summary>
 public readonly record struct ButtonSourceSlot(int Index);
@@ -59,6 +65,11 @@ public sealed class InputFrame
 	public double GetAxisValue(AxisSourceSlot slot) => _AxisValues[slot.Index];
 
 	public bool IsAxisAvailable(AxisSourceSlot slot) => _AxisAvailable[slot.Index];
+
+	/// <summary>The number as it was measured, in its own unit; 0 while there is none.</summary>
+	public double GetValue(ValueSourceSlot slot) => _AxisValues[slot.Index];
+
+	public bool IsValueAvailable(ValueSourceSlot slot) => _AxisAvailable[slot.Index];
 
 	/// <summary>Whether the button is held; false while it is unavailable.</summary>
 	public bool IsButtonPressed(ButtonSourceSlot slot) => _ButtonsPressed[slot.Index];

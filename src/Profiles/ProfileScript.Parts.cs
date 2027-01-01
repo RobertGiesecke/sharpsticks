@@ -268,8 +268,16 @@ public static partial class ProfileScript
 					var sign = compare.Sign switch
 					{
 						CompareSign.Less => "<", CompareSign.LessOrEqual => "<=", CompareSign.Greater => ">", CompareSign.GreaterOrEqual => ">=",
+						// C# has == between two of them for itself.
+						CompareSign.Equal when compare.Other is null => "==", CompareSign.NotEqual when compare.Other is null => "!=",
+						CompareSign.Equal or CompareSign.NotEqual => "EqualTo",
 						_ => throw new NotWrittenException("An axis can’t be compared like this."),
 					};
+					if (sign == "EqualTo")
+					{
+						return $"{(compare.Sign == CompareSign.NotEqual ? "!" : null)}{ModifierAxis(compare.Value)}.EqualTo({ModifierAxis(compare.Other!)})";
+					}
+
 					return $"{ModifierAxis(compare.Value)} {sign} {(compare.Other is { } other ? ModifierAxis(other) : ScriptNames.Number(compare.Number ?? 0.0))}";
 				case RangeSourceDto range:
 					return $"{ModifierAxis(range.Value)}.InRange({End(range.Lower)}, {End(range.Upper)}{(range.Lower.IsIncluded ? "" : ", includeLower: false")}{(range.Upper.IsIncluded ? "" : ", includeUpper: false")})";
@@ -308,7 +316,7 @@ public static partial class ProfileScript
 					case ')' or ']' or '}':
 						depth--;
 						break;
-					case '&' or '|' or '<' or '>' when depth == 0 && index > 0 && code[index - 1] == ' ':
+					case '&' or '|' or '<' or '>' or '=' or '!' when depth == 0 && index > 0 && code[index - 1] == ' ':
 						return true;
 					case '!' when index == 0:
 						return true;

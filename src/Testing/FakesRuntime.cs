@@ -47,6 +47,9 @@ public static class FakesRuntime
 		AxisSourceSlot IRuntimeContext.RegisterAxisSource(IAxisSource source) =>
 			_Implementation.RegisterAxisSource(source);
 
+		ValueSourceSlot IRuntimeContext.RegisterValueSource(IComputedValueSource source) =>
+			_Implementation.RegisterValueSource(source);
+
 		ButtonSourceSlot IRuntimeContext.RegisterButtonSource(IButtonSource source) =>
 			_Implementation.RegisterButtonSource(source);
 

@@ -1,0 +1,202 @@
+using SharpSticks.ProfileEditor;
+using SharpSticks.Profiles;
+using static SharpSticks.Tests.EditorPages.EditorProfiles;
+
+namespace SharpSticks.Tests.EditorPages;
+
+/// <summary>Numbers that an extension measures: in the formula of a rule, in the tree, and in the lists.</summary>
+public sealed class MeasuredValuePageTests
+{
+	private const string Kinds =
+		"""
+		{ "type": "demo.value", "category": "source", "output": "value", "package": "Demo.Game", "label": "Demo Game value", "properties": [{ "name": "field", "value": "text", "required": true }],
+		  "entries": [
+		    { "name": "CrimeStat", "group": "You", "values": { "field": "crime" }, "number": { "whole": true, "from": 0, "to": 5 } },
+		    { "name": "Height over ground", "group": "Flight", "values": { "field": "height" }, "number": { "unit": "m", "from": 0, "to": 200 } }] },
+		{ "type": "demo.old", "category": "source", "output": "axis", "centered": false, "package": "Demo.Game", "label": "Demo Game axis", "properties": [{ "name": "field", "value": "text", "required": true }],
+		  "entries": [{ "name": "Crimes of before", "group": "You", "values": { "field": "before" }, "unit": "x" }] },
+		{ "type": "demo.state", "category": "source", "output": "button", "package": "Demo.Game", "label": "Demo Game state", "properties": [{ "name": "field", "value": "text", "required": true }],
+		  "entries": [{ "name": "Landed", "group": "Flight", "values": { "field": "landed" } }] },
+		{ "type": "demo.lamp", "category": "valueOutput", "package": "Demo.Game", "label": "Lamp", "shown": { "name": "value", "value": "integer", "required": true, "min": 0, "max": 9 }, "properties": [] }
+		""";
+
+	private const string Lamp = """
+		"valueOutputs": [{ "id": "lamp", "type": "demo.lamp", "package": "Demo.Game", "values": {}, "rules": [
+		  { "id": "red", "when": { "kind": "input", "source": { "kind": "group", "of": "all", "parts": [{ "kind": "button", "device": "left", "button": 1 }] } }, "value": 9 }] }]
+		""";
+
+	private const string Crime = """ "crime": { "type": "demo.value", "package": "Demo.Game", "name": "Crime", "settings": { "field": "crime" } }, "height": { "type": "demo.value", "package": "Demo.Game", "name": "Height", "settings": { "field": "height" } } """;
+	private const string Field = "#rule-0-condition-formula";
+
+	private static async Task<(EditorPage Page, LiveRun Run)> OpenAsync(string computed = "")
+	{
+		var host = new EditorHost(Kinds, Change("Numbers", $$"""{{Lamp}}, "computed": { {{computed}} }, "packages": [{ "id": "Demo.Game", "version": "1.0.0" }] """)).With(Connected);
+		var run = new LiveRun(host) { IsWatch = true, ComputedValues = ["crime", "height"] };
+		return (await EditorPage.OpenAsync(host), run);
+	}
+
+	private static async Task OpenRuleAsync(EditorPage page)
+	{
+		await page.ClickAsync("#tab-outputs");
+		await page.ClickAsync("[data-device=Extensions]");
+		await page.ClickAsync(page.All("#controls .row.ctl")[0]);
+		await page.ClickAsync("#rule-0-when");
+		await page.ClickAsync("#rule-0-condition-as-formula");
+		await page.FocusAsync(Field);
+		await page.FillAsync(Field, "");
+	}
+
+	private static string Waits(EditorPage page) => page.Host.Edited("numbers") is var profile && profile.ValueOutputs!.Value[0].Rules.OrEmpty() is [{ When: InputConditionDto { Source: var source } }]
+		? ProfileJson.Write(profile) is var text && source is not null ? text[text.IndexOf("\"when\"", StringComparison.Ordinal)..] : "" : "";
+
+	/// <summary>Only with the keyboard, and the game isn't even running.</summary>
+	[Fact]
+	public async Task CrimeStat_IsTyped_TakenAndCompared()
+	{
+		var (page, _) = await OpenAsync();
+		await using var closes = page;
+		await OpenRuleAsync(page);
+		await page.TypeAsync("crimes");
+		await page.UntilAsync(() => page.All(".offer").Count == 2);
+		// Enter takes the one that can be compared. Of the other, all of the reason is there, and not what it says now.
+		Assert.Equal("CrimeStat", page.One(".offer.cur .nm").Text);
+		var refused = page.One(".offer.refused");
+		Assert.Equal("This version of the extension can’t compare it. Take a newer one.", refused.One(".offer-why").Text);
+		Assert.Empty(refused.All(".offer-now"));
+		await page.PressAsync("Enter");
+		Assert.Equal("[Demo Game.CrimeStat] ", page.One(Field).Value.Replace('\u00a0', ' '));
+		Assert.Equal("<|>|=|<>", string.Join('|', page.All(".offer").Select(static offer => offer.All(".nm").First().Text)));
+		await page.TypeAsync("> ");
+		Assert.Contains("Compare CrimeStat with a number, usually 0 to 5", page.Text("#rule-0-condition-says"), StringComparison.Ordinal);
+		// What is in use is still the button, and says so.
+		Assert.False(page.Has("#rule-0-condition-waits"));
+		await page.TypeAsync("2");
+		Assert.Equal("Press Enter to use it.", page.Text("#rule-0-condition-waits"));
+		await page.PressAsync("Enter");
+		Assert.False(page.Has("#rule-0-condition-waits"));
+		await page.UntilAsync(() => Waits(page).Contains("\"number\": 2", StringComparison.Ordinal));
+		Assert.False(page.Has("#to-fix"));
+
+		// Nothing was added to the profile for it.
+		Assert.DoesNotContain("\"computed\": {", ProfileJson.Write(page.Host.Edited("numbers")), StringComparison.Ordinal);
+	}
+
+	/// <summary>The profile calls it "How high". Who types the game's word for it finds it too.</summary>
+	[Fact]
+	public async Task ANamedValue_IsFoundByTheNameOfTheGameToo()
+	{
+		var (page, _) = await OpenAsync(Crime.Replace("\"name\": \"Height\"", "\"name\": \"How high\"", StringComparison.Ordinal));
+		await using var closes = page;
+		await OpenRuleAsync(page);
+		await page.TypeAsync("height");
+		await page.UntilAsync(() => page.Has(".offer.cur"));
+		Assert.Contains("How high", page.Text(".offer.cur"), StringComparison.Ordinal);
+		Assert.Contains("Height over ground", page.Text(".offer.cur"), StringComparison.Ordinal);
+		await page.PressAsync("Enter");
+		Assert.Equal("[How high] ", page.One(Field).Value.Replace('\u00a0', ' '));
+	}
+
+	[Fact]
+	public async Task AUnit_StandsBehindTheLastNumber_AndInTheTree()
+	{
+		var (page, _) = await OpenAsync();
+		await using var closes = page;
+		await OpenRuleAsync(page);
+		await page.TypeAsync("height");
+		await page.PressAsync("Enter");
+		await page.TypeAsync("< 50");
+		Assert.Equal("m", page.Text(".formula-text .unit").Trim());
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Waits(page).Contains("\"number\": 50", StringComparison.Ordinal));
+		await page.ClickAsync("#rule-0-condition-as-list");
+		await page.UntilAsync(() => page.Has(".term-unit"));
+		Assert.Equal("m", page.Text(".term-unit"));
+		Assert.Equal("50", page.One(".term input[id$=-number]").Value);
+	}
+
+	[Fact]
+	public async Task TheLists_HaveTheNumber_AndNoBar()
+	{
+		var (page, run) = await OpenAsync(Crime);
+		await using var closes = page;
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device=Computed]");
+		await page.UntilAsync(() => run.Asked is [.., { Controls: true }]);
+		run.MoveComputed("crime", 3);
+		run.MoveComputed("height", 61.4);
+		await page.UntilAsync(() => page.All(".live-number").Any(static number => number.Text == "61 m"));
+		var row = page.All("main .row.ctl").Single(static row => row["data-control"] == "CRIME");
+		Assert.Equal("3", row.One(".live-number").Text);
+		Assert.Empty(row.All(".live-bar"));
+		Assert.Contains("Value", row.Text, StringComparison.Ordinal);
+		await page.ClickAsync(row);
+		Assert.Contains("0 to 5", page.Text("#computed-usual"), StringComparison.Ordinal);
+		// It is lost, and not 0.
+		run.MoveComputed("height", null);
+		await page.UntilAsync(() => page.All("main .row.ctl").Single(static row => row["data-control"] == "HEIGHT").One(".live-number").Text.Length == 0);
+	}
+
+	/// <summary>A number that is in a name too is still a number.</summary>
+	[Fact]
+	public async Task ANumberBehindASign_IsNeverTakenForAName()
+	{
+		var (page, _) = await OpenAsync(Crime.Replace("\"name\": \"Height\"", "\"name\": \"2 up\"", StringComparison.Ordinal));
+		await using var closes = page;
+		await OpenRuleAsync(page);
+		await page.TypeAsync("crime");
+		await page.PressAsync("Enter");
+		await page.TypeAsync("> ");
+		Assert.Contains("2 up", page.Text(".offers"), StringComparison.Ordinal);
+		await page.TypeAsync("2");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Waits(page).Contains("\"number\": 2", StringComparison.Ordinal));
+		Assert.Equal("[Crime] > 2", page.One(Field).Value.Replace('\u00a0', ' ').Trim());
+	}
+
+	/// <summary>Also of one that the profile doesn't read yet.</summary>
+	[Fact]
+	public async Task TheListBelowTheFormula_HasTheNumberOfNow()
+	{
+		var (page, run) = await OpenAsync();
+		await using var closes = page;
+		run.Offers = [("demo.value", "Demo.Game", [OfferedState.Number, OfferedState.Number])];
+		run.OfferedNumber = 33;
+		await OpenRuleAsync(page);
+		await page.TypeAsync("height");
+		await page.UntilAsync(() => page.Text(".offer.cur").Contains("33 m", StringComparison.Ordinal));
+		run.Offers = [("demo.value", "Demo.Game", [OfferedState.Number, OfferedState.NoData])];
+		run.SendOffers();
+		await page.UntilAsync(() => page.Text(".offer.cur").Contains("no data", StringComparison.Ordinal));
+		await page.PressAsync("Escape");
+		await page.UntilAsync(() => run.Asked[^1].Extensions.IsEmpty);
+	}
+
+	[Fact]
+	public async Task TheListOfTheExtension_HasTheUnitToo()
+	{
+		var (page, run) = await OpenAsync();
+		await using var closes = page;
+		run.Offers = [("demo.value", "Demo.Game", [OfferedState.Number, OfferedState.Number])];
+		run.OfferedNumber = 12.5;
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync(page.All(".ctl-devices .b").Single(static tab => tab.Text == "Demo Game"));
+		await page.UntilAsync(() => page.Text("#controls").Contains("13 m", StringComparison.Ordinal));
+	}
+
+	/// <summary>A route, a lever or a zone needs an axis.</summary>
+	[Fact]
+	public async Task WhatNeedsAnAxis_IsNotOfferedANumber()
+	{
+		var (page, _) = await OpenAsync(Crime);
+		await using var closes = page;
+		await page.ClickAsync("#tab-routes");
+		await page.PressAsync("Insert");
+		await page.UntilAsync(() => page.Has("#picker"));
+		// Only who looks for it finds it, and why it won't do.
+		Assert.DoesNotContain(page.All("#picker .pick-row"), static row => row.Text.Contains("Value", StringComparison.Ordinal));
+		await page.FillAsync("#picker-text", "crime");
+		Assert.Contains("A number. A route needs a button or an axis.", page.All("#picker .pick-row").First(static row => row.Text.Contains("Value", StringComparison.Ordinal)).Text, StringComparison.Ordinal);
+		await page.FillAsync("#picker-text", "height over");
+		Assert.Contains("A number. A route needs a button or an axis.", page.Text("#pick-list"), StringComparison.Ordinal);
+	}
+}

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 using SharpSticks.InputAbstractions;
 using SharpSticks.ProfileEditor;
 using SharpSticks.Profiles;
@@ -93,8 +94,8 @@ public sealed class FormulaTests
 	[InlineData("twist >", "After “>”, a number or an axis is missing.", 6, 7)]
 	[InlineData("0.5", "After “0.5”, a sign such as “<” is missing.", 2, 3)]
 	[InlineData("0.5 and pinky", "After “0.5”, a sign such as “<” is missing.", 4, 7)]
-	[InlineData("0.5 <", "After “<”, an axis is missing.", 4, 5)]
-	[InlineData("0.5 < 0.7", "After “<”, an axis is missing.", 6, 9)]
+	[InlineData("0.5 <", "After “<”, an axis or a value is missing.", 4, 5)]
+	[InlineData("0.5 < 0.7", "After “<”, an axis or a value is missing.", 6, 9)]
 	[InlineData("0.5 < pinky", "Pinky is only true or false, so it can’t be compared.", 6, 11)]
 	[InlineData("3 < twist", "Twist goes from -1 to 1.", 0, 1)]
 	[InlineData("0.7 < twist > 0.1", "Both signs have to point the same way, such as “0.1 < Twist < 0.7”.", 12, 13)]
@@ -115,6 +116,66 @@ public sealed class FormulaTests
 		Assert.Equal((text, from, to), (formula.Problem!.Text, formula.Problem.From, formula.Problem.To));
 	}
 
+	// "Crime stat" is always a whole number, and "Height" is in m. "Shields" are in %, and "Load" says nothing about itself.
+	private static readonly Workspace _Measured = Measured();
+
+	private static Workspace Measured()
+	{
+		var work = new Workspace("measured", 1, EditorProfiles.Change("Measured", """
+			"computed": {
+			  "crime": { "type": "m.crime", "name": "Crime stat", "settings": {} }, "height": { "type": "m.height", "name": "Height", "settings": {} },
+			  "shields": { "type": "m.shields", "name": "Shields", "settings": {} }, "load": { "type": "m.load", "name": "Load", "settings": {} }
+			}
+			"""));
+		using var kinds = JsonDocument.Parse("""
+			[{ "type": "m.crime", "category": "source", "output": "value", "number": { "whole": true, "from": 0, "to": 5 }, "properties": [] },
+			 { "type": "m.height", "category": "source", "output": "value", "number": { "unit": "m", "from": 0, "to": 200 }, "properties": [] },
+			 { "type": "m.shields", "category": "source", "output": "value", "number": { "unit": "%", "from": 0, "to": 100 }, "properties": [] },
+			 { "type": "m.load", "category": "source", "output": "value", "properties": [] }]
+			""");
+		work.SetCustom(new() { Status = CustomBuildStatus.Ok, Kinds = CustomKinds.ReadSchemas(kinds.RootElement) });
+		return work;
+	}
+
+	[Theory]
+	[InlineData("crimestat > 2", "[Crime stat] > 2")]
+	[InlineData("crimestat = 3 and pinky", "[Crime stat] = 3 and [Pinky]")]
+	[InlineData("crimestat == 3", "[Crime stat] = 3")]
+	[InlineData("crimestat != 3", "[Crime stat] <> 3")]
+	[InlineData("3 = crimestat", "[Crime stat] = 3")]
+	[InlineData("1 < crimestat <= 4", "1 < [Crime stat] <= 4")]
+	[InlineData("height < 5000", "[Height] < 5000")]
+	[InlineData("height < 50 m", "[Height] < 50")]
+	[InlineData("10m < height < 50m and pinky", "10 < [Height] < 50 and [Pinky]")]
+	[InlineData("height < 50 and pinky", "[Height] < 50 and [Pinky]")]
+	[InlineData("shields < 30%", "[Shields] < 30")]
+	[InlineData("shields < 30 %", "[Shields] < 30")]
+	[InlineData("height > shields", "[Height] > [Shields]")]
+	[InlineData("crimestat", "Crime stat is a number. Compare it, such as “> 4”.")]
+	[InlineData("height = 3", "Height isn’t always a whole number, so it is hardly ever exactly this one. Use < or >.")]
+	[InlineData("height > twist", "Height is a number and Twist is an axis, so they can’t be compared.")]
+	[InlineData("twist > height", "Height is a number and Twist is an axis, so they can’t be compared.")]
+	[InlineData("1 < crimestat < 2", "No whole number fits between them.")]
+	[InlineData("1 = crimestat < 2", "Before “<”, “and” or “or” is missing.")]
+	[InlineData("height < 50 k", "Before “k”, “and” or “or” is missing.")]
+	[InlineData("crimestat > pinky", "Pinky is only true or false, so it can’t be compared with Crime stat.")]
+	[InlineData("crimestat >", "After “>”, a number or another value is missing.")]
+	public void ANumber_IsComparedInItsOwnUnit(string typed, string expected)
+	{
+		var scope = FormulaScope.Of(_Measured, null, null);
+		var formula = Formula.Parse(typed, scope);
+		Assert.Equal(expected, formula.Tree is { } tree ? Spaces(Formula.Write(tree, scope, FormulaStyle.Words)) : formula.Problem!.Text);
+	}
+
+	/// <summary>The unit isn't in the text, but it is known where it belongs.</summary>
+	[Fact]
+	public void EachNumber_KnowsItsUnit()
+	{
+		var scope = FormulaScope.Of(_Measured, null, null);
+		Assert.Equal([(2, "m"), (16, "m")], Formula.Parse("10 < height < 50 and crimestat > 2", scope).Units);
+		Assert.Empty(Formula.Parse("height < 50 m and shields > 30%", scope).Units);
+	}
+
 	[Theory]
 	[InlineData("pinki", "Pinky")]
 	[InlineData("GearDwn", "Gear down")]
@@ -125,7 +186,7 @@ public sealed class FormulaTests
 	{
 		var fixes = Formula.Parse($"[{typed}]", Scope()).Problem!.Fixes;
 		Assert.Equal(expected, string.Join('|', fixes.Select(static fix => fix.Label)));
-		Assert.All(fixes, static fix => Assert.NotNull(Formula.Parse(fix.IsAxis ? $"{fix.Written} > 0.5" : fix.Written, Scope()).Tree));
+		Assert.All(fixes, static fix => Assert.NotNull(Formula.Parse(fix.IsCompared ? $"{fix.Written} > 0.5" : fix.Written, Scope()).Tree));
 	}
 
 	[Theory]
@@ -174,8 +235,8 @@ public sealed class FormulaTests
 	{
 		var random = new Random(11);
 		var all = Scope();
-		var buttons = all.Terms.Where(static term => !term.IsAxis).ToArray();
-		var axes = all.Terms.Where(static term => term.IsAxis).ToArray();
+		var buttons = all.Terms.Where(static term => !term.IsCompared).ToArray();
+		var axes = all.Terms.Where(static term => term.IsCompared).ToArray();
 		for (var round = 0; round < 3000; round++)
 		{
 			var tree = Make(0);

@@ -55,6 +55,9 @@ public sealed record ControlLine
 	/// <summary>Not an output that exists, but a type of an extension. A route to it gets a new one, with its own settings.</summary>
 	public bool IsNewOfType { get; init; }
 
+	/// <summary>What its number is like, if it is a value. It isn't an axis then, although <see cref="Control"/> is stored like one. Null for everything else.</summary>
+	public NumberFacts? Number { get; init; }
+
 	/// <summary>It is one of the States tab.</summary>
 	public bool IsState { get; init; }
 
@@ -966,11 +969,17 @@ public sealed class ControlsModel
 	{
 		var schema = ComputedInputs.Schema(_Work.Kinds, source);
 		var name = schema is not null && CustomText.Name(schema) is var type && ComputedInputs.Name(_Document, source) != type ? type : null;
+		if (name is not null && ComputedInputs.OfferedName(_Document, _Work.Kinds, source) is { } offered)
+		{
+			name = $"{offered}, {name}";
+		}
+
 		return ComputedInputs.DevicesOf(_Document, schema, source) is { } devices ? name is null ? devices : $"{devices}, {name}" : name;
 	}
 
 	private ControlLine State(StateEntry entry) => Line(States.Group, new ComputedButtonSourceDto { Source = entry.Id }) with
 	{
+		Words = ComputedInputs.Find(_Document, entry.Id) is { } source && ComputedInputs.OfferedName(_Document, _Work.Kinds, source) is { } offered ? [offered] : [],
 		Label = entry.Label, IsState = true,
 		About = entry.State.Name is { Length: > 0 } ? States.Describe(_Document, entry.State) : null,
 	};
@@ -978,13 +987,15 @@ public sealed class ControlsModel
 	private ControlLine Computed(KeyValuePair<string, ComputedSourceDto> entry)
 	{
 		var axis = new ComputedAxisSourceDto { Source = entry.Key };
-		return ComputedInputs.Schema(_Work.Kinds, entry.Value)?.Output switch
+		var line = ComputedInputs.Schema(_Work.Kinds, entry.Value)?.Output switch
 		{
 			CustomOutputs.Axis => Line(ComputedInputs.Group, axis) with { Label = "Axis" },
+			CustomOutputs.Value => Line(ComputedInputs.Group, axis) with { Label = "Value", Number = ComputedInputs.NumberOf(_Work, axis) },
 			CustomOutputs.Button => Line(ComputedInputs.Group, new ComputedButtonSourceDto { Source = entry.Key }) with { Label = "State" },
 			// Nobody knows where it fits, so it can't be chosen for anything.
 			_ => Line(ComputedId(entry.Key), _Text.Source(axis)) with { Label = "Unknown" },
 		};
+		return ComputedInputs.OfferedName(_Document, _Work.Kinds, entry.Value) is { } offered ? line with { Words = [..line.Words, offered] } : line;
 	}
 
 	private ImmutableArray<ControlGroup> OutputGroups()

@@ -32,19 +32,37 @@ public static class ExpressionTree
 	/// <summary>What is true or false for a part that is turned around: "Trigger" of "not Trigger".</summary>
 	public static ButtonSourceDto Plain(ButtonSourceDto part) => part is NotSourceDto not ? not.Source : part;
 
-	/// <summary>A new part with this input: true, or an axis that is past its middle.</summary>
-	public static ButtonSourceDto PartOf(object input) => input is AxisSourceDto axis
-		? new CompareSourceDto { Value = axis, Sign = CompareSign.Greater, Number = 0.5 }
+	/// <summary>A new part with this input: true, or an axis or a value that is past its middle.</summary>
+	/// <param name="input">An <see cref="AxisSourceDto"/> or a <see cref="ButtonSourceDto"/>.</param>
+	/// <param name="number">See <see cref="ComputedInputs.NumberOf"/>.</param>
+	public static ButtonSourceDto PartOf(object input, NumberFacts? number) => input is AxisSourceDto axis
+		? new CompareSourceDto { Value = axis, Sign = CompareSign.Greater, Number = MiddleOf(number) }
 		: (ButtonSourceDto)input;
 
+	/// <summary>What something is compared with if nobody has said it.</summary>
+	public static double MiddleOf(NumberFacts? number) => number is null ? 0.5 : ValueNumbers.Middle(number);
+
+	/// <summary>The same for a limit of a range.</summary>
+	public static double EndOf(NumberFacts? number, (double Low, double High) axis, bool isLower) =>
+		number is null ? isLower ? axis.Low : axis.High : ValueNumbers.At(number, isLower ? 0.0 : 1.0);
+
 	/// <summary>The part with another input. How it is compared, or that it is turned around, stays where the other one has that too.</summary>
-	public static ButtonSourceDto WithInput(ButtonSourceDto part, object input) => (part, input) switch
+	/// <param name="part">The part.</param>
+	/// <param name="input">The other input.</param>
+	/// <param name="before">What the number of the one before is like, see <see cref="ComputedInputs.NumberOf"/>.</param>
+	/// <param name="now">The same for the other one.</param>
+	public static ButtonSourceDto WithInput(ButtonSourceDto part, object input, NumberFacts? before, NumberFacts? now) => (part, input) switch
 	{
-		(CompareSourceDto compare, AxisSourceDto axis) => compare with { Value = axis, Other = axis.Equals(compare.Other) ? null : compare.Other, Number = axis.Equals(compare.Other) ? 0.5 : compare.Number },
-		(RangeSourceDto range, AxisSourceDto axis) => range with { Value = axis, Lower = Without(range.Lower, axis, -1.0), Upper = Without(range.Upper, axis, 1.0) },
+		// 200 of one unit means nothing in another one, and nothing on an axis.
+		(CompareSourceDto or RangeSourceDto, AxisSourceDto) when before is null != now is null || before?.Unit != now?.Unit || before?.IsWhole == true && now?.IsWhole == false => PartOf(input, now),
+		(CompareSourceDto compare, AxisSourceDto axis) => compare with { Value = axis, Other = axis.Equals(compare.Other) ? null : compare.Other, Number = axis.Equals(compare.Other) ? MiddleOf(now) : compare.Number },
+		(RangeSourceDto range, AxisSourceDto axis) => range with { Value = axis, Lower = Without(range.Lower, axis, EndOf(now, (-1.0, 1.0), true)), Upper = Without(range.Upper, axis, EndOf(now, (-1.0, 1.0), false)) },
 		(NotSourceDto, ButtonSourceDto button) => Expressions.Not(button),
-		_ => PartOf(input),
+		_ => PartOf(input, now),
 	};
+
+	/// <summary>The axis or the value that a part compares. Null if it only says whether something is true.</summary>
+	public static AxisSourceDto? Compared(ButtonSourceDto? part) => part switch { CompareSourceDto compare => compare.Value, RangeSourceDto range => range.Value, _ => null };
 
 	// An axis isn't compared with itself.
 	private static RangeLimitDto Without(RangeLimitDto limit, AxisSourceDto axis, double number) => axis.Equals(limit.Other) ? limit with { Other = null, Number = number } : limit;
@@ -53,13 +71,13 @@ public static class ExpressionTree
 	/// <param name="compare">The comparison.</param>
 	/// <param name="low">Where the axis begins.</param>
 	/// <param name="high">Where it ends.</param>
-	public static RangeSourceDto InRange(CompareSourceDto compare, double low, double high)
+	/// <param name="wide">How far the new limit is from the other one.</param>
+	public static RangeSourceDto InRange(CompareSourceDto compare, double low, double high, double wide = 0.2)
 	{
-		const double Wide = 0.2;
 		var isLower = compare.Sign is CompareSign.Greater or CompareSign.GreaterOrEqual;
-		var known = new RangeLimitDto { Number = compare.Number, Other = compare.Other, IsIncluded = compare.Sign is CompareSign.LessOrEqual or CompareSign.GreaterOrEqual };
+		var known = new RangeLimitDto { Number = compare.Number, Other = compare.Other, IsIncluded = compare.Sign is CompareSign.LessOrEqual or CompareSign.GreaterOrEqual or CompareSign.Equal };
 		var end = isLower ? high : low;
-		var free = new RangeLimitDto { Number = compare.Number is { } number ? Math.Round(isLower ? Math.Min(high, number + Wide) : Math.Max(low, number - Wide), 6) : end, IsIncluded = true };
+		var free = new RangeLimitDto { Number = compare.Number is { } number ? Math.Round(isLower ? Math.Min(high, number + wide) : Math.Max(low, number - wide), 6) : end, IsIncluded = true };
 		return new() { Value = compare.Value, Lower = isLower ? known : free, Upper = isLower ? free : known };
 	}
 
@@ -75,14 +93,16 @@ public static class ExpressionTree
 	}
 
 	/// <summary>Whether no number can be in it.</summary>
-	public static bool IsEmpty(RangeSourceDto range) =>
-		range is { Lower: { Number: { } lower, Other: null }, Upper: { Number: { } upper, Other: null } } && RangeState.IsEmpty(lower, upper, range.Lower.IsIncluded, range.Upper.IsIncluded);
+	/// <param name="range">The range.</param>
+	/// <param name="isWhole">Only whole numbers count.</param>
+	public static bool IsEmpty(RangeSourceDto range, bool isWhole) =>
+		range is { Lower: { Number: { } lower, Other: null }, Upper: { Number: { } upper, Other: null } } && RangeState.IsEmpty(lower, upper, range.Lower.IsIncluded, range.Upper.IsIncluded, isWhole);
 
 	/// <summary>An empty range with its numbers the other way round. Null if that doesn't help.</summary>
-	public static RangeSourceDto? Swapped(RangeSourceDto range)
+	public static RangeSourceDto? Swapped(RangeSourceDto range, bool isWhole)
 	{
 		var swapped = range with { Lower = range.Lower with { Number = range.Upper.Number }, Upper = range.Upper with { Number = range.Lower.Number } };
-		return IsEmpty(range) && !IsEmpty(swapped) ? swapped : null;
+		return IsEmpty(range, isWhole) && !IsEmpty(swapped, isWhole) ? swapped : null;
 	}
 
 	public static ButtonSourceDto? Find(ButtonSourceDto tree, ReadOnlySpan<int> path) => path.IsEmpty ? tree

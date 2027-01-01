@@ -60,6 +60,9 @@ public record CustomKind
 	/// <summary>Calls the method with <see cref="OfferedForAttribute"/>. Asked for each device of a profile, see <see cref="CustomEntries.WriteFor"/>.</summary>
 	public Func<DeviceDescription, IEnumerable<CustomEntrySource>>? EntriesFor { get; init; }
 
+	/// <summary>Makes one with its defaults, to ask what its number is like. Only for an <see cref="IComputedValueSource"/> that needs no setting.</summary>
+	public Func<IComputedValueSource>? Usual { get; init; }
+
 	/// <summary>Reads the property with <see cref="TestValueAttribute"/>. Asked together with <see cref="Previews"/>.</summary>
 	public Func<object>? TestValue { get; init; }
 }

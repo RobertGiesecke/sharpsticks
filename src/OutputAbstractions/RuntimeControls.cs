@@ -30,6 +30,9 @@ public enum RuntimeControlKind
 
 	/// <summary>A hat switch of a joystick, from 1. Its value is 0 at rest, and else 1 more than the <see cref="HatDirection"/>.</summary>
 	Hat,
+
+	/// <summary>A <see cref="IComputedValueSource"/>. The number is the same as for a <see cref="ComputedAxis"/>.</summary>
+	ComputedValue,
 }
 
 /// <summary>
@@ -46,7 +49,7 @@ public readonly record struct RuntimeControl(RuntimeControlKind Kind, int Device
 /// <param name="Value">The position of an axis, the running count of a mouse axis, or 1 and 0 for a button.</param>
 /// <param name="Min">Only for a joystick axis.</param>
 /// <param name="Max">Only for a joystick axis.</param>
-/// <param name="Position">Only for a computed axis, which has no whole numbers: from -1 to 1, or from 0 to 1.</param>
+/// <param name="Position">Only for a computed axis, which has no whole numbers: from -1 to 1, or from 0 to 1. For a computed value, its number.</param>
 public readonly record struct ControlSample(bool IsAvailable, long Value, int Min = 0, int Max = 0, double Position = 0);
 
 /// <summary>The controls of a joystick, also of one that no runtime reads.</summary>
@@ -170,7 +173,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		: ref _Unused!.Computed[number - _ComputedSlots.Length];
 
 	private RuntimeControl ComputedControl(int number) =>
-		new(ComputedAt(number).Axis is not null ? RuntimeControlKind.ComputedAxis : RuntimeControlKind.ComputedButton, 0, number);
+		new(ComputedAt(number) switch
+		{
+			{ Axis: not null } => RuntimeControlKind.ComputedAxis, { Value: not null } => RuntimeControlKind.ComputedValue, _ => RuntimeControlKind.ComputedButton,
+		}, 0, number);
 
 	private ImmutableArray<RuntimeControl> Controls
 	{
@@ -238,7 +244,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			var sample = SampleControl(control, _ControlBindings[index]);
 			switch (control.Kind)
 			{
-				case RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis or RuntimeControlKind.ComputedAxis:
+				case RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis or RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedValue:
 					trace.RecordAxis(index, sample);
 					break;
 				case RuntimeControlKind.Hat:
@@ -272,7 +278,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					: default;
 			case RuntimeControlKind.MouseButton:
 				return _MouseState is { } mouse ? new(true, mouse.IsButtonPressed(new(control.Number)) ? 1 : 0) : default;
-			case RuntimeControlKind.ComputedAxis:
+			case RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedValue:
 				var axis = ComputedAt(control.Number).Slot;
 				return _AxisAvailable[axis] && !IsLetGo(_AxisLost[axis]) ? new(true, 0, Position: _AxisValues[axis]) : default;
 			case RuntimeControlKind.ComputedButton:

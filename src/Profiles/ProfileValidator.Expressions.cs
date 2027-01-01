@@ -56,7 +56,15 @@ public static partial class ProfileValidator
 
 			if (compare.Sign is CompareSign.Equal or CompareSign.NotEqual)
 			{
-				Error("expression.sign", $"{path}.sign", "An axis is hardly ever exactly at a place. Use < or > instead.");
+				if (!IsValue(compare.Value))
+				{
+					Error("expression.sign", $"{path}.sign", "An axis is hardly ever exactly at a place. Use < or > instead.");
+				}
+				// Without the code of the extension, nobody knows.
+				else if (NumberOf(compare.Value) is { IsWhole: false })
+				{
+					Error("expression.sign", $"{path}.sign", $"'{NameOfComputed(((ComputedAxisSourceDto)compare.Value).Source)}' isn't always a whole number, so it is hardly ever exactly the same as another one. Use < or > instead.");
+				}
 			}
 			else if (!Enum.IsDefined(compare.Sign))
 			{
@@ -79,9 +87,9 @@ public static partial class ProfileValidator
 				CheckWith(range.Value, limit.Number, limit.Other, $"{path}.{name}");
 			}
 
-			if (range is { Lower: { Number: { } lower, Other: null }, Upper: { Number: { } upper, Other: null } } && RangeState.IsEmpty(lower, upper, range.Lower.IsIncluded, range.Upper.IsIncluded))
+			if (range is { Lower: { Number: { } lower, Other: null }, Upper: { Number: { } upper, Other: null } } && RangeState.IsEmpty(lower, upper, range.Lower.IsIncluded, range.Upper.IsIncluded, NumberOf(range.Value) is { IsWhole: true }))
 			{
-				Error(EmptyRange, path, "No number fits between them.");
+				Error(EmptyRange, path, NumberOf(range.Value) is { IsWhole: true } ? "No whole number fits between them." : "No number fits between them.");
 			}
 		}
 
@@ -89,7 +97,11 @@ public static partial class ProfileValidator
 		{
 			if (with is null == other is null)
 			{
-				Error("expression.compare", path, "This needs either a number or another axis to compare with.");
+				Error("expression.compare", path, IsValue(value) ? "This needs either a number or another value to compare with." : "This needs either a number or another axis to compare with.");
+			}
+			else if (other is not null && IsValue(value) != IsValue(other))
+			{
+				Error("expression.mixed", path, "An axis and a value can't be compared with each other: one is a place from end to end, and the other a number in its own unit.");
 			}
 			else if (with is { } number)
 			{
@@ -104,8 +116,25 @@ public static partial class ProfileValidator
 			}
 		}
 
+		/// <summary>Whether it is a number in its own unit, and not the place of an axis.</summary>
+		private bool IsValue(AxisSourceDto source) => source is ComputedAxisSourceDto computed && _Computed.TryGetValue(computed.Source, out var entry) && OutputOf(entry) == CustomOutputs.Value;
+
+		private NumberFacts? NumberOf(AxisSourceDto source) => source is ComputedAxisSourceDto computed && _Computed.TryGetValue(computed.Source, out var entry)
+			&& customTypes.Find(entry, CustomCategories.Source)?.Schema is { } schema ? OfferedEntries.NumberOf(schema, entry.Settings) : null;
+
 		private void CheckCompared(AxisSourceDto axis, string path)
 		{
+			if (IsValue(axis))
+			{
+				var value = (ComputedAxisSourceDto)axis;
+				if (value.Invert == true || value.Deadzone is not (null or 0))
+				{
+					Error("value.adjusted", path, $"'{NameOfComputed(value.Source)}' is a number as it was measured, so it can't be inverted and has no deadzone.");
+				}
+
+				return;
+			}
+
 			CheckSource(axis, path);
 			CheckReading(axis, false, path, "comparison");
 			if (axis is MouseAxisSourceDto { Mode: MouseAxisMode.Delta })
@@ -114,7 +143,7 @@ public static partial class ProfileValidator
 			}
 			else if (axis is ComputedAxisSourceDto computed && _Computed.TryGetValue(computed.Source, out var source) && ReportsNumber(customTypes, source))
 			{
-				Error(ComparesNumber, path, $"'{NameOfComputed(computed.Source)}' can't be compared yet. Its place on an axis is known here, and not the number that it is. Use an axis zone instead.");
+				Error(ComparesNumber, path, $"'{NameOfComputed(computed.Source)}' can't be compared yet. It comes from an older version of the extension, which only gives its place on an axis. Take a newer version, or use an axis zone.");
 			}
 		}
 	}
@@ -126,7 +155,7 @@ public static partial class ProfileValidator
 	internal const string ComparesNumber = "expression.number";
 
 	/// <summary>Whether an axis of an extension stands for a number, such as a speed. Its place on the axis would be something else than that number.</summary>
-	//TODO: these become values of their own, which can be compared.
+	//TODO: remove it together with IReportsNumber.
 	public static bool ReportsNumber(CustomKinds customTypes, ComputedSourceDto source) =>
 		customTypes.Find(source, CustomCategories.Source)?.Schema is { } schema && ReportsNumber(schema);
 

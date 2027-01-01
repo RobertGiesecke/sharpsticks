@@ -76,6 +76,7 @@ internal sealed class CustomTypeParser
 	private bool _IsMacroAction;
 	private bool _IsOutput;
 	private bool _IsAxisSource;
+	private bool _IsValueSource;
 	private bool _IsButtonSource;
 	private bool _IsConnection;
 
@@ -146,7 +147,7 @@ internal sealed class CustomTypeParser
 			AssemblyName = _Type.ContainingAssembly.Name,
 			Name = name,
 			Category = category ?? string.Empty,
-			Output = category != "source" ? null : _IsAxisSource ? "axis" : "button",
+			Output = category != "source" ? null : _IsAxisSource ? "axis" : _IsValueSource ? "value" : "button",
 			IsCentered = _IsAxisSource && !Implements(_Type, Library + "IUncenteredComputedAxisSource"),
 			ChoosesOnly = category == "source" && HasAttribute(_Type, "ChoosesOnlyAttribute"),
 			ChoosesOnlyReason = category == "source" && TextOf(_Type, "ChoosesOnlyAttribute")?.Trim() is { Length: > 0 } reason ? reason : null,
@@ -215,6 +216,7 @@ internal sealed class CustomTypeParser
 		_ShownType = BaseTypes(_Type).FirstOrDefault(static part => Text(part.OriginalDefinition) == ValueTarget)?.TypeArguments[0];
 
 		_IsAxisSource = Implements(_Type, Library + "IComputedAxisSource");
+		_IsValueSource = Implements(_Type, Library + "IComputedValueSource");
 		_IsButtonSource = Implements(_Type, Library + "IComputedButtonSource");
 
 		//TODO: button modifiers. The runtime never calls one.
@@ -233,7 +235,7 @@ internal sealed class CustomTypeParser
 			Add(CustomTypeDiagnostics.NotSupportedYet, _Type, _Type.Name, "IButtonSource",
 				"implement IComputedButtonSource, which is also for data from outside, or remove [DeriveConfig]");
 		}
-		else if (new[] { isModifier, _IsMacroAction, _IsOutput, _ShownType is not null, _IsAxisSource, _IsButtonSource, _IsConnection }.Count(static implements => implements) != 1)
+		else if (new[] { isModifier, _IsMacroAction, _IsOutput, _ShownType is not null, _IsAxisSource, _IsValueSource, _IsButtonSource, _IsConnection }.Count(static implements => implements) != 1)
 		{
 			Add(CustomTypeDiagnostics.NotSupported, _Type, _Type.Name);
 		}
@@ -825,7 +827,7 @@ internal sealed class CustomTypeParser
 			return null;
 		}
 
-		if ((_IsAxisSource || _IsButtonSource) && described.Value == "macroAction")
+		if ((_IsAxisSource || _IsValueSource || _IsButtonSource) && described.Value == "macroAction")
 		{
 			Add(CustomTypeDiagnostics.UnsupportedSetting, property, property.Name, "a source can't run a macro step");
 			return null;

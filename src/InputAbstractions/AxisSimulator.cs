@@ -296,6 +296,9 @@ public sealed class AxisSimulator : IRuntimeContext<JoystickDevice>
 		return new(slot);
 	}
 
+	/// <summary>Move it with <see cref="SetAxis(IAxisSource,double)"/> and a <see cref="SimulatedValue"/> around it, to any number.</summary>
+	public ValueSourceSlot RegisterValueSource(IComputedValueSource source) => new(RegisterAxisSource(new SimulatedValue(source)).Index);
+
 	public ButtonSourceSlot RegisterButtonSource(IButtonSource source)
 	{
 		var registry = _ButtonRegistry ?? throw RegistrationClosed();

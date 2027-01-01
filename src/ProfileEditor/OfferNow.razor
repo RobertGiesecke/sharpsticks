@@ -1,0 +1,19 @@
+@* The number of now of a value that the profile doesn't have yet, in the list below a formula. *@
+@inherits LivePart
+<span class="small offer-now d">@_Text</span>
+
+@code {
+	private string _Text = string.Empty;
+
+	[Parameter, EditorRequired] public ReportedThing Thing { get; set; } = null!;
+
+	protected override ImmutableArray<string> MoreKeys => Thing.Keys;
+
+	protected override bool Update()
+	{
+		var before = _Text;
+		// Empty while nobody has answered, and not "no data": that is an answer.
+		_Text = ReportedNow.Of(Values?.Offers, Thing) is { HasData: true, Text: var text } ? text : Values?.Offers.Of(Thing.Values[0]).Why is null ? string.Empty : "no data";
+		return _Text != before;
+	}
+}

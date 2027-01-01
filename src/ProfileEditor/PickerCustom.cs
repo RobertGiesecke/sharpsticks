@@ -58,7 +58,8 @@ public static class PickerCustom
 	/// <param name="accepts">Whether a control is a possible answer.</param>
 	/// <param name="done">Gets the answer. Returns the next question or null.</param>
 	/// <param name="refuse">Says why one of this type is no answer, see <see cref="PickerControls.InputOfRoute"/>.</param>
-	public static ImmutableArray<PickerItem> NewInputs(Workspace work, string typed, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<CustomSchema, PickerRefusal?>? refuse = null)
+	/// <param name="numbers">Whether axes, values or both are possible answers.</param>
+	internal static ImmutableArray<PickerItem> NewInputs(Workspace work, string typed, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<CustomSchema, PickerRefusal?>? refuse = null, NumberKinds numbers = NumberKinds.Axes)
 	{
 		// Some places can only read a real device.
 		var takesAxis = accepts(new ComputedAxisSourceDto { Source = string.Empty });
@@ -69,7 +70,7 @@ public static class PickerCustom
 		}
 
 		var schemas = Schemas(work, CustomCategories.Source)
-			.Where(schema => schema.Output switch { CustomOutputs.Axis => takesAxis, CustomOutputs.Button => takesButton, _ => false })
+			.Where(schema => Takes(schema, takesAxis, takesButton, numbers))
 			.ToImmutableArray();
 		return
 		[
@@ -91,14 +92,14 @@ public static class PickerCustom
 	/// </summary>
 	/// <param name="isDirect">The question is about a condition, which can read them without an entry in the profile.</param>
 	/// <inheritdoc cref="NewInputs"/>
-	public static ImmutableArray<PickerItem> NamedInputs(Workspace work, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<CustomSchema, PickerRefusal?>? refuse, bool isDirect = false)
+	internal static ImmutableArray<PickerItem> NamedInputs(Workspace work, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<CustomSchema, PickerRefusal?>? refuse, bool isDirect = false, NumberKinds numbers = NumberKinds.Axes)
 	{
 		var takesAxis = accepts(new ComputedAxisSourceDto { Source = string.Empty });
 		var takesButton = accepts(new ComputedButtonSourceDto { Source = string.Empty });
 		var values = ReportedThings.Values(work);
 		return
 		[
-			..CustomOffer.Of(Schemas(work, CustomCategories.Source).Where(schema => schema.Output switch { CustomOutputs.Axis => takesAxis, CustomOutputs.Button => takesButton, _ => false }), work.Document)
+			..CustomOffer.Of(Schemas(work, CustomCategories.Source).Where(schema => Takes(schema, takesAxis, takesButton, numbers)), work.Document)
 				.Where(offer => offer.Name is not null && ComputedInputs.IdOf(work.Document, offer) is null)
 				.Select(offer => Directly(offer, Marked(InputItem(work, string.Empty, offer, done, refuse), offer, values) with
 				{
@@ -113,6 +114,14 @@ public static class PickerCustom
 			Direct = id, OnlyFiltered = ComputedInputs.Find(work.Document, id) is null, Choose = () => done(DirectOffers.Pick(work.Document, offer)!),
 		};
 	}
+
+	private static bool Takes(CustomSchema schema, bool takesAxis, bool takesButton, NumberKinds numbers) => schema.Output switch
+	{
+		CustomOutputs.Axis => takesAxis && numbers != NumberKinds.Values,
+		CustomOutputs.Value => takesAxis && numbers != NumberKinds.Axes,
+		CustomOutputs.Button => takesButton,
+		_ => false,
+	};
 
 	/// <summary>Where the value of a device is: "Left stick, Virpil". Null for anything else.</summary>
 	private static string? PlaceOf(Workspace work, CustomOffer offer) => offer is { Device: { } device, Schema.Package: { } package }
@@ -143,7 +152,7 @@ public static class PickerCustom
 		// Whoever types "flight" or "virpil" means all of them.
 		Words = offer is { Name: not null, Group: { } heading } ? [heading] : [],
 		SaysGroup = offer.Name is not null,
-		Category = offer.Schema.Output == CustomOutputs.Button ? "State" : "Axis",
+		Category = offer.Schema.Output switch { CustomOutputs.Button => "State", CustomOutputs.Value => "Value", _ => "Axis" },
 		Group = offer.Group ?? string.Empty,
 		Refusal = refuse?.Invoke(offer.Schema),
 		Of = offer.Card,

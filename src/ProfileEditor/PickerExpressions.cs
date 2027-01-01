@@ -8,7 +8,8 @@ internal static class PickerExpressions
 {
 	public const string ModesGroup = "Modes";
 
-	private static readonly PickerRefusal _NoNumbers = new("This version can’t compare numbers yet.") { IsSentence = true };
+	//TODO: remove it together with IReportsNumber.
+	private static readonly PickerRefusal _NoNumbers = new("This version of the extension can’t compare it. Take a newer one.") { IsSentence = true };
 
 	public const string CustomText = "Custom expression…";
 
@@ -17,7 +18,7 @@ internal static class PickerExpressions
 	/// <param name="whyNot">Why there can't be one here. Null if there can.</param>
 	public static PickerItem Custom(Func<string, PickerPage?> begin, string? whyNot = null) => new()
 	{
-		Text = CustomText, Sub = whyNot is null ? "states, buttons, modes and axes together" : string.Empty,
+		Text = CustomText, Sub = whyNot is null ? "states, buttons, values and axes together" : string.Empty,
 		Refusal = whyNot is null ? null : new(whyNot) { IsSentence = true },
 		Choose = () => begin(string.Empty),
 		ChooseWith = typed => begin(ControlsFilter.Together(CustomText, typed.Trim()) is null ? typed : string.Empty),
@@ -60,10 +61,10 @@ internal static class PickerExpressions
 		}
 
 		PickerPage? next = null;
-		return Part(work, "Choose the first part. You can add more afterwards.", self: null, (input, prepare) => next = done(ExpressionTree.Around(ExpressionTree.PartOf(input)), prepare), isOfRoute, () => next);
+		return Part(work, "Choose the first part. You can add more afterwards.", self: null, (input, prepare) => next = done(ExpressionTree.Around(ExpressionTree.PartOf(input, ComputedInputs.NumberOf(work, input))), prepare), isOfRoute, () => next);
 	}
 
-	/// <summary>Asks for something that is true or false, or for an axis.</summary>
+	/// <summary>Asks for something that is true or false, or for an axis or a value.</summary>
 	/// <param name="work">The profile.</param>
 	/// <param name="title">The question.</param>
 	/// <param name="self">The state that the expression is of. Neither this one nor what reads it can be a part. Null if it is of something else.</param>
@@ -77,7 +78,7 @@ internal static class PickerExpressions
 		{
 			done(picked.Value, picked.Prepare);
 			return next?.Invoke();
-		}, control => WhyNot(work, control) ?? (isOfRoute ? OutsideInputs.WhyNotInput(work, control) : null), schema => WhyNot(schema) ?? (isOfRoute && schema.ChoosesOnly ? OutsideInputs.WhyNotInput(schema) : null), isDirect: true);
+		}, control => WhyNot(work, control) ?? (isOfRoute ? OutsideInputs.WhyNotChoosing(work, control) : null), schema => WhyNot(schema) ?? (isOfRoute && schema.ChoosesOnly ? OutsideInputs.WhyNotInput(schema) : null), isDirect: true, NumberKinds.Both);
 		var modes = PickerControls.Mode(work, title, picked =>
 		{
 			done(new LayerSourceDto { Layer = picked.Value }, picked.Prepare);
@@ -96,14 +97,15 @@ internal static class PickerExpressions
 		};
 	}
 
-	/// <summary>Asks what an axis is compared with.</summary>
+	/// <summary>Asks what an axis is compared with, or a value: then only with other values.</summary>
 	public static PickerPage Other(Workspace work, AxisSourceDto? value, bool isAxis, string? self, Action<AxisSourceDto?, Func<ProfileDocument, ProfileDocument>?> done)
 	{
-		var axes = PickerControls.InputBut(work, value is null ? "Choose an axis" : $"Compare {new RouteText(work.Document).Source(value).Full} with", control => PickerStates.IsAxis(control) && !control.Equals(value) && !Reads(work, control, self), picked =>
+		var isValue = ComputedInputs.NumberOf(work, value) is not null;
+		var axes = PickerControls.InputBut(work, value is null ? "Choose an axis or a value" : $"Compare {new RouteText(work.Document).Source(value).Full} with", control => PickerStates.IsAxis(control) && !control.Equals(value) && !Reads(work, control, self), picked =>
 		{
 			done((AxisSourceDto)picked.Value, picked.Prepare);
 			return null;
-		}, control => WhyNot(work, control), WhyNot, isDirect: true);
+		}, control => WhyNot(work, control), WhyNot, isDirect: true, value is null ? NumberKinds.Both : isValue ? NumberKinds.Values : NumberKinds.Axes);
 		return !isAxis ? axes : axes with
 		{
 			Items = axes.Items.Insert(0, new()
@@ -123,7 +125,7 @@ internal static class PickerExpressions
 
 	// One that is only offered isn't in the profile yet.
 	private static PickerRefusal? WhyNotOfRoute(Workspace work, object input) =>
-		ComputedInputs.IdIn(input) is { } id && DirectOffers.All(work).TryGetValue(id, out var offer) ? offer.Schema.ChoosesOnly ? OutsideInputs.WhyNotInput(offer.Schema) : null : OutsideInputs.WhyNotInput(work, input);
+		ComputedInputs.IdIn(input) is { } id && DirectOffers.All(work).TryGetValue(id, out var offer) ? offer.Schema.ChoosesOnly ? OutsideInputs.WhyNotInput(offer.Schema) : null : OutsideInputs.WhyNotChoosing(work, input);
 
 	/// <summary>Whether it is the state itself or reads it, also through others. An expression with it would be true because it is true.</summary>
 	public static bool Reads(Workspace work, object control, string? self)

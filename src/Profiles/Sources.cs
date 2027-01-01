@@ -50,7 +50,10 @@ public sealed record MouseAxisSourceDto : AxisSourceDto
 	public ButtonSourceDto? Recenter { get; init; }
 }
 
-/// <summary>Uses an entry of <see cref="ProfileDocument.Computed"/> that gives an axis.</summary>
+/// <summary>
+/// Uses an entry of <see cref="ProfileDocument.Computed"/> that gives an axis, or in a comparison also one that gives a value. A value
+/// has neither <see cref="Invert"/> nor <see cref="Deadzone"/>.
+/// </summary>
 public sealed record ComputedAxisSourceDto : AxisSourceDto
 {
 	/// <summary>The id of the entry.</summary>
@@ -146,7 +149,7 @@ public sealed record GroupSourceDto : ExpressionSourceDto
 	public override int GetHashCode() => HashCode.Combine(Of, Parts.OrEmpty().Length);
 }
 
-/// <summary>An axis compared with a number or with another axis. A <see cref="ComparedState"/>.</summary>
+/// <summary>An axis compared with a number or with another axis, or a value with a number or another value. A <see cref="ComparedState"/>.</summary>
 public sealed record CompareSourceDto : ExpressionSourceDto
 {
 	internal const string Kind = "compare";
@@ -154,14 +157,14 @@ public sealed record CompareSourceDto : ExpressionSourceDto
 	public required AxisSourceDto Value { get; init; }
 	public required CompareSign Sign { get; init; }
 
-	/// <summary>In the range that the axis is read in. Either this or <see cref="Other"/>.</summary>
+	/// <summary>In the range that the axis is read in, or in the unit of the value. Either this or <see cref="Other"/>.</summary>
 	public double? Number { get; init; }
 
 	public AxisSourceDto? Other { get; init; }
 }
 
 /// <summary>
-/// An axis between two numbers or other axes. A <see cref="RangeState"/>. A profile with one has the version <see cref="ProfileDocument.RangeFormatVersion"/>.
+/// An axis or a value between two numbers or other ones. A <see cref="RangeState"/>. A profile with one has the version <see cref="ProfileDocument.RangeFormatVersion"/>.
 /// </summary>
 public sealed record RangeSourceDto : ExpressionSourceDto
 {

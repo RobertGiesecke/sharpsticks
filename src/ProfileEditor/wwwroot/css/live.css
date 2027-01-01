@@ -122,11 +122,12 @@
 .ss .term-range.wide > .term-say > .term-other { max-width: 170px; }
 .ss .bad-limit > label > .f, .ss .bad-limit > .term-other.pick-what { color: var(--bad); border-color: var(--bad); }
 .ss .term-range > .term-say { gap: 2px; }
-.ss .term-range > .term-say > label > .f { width: 40px; padding: 0 3px; appearance: textfield; text-align: right; }
+.ss .term-range > .term-say > label > .f { width: auto; min-width: 40px; max-width: 76px; padding: 0 3px; appearance: textfield; field-sizing: content; text-align: right; }
 .ss .term-range > .term-say > label > .f::-webkit-inner-spin-button { display: none; }
 .ss .term-range > .term-say > .term-other { padding: 0 4px; }
 .ss .term-say > .term-other.pick-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss .term-range > .term-what > .pick-what { padding: 0 6px; }
+.ss .term-unit { white-space: nowrap; }
 .ss .term-none { min-height: 22px; }
 .ss .live-dot.none { background: none; border: 0; box-shadow: none; color: var(--dim); font-size: 12px; line-height: 8px; text-align: center; }
 .ss .term.drop { position: relative; }
@@ -164,6 +165,7 @@
 .ss .formula-text .chip.first { border-radius: 4px 0 0 4px; }
 .ss .formula-text .chip.last { border-radius: 0 4px 4px 0; }
 .ss .formula-text .yes { background-image: linear-gradient(var(--live), var(--live)); background-size: 100% 2px; background-position: bottom; background-repeat: no-repeat; padding: 1px 0; }
+.ss .formula-text .unit { color: var(--dim); }
 .ss .formula-text .ghost { color: var(--dim); outline: 1px dashed var(--dim); border-radius: 4px; padding: 0 4px; margin-left: 2px; }
 .ss .formula-text .wrong { text-decoration: underline wavy var(--bad); text-underline-offset: 3px; }
 .ss .offers { border: 1px solid var(--ac); border-radius: 3px; background: var(--pane); margin-top: -4px; max-height: 216px; overflow-y: auto; }
@@ -175,6 +177,7 @@
 .ss .offer.refused { cursor: default; color: var(--dim); }
 .ss .offer > .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss .offer > .nm + .nm { text-align: right; }
+.ss .offer > .offer-why { grid-column: 1 / -1; margin-bottom: 2px; }
 .ss .offer-now { text-align: right; }
 .ss .formula-problem > p { margin: 0 0 4px; }
 .ss .formula-problem .b { margin-left: 6px; }
@@ -196,6 +199,8 @@
 .ss .ctl-head { display: flex; gap: 10px; align-items: end; height: 27px; padding: 0 10px 4px; white-space: nowrap; }
 .ss .ctl-head.below { padding-left: 22px; }
 .ss .ctl-head-why { overflow: hidden; text-overflow: ellipsis; }
+/* Where an axis has its bar. */
+.ss .live-number { display: block; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ss .reported-now.num { font-variant-numeric: tabular-nums; }
 .ss .row.ctl .reported-now.num { display: block; text-align: right; max-width: 76px; }
 .ss .reported-value { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 1px 8px; align-items: center; padding: 3px 0; border-top: 1px solid var(--line); }

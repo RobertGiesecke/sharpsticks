@@ -534,16 +534,16 @@ public static partial class ProfileCompiler
 			GroupSourceDto group => new CombinedState { Kind = group.Of, Parts = [..group.Parts.Select(Source)] },
 			CompareSourceDto compare => new ComparedState
 			{
-				Value = ModifierAxis(compare.Value), Sign = compare.Sign, Number = compare.Number ?? 0.0, Other = compare.Other is { } other ? ModifierAxis(other) : null,
+				Value = Compared(compare.Value), Sign = compare.Sign, Number = compare.Number ?? 0.0, Other = compare.Other is { } other ? Compared(other) : null,
 			},
-			RangeSourceDto range => new RangeState { Value = ModifierAxis(range.Value), Lower = Limit(range.Lower), Upper = Limit(range.Upper) },
+			RangeSourceDto range => new RangeState { Value = Compared(range.Value), Lower = Limit(range.Lower), Upper = Limit(range.Upper) },
 			// It is found by its name, whatever else it has.
 			LayerSourceDto mode => new LayerState(ProfileIds.IsMain(mode.Layer) ? Layer.Main : new Layer(mode.Layer)),
 			NotSourceDto not => Source(not.Source).Inverted(),
 			_ => throw Unknown(source),
 		};
 
-		private RangeLimit Limit(RangeLimitDto limit) => new() { Number = limit.Number ?? 0.0, Other = limit.Other is { } other ? ModifierAxis(other) : null, IsIncluded = limit.IsIncluded };
+		private RangeLimit Limit(RangeLimitDto limit) => new() { Number = limit.Number ?? 0.0, Other = limit.Other is { } other ? Compared(other) : null, IsIncluded = limit.IsIncluded };
 
 		private int DeviceId(string alias)
 		{

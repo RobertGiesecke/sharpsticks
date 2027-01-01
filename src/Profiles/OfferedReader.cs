@@ -91,6 +91,10 @@ public static class OfferedEntries
 	public static bool IsReadable(CustomSchema schema, CustomEntry entry) => schema.Properties.OrEmpty().All(setting =>
 		!setting.Required || setting.Nullable || setting.Value == CustomValueKinds.Connection || entry.Values.ContainsKey(setting.Name));
 
+	/// <summary>What the number of a value with these settings is like. Null if it is no value, or if nobody has asked the extension yet.</summary>
+	public static NumberFacts? NumberOf(CustomSchema schema, JsonObject settings) =>
+		schema.Output != CustomOutputs.Value ? null : DirectSources.EntryOf(schema, settings)?.Number ?? schema.Number;
+
 	internal static bool IsOf(CustomSchema schema, string package) => schema.Package is { } own && ProfileIds.Comparer.Equals(own, package);
 }
 
@@ -100,7 +104,7 @@ public static class OfferedEntries
 public sealed record OfferedList(CustomSchema Schema, string? Device, ImmutableArray<CustomEntry> Entries);
 
 /// <summary>What the code of an extension has made of one of its entries.</summary>
-/// <param name="Source">An <see cref="IComputedAxisSource"/> or an <see cref="IComputedButtonSource"/>. Null if there is none.</param>
+/// <param name="Source">An <see cref="IComputedAxisSource"/>, an <see cref="IComputedValueSource"/> or an <see cref="IComputedButtonSource"/>. Null if there is none.</param>
 /// <param name="WhyNot">Why there is none.</param>
 internal readonly record struct OfferedSource(object? Source, string? WhyNot);
 
@@ -115,7 +119,7 @@ internal enum OfferedState : byte
 	Off,
 	On,
 
-	/// <summary>A number with the unit of the entry, see <see cref="IReportsNumber"/>.</summary>
+	/// <summary>A number with the unit of the entry, see <see cref="IComputedValueSource"/>.</summary>
 	Number,
 
 	/// <summary>The value of an axis whose number nobody knows.</summary>
@@ -128,7 +132,7 @@ internal enum OfferedState : byte
 /// </summary>
 internal sealed class OfferedReader : IRuntimeContext<JoystickDevice>, IDisposable
 {
-	private readonly record struct Entry(IRuntimeAxisSource? Axis, IRuntimeButtonSource? Button, IOutsideRuntimeSource? Outside, string? WhyNot);
+	private readonly record struct Entry(IRuntimeAxisSource? Axis, IRuntimeValueSource? Value, IRuntimeButtonSource? Button, IOutsideRuntimeSource? Outside, string? WhyNot);
 
 	private readonly OpenConnections _Connections = new();
 	private readonly EventWaitHandle _Changed = new AutoResetEvent(false);
@@ -158,15 +162,16 @@ internal sealed class OfferedReader : IRuntimeContext<JoystickDevice>, IDisposab
 			object? made = source.Source switch
 			{
 				IComputedAxisSource axis => axis.CreateRuntimeSource<JoystickDevice>(this),
+				IComputedValueSource value => value.CreateRuntimeSource<JoystickDevice>(this),
 				IComputedButtonSource button => button.CreateRuntimeSource<JoystickDevice>(this),
 				_ => null,
 			};
-			return new(made as IRuntimeAxisSource, made as IRuntimeButtonSource, made as IOutsideRuntimeSource, source.WhyNot);
+			return new(made as IRuntimeAxisSource, made as IRuntimeValueSource, made as IRuntimeButtonSource, made as IOutsideRuntimeSource, source.WhyNot);
 		}
 		// It is somebody else's code. One entry that doesn't work must not take the others with it.
 		catch (Exception exception)
 		{
-			return new(null, null, null, exception.Message);
+			return new(null, null, null, null, exception.Message);
 		}
 	}
 
@@ -209,7 +214,7 @@ internal sealed class OfferedReader : IRuntimeContext<JoystickDevice>, IDisposab
 		failure = entry.WhyNot;
 		try
 		{
-			if (failure is not null || entry.Outside is { IsAvailable: false } || entry is { Axis: null, Button: null })
+			if (failure is not null || entry.Outside is { IsAvailable: false } || entry is { Axis: null, Value: null, Button: null })
 			{
 				return default;
 			}
@@ -217,6 +222,12 @@ internal sealed class OfferedReader : IRuntimeContext<JoystickDevice>, IDisposab
 			if (entry.Button is { } button)
 			{
 				return (button.IsPressed(_Frame) ? OfferedState.On : OfferedState.Off, 0.0);
+			}
+
+			if (entry.Value is { } measured)
+			{
+				var now = measured.GetValue(_Frame);
+				return double.IsFinite(now) ? (OfferedState.Number, now) : default;
 			}
 
 			var value = entry.Axis!.GetValue(_Frame);
@@ -299,6 +310,7 @@ internal sealed class OfferedReader : IRuntimeContext<JoystickDevice>, IDisposab
 	IInputSynthesizer? IRuntimeContext.InputSynthesizer => null;
 	OutputButtonStateIndex? IRuntimeContext.TryGetOutputStateIndex(OutputButtonBinding binding) => null;
 	AxisSourceSlot IRuntimeContext.RegisterAxisSource(IAxisSource source) => throw OnlyInProfiles();
+	ValueSourceSlot IRuntimeContext.RegisterValueSource(IComputedValueSource source) => throw OnlyInProfiles();
 	ButtonSourceSlot IRuntimeContext.RegisterButtonSource(IButtonSource source) => throw OnlyInProfiles();
 	int IRuntimeContext.ResolveLayer(LayerReference layer) => throw OnlyInProfiles();
 

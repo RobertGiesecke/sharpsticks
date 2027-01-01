@@ -11,7 +11,7 @@ public static partial class ProfileExporter
 		/// <summary>By the source itself: equal ones are one source for the runtime too. An empty id is one that can't be stored.</summary>
 		private readonly Dictionary<object, string> _ComputedIds = [];
 
-		private AxisSourceDto ComputedAxis(IComputedAxisSource axis, bool invert = false, double deadzone = 0) =>
+		private AxisSourceDto ComputedAxis(INumberSource axis, bool invert = false, double deadzone = 0) =>
 			ComputedId(axis) is { } id
 				? new ComputedAxisSourceDto { Source = id, Invert = Unless(invert, false), Deadzone = Unless(deadzone, 0) }
 				: new UnsupportedAxisSourceDto { Description = Describe(axis), Reason = ReasonFor(axis) };

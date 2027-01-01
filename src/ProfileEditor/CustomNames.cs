@@ -36,6 +36,9 @@ internal static class CustomNames
 	/// <summary>See <see cref="ComputedInputs.DevicesOf"/>.</summary>
 	public static string? DevicesOf(ProfileDocument document, ComputedSourceDto source) => ComputedInputs.DevicesOf(document, Kinds.Find(source.Type, source.Package)?.Schema, source);
 
+	/// <summary>See <see cref="ComputedInputs.OfferedName"/>.</summary>
+	public static string? Offered(ProfileDocument document, ComputedSourceDto source) => ComputedInputs.OfferedName(document, Kinds, source);
+
 	/// <summary>What an extension offers, at its place in a condition. It has the extension's name for it and never one of the user's.</summary>
 	public static Endpoint Direct(ProfileDocument document, ComputedSourceDto source)
 	{

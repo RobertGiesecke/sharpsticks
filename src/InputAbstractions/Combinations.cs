@@ -92,15 +92,16 @@ public enum CompareSign
 }
 
 /// <summary>
-/// A button that is pressed while an axis is, for example, below a number or below another axis: <c>brake &lt; 0.2</c>.
+/// A button that is pressed while an axis or a value is, for example, below a number or below another one: <c>brake &lt; 0.2</c>.
 /// </summary>
 /// <remarks>
-/// The axis counts as it is read, from 0 to 1 or from -1 to 1. So that it doesn't flicker, it changes back only
+/// A value counts as it was measured, in its own unit: <c>speed &gt; 200</c>. It changes back 1 % of the other number past it, and at once if
+/// it <see cref="IComputedValueSource.IsWhole"/>. The axis counts as it is read, from 0 to 1 or from -1 to 1. So that it doesn't flicker, it changes back only
 /// <see cref="Margin"/> past the number, or halfway to the end of the axis if that is nearer. For another margin, take <see cref="StateExtensions.InZone"/>.
 /// </remarks>
 public sealed record ComparedState : IButtonSource
 {
-	public required IAxisSource Value { get; init; }
+	public required INumberSource Value { get; init; }
 	public required CompareSign Sign { get; init; }
 
 	/// <summary>What it is compared with, if <see cref="Other"/> is null.</summary>
@@ -109,8 +110,8 @@ public sealed record ComparedState : IButtonSource
 	/// <summary>How far past the other number the value has to go before it changes back.</summary>
 	public const double Margin = AxisZoneState.DefaultMargin;
 
-	/// <summary>Compares with another axis instead of <see cref="Number"/>.</summary>
-	public IAxisSource? Other { get; init; }
+	/// <summary>Compares with another axis instead of <see cref="Number"/>, or a value with another value.</summary>
+	public INumberSource? Other { get; init; }
 
 	public void FillDevices(ICollection<int> deviceIds)
 	{
@@ -134,6 +135,14 @@ public sealed record ComparedState : IButtonSource
 	/// <param name="lowest">See <see cref="AxisArithmetic.Lowest"/>.</param>
 	public static double MarginAt(CompareSign sign, double other, double lowest) =>
 		Math.Min(Margin, Math.Max(0.0, sign is CompareSign.Less or CompareSign.LessOrEqual ? 1.0 - other : other - lowest) / 2.0);
+
+	/// <summary>The same for a value, which has no end.</summary>
+	/// <param name="other">What it is compared with.</param>
+	/// <param name="isWhole">See <see cref="IComputedValueSource.IsWhole"/>.</param>
+	public static double MarginAt(double other, bool isWhole) => isWhole ? 0.0 : Math.Abs(other) * ValueMargin;
+
+	/// <summary>How far past the other number a value has to go, as a share of that number.</summary>
+	public const double ValueMargin = 0.01;
 
 	/// <param name="value">What is compared.</param>
 	/// <param name="sign">How.</param>
@@ -166,8 +175,8 @@ public readonly record struct RangeLimit
 	/// <summary>Where it is, if <see cref="Other"/> is null.</summary>
 	public double Number { get; init; }
 
-	/// <summary>The place of this axis instead of <see cref="Number"/>.</summary>
-	public IAxisSource? Other { get; init; }
+	/// <summary>The place of this axis instead of <see cref="Number"/>, or the number of this value.</summary>
+	public INumberSource? Other { get; init; }
 
 	/// <summary>Whether the value may also be exactly there.</summary>
 	public required bool IsIncluded { get; init; }
@@ -179,12 +188,12 @@ public readonly record struct RangeLimit
 }
 
 /// <summary>
-/// A button that is pressed while an axis is between two others or two numbers: <c>brake.InRange(0.2, 0.6, includeLower: false)</c>.
+/// A button that is pressed while an axis or a value is between two others or two numbers: <c>brake.InRange(0.2, 0.6, includeLower: false)</c>.
 /// At each end, it changes back like a <see cref="ComparedState"/>. Without data of any of them, it has none either.
 /// </summary>
 public sealed record RangeState : IButtonSource
 {
-	public required IAxisSource Value { get; init; }
+	public required INumberSource Value { get; init; }
 	public required RangeLimit Lower { get; init; }
 	public required RangeLimit Upper { get; init; }
 
@@ -196,7 +205,10 @@ public sealed record RangeState : IButtonSource
 	}
 
 	/// <summary>Whether no number can be in it.</summary>
-	public static bool IsEmpty(double lower, double upper, bool isLowerIncluded, bool isUpperIncluded) => lower > upper || lower.Equals(upper) && !(isLowerIncluded && isUpperIncluded);
+	/// <param name="isWhole">Only whole numbers count: there is none between 1 and 2.</param>
+	public static bool IsEmpty(double lower, double upper, bool isLowerIncluded, bool isUpperIncluded, bool isWhole = false) => isWhole
+		? (isLowerIncluded ? Math.Ceiling(lower) : Math.Floor(lower) + 1.0) > (isUpperIncluded ? Math.Floor(upper) : Math.Ceiling(upper) - 1.0)
+		: lower > upper || lower.Equals(upper) && !(isLowerIncluded && isUpperIncluded);
 }
 
 /// <summary>A button that is pressed while a layer is active, also while one is that is based on it. See <see cref="Layer.IsActive"/>.</summary>
@@ -279,9 +291,55 @@ public static class CombinationExtensions
 			Between(value, new() { Other = lower, IsIncluded = includeLower }, new() { Other = upper, IsIncluded = includeUpper });
 	}
 
-	private static RangeState Between(IAxisSource value, RangeLimit lower, RangeLimit upper) => new() { Value = value, Lower = lower, Upper = upper };
-	private static ComparedState Compare(IAxisSource value, CompareSign sign, double number) => new() { Value = value, Sign = sign, Number = number };
-	private static ComparedState Compare(IAxisSource value, CompareSign sign, IAxisSource other) => new() { Value = value, Sign = sign, Other = other };
+	// The same for values. An axis can't be compared with one: its place is no number in any unit.
+	extension(IComputedValueSource)
+	{
+		public static IButtonSource operator <(IComputedValueSource value, double number) => Compare(value, CompareSign.Less, number);
+		public static IButtonSource operator >(IComputedValueSource value, double number) => Compare(value, CompareSign.Greater, number);
+		public static IButtonSource operator <=(IComputedValueSource value, double number) => Compare(value, CompareSign.LessOrEqual, number);
+		public static IButtonSource operator >=(IComputedValueSource value, double number) => Compare(value, CompareSign.GreaterOrEqual, number);
+
+		/// <summary>Only for a value that <see cref="IComputedValueSource.IsWhole"/>.</summary>
+		public static IButtonSource operator ==(IComputedValueSource value, double number) => Compare(value, CompareSign.Equal, number);
+
+		/// <inheritdoc cref="op_Equality(IComputedValueSource, double)"/>
+		public static IButtonSource operator !=(IComputedValueSource value, double number) => Compare(value, CompareSign.NotEqual, number);
+
+		public static IButtonSource operator <(IComputedValueSource value, IComputedValueSource other) => Compare(value, CompareSign.Less, other);
+		public static IButtonSource operator >(IComputedValueSource value, IComputedValueSource other) => Compare(value, CompareSign.Greater, other);
+		public static IButtonSource operator <=(IComputedValueSource value, IComputedValueSource other) => Compare(value, CompareSign.LessOrEqual, other);
+		public static IButtonSource operator >=(IComputedValueSource value, IComputedValueSource other) => Compare(value, CompareSign.GreaterOrEqual, other);
+	}
+
+	extension(IComputedValueSource value)
+	{
+		/// <summary>Pressed while the value is the same as <paramref name="other"/>. C# takes <c>==</c> between two of them for the question whether it is the same object.</summary>
+		public IButtonSource EqualTo(IComputedValueSource other) => Compare(value, CompareSign.Equal, other);
+
+		/// <summary>Pressed while the value is from <paramref name="lower"/> to <paramref name="upper"/>, in its own unit. See <see cref="RangeState"/>.</summary>
+		/// <param name="lower">A number, or another value.</param>
+		/// <param name="upper">A number, or another value.</param>
+		/// <param name="includeLower">Whether it may also be exactly <paramref name="lower"/>.</param>
+		/// <param name="includeUpper">Whether it may also be exactly <paramref name="upper"/>.</param>
+		public RangeState InRange(double lower, double upper, bool includeLower = true, bool includeUpper = true) =>
+			Between(value, new() { Number = lower, IsIncluded = includeLower }, new() { Number = upper, IsIncluded = includeUpper });
+
+		/// <inheritdoc cref="InRange(IComputedValueSource, double, double, bool, bool)"/>
+		public RangeState InRange(IComputedValueSource lower, double upper, bool includeLower = true, bool includeUpper = true) =>
+			Between(value, new() { Other = lower, IsIncluded = includeLower }, new() { Number = upper, IsIncluded = includeUpper });
+
+		/// <inheritdoc cref="InRange(IComputedValueSource, double, double, bool, bool)"/>
+		public RangeState InRange(double lower, IComputedValueSource upper, bool includeLower = true, bool includeUpper = true) =>
+			Between(value, new() { Number = lower, IsIncluded = includeLower }, new() { Other = upper, IsIncluded = includeUpper });
+
+		/// <inheritdoc cref="InRange(IComputedValueSource, double, double, bool, bool)"/>
+		public RangeState InRange(IComputedValueSource lower, IComputedValueSource upper, bool includeLower = true, bool includeUpper = true) =>
+			Between(value, new() { Other = lower, IsIncluded = includeLower }, new() { Other = upper, IsIncluded = includeUpper });
+	}
+
+	private static RangeState Between(INumberSource value, RangeLimit lower, RangeLimit upper) => new() { Value = value, Lower = lower, Upper = upper };
+	private static ComparedState Compare(INumberSource value, CompareSign sign, double number) => new() { Value = value, Sign = sign, Number = number };
+	private static ComparedState Compare(INumberSource value, CompareSign sign, INumberSource other) => new() { Value = value, Sign = sign, Other = other };
 
 	// C# works from the left, so only a group on that side is the same one going on. One on the right was in brackets.
 	private static CombinedState Join(CombinationKind kind, IButtonSource left, IButtonSource right) => new()

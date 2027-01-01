@@ -87,7 +87,7 @@
 	[Parameter, EditorRequired] public ReportedThing Thing { get; set; } = null!;
 
 	private RenderFragment AddButton(ReportedValue value, bool isFirst) =>
-		@<button class="q" id="@(isFirst ? First : null)" data-action="@($"Add “{value.Offer.Text}” to the profile")" title="@(value.IsNumber ? "Adds it as an axis that routes and curves can read." : "Adds it as a state that modes, routes and rules can use.")" @onclick="() => Add(value)">Add</button>;
+		@<button class="q" id="@(isFirst ? First : null)" data-action="@($"Add “{value.Offer.Text}” to the profile")" title="@(value.IsValue ? "Adds it as a value that expressions can compare." : value.IsNumber ? "Adds it as an axis that routes and curves can read." : "Adds it as a state that modes, routes and rules can use.")" @onclick="() => Add(value)">Add</button>;
 
 	// The list stays where it is: whoever adds one state often wants the next one too.
 	private void Add(ReportedValue value)

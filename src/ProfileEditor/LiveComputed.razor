@@ -14,6 +14,9 @@
 
 	[Parameter] public bool IsAxis { get; set; }
 
+	/// <summary>What its number is like, if it is a value.</summary>
+	[Parameter] public NumberFacts? Number { get; set; }
+
 	/// <summary>It is among the states, so it is so or not.</summary>
 	[Parameter] public bool IsState { get; set; }
 
@@ -32,7 +35,8 @@
 		// Without data from outside, nothing is broken: most of the time, the game just isn't running.
 		(_Text, _Css) = control?.IsUnavailable == true ? ReadsInputs ? ("Not available, because an input it reads isn’t.", "bad") : ("No data", null)
 			// It was just added, so nobody has looked yet.
-			: control?.Value is not { } value ? (IsState && Values?.Source is not null ? "–" : null, null)
+			: control?.Value is not { } value ? ((IsState || Number is not null) && Values?.Source is not null ? "–" : null, null)
+			: Number is not null ? (ReportedThings.Text(value, Number.Unit), "m live")
 			: IsAxis ? (DetailsText.Live(value), "m live")
 			: ShowsPress(value != 0.0) ? (IsState ? "yes" : "pressed", "live") : (IsState ? "no" : "released", null);
 		return (_Text, _Css) != before;

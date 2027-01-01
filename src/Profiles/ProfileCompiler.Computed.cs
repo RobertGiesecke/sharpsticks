@@ -62,11 +62,12 @@ public static partial class ProfileCompiler
 		{
 			var states = ImmutableArray.CreateBuilder<IButtonSource>();
 			string[] unused = [..(_Document.Computed?.Keys ?? []).Where(id => !_Computed.ContainsKey(id))];
-			foreach (var id in unused.Where(id => NeedsNoOtherClass(id) || IsWatch && IsButton(id)))
+			foreach (var id in unused.Where(id => NeedsNoOtherClass(id) || IsWatch && !HasNoClass(id)))
 			{
 				try
 				{
-					states.Add((IButtonSource)Computed(id));
+					// The runtime only takes states, and a comparison is one that reads the number. Nobody sees the comparison itself.
+					states.Add(Computed(id) is var source && source is INumberSource number ? new ComparedState { Value = number, Sign = CompareSign.Greater } : (IButtonSource)source);
 				}
 				catch (Exception exception) when (exception is ProfileException or CustomTypeException)
 				{
@@ -84,9 +85,6 @@ public static partial class ProfileCompiler
 		/// <summary>See <see cref="ProfileCompiler.Compile(LoadedProfile,IReadOnlyDictionary{string,int},CustomKinds,bool,bool,bool)"/>.</summary>
 		public bool IsWatch { get; init; }
 
-		private bool IsButton(string id) => _Document.Computed!.TryGetValue(id, out var source)
-			&& customTypes.Find(source, CustomCategories.Source)?.Schema.Output == CustomOutputs.Button;
-
 		private bool NeedsNoOtherClass(string id)
 		{
 			return _Computed.ContainsKey(id)
@@ -102,6 +100,13 @@ public static partial class ProfileCompiler
 				_ => true,
 			};
 		}
+
+		/// <summary>An axis as elsewhere, or a value, which only a comparison can read.</summary>
+		private INumberSource Compared(AxisSourceDto dto) =>
+			dto is ComputedAxisSourceDto { Source: var id } && _Document.Computed!.TryGetValue(id, out var source)
+			&& customTypes.Find(source, CustomCategories.Source)?.Schema.Output == CustomOutputs.Value && !(IsLenient && HasNoClass(id))
+				? (IComputedValueSource)Computed(id)
+				: ModifierAxis(dto);
 
 		private IAxisSource ComputedAxis(ComputedAxisSourceDto dto)
 		{

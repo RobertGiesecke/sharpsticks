@@ -322,7 +322,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				writer.AddControl(layout, place, value == Unavailable ? default : layout.Entries[place].Kind switch
 				{
 					RuntimeControlKind.Axis => new(true, value, 0, RawMax),
-					RuntimeControlKind.ComputedAxis => new(true, 0, Position: value / ComputedSteps),
+					RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedValue => new(true, 0, Position: value / ComputedSteps),
 					RuntimeControlKind.MouseAxis or RuntimeControlKind.Hat => new(true, value),
 					_ => new(true, value != 0 ? 1 : 0),
 				});
@@ -362,8 +362,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 	/// <summary>In place of the value of a computed input that reads a missing device.</summary>
 	private const int Unavailable = int.MinValue;
 
-	// Values are compared as whole numbers, and a computed axis has five decimals.
-	private const double ComputedSteps = 100_000.0;
+	// Values are compared as whole numbers, and a computed axis or value has four decimals.
+	private const double ComputedSteps = 10_000.0;
 
 	private readonly record struct Sample
 	{
@@ -497,7 +497,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				})],
 				MouseButtons = [..all.Select(static control => control.MouseButton).OfType<int>()],
 				Keys = [..all.Select(static control => control.Key).OfType<Key>()],
-				Computed = [..all.Where(static control => control.Computed is not null).Select(static control => new LiveComputed(control.Computed!, !control.IsButton))],
+				Computed = [..all.Where(static control => control.Computed is not null).Select(control => new LiveComputed(control.Computed!, !control.IsButton && NumberOf(control.Computed!) is null, NumberOf(control.Computed!) is not null))],
 				Offers = [..extensions.SelectMany(OfferedBy).Select(static list => new LiveOffers(list.Schema.Type, list.Schema.Package!, list.Entries.Length, list.Device))],
 			};
 		}
@@ -530,6 +530,10 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					{
 						writer.AddOffer(OfferedState.NoData, 0.0, 1);
 					}
+					else if (schema.Output == CustomOutputs.Value)
+					{
+						writer.AddOffer(OfferedState.Number, In(entry.Number ?? schema.Number ?? new(), 0.5 + 0.5 * Math.Sin(seconds / 4.0 + index)), 0);
+					}
 					else if (schema.Output == CustomOutputs.Axis)
 					{
 						writer.AddOffer(entry.Unit is null ? OfferedState.Share : OfferedState.Number, (0.5 + 0.5 * Math.Sin(seconds / 4.0 + index)) * (entry.Unit is null ? 1.0 : 200.0), 0);
@@ -543,6 +547,19 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 			writer.EndOffers(texts);
 		}
+
+		/// <summary>A number of a value, from 0 at the low end of what is usual to 1.</summary>
+		private static double In(NumberFacts number, double share)
+		{
+			var (from, to) = number.UsualRange ?? new(0.0, 10.0);
+			var at = from + (to - from) * share;
+			return number.IsWhole ? Math.Round(at) : at;
+		}
+
+		/// <summary>Null for what is no value.</summary>
+		private NumberFacts? NumberOf(string computed) =>
+			_Document.Computed?.GetValueOrDefault(computed) is { } source && _Kinds.Find(source.Type, source.Package)?.Schema is { Output: CustomOutputs.Value } schema
+				? OfferedEntries.NumberOf(schema, source.Settings) ?? new() : null;
 
 		private static bool IsOn(ImmutableArray<CustomEntry> entries, CustomEntry entry, double seconds)
 		{
@@ -786,11 +803,11 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				}
 			}
 
-			// The states all have a value, used or not, also those of extensions.
+			// The states all have a value, used or not, also those of extensions. So have numbers, which the real one reads too while it only watches.
 			controls.AddRange((document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty)
-				.Where(source => BuiltInSources.Find(source.Value.Type, source.Value.Package) is not null
-					|| kinds.Find(source.Value.Type, source.Value.Package)?.Schema.Output == CustomOutputs.Button)
-				.Select(static source => new SimulatedControl(null, Computed: source.Key, IsButton: true)));
+				.Select(source => (source.Key, IsBuiltIn: BuiltInSources.Find(source.Value.Type, source.Value.Package) is not null, kinds.Find(source.Value.Type, source.Value.Package)?.Schema.Output))
+				.Where(static source => source.IsBuiltIn || source.Output is CustomOutputs.Button or CustomOutputs.Value)
+				.Select(static source => new SimulatedControl(null, Computed: source.Key, IsButton: source.IsBuiltIn || source.Output == CustomOutputs.Button)));
 			FindLacking(JsonNode.Parse(ProfileJson.Write(document)));
 			var devices = controls.Select(static control => control.Device).OfType<string>().Distinct().ToList();
 			Controls =
@@ -1063,7 +1080,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 		/// <summary>What a <c>controls</c> message says: the raw position, or 1 and 0.</summary>
 		public int At(SimulatedControl control, double seconds) => control.Computed is { } computed && IsMissing(computed) ? Unavailable
-			: control is { Computed: { } id, IsButton: false } ? (int)Math.Round(Normalized(new ComputedAxisSourceDto { Source = id }, seconds) * ComputedSteps)
+			: control is { Computed: { } id, IsButton: false } ? (int)Math.Clamp(Math.Round(Normalized(new ComputedAxisSourceDto { Source = id }, seconds) * ComputedSteps), -int.MaxValue, int.MaxValue)
 			: control is { Device: { } device, Axis: { } axis }
 			? Raw(new DeviceAxisSourceDto { Device = device, Axis = axis }, seconds) is { } raw ? (int)raw : Unavailable
 			: control is { Device: null, Axis: { } mouse } ? MouseCounts(mouse, seconds)
@@ -1259,6 +1276,11 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		private double Normalized(AxisSourceDto source, double seconds)
 		{
 			var value = Position(source, seconds);
+			if (source is ComputedAxisSourceDto { Source: var measured } && NumberOf(measured) is { } number)
+			{
+				return In(number, (value + 1.0) / 2.0);
+			}
+
 			if (source is ComputedAxisSourceDto computed)
 			{
 				// From here on the same as an axis of a device in that range.

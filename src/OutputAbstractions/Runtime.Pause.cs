@@ -165,7 +165,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		foreach (ref readonly var slot in _ComputedSlots.AsSpan())
 		{
-			if ((slot.Axis as object ?? slot.Button) is ISuspendableRuntimeModifier computed)
+			if (slot.Custom is ISuspendableRuntimeModifier computed)
 			{
 				computed.SkipInactiveTime(now - _PausedSince);
 			}

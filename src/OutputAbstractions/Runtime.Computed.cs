@@ -11,11 +11,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	{
 		CustomAxis,
 		CustomButton,
+		CustomValue,
 		Zone,
 		Toggle,
 		Inverted,
 
-		/// <summary>A custom axis or button whose data comes from outside.</summary>
+		/// <summary>A custom axis, value or button whose data comes from outside.</summary>
 		Outside,
 
 		/// <summary>See <see cref="CombinedState"/>.</summary>
@@ -61,6 +62,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		// Only for custom ones.
 		public IRuntimeAxisSource? Axis;
 		public IRuntimeButtonSource? Button;
+		public IRuntimeValueSource? Value;
 
 		/// <summary>Only for <see cref="ComputedKind.Compared"/>.</summary>
 		public Comparison? Comparison;
@@ -76,6 +78,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		/// <summary>The lowest value of an axis.</summary>
 		public double Minimum;
+
+		/// <summary>What the extension has made, for what it can do beyond its value.</summary>
+		public readonly object? Custom => Axis as object ?? Button as object ?? Value;
 	}
 
 	/// <summary>What a computed source has registered while its runtime object is made.</summary>
@@ -117,7 +122,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	}
 
 	private bool HasContinuousComputedSource =>
-		_ComputedSlots.Any(static slot => slot.Axis is IContinuousRuntimeModifier || slot.Button is IContinuousRuntimeModifier);
+		_ComputedSlots.Any(static slot => slot.Custom is IContinuousRuntimeModifier);
 
 	private static bool IsComputed(IButtonSource source) =>
 		source is IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton or CombinedState or ComparedState or RangeState or LayerState;
@@ -127,6 +132,13 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var slot = AddAxisSource(source);
 		_ComputedInputs?.Axes.Add(slot.Index);
 		return slot;
+	}
+
+	public ValueSourceSlot RegisterValueSource(IComputedValueSource source)
+	{
+		var slot = AddAxisSource(source);
+		_ComputedInputs?.Axes.Add(slot.Index);
+		return new(slot.Index);
 	}
 
 	public ButtonSourceSlot RegisterButtonSource(IButtonSource source)
@@ -227,6 +239,18 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			Kind = ComputedKind.CustomAxis, Slot = _AxisSourceRegistry!.Count, Axis = new AdjustedAxis(source, binding, isUncentered),
 			AxisInputs = [source.Index], ButtonInputs = [], Minimum = isUncentered ? 0.0 : -1.0,
 		}, null);
+	}
+
+	private int AddComputedValue(IComputedValueSource source)
+	{
+		var (value, inputs) = CreateCustom(source, () => source.CreateRuntimeSource(this));
+		var outside = TakeOutside(value);
+		return AddComputed(new()
+		{
+			Kind = outside is null ? ComputedKind.CustomValue : ComputedKind.Outside, Outside = outside,
+			Slot = _AxisSourceRegistry!.Count, Value = value,
+			AxisInputs = [..inputs.Axes], ButtonInputs = [..inputs.Buttons],
+		}, source);
 	}
 
 	private int AddComputedButton(IComputedButtonSource source)
@@ -538,10 +562,23 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		if (slot.Axis is { } axis)
 		{
 			var value = available ? Math.Clamp(axis.GetValue(_Frame), slot.Minimum, 1.0) : 0.0;
-			available &= !double.IsNaN(value);
+			// Without the number that it is made from, it is at rest.
+			available = available && !double.IsNaN(value) || IsLetGo(lost);
 			_AxisValues[slot.Slot] = available ? value : 0.0;
 			_AxisAvailable[slot.Slot] = available;
 			// It is computed from the neutral values of a lost device, as a route would read them. A zone of it is off.
+			if (afterLoss)
+			{
+				_AxisLost[slot.Slot] = lost;
+			}
+		}
+		else if (slot.Value is { } source)
+		{
+			// A lost number is none: 0 would be one that nobody has measured.
+			var value = available && lost == LossCause.None ? source.GetValue(_Frame) : double.NaN;
+			available = double.IsFinite(value);
+			_AxisValues[slot.Slot] = available ? value : 0.0;
+			_AxisAvailable[slot.Slot] = available;
 			if (afterLoss)
 			{
 				_AxisLost[slot.Slot] = lost;

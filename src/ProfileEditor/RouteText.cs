@@ -355,7 +355,8 @@ public sealed class RouteText(ProfileDocument document)
 		: ComputedInputs.Find(document, id) is not { } source ? new("Missing input", ComputedInputs.GroupName, $"{ComputedInputs.GroupName}, missing")
 		: DirectSources.IsDirect(id) ? CustomNames.Direct(document, source) with { Control = control }
 		: new(ComputedInputs.Name(document, source), ComputedInputs.GroupName,
-			(CustomNames.DevicesOf(document, source) is { } devices ? $"{devices}, " : null) + (CustomNames.HasLabel(source) ? null : $"{ComputedInputs.GroupName}, ") + CustomNames.OfType(source), IsNamed: true,
+			(CustomNames.DevicesOf(document, source) is { } devices ? $"{devices}, " : null) + (CustomNames.HasLabel(source) ? null : $"{ComputedInputs.GroupName}, ")
+				+ (CustomNames.Offered(document, source) is { } offered ? $"{offered}, " : null) + CustomNames.OfType(source), IsNamed: true,
 			(changed, to) => ComputedInputs.Change(changed, id, before => before.Name == Clean(to) ? before : before with { Name = Clean(to) })) { Control = control };
 
 	public Endpoint Target(AxisTargetDto target)

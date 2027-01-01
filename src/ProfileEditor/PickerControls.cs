@@ -49,7 +49,7 @@ public static class PickerControls
 	/// <param name="accepts">Whether a control is a possible answer.</param>
 	/// <param name="done">Gets the answer. Returns the next question or null.</param>
 	public static PickerPage InputOfRoute(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done) =>
-		InputBut(work, title, accepts, done, control => OutsideInputs.WhyNotInput(work, control), static schema => schema.ChoosesOnly ? OutsideInputs.WhyNotInput(schema) : null) with
+		InputBut(work, title, accepts, done, control => OutsideInputs.WhyNotInput(work, control), OutsideInputs.WhyNotNew) with
 		{
 			// A route is listed by its input, so the expression gets a place in the States tab.
 			Above = !accepts(new ComputedButtonSourceDto { Source = string.Empty }) ? null : PickerExpressions.Custom(typed => PickerExpressions.Begin(work, typed, isOfRoute: true, (tree, prepare) =>
@@ -67,8 +67,9 @@ public static class PickerControls
 	/// <param name="refuse">Says why an input can't be the answer. Null if it can.</param>
 	/// <param name="refuseNew">The same for an input that an extension offers and the profile doesn't have yet.</param>
 	/// <param name="isDirect">See <see cref="InputOfCondition"/>.</param>
-	public static PickerPage InputBut(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<object, PickerRefusal?> refuse, Func<CustomSchema, PickerRefusal?> refuseNew, bool isDirect = false) =>
-		Input(work, title, accepts, done, asksName: false, refuse: refuse, refuseNew: refuseNew, isDirect: isDirect);
+	/// <param name="numbers">Whether axes, values or both are possible answers, where <paramref name="accepts"/> takes an axis.</param>
+	internal static PickerPage InputBut(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<object, PickerRefusal?> refuse, Func<CustomSchema, PickerRefusal?> refuseNew, bool isDirect = false, NumberKinds numbers = NumberKinds.Axes) =>
+		Input(work, title, accepts, done, asksName: false, refuse: refuse, refuseNew: refuseNew, isDirect: isDirect, numbers: numbers);
 
 	/// <summary>Asks for what a condition waits for or follows. What an extension offers is read there at once, and gets no entry of its own.</summary>
 	/// <inheritdoc cref="Input(Workspace, string, Func{object, bool}, Func{Picked{object}, PickerPage?})"/>
@@ -96,12 +97,15 @@ public static class PickerControls
 
 	// With every direction of a hat: the diagonals have no row in the Inputs list until something uses them, and this is where they are chosen.
 	private static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool asksName, string device = "",
-		Func<object, PickerRefusal?>? refuse = null, Func<CustomSchema, PickerRefusal?>? refuseNew = null, bool isDirect = false)
+		Func<object, PickerRefusal?>? refuse = null, Func<CustomSchema, PickerRefusal?>? refuseNew = null, bool isDirect = false, NumberKinds numbers = NumberKinds.Axes)
 	{
 		var inputs = new KnownInputs(work, allDirections: true);
-		return Controls(work, "input", title, Lines(inputs.Groups, accepts), done, PickerCustom.NamedInputs(work, accepts, done, refuseNew, isDirect), typed => PickerCustom.NewInputs(work, typed, accepts, done, refuseNew),
+		// Whoever looks for a number where only an axis will do finds it, and why it won't.
+		var (listed, whyNot, whyNotNew) = numbers != NumberKinds.Axes ? (numbers, refuse, refuseNew)
+			: (NumberKinds.Both, control => refuse?.Invoke(control) ?? (ComputedInputs.NumberOf(work, control) is null ? null : _IsNumber), schema => refuseNew?.Invoke(schema) ?? (schema.Output == CustomOutputs.Value ? _IsNumber : null));
+		return Controls(work, "input", title, Lines(inputs.Groups, accepts, listed), done, PickerCustom.NamedInputs(work, accepts, done, whyNotNew, isDirect, listed), typed => PickerCustom.NewInputs(work, typed, accepts, done, refuseNew, numbers),
 			(live, control) => inputs.Find(live, control, accepts), (list, heard) => Heard(work, list, heard, accepts, inputs), Hears(accepts, device), asksName,
-			refuse: refuse);
+			refuse: whyNot);
 	}
 
 	/// <summary>
@@ -142,7 +146,8 @@ public static class PickerControls
 				line = found.Line;
 			}
 
-			return line?.Control is { } input && accepts(input) ? found : default;
+			// A number changes all the time without anybody doing anything.
+			return line is { Control: { } input, Number: null } && accepts(input) ? found : default;
 
 			(ControlGroup Group, ControlLine Line) In(ImmutableArray<ControlGroup> groups) =>
 				groups.FirstOrDefault(group => group.Id == control.Group) is { } group && group.Lines.FirstOrDefault(line => line.Is(control.Origin)) is { } line ? (group, line) : default;
@@ -352,13 +357,15 @@ public static class PickerControls
 		},
 	};
 
+	private static readonly PickerRefusal _IsNumber = new("A number. Only an axis will do here.") { IsSentence = true };
+
 	internal static string Quoted(string typed) => typed.Length > 0 ? $" “{typed}”" : string.Empty;
 	private static string Number(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
-	private static ImmutableArray<(ControlGroup Group, ControlLine Line)> Lines(ImmutableArray<ControlGroup> groups, Func<object, bool> accepts) =>
+	private static ImmutableArray<(ControlGroup Group, ControlLine Line)> Lines(ImmutableArray<ControlGroup> groups, Func<object, bool> accepts, NumberKinds numbers = NumberKinds.Axes) =>
 	[
 		..groups.SelectMany(static group => group.Lines.Select(line => (group, line)))
-			.Where(entry => entry.line.Control is { } control && accepts(control)),
+			.Where(entry => entry.line.Control is { } control && accepts(control) && (numbers == NumberKinds.Both || control is not AxisSourceDto || entry.line.Number is not null == (numbers == NumberKinds.Values))),
 	];
 
 	// Keys and the mouse always have a name, so there only being used counts.
@@ -395,7 +402,7 @@ public static class PickerControls
 			ComputedInputs.IsGroup(group.Id) && where.StartsWith($"{group.Name}, ", StringComparison.Ordinal) ? where[(group.Name.Length + 2)..] : null;
 
 		PickerItem Known((ControlGroup Group, ControlLine Line) entry) => PickerCustom.PlaceOf(work, entry.Line.Control) is { } place
-			? OfProfile(entry) with { Sub = place, SaysGroup = false, Group = "Inputs", Category = IsAxis(entry.Line.Control!) ? "Axis" : "State" }
+			? OfProfile(entry) with { Sub = place, SaysGroup = false, Group = "Inputs", Category = entry.Line.Number is not null ? "Value" : IsAxis(entry.Line.Control!) ? "Axis" : "State" }
 			: OfProfile(entry);
 
 		PickerItem OfProfile((ControlGroup Group, ControlLine Line) entry) => new()
@@ -413,6 +420,8 @@ public static class PickerControls
 			Warning = warn?.Invoke(entry.Line.Control!),
 			Refusal = refuse?.Invoke(entry.Line.Control!),
 			Group = ComputedInputs.IsGroup(entry.Group.Id) ? entry.Group.Name : what == "input" ? "Inputs" : "Outputs",
+			// Only for who looks for it.
+			OnlyFiltered = entry.Line.Number is not null && refuse?.Invoke(entry.Line.Control!) is not null,
 			Mark = MarkOf(entry),
 			Of = entry.Line.End,
 			Choose = () => done(new(entry.Line.Control!)),
@@ -537,7 +546,7 @@ public static class PickerControls
 	private static MarkedControl MarkOf((ControlGroup Group, ControlLine Line) entry) => new(entry.Group.Id, entry.Line, entry.Line.Control is AxisTargetDto or ButtonTargetDto);
 
 	// Two routes of one mode can't move the same output axis, so the list says which ones are taken.
-	private static string Category(ControlLine line) => IsTaken(line) ? "in use here" : IsAxis(line.Control!) ? "Axis" : line.IsState ? "State" : "Button";
+	private static string Category(ControlLine line) => IsTaken(line) ? "in use here" : line.Number is not null ? "Value" : IsAxis(line.Control!) ? "Axis" : line.IsState ? "State" : "Button";
 
 	private static bool IsTaken(ControlLine line) => line is { Control: AxisTargetDto, IsOwn: true };
 }

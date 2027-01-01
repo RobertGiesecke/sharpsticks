@@ -25,6 +25,9 @@ public sealed record CustomEntry
 	/// <inheritdoc cref="OfferedEntry{T}.Unit"/>
 	public string? Unit { get; init; }
 
+	/// <summary>What its number is like, if it is a value.</summary>
+	public NumberFacts? Number { get; init; }
+
 	/// <summary>What is stored for it. Settings that the user still has to give are missing.</summary>
 	public required JsonObject Values { get; init; }
 
@@ -42,6 +45,7 @@ public sealed record CustomEntry
 		}
 
 		CustomSchema.WriteOptional(writer, "unit", Unit);
+		Number?.Write(writer);
 		writer.WritePropertyName("values");
 		Values.WriteTo(writer);
 		writer.WriteEndObject();
@@ -56,6 +60,7 @@ public sealed record CustomEntry
 		ValueName = CustomSchema.Text(json, "valueName"),
 		IsCombination = json.TryGetProperty("combination", out var combination) && combination.ValueKind == JsonValueKind.True,
 		Unit = CustomSchema.Text(json, "unit"),
+		Number = NumberFacts.Read(json),
 		Values = JsonObject.Create(json.GetProperty("values").Clone()) ?? throw new JsonException("An entry needs settings."),
 	};
 }
@@ -97,6 +102,18 @@ public static class CustomEntries
 	{
 		// The app passes on what the program with the code has said, without having the code.
 		schema = schema with { OffersForDevice = schema.OffersForDevice || kind.EntriesFor is not null };
+		if (kind.Usual is { } usual)
+		{
+			try
+			{
+				schema = schema with { Number = NumberFacts.Of(usual()) };
+			}
+			catch (Exception exception)
+			{
+				failed(exception);
+			}
+		}
+
 		if (kind is not { Entries: { } entries, Write: { } write })
 		{
 			return schema;
@@ -126,7 +143,8 @@ public static class CustomEntries
 			}
 		}
 
-		return entry.Entry with { Values = writer.Values };
+		var number = entry.Settings is IComputedValueSource value ? NumberFacts.Of(value) : null;
+		return entry.Entry with { Values = writer.Values, Number = number, Unit = number?.Unit ?? entry.Entry.Unit };
 	}
 
 	/// <summary>Works out what a type offers for each of the devices that it takes. Runs the user's code.</summary>

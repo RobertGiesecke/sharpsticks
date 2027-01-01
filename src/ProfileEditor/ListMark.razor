@@ -21,6 +21,11 @@
 			return @<ReportedMark Thing="thing" Value="@(thing.Values is [{ IsNumber: false } only] ? only : null)"/>;
 		}
 
+		if (line.Number is not null && group is not null)
+		{
+			return @<LiveNumber Group="@group" Line="line"/>;
+		}
+
 		if (!isOutput && group is not null && MarkedControl.IsReported(line))
 		{
 			return @<LiveInput Class="ctl-bar" Group="@group" Line="line"/>;

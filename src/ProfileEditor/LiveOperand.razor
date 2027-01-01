@@ -1,11 +1,11 @@
-@* What something that a formula can have is now: true, false, or a place on an axis. *@
+@* What something that a formula can have is now: true, false, a place on an axis, or a number. *@
 @using SharpSticks.Profiles
 @inherits LivePart
 <span class="small offer-now @(IsBad ? "bad" : "d")">@(IsBad ? "to fix" : _Text)</span>
 
 @code {
 	private string _Text = string.Empty;
-	private (ProfileDocument Document, object Control, ExpressionNow? Now, AxisPlace? Place)? _Part;
+	private (ProfileDocument Document, object Control, ExpressionNow? Now, AxisPlace? Place, NumberFacts? Number)? _Part;
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public object Control { get; set; } = null!;
@@ -20,7 +20,7 @@
 	{
 		if (_Part is not { } known || !ReferenceEquals(known.Document, Work.Document) || !known.Control.Equals(Control))
 		{
-			_Part = (Work.Document, Control, Control is ButtonSourceDto button ? new ExpressionNow(Work, button) : null, Control is AxisSourceDto axis ? new AxisPlace(Work, axis) : null);
+			_Part = (Work.Document, Control, Control is ButtonSourceDto button ? new ExpressionNow(Work, button) : null, Control is AxisSourceDto axis ? new AxisPlace(Work, axis) : null, ComputedInputs.NumberOf(Work, Control));
 			Update();
 		}
 
@@ -32,7 +32,7 @@
 		var before = _Text;
 		_Text = Values is not ({ IsRunning: true } or { IsWatch: true }) ? string.Empty
 			: _Part is { Now: { } now } ? now.Find(Values) switch { true => "true", false => "false", _ => "no data" }
-			: _Part?.Place?.Read(Values) is { } place ? ExpressionText.Number(Math.Round(place, 2)) : "no data";
+			: _Part?.Place?.Read(Values) is { } place ? _Part?.Number is { } number ? ReportedThings.Text(place, number.Unit) : ExpressionText.Number(Math.Round(place, 2)) : "no data";
 		return _Text != before;
 	}
 }

@@ -58,7 +58,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private bool IsWithinReach(object source) => source switch
 	{
 		IButtonSource button when _ButtonSourceRegistry!.ContainsKey(button) => true,
-		IAxisSource axis when _AxisSourceRegistry!.ContainsKey(axis) => true,
+		INumberSource axis when _AxisSourceRegistry!.ContainsKey(axis) => true,
 		ButtonBinding button => DeviceIndexesById.ContainsKey(button.DeviceId),
 		AxisBinding axis => DeviceIndexesById.ContainsKey(axis.DeviceId),
 		KeyBinding => _Keyboard is not null,

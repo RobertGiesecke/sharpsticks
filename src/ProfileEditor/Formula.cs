@@ -54,10 +54,10 @@ public sealed record FormulaProblem(int From, int To, string Text, bool IsMissin
 /// <summary>What can stand at a place of a formula.</summary>
 public enum FormulaPlace
 {
-	/// <summary>Something that is true or false, or an axis to compare.</summary>
+	/// <summary>Something that is true or false, or an axis or a value to compare.</summary>
 	Value,
 
-	/// <summary>An axis or a number, behind a sign.</summary>
+	/// <summary>An axis, a value or a number, behind a sign.</summary>
 	Beside,
 
 	/// <summary>A sign, behind an axis.</summary>
@@ -89,6 +89,7 @@ public sealed class Formula
 
 	private readonly FormulaScope _Scope;
 	private readonly List<FormulaName> _Names = [];
+	private readonly List<(int To, string Unit)> _Units = [];
 	private int _At;
 
 	public string Text { get; }
@@ -100,6 +101,9 @@ public sealed class Formula
 
 	/// <summary>In the order of the text, as far as it was understood.</summary>
 	public IReadOnlyList<FormulaName> Names => _Names;
+
+	/// <summary>The unit of each number that is compared with a value, and where the number ends.</summary>
+	public IReadOnlyList<(int To, string Unit)> Units => _Units;
 
 	public ImmutableArray<FormulaToken> Tokens { get; }
 
@@ -288,14 +292,14 @@ public sealed class Formula
 		var term = name.Term;
 		if (Here is not { Kind: FormulaTokenKind.Sign } sign)
 		{
-			return term.Range is { } range
-				? throw new Mistake(new(name.From, name.To, $"{term.Label} is an axis. Compare it, such as “> {Write((range.Low + 3.0 * range.High) / 4.0)}”.", false))
+			return term.IsCompared
+				? throw new Mistake(new(name.From, name.To, $"{term.Label} is {(term.Number is null ? "an axis" : "a number")}. Compare it, such as “> {Write(Place(term, 0.75))}”.", false))
 				: Done(at, name, (ButtonSourceDto)term.Source, name.To);
 		}
 
 		_At++;
 		var value = Here;
-		if (!term.IsAxis)
+		if (!term.IsCompared)
 		{
 			if (sign.Sign is CompareSign.Equal or CompareSign.NotEqual && value is { Kind: FormulaTokenKind.True or FormulaTokenKind.False } wanted)
 			{
@@ -307,17 +311,14 @@ public sealed class Formula
 			throw new Mistake(new(sign.From, value?.To ?? sign.To, $"{term.Label} is only true or false, so it can’t be compared.", false));
 		}
 
-		if (sign.Sign is CompareSign.Equal or CompareSign.NotEqual)
-		{
-			throw Wrong(sign, "An axis is hardly ever exactly at one place. Use < or >.");
-		}
-
+		CheckEqual(sign, term);
 		var (number, other, to) = With(sign, term);
 		if (Here is { Kind: FormulaTokenKind.Sign } next)
 		{
+			CheckRange(sign, next);
 			if (other is null)
 			{
-				throw Wrong(next, $"The axis belongs in the middle, such as “{Example(term, number, _At + 1)}”.");
+				throw Wrong(next, $"{(term.Number is null ? "The axis" : term.Plain)} belongs in the middle, such as “{Example(term, number, _At + 1)}”.");
 			}
 
 			// What was behind the sign is in the middle then, and the first one is its limit.
@@ -346,21 +347,73 @@ public sealed class Formula
 				var (second, at) = Operand();
 				var other = second.Term;
 				_Names[at] = second with { Beside = term };
-				return !other.IsAxis ? throw new Mistake(new(second.From, second.To, $"{other.Label} is only true or false, so it can’t be compared with {term.Label}.", false))
+				return other.IsCompared && other.Number is null != term.Number is null
+						? throw new Mistake(new(second.From, second.To, $"{(term.Number is null ? other.Label : term.Label)} is a number and {(term.Number is null ? term.Label : other.Label)} is an axis, so they can’t be compared.", false))
+					: !other.IsCompared ? throw new Mistake(new(second.From, second.To, $"{other.Label} is only true or false, so it can’t be compared with {term.Label}.", false))
 					: other.Source.Equals(term.Source) ? throw new Mistake(new(second.From, second.To, $"This compares {term.Label} with itself.", false))
 					: (null, (AxisSourceDto)other.Source, second.To);
 			case { Kind: FormulaTokenKind.Number } written:
 				_At++;
-				return (Amount(written, term), null, written.To);
+				var number = Amount(written, term);
+				SkipUnit(written, term);
+				return (number, null, written.To);
 			case { } wrong:
-				throw Wrong(wrong, $"After “{Say(sign)}”, a number or an axis is missing.");
+				throw Wrong(wrong, $"After “{Say(sign)}”, a number or {(term.Number is null ? "an axis" : "another value")} is missing.");
 			default:
-				throw Missing($"After “{Say(sign)}”, a number or an axis is missing.");
+				throw Missing($"After “{Say(sign)}”, a number or {(term.Number is null ? "an axis" : "another value")} is missing.");
+		}
+	}
+
+	/// <summary>Only a value that is always a whole number is ever exactly another one.</summary>
+	private static void CheckEqual(FormulaToken sign, FormulaTerm term)
+	{
+		if (sign.Sign is CompareSign.Equal or CompareSign.NotEqual && term.Number is not { IsWhole: true })
+		{
+			throw Wrong(sign, term.Number is null ? "An axis is hardly ever exactly at one place. Use < or >." : $"{term.Label} isn’t always a whole number, so it is hardly ever exactly this one. Use < or >.");
+		}
+	}
+
+	/// <summary>"=" can't begin a range.</summary>
+	private void CheckRange(FormulaToken sign, FormulaToken next)
+	{
+		if (sign.Sign is CompareSign.Equal or CompareSign.NotEqual)
+		{
+			throw Wrong(next, $"Before “{Say(next)}”, “and” or “or” is missing.");
+		}
+	}
+
+	/// <summary>Nobody has to write "m" behind a number, but it says nothing wrong.</summary>
+	private void SkipUnit(FormulaToken written, FormulaTerm term)
+	{
+		if (term.Number?.Unit is not { } unit || Text[written.To - 1] == '%')
+		{
+			return;
+		}
+
+		var from = written.To;
+		while (from < Text.Length && char.IsWhiteSpace(Text[from]))
+		{
+			from++;
+		}
+
+		var to = from + unit.Length;
+		if (Text.AsSpan(from).StartsWith(unit, StringComparison.OrdinalIgnoreCase) && (to == Text.Length || !char.IsLetterOrDigit(Text[to])))
+		{
+			while (Here is { } token && token.From < to)
+			{
+				_At++;
+			}
+		}
+		else
+		{
+			_Units.Add((written.To, unit));
 		}
 	}
 
 	private double Amount(FormulaToken written, FormulaTerm term) =>
-		Number(Text.AsSpan(written.From, written.To - written.From)) is not { } number ? throw Wrong(written, $"“{Say(written)}” is no number.")
+		// A share is a number up to 100 then, and not one up to 1.
+		term.Number?.Unit == "%" && Text[written.To - 1] == '%' && Number(Text.AsSpan(written.From, written.To - 1 - written.From)) is { } share ? share
+			: Number(Text.AsSpan(written.From, written.To - written.From)) is not { } number ? throw Wrong(written, $"“{Say(written)}” is no number.")
 			: term.Range is var (low, high) && (number < low || number > high) ? throw Wrong(written, $"{term.Label} goes from {Write(low)} to {Write(high)}.")
 			: number;
 
@@ -369,6 +422,14 @@ public sealed class Formula
 	{
 		var written = Here!.Value;
 		_At++;
+		// "10 m < height": only the name behind the sign tells whether it is the right one.
+		FormulaToken? unitAt = null;
+		if (Here is { Kind: FormulaTokenKind.Name or FormulaTokenKind.Unknown } && _At + 1 < Tokens.Length && Tokens[_At + 1].Kind == FormulaTokenKind.Sign)
+		{
+			unitAt = Here;
+			_At++;
+		}
+
 		if (Here is not { } sign)
 		{
 			throw Missing($"After “{Say(written)}”, a sign such as “<” is missing.");
@@ -382,23 +443,33 @@ public sealed class Formula
 		_At++;
 		if (Here is not { Kind: FormulaTokenKind.Name })
 		{
-			throw Here is { } wrong ? Wrong(wrong, $"After “{Say(sign)}”, an axis is missing.") : Missing($"After “{Say(sign)}”, an axis is missing.");
+			throw Here is { } wrong ? Wrong(wrong, $"After “{Say(sign)}”, an axis or a value is missing.") : Missing($"After “{Say(sign)}”, an axis or a value is missing.");
 		}
 
 		var (name, at) = Operand();
-		if (!name.Term.IsAxis)
+		if (!name.Term.IsCompared)
 		{
 			throw new Mistake(new(name.From, name.To, $"{name.Term.Label} is only true or false, so it can’t be compared.", false));
 		}
 
-		if (sign.Sign is CompareSign.Equal or CompareSign.NotEqual)
+		CheckEqual(sign, name.Term);
+		var number = Amount(written, name.Term);
+		var unit = name.Term.Number?.Unit;
+		if (unitAt is { } typed)
 		{
-			throw Wrong(sign, "An axis is hardly ever exactly at one place. Use < or >.");
+			if (!Text.AsSpan(typed.From, typed.To - typed.From).Equals(unit, StringComparison.OrdinalIgnoreCase))
+			{
+				throw Wrong(typed, $"After “{Say(written)}”, a sign such as “<” is missing.");
+			}
+		}
+		else if (unit is not null && Text[written.To - 1] != '%')
+		{
+			_Units.Add((written.To, unit));
 		}
 
-		var number = Amount(written, name.Term);
-		if (Here is { Kind: FormulaTokenKind.Sign })
+		if (Here is { Kind: FormulaTokenKind.Sign } next)
 		{
+			CheckRange(sign, next);
 			return Range(new() { Number = number, IsIncluded = IsIncluded(sign.Sign) }, sign, at, written.From);
 		}
 
@@ -425,11 +496,12 @@ public sealed class Formula
 		var (number, other, to) = With(second, term);
 		var last = new RangeLimitDto { Number = number, Other = other, IsIncluded = IsIncluded(second.Sign) };
 		var range = new RangeSourceDto { Value = (AxisSourceDto)term.Source, Lower = IsUp(sign.Sign) ? first : last, Upper = IsUp(sign.Sign) ? last : first };
-		if (ExpressionTree.IsEmpty(range))
+		var isWhole = term.Number?.IsWhole == true;
+		if (ExpressionTree.IsEmpty(range, isWhole))
 		{
-			throw new Mistake(new(from, to, "No number fits between them.", false)
+			throw new Mistake(new(from, to, isWhole ? "No whole number fits between them." : "No number fits between them.", false)
 			{
-				Instead = ExpressionTree.Swapped(range) is { } swapped ? ("Swap them", Write(swapped, _Scope, FormulaStyle.Words)) : null,
+				Instead = ExpressionTree.Swapped(range, isWhole) is { } swapped ? ("Swap them", Write(swapped, _Scope, FormulaStyle.Words)) : null,
 			});
 		}
 
@@ -450,15 +522,19 @@ public sealed class Formula
 	/// <summary>A range that is right, with the numbers that are written already.</summary>
 	private string Example(FormulaTerm term, double? first, int second)
 	{
-		var (low, high) = term.Range ?? (-1.0, 1.0);
+		var (low, high) = term.Number is null ? term.Range ?? (-1.0, 1.0) : (double.MinValue, double.MaxValue);
 		if (first is { } one && second < Tokens.Length && Tokens[second] is { Kind: FormulaTokenKind.Number } written && Number(Text.AsSpan(written.From, written.To - written.From)) is { } two && !one.Equals(two)
 		    && two >= low && two <= high)
 		{
 			return $"{Write(Math.Min(one, two))} < {term.Plain} < {Write(Math.Max(one, two))}";
 		}
 
-		return $"{Write((3.0 * low + high) / 4.0)} < {term.Plain} < {Write((low + 3.0 * high) / 4.0)}";
+		return $"{Write(Place(term, 0.25))} < {term.Plain} < {Write(Place(term, 0.75))}";
 	}
+
+	/// <summary>A number for an example, from 0 at the low end to 1.</summary>
+	private static double Place(FormulaTerm term, double share) =>
+		term.Number is { } number ? ValueNumbers.At(number, share) : term.Range is var (low, high) ? low + (high - low) * share : share;
 
 	private (FormulaName Name, int At) Operand()
 	{
@@ -590,7 +666,7 @@ public sealed class Formula
 		var left = before._Names.Count > 0 ? before._Names[^1] : null;
 		return before.Tokens.IsEmpty ? At(FormulaPlace.Value) : before.Tokens[^1].Kind switch
 		{
-			FormulaTokenKind.Name when left is { Term.IsAxis: true } && left.To == before.Tokens[^1].To => left switch
+			FormulaTokenKind.Name when left is { Term.IsCompared: true } && left.To == before.Tokens[^1].To => left switch
 			{
 				{ Part: CompareSourceDto compare } when left.PartFrom < left.From => GoesOn(Flip(compare.Sign)),
 				{ Beside: not null } when before._Names.Count > 1 && before._Names[^2] is { Part: CompareSourceDto compare } first && first.PartTo == left.To => GoesOn(compare.Sign),
@@ -608,7 +684,7 @@ public sealed class Formula
 
 		FormulaCaret At(FormulaPlace place, FormulaTerm? axis = null) => new(place, from, caret, typed, axis);
 
-		FormulaCaret GoesOn(CompareSign sign) => At(FormulaPlace.Join) with { Range = sign };
+		FormulaCaret GoesOn(CompareSign sign) => sign is CompareSign.Equal or CompareSign.NotEqual ? At(FormulaPlace.Join) : At(FormulaPlace.Join) with { Range = sign };
 
 		// Whether a number is there that something begins with, this many words from the end.
 		bool BeginsWithNumber(int back) => before.Tokens.Length >= back && before.Tokens[^back].Kind == FormulaTokenKind.Number

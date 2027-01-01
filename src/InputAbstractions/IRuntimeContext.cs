@@ -22,6 +22,9 @@ public interface IRuntimeContext
 	public AxisSourceSlot RegisterAxisSource(IAxisSource source);
 
 	/// <inheritdoc cref="RegisterAxisSource"/>
+	public ValueSourceSlot RegisterValueSource(IComputedValueSource source);
+
+	/// <inheritdoc cref="RegisterAxisSource"/>
 	public ButtonSourceSlot RegisterButtonSource(IButtonSource source);
 
 	/// <summary>

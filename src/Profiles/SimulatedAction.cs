@@ -121,6 +121,7 @@ public sealed class SimulatedAction : SimulatedPart
 		private readonly Dictionary<int, string> _Names = [];
 
 		public FrozenDictionary<int, int> DeviceIndexesById => inner.DeviceIndexesById;
+		public ValueSourceSlot RegisterValueSource(IComputedValueSource source) => inner.RegisterValueSource(source);
 		public ITimeSource TimeSource => inner.TimeSource;
 		public IInputSynthesizer? InputSynthesizer => inner.InputSynthesizer;
 		public CurveTuning? LiveTuning => inner.LiveTuning;

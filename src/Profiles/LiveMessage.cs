@@ -276,7 +276,7 @@ internal sealed class LiveMessageWriter
 				target[LiveControlBytes.State] = sample.IsAvailable ? (byte)1 : (byte)0;
 				BinaryPrimitives.WriteInt64LittleEndian(target[LiveControlBytes.Value..], sample.Value);
 				break;
-			case RuntimeControlKind.ComputedAxis:
+			case RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedValue:
 				target[LiveControlBytes.State] = sample.IsAvailable ? (byte)1 : (byte)0;
 				BinaryPrimitives.WriteDoubleLittleEndian(target[LiveControlBytes.Value..], sample.Position);
 				break;
@@ -546,7 +546,7 @@ internal ref struct LiveControlsReader
 		_Left = _Left[entry.Size..];
 		fits = _Entry[LiveControlBytes.State] <= entry.Kind switch
 		{
-			RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis or RuntimeControlKind.ComputedAxis => 1,
+			RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis or RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedValue => 1,
 			RuntimeControlKind.Hat => MaxHat,
 			_ => 2,
 		};
@@ -561,7 +561,7 @@ internal ref struct LiveControlsReader
 			RuntimeControlKind.Axis => new(true, BinaryPrimitives.ReadInt32LittleEndian(_Entry[LiveControlBytes.Value..]),
 				BinaryPrimitives.ReadInt32LittleEndian(_Entry[LiveControlBytes.Min..]), BinaryPrimitives.ReadInt32LittleEndian(_Entry[LiveControlBytes.Max..])),
 			RuntimeControlKind.MouseAxis => new(true, BinaryPrimitives.ReadInt64LittleEndian(_Entry[LiveControlBytes.Value..])),
-			RuntimeControlKind.ComputedAxis => new(true, 0, Position: BinaryPrimitives.ReadDoubleLittleEndian(_Entry[LiveControlBytes.Value..])),
+			RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedValue => new(true, 0, Position: BinaryPrimitives.ReadDoubleLittleEndian(_Entry[LiveControlBytes.Value..])),
 			_ => new(true, _Entry[LiveControlBytes.State] - 1),
 		};
 }

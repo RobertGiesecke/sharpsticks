@@ -68,6 +68,22 @@ public sealed class FormulaText : LivePart
 			builder.AddAttribute(4, "class", look);
 			builder.AddContent(5, Formula.Text[from..to]);
 			builder.CloseElement();
+			if (!IsEdited && Formula.Units.FirstOrDefault(number => number.To == to) is { Unit: { } shown })
+			{
+				builder.OpenElement(6, "span");
+				builder.AddAttribute(7, "class", "unit");
+				builder.AddContent(8, $"\u00a0{shown}");
+				builder.CloseElement();
+			}
+		}
+
+		if (IsEdited && Formula.Units is [.., var (end, unit)] && Formula.Text.AsSpan(end).IsWhiteSpace())
+		{
+			// Only behind the last number: anywhere else, the rest of the text wouldn't be where the field has it.
+			builder.OpenElement(6, "span");
+			builder.AddAttribute(7, "class", "unit");
+			builder.AddContent(8, $" {unit}");
+			builder.CloseElement();
 		}
 
 		if (IsEdited && Formula.Problem is { IsMissing: true } && Formula.Tokens is not [.., { Kind: FormulaTokenKind.Number }] && (Formula.Text.Length == 0 || Formula.Text[^1] is '(' || char.IsWhiteSpace(Formula.Text[^1])))
@@ -98,7 +114,7 @@ public sealed class FormulaText : LivePart
 		var at = 0;
 		foreach (var name in Formula.Names.Where(HasTip))
 		{
-			builder.AddContent(13, Formula.Text[at..name.From]);
+			builder.AddContent(13, WithUnits(at, name.From));
 			builder.OpenElement(14, "span");
 			builder.AddAttribute(15, "title", name.Term.Whole);
 			builder.AddAttribute(16, "onclick", EventCallback.Factory.Create(this, () => OnBox.InvokeAsync(name)));
@@ -110,10 +126,22 @@ public sealed class FormulaText : LivePart
 			at = name.To;
 		}
 
-		builder.AddContent(20, Formula.Text[at..]);
+		builder.AddContent(20, WithUnits(at, Formula.Text.Length));
 		builder.CloseElement();
 
 		static bool HasTip(FormulaName name) => name is { IsBox: true, Term.Short: not null };
+	}
+
+	/// <summary>A part of the text as it is shown. The units aren't in the text itself.</summary>
+	private string WithUnits(int from, int to)
+	{
+		var text = Formula.Text[from..to];
+		foreach (var (end, unit) in Formula.Units.Where(number => !IsEdited && number.To > from && number.To <= to).OrderByDescending(static number => number.To))
+		{
+			text = text.Insert(end - from, $"\u00a0{unit}");
+		}
+
+		return text;
 	}
 
 	/// <summary>The text in pieces of one look each.</summary>
@@ -148,7 +176,7 @@ public sealed class FormulaText : LivePart
 			marks.Add((problem.From, problem.To, "wrong"));
 		}
 
-		int[] ends = [..marks.SelectMany(static mark => (int[])[mark.From, mark.To]).Append(0).Append(Formula.Text.Length).Distinct().Order()];
+		int[] ends = [..marks.SelectMany(static mark => (int[])[mark.From, mark.To]).Concat(Formula.Units.Select(static number => number.To)).Append(0).Append(Formula.Text.Length).Distinct().Order()];
 		return ends.Zip(ends.Skip(1)).Select(piece =>
 		{
 			var look = string.Join(' ', marks.Where(mark => mark.From <= piece.First && mark.To >= piece.Second).Select(static mark => mark.Look));

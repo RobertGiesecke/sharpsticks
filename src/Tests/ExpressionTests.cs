@@ -193,7 +193,7 @@ public sealed class ExpressionTests : IDisposable
 	{
 		Assert.Equal("An axis is hardly ever exactly at a place. Use less or greater.",
 			Refusal(new ComparedState { Value = X, Sign = CompareSign.Equal, Number = 0.0 }.RouteTo(_Output.BindButton(1))));
-		Assert.Equal("An axis can only be compared with a real number.", Refusal((X < double.NaN).RouteTo(_Output.BindButton(1))));
+		Assert.Equal("An axis or a value can only be compared with a real number.", Refusal((X < double.NaN).RouteTo(_Output.BindButton(1))));
 	}
 
 	// ---- Modes ------------------------------------------------------------------------------------

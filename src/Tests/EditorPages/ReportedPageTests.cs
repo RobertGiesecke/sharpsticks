@@ -243,7 +243,9 @@ public sealed class ReportedPageTests
 		await using var closes = page;
 		await page.ClickAsync("#tab-inputs");
 		await page.ClickAsync("[data-device=Pedals]");
-		await page.UntilAsync(() => Headings(page) is ["Maker"]);
+		// The heading is there before the answer, because the profile has one.
+		await page.UntilAsync(() => page.Has(".ctl-head .bad"));
+		Assert.Equal(["Maker"], Headings(page));
 		Assert.Contains("Error in the extension", page.Text(".ctl-head .bad"), StringComparison.Ordinal);
 		var row = page.All("main .row.ctl").Last();
 		Assert.Contains("Toe brake", row.Text, StringComparison.Ordinal);

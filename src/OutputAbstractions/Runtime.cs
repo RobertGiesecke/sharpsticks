@@ -100,7 +100,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	}
 
 	// Build-time registries, released once the runtime is built (registration is then closed).
-	private PooledDictionary<IAxisSource, int>? _AxisSourceRegistry = new();
+	private PooledDictionary<INumberSource, int>? _AxisSourceRegistry = new();
 	private PooledDictionary<IButtonSource, int>? _ButtonSourceRegistry = new();
 	private PooledList<JoystickAxisSlot>? _JoystickAxisSlotBuilder = new();
 	private PooledList<JoystickButtonSlot>? _JoystickButtonSlotBuilder = new();
@@ -776,7 +776,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		return runtime;
 	}
 
-	private AxisSourceSlot AddAxisSource(IAxisSource source)
+	/// <param name="source">A value too: it has a place among the axes, but nothing that wants an axis gets it.</param>
+	private AxisSourceSlot AddAxisSource(INumberSource source)
 	{
 		var registry = _AxisSourceRegistry ?? throw RegistrationClosed();
 		_SourceReads?.Add(source);
@@ -793,6 +794,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				break;
 			case ComputedAxisBinding computed:
 				slot = AddComputedAxis(computed);
+				break;
+			case IComputedValueSource computed:
+				slot = AddComputedValue(computed);
 				break;
 			case AxisBinding binding:
 				_JoystickAxisSlotBuilder!.Add(new(
