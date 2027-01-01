@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
+        <!-- For the files of the library that are compiled in here and call Windows. -->
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <IsPackable>false</IsPackable>
         <PublishAot>false</PublishAot>
         <InvariantGlobalization>false</InvariantGlobalization>
@@ -44,6 +46,7 @@
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
         <Compile Include="..\Generators\AxisFallbacks.cs;..\Generators\TypedHats.cs" LinkBase="Generators" />
         <Compile Include="..\DirectInput\ReadFailureText.cs" LinkBase="DirectInput" />
+        <Compile Include="..\DirectInput\WindowsProcessWatcher.cs" LinkBase="DirectInput" />
         <EmbeddedResource Include="..\Generators\included-files\GenerateDeviceInfosAttribute.cs" LogicalName="GenerateDeviceInfosAttribute.cs" />
     </ItemGroup>
 

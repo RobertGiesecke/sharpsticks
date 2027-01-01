@@ -1,9 +1,13 @@
+using System.Runtime.InteropServices;
+using SharpSticks.InputAbstractions;
+
 namespace SharpSticks.DirectInput;
 
 /// <summary>
 /// Tracks the foreground process and the running processes for <see cref="ProcessCondition"/>s.
 /// One background thread for the whole process: a WinEvent hook reports foreground changes as
-/// they happen, and a once-a-second refresh catches processes starting and exiting. Each
+/// they happen. A process that runs is waited for, and only for one that doesn't run, or that can't be
+/// waited for, all processes are listed from time to time: that takes milliseconds. Each
 /// condition's state is recomputed under one lock and its <c>Changed</c> event set when it flips.
 /// </summary>
 internal sealed unsafe partial class WindowsProcessWatcher
@@ -12,19 +16,39 @@ internal sealed unsafe partial class WindowsProcessWatcher
 	private const uint WinEventOutOfContext = 0x0000;
 	private const uint QsAllInput = 0x04FF;
 	private const uint MwmoInputAvailable = 0x0004;
-	private const uint WaitTimeout = 0x00000102;
+	private const uint WaitObject0 = 0;
+	private const uint WaitFailed = 0xFFFFFFFF;
+	private const uint Infinite = 0xFFFFFFFF;
+	private const uint ProcessSynchronize = 0x00100000;
 	private const uint PmRemove = 0x0001;
 	private const uint Th32CsSnapProcess = 0x00000002;
 	private const uint ProcessQueryLimitedInformation = 0x1000;
 	private const int RefreshMilliseconds = 1000;
 	private const int RefreshMillisecondsWithoutHook = 250;
 
+	/// <summary>How often to look for a program that doesn't run. As soon as its window is in front, it is known anyway.</summary>
+	private const int ListMilliseconds = 3000;
+
+	/// <summary>The same for one that runs and can't be waited for.</summary>
+	private const int ListMillisecondsWithoutHandle = 1000;
+
+	/// <summary>One less than what Windows allows, which needs one for the messages itself.</summary>
+	private const int MostHandles = 63;
+
 	public static readonly WindowsProcessWatcher Instance = new();
 
 	private readonly Lock _Lock = new();
 	private readonly List<Condition> _Conditions = [];
 	private readonly char[] _ImagePath = new char[1024];
+
+	/// <summary>Not needed anymore. Only the thread closes them, because it may be waiting for them.</summary>
+	private readonly List<nint> _Retired = [];
+
+	/// <summary>Tells the thread that there is something else to wait for.</summary>
+	private readonly AutoResetEvent _Wake = new(false);
+
 	private Thread? _Thread;
+	private long _ListedAt;
 
 	/// <param name="processCondition">What to watch for.</param>
 	/// <param name="changed">Set for every change. Without one, the condition has its own.</param>
@@ -35,13 +59,15 @@ internal sealed unsafe partial class WindowsProcessWatcher
 		{
 			_Conditions.Add(condition);
 			// The first frame already sees the current state.
-			RefreshLocked();
+			RefreshLocked(mustList: processCondition.Kind == ProcessConditionKind.Running);
 			if (_Thread is null)
 			{
 				_Thread = new(Run) { IsBackground = true, Name = "SharpSticks process watcher" };
 				_Thread.Start();
 			}
 		}
+
+		_Wake.Set();
 
 		return condition;
 	}
@@ -51,6 +77,18 @@ internal sealed unsafe partial class WindowsProcessWatcher
 		lock (_Lock)
 		{
 			_Conditions.Remove(condition);
+			Retire(condition);
+		}
+
+		_Wake.Set();
+	}
+
+	private void Retire(Condition condition)
+	{
+		if (condition.Process != 0)
+		{
+			_Retired.Add(condition.Process);
+			condition.Process = 0;
 		}
 	}
 
@@ -58,29 +96,63 @@ internal sealed unsafe partial class WindowsProcessWatcher
 	{
 		lock (_Lock)
 		{
-			RefreshLocked();
+			RefreshLocked(mustList: false);
 		}
 	}
 
-	private void RefreshLocked()
+	/// <param name="mustList">Look at all processes now, also if that was done a moment ago.</param>
+	private void RefreshLocked(bool mustList)
 	{
 		if (_Conditions.Count == 0)
 		{
 			return;
 		}
 
-		var foreground = GetForegroundExecutable();
-		var anyRunning = false;
+		var foreground = GetForegroundExecutable(out var inFront);
+		var isListed = true;
 		foreach (var condition in _Conditions)
 		{
+			if (condition.Process != 0)
+			{
+				if (WaitForSingleObject(condition.Process, 0) != WaitObject0)
+				{
+					condition.Found = true;
+					continue;
+				}
+
+				// There can be a second one of it.
+				Retire(condition);
+				mustList = true;
+			}
+
 			// A program in front runs, whatever the list of processes says a moment later.
 			condition.Found = !foreground.IsEmpty && condition.Source.Matches(foreground);
-			anyRunning |= condition.Source.Kind == ProcessConditionKind.Running;
+			if (condition.Source.Kind == ProcessConditionKind.Running)
+			{
+				if (condition.Found)
+				{
+					condition.Process = OpenProcess(ProcessSynchronize, false, inFront);
+				}
+
+				isListed &= condition.Process != 0;
+			}
 		}
 
-		if (anyRunning)
+		if (!isListed)
 		{
-			MarkRunning();
+			if (mustList || UntilList() <= 0)
+			{
+				_ListedAt = Environment.TickCount64;
+				MarkRunning();
+			}
+			else
+			{
+				// Until then, the last list is right.
+				foreach (var condition in _Conditions)
+				{
+					condition.Found |= condition.Source.Kind == ProcessConditionKind.Running && condition.IsActive;
+				}
+			}
 		}
 
 		// What a program in front implies comes first. So nobody sees one in front that doesn't run.
@@ -96,6 +168,21 @@ internal sealed unsafe partial class WindowsProcessWatcher
 		{
 			condition.Update(condition.Found);
 		}
+	}
+
+	/// <summary>The milliseconds until all processes are listed again. Null if every program that is asked for is being waited for.</summary>
+	private long? UntilList()
+	{
+		long? interval = null;
+		foreach (var condition in _Conditions)
+		{
+			if (condition.Source.Kind == ProcessConditionKind.Running && condition.Process == 0)
+			{
+				interval = Math.Min(interval ?? ListMilliseconds, condition.IsActive ? ListMillisecondsWithoutHandle : ListMilliseconds);
+			}
+		}
+
+		return interval - (Environment.TickCount64 - _ListedAt);
 	}
 
 	private void MarkRunning()
@@ -127,13 +214,15 @@ internal sealed unsafe partial class WindowsProcessWatcher
 					                                                          && condition.Source.Matches(exe))
 					{
 						condition.Found = true;
+						// 0 for one that belongs to somebody with more rights, such as the guard of a game.
+						condition.Process = OpenProcess(ProcessSynchronize, false, entry.ProcessId);
 					}
 				}
 			}
 		}
 		finally
 		{
-			DirectInputNative.CloseHandle(snapshot);
+			CloseHandle(snapshot);
 		}
 	}
 
@@ -162,14 +251,15 @@ internal sealed unsafe partial class WindowsProcessWatcher
 		}
 		finally
 		{
-			DirectInputNative.CloseHandle(snapshot);
+			CloseHandle(snapshot);
 		}
 
 		return [..names];
 	}
 
-	private ReadOnlySpan<char> GetForegroundExecutable()
+	private ReadOnlySpan<char> GetForegroundExecutable(out uint id)
 	{
+		id = 0;
 		var window = GetForegroundWindow();
 		if (window == 0)
 		{
@@ -200,11 +290,12 @@ internal sealed unsafe partial class WindowsProcessWatcher
 				}
 			}
 
+			id = processId;
 			return Path.GetFileName(_ImagePath.AsSpan(0, (int)length));
 		}
 		finally
 		{
-			DirectInputNative.CloseHandle(process);
+			CloseHandle(process);
 		}
 	}
 
@@ -212,11 +303,13 @@ internal sealed unsafe partial class WindowsProcessWatcher
 	{
 		var hook = SetWinEventHook(EventSystemForeground, EventSystemForeground, 0, &OnWinEvent, 0, 0,
 			WinEventOutOfContext);
-		var timeout = hook == 0 ? RefreshMillisecondsWithoutHook : RefreshMilliseconds;
+		var handles = stackalloc nint[MostHandles];
+		handles[0] = _Wake.SafeWaitHandle.DangerousGetHandle();
 		Msg message;
 		while (true)
 		{
-			var result = MsgWaitForMultipleObjectsEx(0, null, (uint)timeout, QsAllInput, MwmoInputAvailable);
+			var (count, timeout) = Prepare(handles, hook != 0);
+			var result = MsgWaitForMultipleObjectsEx(count, handles, timeout, QsAllInput, MwmoInputAvailable);
 			// Out-of-context WinEvent callbacks are delivered while the queue is pumped.
 			while (PeekMessageW(&message, 0, 0, 0, PmRemove))
 			{
@@ -224,10 +317,54 @@ internal sealed unsafe partial class WindowsProcessWatcher
 				DispatchMessageW(&message);
 			}
 
-			if (result == WaitTimeout)
+			if (result == WaitFailed)
+			{
+				// Should never happen, and must not become a loop without a pause.
+				Thread.Sleep(RefreshMilliseconds);
+			}
+
+			// What a message says has been dealt with.
+			if (result != WaitObject0 + count)
 			{
 				Refresh();
 			}
+		}
+	}
+
+	/// <summary>Closes what the thread has waited for, and says what to wait for now.</summary>
+	/// <param name="handles">The first one stays. The processes come behind it.</param>
+	/// <param name="hearsForeground">Windows says when another window comes to the front.</param>
+	private (uint Count, uint Timeout) Prepare(nint* handles, bool hearsForeground)
+	{
+		lock (_Lock)
+		{
+			foreach (var process in _Retired)
+			{
+				CloseHandle(process);
+			}
+
+			_Retired.Clear();
+			var count = 1;
+			var timeout = long.MaxValue;
+			foreach (var condition in _Conditions)
+			{
+				if (condition.Process == 0)
+				{
+					// The rest of it is in the list, which has its own time.
+					timeout = Math.Min(timeout, hearsForeground ? condition.Source.Kind == ProcessConditionKind.Focused ? RefreshMilliseconds : long.MaxValue : RefreshMillisecondsWithoutHook);
+				}
+				else if (count < MostHandles)
+				{
+					handles[count++] = condition.Process;
+				}
+				else
+				{
+					timeout = Math.Min(timeout, RefreshMilliseconds);
+				}
+			}
+
+			timeout = Math.Min(timeout, UntilList() ?? long.MaxValue);
+			return ((uint)count, timeout == long.MaxValue ? Infinite : (uint)Math.Max(timeout, 0));
 		}
 	}
 
@@ -254,6 +391,9 @@ internal sealed unsafe partial class WindowsProcessWatcher
 
 		/// <summary>Scratch for <see cref="RefreshLocked"/>; only touched under the lock.</summary>
 		public bool Found { get; set; }
+
+		/// <summary>A program of this name that runs, to wait for its end. 0 without one, and if it can't be waited for. Only touched under the lock.</summary>
+		public nint Process { get; set; }
 
 		public bool IsActive => _IsActive;
 
@@ -334,6 +474,13 @@ internal sealed unsafe partial class WindowsProcessWatcher
 
 	[LibraryImport("user32.dll")]
 	private static partial uint GetWindowThreadProcessId(nint window, uint* processId);
+
+	[LibraryImport("kernel32.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	private static partial bool CloseHandle(nint handle);
+
+	[LibraryImport("kernel32.dll")]
+	private static partial uint WaitForSingleObject(nint handle, uint milliseconds);
 
 	[LibraryImport("kernel32.dll")]
 	private static partial nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit,
