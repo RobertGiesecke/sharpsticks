@@ -379,7 +379,7 @@ public static partial class ProfileScript
 
 		private string Control(LayerControlDto control) => control switch
 		{
-			HoldLayerDto hold => $"{Source(hold.Source)}.UseLayer({LayerVariable(hold.Layer)}{(hold.Inverted == true ? ", inverted: true" : null)})",
+			HoldLayerDto hold => $"{(Source(hold.Source) is var button && IsJoined(button) ? $"({button})" : button)}.UseLayer({LayerVariable(hold.Layer)}{(hold.Inverted == true ? ", inverted: true" : null)})",
 			CycleLayersDto cycle => $"{Source(cycle.Source)}.CycleLayers({string.Join(", ", cycle.Layers.Select(LayerVariable))})",
 			_ => throw Unknown(control),
 		};

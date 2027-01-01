@@ -81,8 +81,8 @@ public sealed class ModifierChainProfileTests
 	[Fact]
 	public void AFileOfALaterVersion_AsksForAnUpdate()
 	{
-		var problem = Assert.Single(Assert.Throws<ProfileException>(static () => ProfileJson.Parse("""{ "formatVersion": 8, "id": "x" }""")).Problems);
-		Assert.Equal("This profile was written by a newer SharpSticks (format 8). Update SharpSticks to open it.", problem.Message);
+		var problem = Assert.Single(Assert.Throws<ProfileException>(static () => ProfileJson.Parse("""{ "formatVersion": 9, "id": "x" }""")).Problems);
+		Assert.Equal("This profile was written by a newer SharpSticks (format 9). Update SharpSticks to open it.", problem.Message);
 	}
 
 	private static string[] Problems(string modifier, string curves = "") =>

@@ -64,9 +64,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	}
 
 	/// <summary>By the number of the active layer: whether this one is active then.</summary>
-	private bool[] LayersWith(Layer layer) => _LayerTable.LayerIds.TryGetValue(layer, out var layerId)
+	private bool[] LayersWith(LayerReference layer) => _LayerTable.LayerIds.TryGetValue(layer, out var layerId)
 		? [.._LayerTable.Ancestries.Select(ancestry => ancestry.Contains(layerId))]
-		: throw new InvalidOperationException($"Unknown layer '{layer.Name}'.");
+		: throw new InvalidOperationException($"Unknown layer '{layer.LayerName}'.");
 
 	/// <summary>After everything else in the frame, so that macros and changes of the layer in it count already.</summary>
 	private void ShowValues(ValueOutputSlot[] outputs)

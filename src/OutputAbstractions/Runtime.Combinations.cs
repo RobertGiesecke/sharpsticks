@@ -14,12 +14,6 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		public required double Number { get; init; }
 		public required CompareSign Sign { get; init; }
-		public required bool IsWhole { get; init; }
-
-		/// <summary>Null if the positions of axes are compared.</summary>
-		public required IReportsNumber? ValueNumber { get; init; }
-
-		public required IReportsNumber? OtherNumber { get; init; }
 	}
 
 	/// <summary>Something reads whether a layer is active.</summary>
@@ -63,28 +57,19 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private int AddCompared(ComparedState compared)
 	{
 		var (value, other) = RegisterInputs(compared, () => (AddAxisSource(compared.Value).Index, compared.Other is { } source ? AddAxisSource(source).Index : -1));
-		var valueNumber = NumberOf(compared.Value);
-		var otherNumber = NumberOf(compared.Other);
-		if (compared.Other is not null && valueNumber is null != otherNumber is null)
+		if (IsNumber(compared.Value) || IsNumber(compared.Other))
 		{
-			throw new InvalidOperationException("A number that an extension reports can't be compared with the position of an axis.");
+			throw new InvalidOperationException("The number that an extension reports can't be compared. Its place on an axis would be something else than that number.");
 		}
 
 		if (!double.IsFinite(compared.Number))
 		{
-			throw new InvalidOperationException("A value can only be compared with a real number.");
+			throw new InvalidOperationException("An axis can only be compared with a real number.");
 		}
 
-		var isWhole = valueNumber?.IsWhole == true && otherNumber?.IsWhole != false;
-		if (!isWhole && compared.Sign is CompareSign.Equal or CompareSign.NotEqual)
+		if (compared.Sign is CompareSign.Equal or CompareSign.NotEqual)
 		{
-			throw new InvalidOperationException("Only whole numbers can be equal or not. Use less or greater for anything else.");
-		}
-
-		valueNumber?.ReportChanges();
-		if (!ReferenceEquals(valueNumber, otherNumber))
-		{
-			otherNumber?.ReportChanges();
+			throw new InvalidOperationException("An axis is hardly ever exactly at a place. Use less or greater.");
 		}
 
 		return AddComputed(new()
@@ -92,32 +77,29 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			Kind = ComputedKind.Compared, Slot = _ButtonSourceRegistry!.Count, AxisInputs = other < 0 ? [value] : [value, other], ButtonInputs = [],
 			Comparison = new()
 			{
-				Value = value, Other = other, Number = compared.Number, Sign = compared.Sign, IsWhole = isWhole, ValueNumber = valueNumber, OtherNumber = otherNumber,
+				Value = value, Other = other, Number = compared.Number, Sign = compared.Sign,
 			},
 		}, compared);
 	}
 
-	/// <summary>Null for the position of an axis.</summary>
-	private IReportsNumber? NumberOf(IAxisSource? source)
+	//TODO: compare it as the number that it is, once an extension can report values that are no axes.
+	private bool IsNumber(IAxisSource? source)
 	{
-		var binding = source as ComputedAxisBinding;
-		if ((binding?.Source ?? source) is not IComputedAxisSource computed)
+		if ((source is ComputedAxisBinding binding ? binding.Source : source) is not IComputedAxisSource computed)
 		{
-			return null;
+			return false;
 		}
 
 		var slot = _AxisSourceRegistry![computed];
 		foreach (ref readonly var entry in _ComputedSlotBuilder!.Span)
 		{
-			if (entry.Axis is IReportsNumber { HasNumber: true } number && entry.Slot == slot)
+			if (entry.Axis is IReportsNumber && entry.Slot == slot)
 			{
-				return binding is { Invert: true } or { Deadzone: > 0 }
-					? throw new InvalidOperationException("The number that an extension reports is compared as it is, without inverting it and without a deadzone.")
-					: number;
+				return true;
 			}
 		}
 
-		return null;
+		return false;
 	}
 
 	private int AddLayerState(LayerState state)
@@ -197,19 +179,19 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var comparison = slot.Comparison!;
 		lost = afterLoss ? ReadsLost(in slot) : LossCause.None;
 		var other = comparison.Number;
-		if (lost != LossCause.None || !Read(comparison.Value, comparison.ValueNumber, out var value)
-		    || comparison.Other >= 0 && !Read(comparison.Other, comparison.OtherNumber, out other))
+		if (lost != LossCause.None || !Read(comparison.Value, out var value)
+		    || comparison.Other >= 0 && !Read(comparison.Other, out other))
 		{
 			// When there is data again, the margin doesn't count for it.
 			slot.IsOn = false;
 			return null;
 		}
 
-		return slot.IsOn = ComparedState.Holds(value, comparison.Sign, other, ComparedState.MarginOf(other, comparison.ValueNumber is not null, comparison.IsWhole), slot.IsOn);
+		return slot.IsOn = ComparedState.Holds(value, comparison.Sign, other, ComparedState.Margin, slot.IsOn);
 
-		bool Read(int input, IReportsNumber? number, out double result)
+		bool Read(int input, out double result)
 		{
-			result = number is null ? _AxisValues[input] : number.Number ?? double.NaN;
+			result = _AxisValues[input];
 			return _AxisAvailable[input] && !double.IsNaN(result);
 		}
 	}

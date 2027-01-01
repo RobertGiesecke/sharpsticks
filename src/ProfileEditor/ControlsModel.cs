@@ -505,7 +505,7 @@ public sealed class ControlsModel
 		{
 			if (model.Reads(source).Any(read => read.Id == wanted))
 			{
-				var name = ComputedInputs.Name(work.Document, source);
+				var name = States.ShortOf(work.Document, new ComputedButtonSourceDto { Source = id }) ?? ComputedInputs.Name(work.Document, source);
 				uses.Add(new(id, States.Is(source) ? $"State {name}" : $"{ComputedInputs.GroupName}: {name}",
 					place with { Mode = work.Layer.Id, Tab = EditorTab.Inputs, Group = ComputedInputs.GroupOf(work.Document, id), Origin = ComputedInputs.Origin(id) }));
 			}
@@ -633,7 +633,7 @@ public sealed class ControlsModel
 				usage.InProfile = true;
 				usage.InMode |= computed?.InMode == true;
 				usage.IsOwn |= computed?.IsOwn == true;
-				var name = ComputedInputs.Name(_Document, source);
+				var name = States.ShortOf(_Document, new ComputedButtonSourceDto { Source = id }) ?? ComputedInputs.Name(_Document, source);
 				usage.Say(States.Is(source) ? $"state {name}" : name, _Text.Source(new ComputedAxisSourceDto { Source = id }));
 			}
 		}

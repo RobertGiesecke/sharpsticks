@@ -57,8 +57,8 @@ public static class PickerCustom
 	/// <param name="typed">The name for it, or empty.</param>
 	/// <param name="accepts">Whether a control is a possible answer.</param>
 	/// <param name="done">Gets the answer. Returns the next question or null.</param>
-	/// <param name="isOfRoute">It is for a route or a macro, see <see cref="CustomSchema.ChoosesOnly"/>.</param>
-	public static ImmutableArray<PickerItem> NewInputs(Workspace work, string typed, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool isOfRoute = false)
+	/// <param name="refuse">Says why one of this type is no answer, see <see cref="PickerControls.InputOfRoute"/>.</param>
+	public static ImmutableArray<PickerItem> NewInputs(Workspace work, string typed, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<CustomSchema, PickerRefusal?>? refuse = null)
 	{
 		// Some places can only read a real device.
 		var takesAxis = accepts(new ComputedAxisSourceDto { Source = string.Empty });
@@ -78,7 +78,7 @@ public static class PickerCustom
 				new PickerItem
 				{
 					Text = $"New computed input{(typed.Length > 0 ? PickerControls.Quoted(typed) : "…")}", Sub = "worked out from other inputs", IsNew = true,
-					Choose = () => NewInput(work, typed, schemas, done, isOfRoute),
+					Choose = () => NewInput(work, typed, schemas, done, refuse),
 				},
 			},
 			..CanCreate(work) ? new[] { new PickerItem { Text = NewText(CustomCategories.Source), IsNew = true, Choose = () => New(work, CustomCategories.Source) } } : [],
@@ -90,7 +90,7 @@ public static class PickerCustom
 	/// they only come up while somebody types.
 	/// </summary>
 	/// <inheritdoc cref="NewInputs"/>
-	public static ImmutableArray<PickerItem> NamedInputs(Workspace work, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool isOfRoute)
+	public static ImmutableArray<PickerItem> NamedInputs(Workspace work, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<CustomSchema, PickerRefusal?>? refuse)
 	{
 		var takesAxis = accepts(new ComputedAxisSourceDto { Source = string.Empty });
 		var takesButton = accepts(new ComputedButtonSourceDto { Source = string.Empty });
@@ -98,11 +98,11 @@ public static class PickerCustom
 		[
 			..CustomOffer.Of(Schemas(work, CustomCategories.Source).Where(schema => schema.Output switch { CustomOutputs.Axis => takesAxis, CustomOutputs.Button => takesButton, _ => false }), work.Document)
 				.Where(offer => offer.Name is not null && ComputedInputs.IdOf(work.Document, offer) is null)
-				.Select(offer => InputItem(work, string.Empty, offer, done, isOfRoute) with { Sub = offer.AboutInGroup, Group = "From extensions", OnlyFiltered = true, SaysGroup = false }),
+				.Select(offer => InputItem(work, string.Empty, offer, done, refuse) with { Sub = offer.AboutInType, Group = "From extensions", OnlyFiltered = true, SaysGroup = false }),
 		];
 	}
 
-	private static PickerItem InputItem(Workspace work, string name, CustomOffer offer, Func<Picked<object>, PickerPage?> done, bool isOfRoute) => new()
+	private static PickerItem InputItem(Workspace work, string name, CustomOffer offer, Func<Picked<object>, PickerPage?> done, Func<CustomSchema, PickerRefusal?>? refuse) => new()
 	{
 		Text = offer.Text,
 		Sub = ComputedInputs.IdOf(work.Document, offer) is null ? offer.About : "in this profile already",
@@ -111,17 +111,17 @@ public static class PickerCustom
 		SaysGroup = offer.Name is not null,
 		Category = offer.Schema.Output == CustomOutputs.Button ? "Button" : "Axis",
 		Group = offer.Group ?? string.Empty,
-		Refusal = isOfRoute && offer.Schema.ChoosesOnly ? OutsideInputs.WhyNotInput(offer.Schema) : null,
+		Refusal = refuse?.Invoke(offer.Schema),
 		Of = offer.Card,
 		Choose = () => done(ComputedInputs.New(work.Document, offer, name)),
 	};
 
-	private static PickerPage NewInput(Workspace work, string name, ImmutableArray<CustomSchema> schemas, Func<Picked<object>, PickerPage?> done, bool isOfRoute = false) => new()
+	private static PickerPage NewInput(Workspace work, string name, ImmutableArray<CustomSchema> schemas, Func<Picked<object>, PickerPage?> done, Func<CustomSchema, PickerRefusal?>? refuse = null) => new()
 	{
 		Title = name.Length > 0 ? $"What works out “{name}”?" : "What works out the new input?",
 		Items =
 		[
-			..CustomOffer.Of(schemas, work.Document).Select(offer => InputItem(work, name, offer, done, isOfRoute)),
+			..CustomOffer.Of(schemas, work.Document).Select(offer => InputItem(work, name, offer, done, refuse)),
 		],
 	};
 
@@ -189,7 +189,7 @@ public static class PickerCustom
 		work.Edit(picked.Apply);
 		added(ComputedInputs.IdIn(picked.Value)!);
 		return null;
-	}, isOfRoute: false) with { Category = string.Empty }));
+	}, refuse: null) with { Category = string.Empty }));
 
 	private static ImmutableArray<CustomSchema> StateSchemas(Workspace work, string? package) =>
 		[..StateSchemas(work).Where(schema => package is null ? schema.Package is null : schema.Package is { } own && ProfileIds.Comparer.Equals(own, package))];

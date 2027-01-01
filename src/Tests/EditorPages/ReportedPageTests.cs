@@ -220,7 +220,7 @@ public sealed class ReportedPageTests
 		Assert.StartsWith("Not in this profile", page.Text(".reported-one"), StringComparison.Ordinal);
 		await page.ClickAsync("#reported-add");
 		await page.UntilAsync(() => page.Text(".reported-one").Contains("In this profile as Landed, not used yet", StringComparison.Ordinal));
-		Assert.Contains("Not used yet", Row(page, "Landed"), StringComparison.Ordinal);
+		Assert.Contains("Added, not used", Row(page, "Landed"), StringComparison.Ordinal);
 		Assert.False(page.Has(".reported-value"));
 		await page.ClickAsync("[data-scope=Profile]");
 		Assert.Equal(["Flight/Gear"], page.All("main .row.ctl").Select(static row => row["data-control"]));

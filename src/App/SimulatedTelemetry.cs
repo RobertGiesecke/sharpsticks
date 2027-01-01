@@ -1100,6 +1100,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		{
 			HatSourceDto hat => IsPressed(hat, seconds),
 			ProcessSourceDto program when _Steps.IsEmpty => IsProgram(program.Program, program.Condition == ProcessConditionKind.Running, seconds),
+			ExpressionSourceDto => Find(source, seconds, depth) == true,
 			_ => IsPressed(ControlOf(source), seconds, depth),
 		};
 
@@ -1139,6 +1140,42 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			return step.Button is { } button && button == control.Button && Same(step.Device!, control.Device ?? string.Empty) && progress is > 0.2 and < 0.7;
 		}
 
+		/// <returns>Null without data, as in a real profile: then it counts neither as true nor as false.</returns>
+		private bool? Find(ButtonSourceDto part, double seconds, int depth)
+		{
+			switch (part)
+			{
+				case GroupSourceDto group:
+					var (decides, isTurned) = (group.Of is CombinationKind.Any or CombinationKind.None, group.Of is CombinationKind.None or CombinationKind.NotAll);
+					var parts = group.Parts.IsDefaultOrEmpty ? [null] : group.Parts.Select(inner => Find(inner, seconds, depth)).ToArray();
+					bool? all = parts.Contains(decides) ? decides : parts.Contains(null) ? null : !decides;
+					return isTurned ? !all : all;
+				case NotSourceDto not:
+					return !Find(not.Source, seconds, depth);
+				case LayerSourceDto mode:
+					for (var layer = _Layers[LayerAt(seconds).Layer]; layer is not null; layer = layer.Base is { } parent ? _Layers.FirstOrDefault(known => Same(known.Id, parent)) : null)
+					{
+						if (Same(layer.Id, mode.Layer))
+						{
+							return true;
+						}
+					}
+
+					return _Layers.Any(known => Same(known.Id, mode.Layer)) ? false : null;
+				case CompareSourceDto compare:
+					return At(compare.Value) is not { } value || (compare.Other is { } other ? At(other) : compare.Number) is not { } with ? null : compare.Sign switch
+					{
+						CompareSign.Less => value < with, CompareSign.LessOrEqual => value <= with, CompareSign.Greater => value > with, CompareSign.GreaterOrEqual => value >= with,
+						CompareSign.Equal => value == with, _ => value != with,
+					};
+				default:
+					return LostDeviceOf(part, depth) is not null || part is ComputedButtonSourceDto { Source: var computed } && IsMissing(computed) ? null : IsPressed(part, seconds, depth);
+			}
+
+			double? At(AxisSourceDto axis) => LostDeviceOf(axis, depth) is not null || axis is ComputedAxisSourceDto { Source: var source } && IsMissing(source) ? null
+				: Normalized(axis is DeviceAxisSourceDto known ? As(known, AxisReading.InModifier(_Document.Devices, known)) : axis, seconds);
+		}
+
 		/// <summary>From the same simulated inputs as everything else, so that a zone is on while its axis is seen in it.</summary>
 		private bool IsOn(ComputedSourceDto state, SimulatedControl control, double seconds, int depth)
 		{
@@ -1154,6 +1191,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 						: IsPressed(button, seconds, depth + 1);
 				case BuiltInSources.Program when BuiltInSources.TextIn(state, BuiltInSources.Settings.Program) is { } program:
 					return IsProgram(program, BuiltInSources.TextIn(state, BuiltInSources.Settings.When) == BuiltInSources.Settings.Running, seconds);
+				case BuiltInSources.Expression when BuiltInSources.ConditionIn(state) is { } tree:
+					return Find(tree, seconds, depth + 1) == true;
 				default:
 					return (seconds + Phase(control, control, static program => program.ToString())) % 6.0 < 3.0;
 			}

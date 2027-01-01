@@ -19,6 +19,9 @@ public static class BuiltInSources
 	/// <summary>A button: as long as it is held, or switched by each press. The button itself, or a <see cref="ToggleState"/>.</summary>
 	public const string ButtonState = "buttonState";
 
+	/// <summary>Made from other things, such as "gear up and the brake pulled". An <see cref="ExpressionSourceDto"/>, or a single button.</summary>
+	public const string Expression = "expression";
+
 	/// <summary>The names of their settings.</summary>
 	public static class Settings
 	{
@@ -45,6 +48,9 @@ public static class BuiltInSources
 
 		/// <summary><see cref="Held"/> or <see cref="Toggle"/>.</summary>
 		public const string How = "how";
+
+		/// <summary>The tree of an expression, a <see cref="ButtonSourceDto"/>.</summary>
+		public const string Condition = "condition";
 
 		public const string Running = "running";
 		public const string Focused = "focused";
@@ -121,7 +127,14 @@ public static class BuiltInSources
 			values.Set(Settings.How, values.Text(how));
 		});
 
-	public static ImmutableArray<CustomKind> All { get; } = [_AxisZone, _Program, _ButtonState];
+	private static readonly CustomKind _Expression = Kind(Expression, "Custom expression",
+		[
+			new() { Name = Settings.Condition, Value = CustomValueKinds.ButtonSource, Required = true },
+		],
+		static values => values.Get(Settings.Condition).ButtonSource<IButtonSource>(),
+		static (source, values) => values.Set(Settings.Condition, values.Expression((IButtonSource)source)));
+
+	public static ImmutableArray<CustomKind> All { get; } = [_AxisZone, _Program, _ButtonState, _Expression];
 
 	/// <returns>Null if it is not one of them.</returns>
 	public static CustomKind? Find(string type, string? package = null) => package is not null
@@ -131,6 +144,7 @@ public static class BuiltInSources
 			AxisZone => _AxisZone,
 			Program => _Program,
 			ButtonState => _ButtonState,
+			Expression => _Expression,
 			_ => null,
 		};
 
@@ -143,13 +157,17 @@ public static class BuiltInSources
 		AxisZoneState => _AxisZone,
 		ToggleState => _ButtonState,
 		InvertedButton { Button: ProcessCondition } => _Program,
+		_ when IsExpression(source) => _Expression,
 		InvertedButton => _ButtonState,
 		_ => null,
 	};
 
-	/// <summary>What <see cref="ComputedSourceDto.Inverted"/> is for a state from code.</summary>
+	/// <summary>Whether a source from code is stored as an expression.</summary>
+	internal static bool IsExpression(object? source) => source is CombinedState or ComparedState or LayerState or InvertedButton { Button: LayerState };
+
+	/// <summary>What <see cref="ComputedSourceDto.Inverted"/> is for a state from code. An expression says it itself.</summary>
 	internal static bool IsInverted(object source) =>
-		source is AxisZoneState { Inverted: true } or ToggleState { Inverted: true } or InvertedButton;
+		!IsExpression(source) && source is AxisZoneState { Inverted: true } or ToggleState { Inverted: true } or InvertedButton;
 
 	/// <summary>A state that is just a button or a program is that button or program. Any other source is itself.</summary>
 	internal static ButtonSourceDto Resolve(ButtonSourceDto source, ImmutableSortedDictionary<string, ComputedSourceDto>? computed)
@@ -198,6 +216,9 @@ public static class BuiltInSources
 
 	/// <summary>The button of a button state. Null as in <see cref="AxisIn"/>.</summary>
 	public static ButtonSourceDto? ButtonIn(ComputedSourceDto state) => Read(state, Settings.Button, ProfileJsonContext.Default.ButtonSourceDto);
+
+	/// <summary>The tree of an expression. Null as in <see cref="AxisIn"/>.</summary>
+	public static ButtonSourceDto? ConditionIn(ComputedSourceDto state) => Read(state, Settings.Condition, ProfileJsonContext.Default.ButtonSourceDto);
 
 	/// <summary>A setting that is a text. Null if it is none.</summary>
 	public static string? TextIn(ComputedSourceDto state, string setting) =>

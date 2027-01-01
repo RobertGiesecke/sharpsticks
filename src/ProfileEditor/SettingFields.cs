@@ -181,6 +181,8 @@ public static class SettingFields
 	/// </summary>
 	private static readonly HashSet<(Type Item, string Setting)> _Parts =
 	[
+		Key<GroupSourceDto>(nameof(GroupSourceDto.Of)), Key<GroupSourceDto>(nameof(GroupSourceDto.Parts)), Key<NotSourceDto>(nameof(NotSourceDto.Source)), Key<LayerSourceDto>(nameof(LayerSourceDto.Layer)),
+		Key<CompareSourceDto>(nameof(CompareSourceDto.Value)), Key<CompareSourceDto>(nameof(CompareSourceDto.Sign)), Key<CompareSourceDto>(nameof(CompareSourceDto.Number)), Key<CompareSourceDto>(nameof(CompareSourceDto.Other)),
 		Key<DeviceAxisSourceDto>(nameof(DeviceAxisSourceDto.Device)), Key<DeviceAxisSourceDto>(nameof(DeviceAxisSourceDto.Axis)),
 		Key<MouseAxisSourceDto>(nameof(MouseAxisSourceDto.Axis)), Key<ComputedAxisSourceDto>(nameof(ComputedAxisSourceDto.Source)),
 		Key<UnsupportedAxisSourceDto>(nameof(UnsupportedAxisSourceDto.Description)),

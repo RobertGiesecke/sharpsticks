@@ -153,6 +153,7 @@
 .ss .settings-choices .check > span:not(.settings-name):not(.path-text) { flex: none; }
 .ss .settings-line, .ss .settings-program, .ss .settings-folder { display: flex; gap: 8px; align-items: center; min-height: 24px; }
 .ss .settings-line .f { width: 72px; }
+.ss .settings-line #settings-formulas { width: auto; }
 .ss .settings-line .settings-path { flex: 1; min-width: 0; width: auto; }
 .ss label.settings-line > span { flex: 0 0 232px; }
 .ss .settings-missing { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 6px 8px; border: 1px solid var(--bad); border-radius: 4px; }

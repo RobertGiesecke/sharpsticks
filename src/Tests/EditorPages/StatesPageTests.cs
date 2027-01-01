@@ -133,7 +133,7 @@ public sealed class StatesPageTests
 		await page.ClickAsync("#back");
 		await page.EnterAsync("#zone-0-state-name", "");
 		await GoToStateAsync(page, 0);
-		Assert.Equal("Brake lever 0.5 to 1", page.One("#state-name").Value);
+		Assert.Equal("Brake lever 0.5 to 1", page.One("#state-name")["placeholder"]);
 		await page.ClickAsync("#back");
 		await page.EnterAsync("#zone-0-state-name", " Brake pulled ");
 		await page.ClickAsync("#zone-0-state-unlink");
@@ -306,7 +306,7 @@ public sealed class StatesPageTests
 		await using var page = await OpenAsync();
 		await page.PressAsync("Insert");
 		Assert.Equal("What makes it true?", page.Question());
-		Assert.Equal(["Axis zone…", "Button…", "Program…"], Offered(page));
+		Assert.Equal(["Axis zone…", "Button…", "Program…", "Custom expression…"], Offered(page));
 
 		await PickAsync(page, "zone");
 		Assert.Equal("Axis for the zone", page.Question());
@@ -363,7 +363,7 @@ public sealed class StatesPageTests
 		await ChooseControlAsync(page, "Pinky");
 		await page.ClickAsync("#state-of-this");
 		Assert.Single(Rows(page));
-		Assert.Equal("Pinky held", page.One("#state-name").Value);
+		Assert.Equal("Pinky held", page.One("#state-name")["placeholder"]);
 	}
 
 	[Fact]
@@ -386,7 +386,7 @@ public sealed class StatesPageTests
 		Assert.Equal("Zone as state", page.One("#states-of").Parts);
 		var use = Assert.Single(page.All("[data-use]"), static use => use.Text == "State Twist 0.8 to 1");
 		await page.ClickAsync(use);
-		Assert.Equal("Twist 0.8 to 1", page.One("#state-name").Value);
+		Assert.Equal("Twist 0.8 to 1", page.One("#state-name")["placeholder"]);
 	}
 
 	[Fact]
@@ -439,7 +439,7 @@ public sealed class StatesPageTests
 		await page.UntilAsync(() => page.Has("#picker"));
 		Assert.Equal("Axis for the zone", page.One("#picker")["aria-label"]);
 		await PickAsync(page, "Seesaw");
-		Assert.Contains("Seesaw", page.One("#state-name").Value, StringComparison.Ordinal);
+		Assert.Contains("Seesaw", page.One("#state-name")["placeholder"], StringComparison.Ordinal);
 		Assert.False(page.Has("#to-fix"));
 	}
 

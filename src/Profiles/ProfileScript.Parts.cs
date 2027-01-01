@@ -243,8 +243,76 @@ public static partial class ProfileScript
 			MouseButtonSourceDto mouse => ((NamedMouseButton)mouse.Button.Index).TryGetEnumName() is { } name ? $"Mouse.{name}" : $"Mouse.Button({Button(mouse.Button)})",
 			ProcessSourceDto process => $"ProcessEvents.For({ScriptNames.Literal(process.Program)}).{process.Condition}",
 			ComputedButtonSourceDto computed => Computed(computed.Source),
+			ExpressionSourceDto expression => Expression(expression),
 			_ => throw Unknown(source),
 		};
+
+		/// <summary>
+		/// With operators. C# joins them from the left, so a group that starts with one of its own kind would become a part of it. Such
+		/// a group is written with its name, as one with a single part is.
+		/// </summary>
+		private string Expression(ExpressionSourceDto expression)
+		{
+			switch (expression)
+			{
+				case GroupSourceDto { Parts: var parts } group:
+					var isAll = group.Of is CombinationKind.All or CombinationKind.NotAll;
+					if (parts.OrEmpty() is { Length: > 1 } several && !(several[0] is GroupSourceDto first && first.Of == (isAll ? CombinationKind.All : CombinationKind.Any)))
+					{
+						var joined = string.Join(isAll ? " & " : " | ", several.Select(part => part is GroupSourceDto { Of: CombinationKind.All or CombinationKind.Any } ? Bracketed(Source(part)) : Source(part)));
+						return group.Of is CombinationKind.All or CombinationKind.Any ? joined : $"!({joined})";
+					}
+
+					return $"State.{group.Of}Of({string.Join(", ", parts.OrEmpty().Select(Source))})";
+				case CompareSourceDto compare:
+					var sign = compare.Sign switch
+					{
+						CompareSign.Less => "<", CompareSign.LessOrEqual => "<=", CompareSign.Greater => ">", CompareSign.GreaterOrEqual => ">=",
+						_ => throw new NotWrittenException("An axis can’t be compared like this."),
+					};
+					return $"{ModifierAxis(compare.Value)} {sign} {(compare.Other is { } other ? ModifierAxis(other) : ScriptNames.Number(compare.Number ?? 0.0))}";
+				case LayerSourceDto mode:
+					// What several places share comes before the modes.
+					return ProfileIds.IsMain(mode.Layer) ? "Layer.Main.IsActive" : _DefinitionDepth > 0 ? $"new LayerState({LayerTitle(mode.Layer)})" : LayerVariable(mode.Layer) + ".IsActive";
+				case NotSourceDto not:
+					return "!" + Bracketed(Source(not.Source));
+				default:
+					throw Unknown(expression);
+			}
+
+			static string Bracketed(string code) => IsJoined(code) ? $"({code})" : code;
+		}
+
+		/// <summary>Whether something behind it, such as a method, would only be for its last part.</summary>
+		private static bool IsJoined(string code)
+		{
+			var depth = 0;
+			for (var index = 0; index < code.Length; index++)
+			{
+				switch (code[index])
+				{
+					case '"':
+						for (index++; index < code.Length && code[index] != '"'; index++)
+						{
+							index += code[index] == '\\' ? 1 : 0;
+						}
+
+						break;
+					case '(' or '[' or '{':
+						depth++;
+						break;
+					case ')' or ']' or '}':
+						depth--;
+						break;
+					case '&' or '|' or '<' or '>' when depth == 0 && index > 0 && code[index - 1] == ' ':
+						return true;
+					case '!' when index == 0:
+						return true;
+				}
+			}
+
+			return false;
+		}
 
 		private static string NameOf(ImmutableSortedDictionary<string, NamedControlDto>? names, int number)
 		{
@@ -356,9 +424,14 @@ public static partial class ProfileScript
 
 		private string Computed(string id) => Definition("source " + id.ToUpperInvariant(), $"the source “{id}”", "source", () =>
 			_Document.Computed?.GetValueOrDefault(id) is { } computed
-				? ((BuiltInSources.Find(computed.Type, computed.Package) is { Schema: var schema } ? State(schema, computed) : Custom(computed))
-					+ (computed.Inverted == true ? ".Inverted()" : null), computed.Name ?? id)
+				? (Named(Inverted(BuiltInSources.Find(computed.Type, computed.Package) is { Schema: var schema } ? State(schema, computed) : Custom(computed), computed),
+					// The name of a button or a program is that of the state that it only stands for, and nothing would find it again.
+					BuiltInSources.Underlying(computed) is null ? computed.Name : null), computed.Name ?? id)
 				: throw Unknown($"the source “{id}”"));
+
+		private static string Inverted(string code, ComputedSourceDto source) => source.Inverted != true ? code : (IsJoined(code) ? $"({code})" : code) + ".Inverted()";
+
+		private static string Named(string code, string? name) => string.IsNullOrWhiteSpace(name) ? code : $"{(IsJoined(code) ? $"({code})" : code)}.Named({ScriptNames.Literal(name)})";
 
 		private string State(CustomSchema schema, ComputedSourceDto state)
 		{
@@ -368,6 +441,7 @@ public static partial class ProfileScript
 					state.Settings.ContainsKey(BuiltInSources.Settings.Margin) ? Argument("margin", Setting(BuiltInSources.Settings.Margin)) : null),
 				BuiltInSources.Program => $"ProcessEvents.For({Setting(BuiltInSources.Settings.Program)}).{(Is(BuiltInSources.Settings.When, BuiltInSources.Settings.Running) ? "Running" : "Focused")}",
 				BuiltInSources.ButtonState => Setting(BuiltInSources.Settings.Button) + (Is(BuiltInSources.Settings.How, BuiltInSources.Settings.Toggle) ? ".Toggled()" : null),
+				BuiltInSources.Expression => Setting(BuiltInSources.Settings.Condition),
 				_ => throw Unknown(state),
 			};
 
@@ -389,6 +463,9 @@ public static partial class ProfileScript
 
 		private static bool IsWrongValue(Exception exception) => exception is JsonException or FormatException or InvalidOperationException or ProfileException;
 
+		/// <summary>Above 0 while something is written that several places share.</summary>
+		private int _DefinitionDepth;
+
 		/// <summary>The variable of something with an id. It is written when it is needed for the first time, so after what it uses itself.</summary>
 		private string Definition(string key, string what, string kind, Func<(string Expression, string Name)> write)
 		{
@@ -398,6 +475,7 @@ public static partial class ProfileScript
 			}
 
 			_SharedNames.Add(key, null);
+			_DefinitionDepth++;
 			try
 			{
 				var (expression, name) = write();
@@ -408,6 +486,7 @@ public static partial class ProfileScript
 			}
 			finally
 			{
+				_DefinitionDepth--;
 				if (_SharedNames[key] is null)
 				{
 					_SharedNames.Remove(key);
@@ -485,13 +564,13 @@ public static partial class ProfileScript
 			}
 
 			var rules = output.Rules.OrEmpty();
-			return rules switch
+			return Named(rules switch
 			{
 				[] => throw new NotWrittenException("It has no rules."),
 				[{ Along: null } only] => $"{target}.ShowWhile({Inner(only)})",
 				[var only] => $"{target}.ShowAlong({Inner(only)}{(only.When is { } when ? $", onlyWhile: {Condition(when)}" : null)})",
 				_ => $"{target}.Show(\n\t{string.Join(",\n\t", rules.Select(rule => $"new({Indent(Inner(rule))}){(rule is { Along: not null, When: { } when } ? $" {{ OnlyWhile = {Condition(when)} }}" : null)}"))})",
-			};
+			}, output.Name);
 
 			string Inner(OutputRuleDto rule) => rule.Along is { } along
 				? $"{ModifierAxis(along)}, lowEnd: {Shown(rule.Value)}, highEnd: {Shown(rule.HighEnd ?? rule.Value)}"

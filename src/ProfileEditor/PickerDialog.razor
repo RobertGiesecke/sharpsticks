@@ -40,7 +40,7 @@
 						}
 					</p>
 				}
-				@if (_Client is { State: ListenState.Failed, Failure: var failure })
+				@if (_Ears?.Failure is (true, var failure))
 				{
 					<p class="d small pick-listen" id="picker-deaf" role="status">The devices can’t be listened to@(failure is null ? "." : $": {failure}")</p>
 				}
@@ -148,13 +148,9 @@
 	// What the running profile reports of its devices, and what the app hears on all that are connected. Both find controls for one list.
 	private IDisposable? _Watching;
 	private bool _IsListening;
-	private JustUsed? _Used;
-	private ListenClient? _Client;
-	private readonly HeardList<PickerItem> _Heard = new();
-
-	// The line of each control, made once: it stays the same as long as the question is open. Null if the control is no answer.
-	private readonly Dictionary<LiveControl, PickerItem?> _UsedItems = new(ReferenceEqualityComparer.Instance);
-	private readonly Dictionary<RuntimeControl, PickerItem?> _HeardItems = [];
+	private PickerEars? _Ears;
+	private static readonly HeardList<PickerItem> NothingHeard = new();
+	private HeardList<PickerItem> _Heard => _Ears?.Heard ?? NothingHeard;
 
 	private LiveView _View = new();
 
@@ -195,18 +191,9 @@
 				_Watching = values.ShowControls();
 			}
 
-			if (page.Listen is not null)
+			if (page.Listen is not null || page.Hear is not null)
 			{
-				_Used = new();
-				values.ControlsRead += Listen;
-				_ = LookAsync(_Used);
-			}
-
-			if (page.Hear is not null && !page.Hears.IsEmpty)
-			{
-				_Client = new(values.Host, () => ModeDom.FocusOf(Js, "picker-text"), Clock);
-				_Client.Changed += Listen;
-				_Client.Start(page.Hears);
+				_Ears = new(page, values, Clock, () => ModeDom.FocusOf(Js, "picker-text"), Listen);
 			}
 
 			Listen();
@@ -434,41 +421,14 @@
 	/// <summary>The devices have reported something, or the app has heard something.</summary>
 	private void Listen()
 	{
-		if (_Page is not { } page || Values is not { } values)
+		if (_Ears is null)
 		{
 			return;
 		}
 
 		var (hint, rows) = (_IsListening, _Heard.Entries.Count);
-		var hasChanged = false;
-		if (_Used is { } used && page.Listen is { } find)
-		{
-			used.Update(values.Controls.All, Stopwatch.GetElapsedTime(0),
-				(control, presses) => hasChanged |= Line(control) is { } item && _Heard.Press(Key(item), presses, () => item),
-				(control, amount) => hasChanged |= Line(control) is { } item && _Heard.Move(Key(item), amount, () => item));
-
-			PickerItem? Line(LiveControl control) => _UsedItems.TryGetValue(control, out var known) ? known : _UsedItems[control] = find(values.Controls, control);
-		}
-
-		if (_Client is { Devices: { } devices } client && page.Hear is { } hear)
-		{
-			foreach (var heard in client.Heard)
-			{
-				if (!_HeardItems.TryGetValue(heard.Control, out var item))
-				{
-					_HeardItems[heard.Control] = item = hear(devices, heard);
-				}
-
-				if (item is not null)
-				{
-					hasChanged |= heard.IsButton
-						? _Heard.Press(Key(item), heard.Candidate.Presses, () => item)
-						: _Heard.Move(Key(item), heard.Candidate.Travel ?? 0.0, () => item);
-				}
-			}
-		}
-
-		_IsListening = _Used is not null && values.Controls.DeviceIds.Any() || _Client is { State: ListenState.Listening };
+		var hasChanged = _Ears.Update();
+		_IsListening = _Ears.IsListening;
 		if (hasChanged)
 		{
 			// A line that is there already changes in place, and a new one stands at the end of the group, so nothing moves away under a click.
@@ -486,7 +446,7 @@
 			}
 		}
 
-		if (hasChanged || hint != _IsListening || _Client is { State: ListenState.Failed })
+		if (hasChanged || hint != _IsListening || _Ears.Failure.HasFailed)
 		{
 			StateHasChanged();
 		}
@@ -495,22 +455,6 @@
 		int IndexOf(PickerItem item) =>
 			Math.Max(0, _Rows.FindIndex(row => row.Item.Text == item.Text && row.Item.Sub == item.Sub && row.Item.Live is null == item.Live is null));
 	}
-
-	/// <summary>The rules count time: an axis has to stay away from its place for a moment. The devices only report what changes.</summary>
-	private async Task LookAsync(JustUsed used)
-	{
-		while (ReferenceEquals(_Used, used))
-		{
-			await Task.Delay(ListenDetector.UpdatePause, Clock);
-			if (ReferenceEquals(_Used, used))
-			{
-				Listen();
-			}
-		}
-	}
-
-	// The same for the same control, whoever has found it.
-	private static string Key(PickerItem item) => item.Live is var (group, line) ? LiveControl.KeyOf(group, line.Origin) : $"\0{item.Outside}\n{item.Text}";
 
 	private string Reaction(PickerItem item) => _Heard.Entries.FirstOrDefault(entry => ReferenceEquals(entry.Item, item)) switch
 	{
@@ -522,8 +466,8 @@
 	private const string HearsKeys = "Keys and mouse buttons are found too. Tab, Enter, Escape, the arrows, F2, anything with Ctrl or Alt, and the left, back and forward mouse buttons keep their meaning here: press those while another window has the focus.";
 
 	// The page asks for keys or for mouse buttons, so what the browser would do with some of them is in the way.
-	private bool HearsKey => _Client is not null && _Page?.Hears.Contains(ListenMessages.NameOf(RuntimeControlKind.Key)) == true;
-	private bool HearsMouse => _Client is not null && _Page?.Hears.Contains(ListenMessages.NameOf(RuntimeControlKind.MouseButton)) == true;
+	private bool HearsKey => _Ears?.AsksApp == true && _Page?.Hears.Contains(ListenMessages.NameOf(RuntimeControlKind.Key)) == true;
+	private bool HearsMouse => _Ears?.AsksApp == true && _Page?.Hears.Contains(ListenMessages.NameOf(RuntimeControlKind.MouseButton)) == true;
 
 	/// <summary>Only the left button closes: the right and the middle one are answers where mouse buttons are asked for.</summary>
 	private void CloseByPointer(PointerEventArgs args)
@@ -549,9 +493,8 @@
 	/// <summary>Forgets what reacted, and listens anew.</summary>
 	private void Clear()
 	{
-		ForgetHeard();
-		_Used?.Clear(Stopwatch.GetElapsedTime(0));
-		_Client?.Clear();
+		_Ears?.Clear();
+		_HeardRows = 0;
 		(_IsTouched, _IsPointed) = (false, false);
 		Find();
 		_Index = First();
@@ -560,34 +503,14 @@
 		Peek();
 	}
 
-	private void ForgetHeard()
-	{
-		_Heard.Clear();
-		_UsedItems.Clear();
-		_HeardItems.Clear();
-		_HeardRows = 0;
-	}
-
 	private void StopListening()
 	{
-		if (_Used is not null)
-		{
-			Values!.ControlsRead -= Listen;
-			_Used = null;
-		}
-
+		_Ears?.Dispose();
+		_Ears = null;
 		_Watching?.Dispose();
 		_Watching = null;
-
-		if (_Client is { } client)
-		{
-			client.Changed -= Listen;
-			client.Dispose();
-			_Client = null;
-		}
-
 		_IsListening = false;
-		ForgetHeard();
+		_HeardRows = 0;
 	}
 
 	public void Dispose() => StopListening();

@@ -103,6 +103,9 @@ public sealed class SettingWordsTests
 		}
 	}
 
+	/// <summary>How an axis of an expression is read is only set by a script, and neither the list nor the formula shows it.</summary>
+	private static bool IsInComparison(ProfileSetting setting) => setting.Where.Contains("/compare/", StringComparison.Ordinal) && setting.Type.IsAssignableTo(typeof(AxisSourceDto));
+
 	private static bool IsCount(string? text) => Regex.IsMatch(text ?? string.Empty, @"^\d+ entr(y|ies)$");
 
 	private static bool IsShown(ProfileSetting setting) =>
@@ -111,7 +114,7 @@ public sealed class SettingWordsTests
 	[Fact]
 	public void EverySetting_IsCalledLikeItsField()
 	{
-		var faults = ProfileSettings.All.Select(static setting => (setting.Name, Text: Faults(setting).FirstOrDefault())).Where(static setting => setting.Text is not null)
+		var faults = ProfileSettings.All.Where(static setting => !IsInComparison(setting)).Select(static setting => (setting.Name, Text: Faults(setting).FirstOrDefault())).Where(static setting => setting.Text is not null)
 			.DistinctBy(static setting => setting.Name).ToList();
 
 		Assert.Equal(string.Empty, string.Join("\n", faults.Where(static setting => !_WithoutWords.ContainsKey(setting.Name)).Select(static setting => $"{setting.Name}: {setting.Text}")));

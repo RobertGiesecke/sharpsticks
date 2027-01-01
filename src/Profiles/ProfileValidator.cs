@@ -526,7 +526,15 @@ public static partial class ProfileValidator
 			for (var index = 0; index < controls.Length; index++)
 			{
 				var path = $"layerControls[{index}]";
-				CheckSource(controls[index].Source, $"{path}.source");
+				if (controls[index] is HoldLayerDto)
+				{
+					CheckCondition(controls[index].Source, $"{path}.source");
+				}
+				else
+				{
+					CheckSource(controls[index].Source, $"{path}.source");
+				}
+
 				switch (controls[index])
 				{
 					case HoldLayerDto hold:
@@ -858,6 +866,9 @@ public static partial class ProfileValidator
 					break;
 				case ComputedButtonSourceDto computed:
 					CheckComputed(computed.Source, CustomOutputs.Button, path);
+					break;
+				case ExpressionSourceDto:
+					Error("expression.place", path, "Only a state, a mode and a rule of an output can have an expression themselves. Make a state of it, and use that here.");
 					break;
 			}
 		}

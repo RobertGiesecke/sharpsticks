@@ -2,7 +2,7 @@
 @inherits LivePart
 @if (_Text is not null)
 {
-	<div class="axis-rest" id="computed-now"><span class="d">Now</span><span class="@_Css computed-type">@_Text</span></div>
+	<div class="axis-rest" id="computed-now"><span class="d">Now</span><span class="@(CantWork ? null : _Css) computed-type">@(CantWork ? "–" : _Text)</span></div>
 }
 
 @code {
@@ -16,6 +16,9 @@
 
 	/// <summary>It is among the states, so it is so or not.</summary>
 	[Parameter] public bool IsState { get; set; }
+
+	/// <summary>A setting is missing or wrong, so what it gives says nothing.</summary>
+	[Parameter] public bool CantWork { get; set; }
 
 	/// <summary>It reads other inputs. One that doesn't has its data from somewhere else.</summary>
 	[Parameter] public bool ReadsInputs { get; set; } = true;

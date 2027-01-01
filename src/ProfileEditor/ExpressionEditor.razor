@@ -1,0 +1,400 @@
+@* An expression as a list: groups with their parts, which can be dragged from one to another. Each row says whether it is true now. *@
+@using System.Collections.Immutable
+@using System.Globalization
+@using Microsoft.JSInterop
+@using SharpSticks.InputAbstractions
+@inject IJSRuntime Js
+<div class="terms" id="@Id" role="tree" aria-label="What has to be true" @onpointermove="Moves" @onpointerup="OnUp" @onpointercancel="Cancel">
+	@Row(_Top, [])
+</div>
+@if (_Drag is { IsDragging: true } drag && ExpressionTree.Find(_Top, drag.From.AsSpan()) is { } moved)
+{
+	<div class="mode-ghost @(drag.Refusal is null ? null : "refused")" id="@($"{Id}-ghost")" style="@Css($"left: {drag.PointerX + 14:0.#}px; top: {drag.PointerY + 10:0.#}px")">@(drag.Refusal ?? $"{(drag.IsCopy ? "Copy" : "Move")}: {ExpressionText.Describe(Work.Document, moved)}")</div>
+}
+
+@code {
+	private const double DragDistance = 5;
+
+	/// <param name="To">The group that would get it, before which of its parts, and where the line for that is.</param>
+	private sealed record Drag(ImmutableArray<int> From, double X, double Y)
+	{
+		public bool IsDragging { get; init; }
+		public (ImmutableArray<int> Group, int Index, string Row, bool IsBelow, double Left)? To { get; init; }
+		public string? Refusal { get; init; }
+		public bool IsCopy { get; init; }
+		public double PointerX { get; init; }
+		public double PointerY { get; init; }
+	}
+
+	private GroupSourceDto _Top = null!;
+	private ButtonSourceDto? _Shown;
+	private bool _IsFocusDue;
+	private Drag? _Drag;
+	private string? _FocusNext;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ButtonSourceDto Tree { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <summary>Where the profile has it, for the problems of its parts.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	/// <summary>The state that it is of, which can't be a part of it. Null if it is of something else.</summary>
+	[Parameter] public string? Self { get; set; }
+
+	[Parameter] public EventCallback<ExpressionEdit> OnChange { get; set; }
+
+	protected override void OnParametersSet()
+	{
+		if (!Tree.Equals(_Shown))
+		{
+			_Shown = Tree;
+			_Top = ExpressionTree.Around(Tree);
+			_IsFocusDue = _FocusNext is not null;
+		}
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		// Its row is only there when the changed expression has come back.
+		if (_IsFocusDue && _FocusNext is { } id)
+		{
+			(_FocusNext, _IsFocusDue) = (null, false);
+			ModeDom.Focus(Js, id);
+		}
+	}
+
+	private RenderFragment Row(ButtonSourceDto part, ImmutableArray<int> path) => part is GroupSourceDto group ? GroupRow(group, path) : PartRow(part, path);
+
+	private RenderFragment GroupRow(GroupSourceDto group, ImmutableArray<int> path) => @<text>
+		<div class="term term-group @(path.IsEmpty ? "term-top" : null) @DropClass(path)" id="@RowId(path)" role="treeitem" aria-level="@(path.Length + 1)" style="@RowStyle(path)" @onpointerdown="args => Down(args, path)">
+			@if (!path.IsEmpty)
+			{
+				@* Whether all of it is true already stands above the list. *@
+				@Handle(path)
+				<LiveTerm Work="Work" Part="group"/>
+			}
+			<span><select class="f" id="@($"{RowId(path)}-of")" title="When the group is true." aria-label="When the group is true" data-action="when the group is true" @onpointerdown:stopPropagation="true"
+			       @bind:get="group.Of" @bind:set="of => Change(path, found => found is GroupSourceDto known ? known with { Of = of } : found)">
+				@foreach (var kind in Enum.GetValues<CombinationKind>())
+				{
+					<option value="@kind">@ExpressionText.Group(kind)</option>
+				}
+			</select></span>
+			<span class="term-say" @onpointerdown:stopPropagation="true">
+				<PickerButton Id="@($"{RowId(path)}-add")" Action="@(path.IsEmpty ? "Add to the expression…" : "")" Title="Add a state, a button, a mode or an axis." Page="() => Ask(AddTitle, part => Insert(path, part))">Add</PickerButton>
+				<PickerButton Id="@($"{RowId(path)}-group")" Action="@(path.IsEmpty ? "Add a group to the expression…" : "")" Title="Add a group with an all, any or none of its own. First choose what goes into it."
+				              Page="() => Ask(GroupTitle, part => Insert(path, new GroupSourceDto { Of = group.Of is CombinationKind.All or CombinationKind.NotAll ? CombinationKind.Any : CombinationKind.All, Parts = [part] }))">Add group</PickerButton>
+			</span>
+			@Remove(path)
+			@Problems(path, isGroup: true)
+		</div>
+		<div class="terms" role="group">
+			@for (var number = 0; number < group.Parts.OrEmpty().Length; number++)
+			{
+				var index = number;
+				@Row(group.Parts[index], path.Add(index))
+			}
+			@if (group.Parts.OrEmpty().IsEmpty)
+			{
+				<span class="d small term-none">Nothing in it yet.</span>
+			}
+		</div>
+	</text>;
+
+	private RenderFragment PartRow(ButtonSourceDto part, ImmutableArray<int> path) => @<div class="term @DropClass(path)" id="@RowId(path)" role="treeitem" aria-level="@(path.Length + 1)" style="@RowStyle(path)" @onpointerdown="args => Down(args, path)">
+		@Handle(path)
+		<LiveTerm Work="Work" Part="part"/>
+		@{
+			var plain = ExpressionTree.Plain(part);
+			var (name, of, about, origin) = Named(plain);
+		}
+		<span class="term-what" @onpointerdown:stopPropagation="true"><PickerButton Id="@($"{RowId(path)}-what")" Class="@(IsBad(path) ? "b pick-what missing" : "b pick-what")" Title="@origin" Of="about" Action="" Page="() => Ask(ChangeTitle, input => Change(path, found => ExpressionTree.WithInput(found, input)))">@name@if (of is not null)
+			{
+				<span class="d small term-of">@of</span>
+			}</PickerButton></span>
+		<span class="term-say" @onpointerdown:stopPropagation="true">
+			@if (part is CompareSourceDto compare)
+			{
+				<select class="f term-sign" id="@($"{RowId(path)}-sign")" title="@BackAt(compare)" aria-label="@($"How {name} is compared")" @bind:get="compare.Sign" @bind:set="sign => Change(path, found => found is CompareSourceDto known ? known with { Sign = sign } : found)">
+					@foreach (var sign in Signs(compare.Sign))
+					{
+						<option value="@sign">@ExpressionText.Sign(sign)</option>
+					}
+				</select>
+				@if (compare.Other is null)
+				{
+					var (low, high) = ExpressionText.Range(Work, compare.Value);
+					<DetailsNumber Id="@($"{RowId(path)}-number")" Label="@($"The number that {name} is compared with")" Action="" Tip="@($"A place on the axis, {ExpressionText.Number(low)} to {ExpressionText.Number(high)}.")" Value="compare.Number" Step="0.05" Min="low" Max="high"
+					               OnChange="number => SetNumber(path, number)" OnDone="Work.EndStep"/>
+				}
+				<PickerButton Id="@($"{RowId(path)}-other")" Class="@(compare.Other is null ? "b term-other" : "b term-other pick-what")" Title="@(compare.Other is { } shown ? End(shown).Origin : "Compare it with another axis instead of a number.")" Label="@(compare.Other is null ? "Compare it with another axis" : null)" Of="@(compare.Other is { } other ? End(other) : null)" Action=""
+				              Page="() => PickerExpressions.Other(Work, compare, Self, (axis, prepare) => SetOther(path, axis, prepare))">@(compare.Other is { } axis ? End(axis).Full : "▾")</PickerButton>
+			}
+			else
+			{
+				<select class="f" id="@($"{RowId(path)}-is")" aria-label="@($"What {name} has to be")" @bind:get="@(part is NotSourceDto ? "false" : "true")" @bind:set="to => SetIs(path, to)">
+					<option value="true">is true</option>
+					<option value="false">is false</option>
+				</select>
+			}
+		</span>
+		@Remove(path)
+		@Problems(path, isGroup: false)
+	</div>;
+
+	private static readonly RenderFragment _Nothing = @<span></span>;
+
+	private RenderFragment Remove(ImmutableArray<int> path) => path.IsEmpty ? _Nothing : Cross(path);
+
+	private RenderFragment Handle(ImmutableArray<int> path) => @<button class="q mod-grip mode-grip" id="@($"{RowId(path)}-grip")" aria-label="Move it" data-action="" title="Drag to move it, also into another group. Hold Ctrl to copy. Keyboard: Alt+Up or Alt+Down moves, Ctrl+D copies, Delete removes." @onkeydown="args => OnKey(args, path)">
+			<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 2h2M5 2h2M1 7h2M5 7h2M1 12h2M5 12h2" stroke="currentColor" stroke-width="2"></path></svg>
+		</button>;
+
+	private RenderFragment Cross(ImmutableArray<int> path) => @<button class="q term-remove" id="@($"{RowId(path)}-remove")" aria-label="Remove it" title="Remove it from the expression." @onpointerdown:stopPropagation="true" @onclick="() => RemoveAt(path)">×</button>;
+
+	private RenderFragment Problems(ImmutableArray<int> path, bool isGroup) => @<text>
+		@foreach (var problem in Work.Problems.Where(problem => IsAbout(problem, path, isGroup)))
+		{
+			<p class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") term-problem" role="status">@(problem.Code == "layer.unknown" ? "This mode was deleted. Choose another one or remove this row." : ProblemText.Message(Work, problem))</p>
+		}
+	</text>;
+
+	private const string AddTitle = "Add a state, button, mode or axis", GroupTitle = "Choose the first part of the group", ChangeTitle = "Choose something else";
+
+	private PickerPage Ask(string title, Action<ButtonSourceDto> done) => Ask(title, input => done(ExpressionTree.PartOf(input)), isInput: true);
+
+	private PickerPage Ask(string title, Action<object> done, bool isInput = true) => PickerExpressions.Part(Work, title, Self, (input, prepare) =>
+	{
+		_Prepare = prepare;
+		done(input);
+		_Prepare = null;
+	});
+
+	// What the profile needs for the input that was just chosen, such as a new one from an extension.
+	private Func<ProfileDocument, ProfileDocument>? _Prepare;
+
+	private void Insert(ImmutableArray<int> group, ButtonSourceDto part) =>
+		Send(ExpressionTree.Insert(_Top, group.AsSpan(), int.MaxValue, part));
+
+	private void Change(ImmutableArray<int> path, Func<ButtonSourceDto, ButtonSourceDto> change, string? key = null) => Send(ExpressionTree.Change(_Top, path.AsSpan(), change), key);
+
+	private void SetNumber(ImmutableArray<int> path, double? number) => Change(path, found => found is CompareSourceDto known ? known with { Number = number } : found, $"{Id}.{RowId(path)}");
+
+	private void SetIs(ImmutableArray<int> path, string? to) => Change(path, found => found is NotSourceDto == (to == "true") ? Expressions.Not(found) : found);
+
+	private void RemoveAt(ImmutableArray<int> path, string focus = "remove")
+	{
+		// The next one is under the pointer then, or else the one before.
+		var left = ExpressionTree.Remove(_Top, path.AsSpan());
+		_FocusNext = ExpressionTree.Find(left, path.AsSpan()) is null ? $"{RowId([])}-add" : $"{RowId(path)}-{focus}";
+		Send(left);
+	}
+
+	private void SetOther(ImmutableArray<int> path, AxisSourceDto? axis, Func<ProfileDocument, ProfileDocument>? prepare)
+	{
+		_Prepare = prepare;
+		Change(path, found => found is CompareSourceDto compare ? compare with { Other = axis, Number = axis is null ? 0.5 : null } : found);
+		_Prepare = null;
+	}
+
+	/// <param name="tree">The expression as it is now.</param>
+	/// <param name="key">Changes with the same one in a row are one step for undo.</param>
+	private void Send(ButtonSourceDto tree, string? key = null)
+	{
+		if (!tree.Equals(Tree))
+		{
+			if (key is null)
+			{
+				Work.EndStep();
+			}
+
+			_ = OnChange.InvokeAsync(new(tree, _Prepare, key));
+		}
+		else
+		{
+			_FocusNext = null;
+		}
+	}
+
+	// ---- Words -----------------------------------------------------------------------------------
+
+	private Endpoint End(AxisSourceDto axis) => new RouteText(Work.Document).Source(axis);
+
+	/// <summary>Its name, where it is from, its card, and the physical control.</summary>
+	private (string Name, string? Of, CardSubject? About, string? Origin) Named(ButtonSourceDto part)
+	{
+		if (part is LayerSourceDto mode)
+		{
+			var isThere = ModeTree.Find(Work.Layers, mode.Layer) is not null;
+			return (ModeTree.Name(Work.Layers, mode.Layer), "Mode", isThere ? new CardSubject.Mode(mode.Layer) : null, null);
+		}
+
+		var end = part is CompareSourceDto compare ? End(compare.Value) : new RouteText(Work.Document).Source(part);
+		if (States.ShortOf(Work.Document, part) is { } small)
+		{
+			return (small, null, end.Control is null ? null : end, States.WholeOf(Work.Document, part));
+		}
+
+		return (end.Name, end.Group is "" or States.GroupName ? null : ComputedInputs.IdIn(part is CompareSourceDto value ? value.Value : part) is { } id && ComputedInputs.Find(Work.Document, id) is { } computed ? Work.Kinds.Find(computed.Type, computed.Package)?.Schema.Label ?? computed.Type : end.Group, end.Control is null ? null : end, end.Origin);
+	}
+
+	// An axis is hardly ever exactly at a place, so "or equal" makes no difference. A script can have it.
+	private static IEnumerable<CompareSign> Signs(CompareSign now) => ((CompareSign[])[CompareSign.Less, CompareSign.Greater]).Append(now).Distinct().Order();
+
+	private static string? BackAt(CompareSourceDto compare)
+	{
+		var isAbove = compare.Sign is CompareSign.Greater or CompareSign.GreaterOrEqual;
+		return compare.Number is { } number
+			? $"It changes back {(isAbove ? "below" : "above")} {ExpressionText.Number(Math.Round(isAbove ? number - ComparedState.Margin : number + ComparedState.Margin, 6))}, so that it doesn’t flicker."
+			: $"It changes back when the other one is {ExpressionText.Number(ComparedState.Margin)} {(isAbove ? "above" : "below")} it, so that it doesn’t flicker.";
+	}
+
+	// ---- Places ----------------------------------------------------------------------------------
+
+	private string RowId(ImmutableArray<int> path) => path.IsEmpty ? $"{Id}-all" : $"{Id}-{string.Join('-', path.Select(static index => index.ToString(CultureInfo.InvariantCulture)))}";
+
+	private string PathOf(ImmutableArray<int> path) => Path + string.Concat(path.Select(static index => string.Create(CultureInfo.InvariantCulture, $".parts[{index}]")));
+
+	private bool IsAbout(ProfileProblem problem, ImmutableArray<int> path, bool isGroup)
+	{
+		// A single part is stored without the group that is shown around it.
+		var at = Tree is GroupSourceDto ? PathOf(path) : Path;
+		return Tree is GroupSourceDto == isGroup | !path.IsEmpty && problem.Path.StartsWith(at, StringComparison.Ordinal)
+			&& (problem.Path.Length == at.Length || problem.Path[at.Length] is '.' or '[' && (!isGroup || !problem.Path.AsSpan(at.Length).StartsWith(".parts[")));
+	}
+
+	private bool IsBad(ImmutableArray<int> path) => Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && IsAbout(problem, path, isGroup: false));
+
+	// ---- Dragging --------------------------------------------------------------------------------
+
+	private void Down(PointerEventArgs args, ImmutableArray<int> path) => _Drag = args.Button == 0 && !path.IsEmpty ? new(path, args.ClientX, args.ClientY) : null;
+
+	private void Cancel() => _Drag = null;
+
+	private void Moves(PointerEventArgs args)
+	{
+		if (_Drag is not { } drag)
+		{
+			return;
+		}
+
+		if (args.Buttons == 0)
+		{
+			_Drag = null;
+			return;
+		}
+
+		if (!drag.IsDragging)
+		{
+			if (Math.Abs(args.ClientX - drag.X) + Math.Abs(args.ClientY - drag.Y) < DragDistance)
+			{
+				return;
+			}
+
+			ModeDom.Capture(Js, Id, args.PointerId);
+		}
+
+		var isCopy = args.CtrlKey || args.MetaKey;
+		var to = Target(args.ClientX, args.ClientY);
+		var isInside = to is { } wanted && !isCopy && !ExpressionTree.CanMove(drag.From.AsSpan(), wanted.Group.AsSpan());
+		_Drag = drag with { IsDragging = true, To = isInside ? null : to, Refusal = isInside ? "A group can’t go into itself." : null, IsCopy = isCopy, PointerX = args.ClientX, PointerY = args.ClientY };
+	}
+
+	private (ImmutableArray<int> Group, int Index, string Row, bool IsBelow, double Left)? Target(double x, double y)
+	{
+		if (ModeDom.Box(Js, Id) is not { } all || x < all.Left - 30 || x > all.Right + 30 || y < all.Top - 24 || y > all.Bottom + 24)
+		{
+			return null;
+		}
+
+		var rows = ExpressionTree.Paths(_Top).Select(path => (Path: path, Box: ModeDom.Box(Js, RowId(path)))).Where(static row => row.Box is not null).ToList();
+		if (rows.Count == 0)
+		{
+			return null;
+		}
+
+		if (y > rows[^1].Box!.Value.Bottom)
+		{
+			return After(rows[^1].Path);
+		}
+
+		var (at, found) = rows.LastOrDefault(row => row.Box!.Value.Top <= y) is { Box: not null } under ? under : rows[0];
+		var box = found!.Value;
+		var (parent, index) = at.IsEmpty ? ([], 0) : (at.RemoveAt(at.Length - 1), at[^1]);
+		return ExpressionTree.Find(_Top, at.AsSpan()) is GroupSourceDto
+			? !at.IsEmpty && y < box.Top + (box.Bottom - box.Top) / 3.0 ? (parent, index, RowId(at), false, 0.0) : (at, 0, RowId(at), true, 0.0)
+			: y < (box.Top + box.Bottom) / 2.0 ? (parent, index, RowId(at), false, 0.0) : After(at);
+
+		// Below the last part of a group it can also go behind the group itself. How far to the left the pointer is says which.
+		(ImmutableArray<int>, int, string, bool, double) After(ImmutableArray<int> last)
+		{
+			var level = last;
+			while (level.Length > 1 && ModeDom.Box(Js, RowId(level)) is { } own && x < own.Left && level[^1] == (ExpressionTree.Find(_Top, level.AsSpan()[..^1]) as GroupSourceDto)?.Parts.OrEmpty().Length - 1)
+			{
+				level = level.RemoveAt(level.Length - 1);
+			}
+
+			return level.IsEmpty ? ([], 0, RowId(last), true, 0.0)
+				: (level.RemoveAt(level.Length - 1), level[^1] + 1, RowId(last), true, (ModeDom.Box(Js, RowId(level))?.Left ?? 0.0) - (ModeDom.Box(Js, RowId(last))?.Left ?? 0.0));
+		}
+	}
+
+	private void OnUp(PointerEventArgs args)
+	{
+		var drag = _Drag;
+		_Drag = null;
+		if (drag is { IsDragging: true, To: var (group, index, _, _, _) })
+		{
+			Move(drag.From, group, index, args.CtrlKey || args.MetaKey);
+		}
+	}
+
+	private void Move(ImmutableArray<int> from, ImmutableArray<int> group, int index, bool isCopy)
+	{
+		var (tree, path) = ExpressionTree.Move(_Top, from, group, index, isCopy);
+		_FocusNext = $"{RowId(path)}-grip";
+		Send(tree);
+	}
+
+	private void OnKey(KeyboardEventArgs args, ImmutableArray<int> path)
+	{
+		switch (args)
+		{
+			case { AltKey: true, Key: "ArrowUp" or "ArrowDown" }:
+				ModeDom.PreventDefault(Js);
+				if (ExpressionTree.Step(_Top, path, args.Key == "ArrowUp") is var (group, index))
+				{
+					Move(path, group, index, isCopy: false);
+				}
+
+				break;
+			case { Key: "d" or "D" } when args.CtrlKey || args.MetaKey:
+				ModeDom.PreventDefault(Js);
+				Move(path, path.RemoveAt(path.Length - 1), path[^1] + 1, isCopy: true);
+				break;
+			case { Key: "Delete", CtrlKey: false, AltKey: false }:
+				ModeDom.PreventDefault(Js);
+				RemoveAt(path, "grip");
+				break;
+		}
+	}
+
+	private string? RowStyle(ImmutableArray<int> path)
+	{
+		if (_Drag is not { IsDragging: true } drag)
+		{
+			return null;
+		}
+
+		var faded = !drag.IsCopy && path.AsSpan().StartsWith(drag.From.AsSpan()) ? "opacity: .45; " : string.Empty;
+		return drag.To is { Left: var left } to && to.Row == RowId(path) ? $"{faded}{Css($"--drop-left: {left:0.#}px")}" : faded;
+	}
+
+	/// <summary>The line where it would go.</summary>
+	private string? DropClass(ImmutableArray<int> path) => _Drag is { IsDragging: true, To: { IsBelow: var isBelow } to } && to.Row == RowId(path) ? isBelow ? "drop below" : "drop" : null;
+
+	private static string Css(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
+}

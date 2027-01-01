@@ -693,6 +693,9 @@ public partial class Editor
 				ModeDom.PreventDefault(Js);
 				OpenSearch();
 				break;
+			// A formula takes back its own text.
+			case "z" or "y" when ModeDom.IsPrevented(Js):
+				break;
 			// The browser has an undo of its own for the text in a field. Only one of the two may take something back.
 			case "z" when args.ShiftKey:
 			case "y":
@@ -1071,6 +1074,7 @@ public partial class Editor
 
 		yield return Do("Settings: open code with", "which program opens your own extensions, such as Rider or VS Code", () => ShowSettingsAt("settings-code"));
 		yield return Do("Settings: programs of versions", "which there are, how many to keep, and the space they use", () => ShowSettingsAt("settings-programs"));
+		yield return Do("Settings: formulas", "how the editor writes them: with and, or, not, or with signs", () => ShowSettingsAt("settings-formula"));
 		if (PickerCustom.CanAddInput(work))
 		{
 			yield return Do("New computed input…", string.Empty, AddComputed);

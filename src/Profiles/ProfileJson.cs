@@ -62,7 +62,8 @@ public static class ProfileJson
 
 	private static ProfileDocument Stored(ProfileDocument document) => FollowedDevices.Stored(document) with
 	{
-		FormatVersion = document.ValueOutputs.OrEmpty().Any(static output => output.Rules.OrEmpty().Any(static rule => rule.Along is not null)) ? ProfileDocument.AxisRuleFormatVersion
+		FormatVersion = Expressions.IsIn(document) ? ProfileDocument.ExpressionFormatVersion
+			: document.ValueOutputs.OrEmpty().Any(static output => output.Rules.OrEmpty().Any(static rule => rule.Along is not null)) ? ProfileDocument.AxisRuleFormatVersion
 			: document.ReadBack.OrEmpty().Any(static mark => mark is ReadBackOutsideDto) ? ProfileDocument.OutsideMarkFormatVersion
 			: !document.ValueOutputs.OrEmpty().IsEmpty ? ProfileDocument.ValueOutputFormatVersion
 			: CustomOutputUses.IsIn(document) ? ProfileDocument.OutputFormatVersion
@@ -275,6 +276,8 @@ public static class MacroActionJson
 		typeof(CamelCaseEnumConverter<AxisMode>),
 		typeof(CamelCaseEnumConverter<AxisZoneTriggerMode>),
 		typeof(CamelCaseEnumConverter<BlockedAxisBehavior>),
+		typeof(CamelCaseEnumConverter<CombinationKind>),
+		typeof(CamelCaseEnumConverter<CompareSign>),
 		typeof(CamelCaseEnumConverter<DeviceGroupKind>),
 		typeof(CamelCaseEnumConverter<DeviceOrigin>),
 		typeof(CamelCaseEnumConverter<FineAxisOverflow>),

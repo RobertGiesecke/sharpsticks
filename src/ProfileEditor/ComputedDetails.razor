@@ -31,7 +31,7 @@
 	<div class="axis-rest"><span class="d">Type</span><span class="nm computed-type" id="computed-type" title="@schema?.Description"><CardText Of="new CardSubject.Custom(source.Type, source.Package)">@(schema is null ? source.Type : $"{CustomText.Name(schema)}, {CustomText.Origin(schema)}")</CardText></span></div>
 	@if (schema is not null)
 	{
-		<LiveComputed Origin="@Line.Origin" IsAxis="isAxis" IsState="IsState" ReadsInputs="ComputedInputs.Read(Work.Kinds, source.Type, source.Package, source.Settings).Any()"/>
+		<LiveComputed Origin="@Line.Origin" CantWork="ComputedInputs.ProblemsOf(Work.Problems, Line.Origin).Any(static problem => problem.Severity == ProblemSeverity.Error)" IsAxis="isAxis" IsState="IsState" ReadsInputs="ComputedInputs.Read(Work.Kinds, source.Type, source.Package, source.Settings).Any()"/>
 	}
 	<LiveProblem Kind="SetupPartKind.Source" Part="@Id"/>
 	@if (CustomOffer.Describe(schema, source.Settings) is { Length: > 0 } description)

@@ -29,11 +29,14 @@ public sealed record ProfileDocument
 	/// <summary>The version of a profile with a rule that follows an axis, see <see cref="OutputRuleDto.Along"/>.</summary>
 	public const int AxisRuleFormatVersion = 7;
 
+	/// <summary>The version of a profile with an expression, see <see cref="ExpressionSourceDto"/>.</summary>
+	public const int ExpressionFormatVersion = 8;
+
 	/// <summary>
 	/// A file with a higher version is refused. A profile is written with the lowest version that has everything in it,
 	/// so an app from before can still open all the others.
 	/// </summary>
-	public const int NewestFormatVersion = AxisRuleFormatVersion;
+	public const int NewestFormatVersion = ExpressionFormatVersion;
 
 	public required int FormatVersion { get; init; }
 

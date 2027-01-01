@@ -108,6 +108,31 @@ Routes =
 
 `ActivateLayer` selects that layer persistently; `DeactivateLayer` returns to `Layer.Main` only when its layer is currently selected. `CycleLayers` advances from the current persistent selection, wrapping to its first entry when needed. These actions can be combined with waits and layer lifecycle hooks; temporary `UseLayer` holds continue to take precedence and restore the persistent selection when released.
 
+### States made of others
+
+A state can be made of buttons, other states, layers, and axes that are compared with a number or with another axis. It can stand wherever a button can.
+
+```csharp
+var landing = new Layer("landing");
+var gearDown = LeftVpcStickWarBRD.Buttons.Btn4.Toggled().Named("Gear down");
+var brakePulled = LeftVpcStickWarBRD.Axes.BrakeLever > 0.5;
+var approach = (gearDown & (brakePulled | landing.IsActive)).Named("Approach");
+
+BuildAndRunAsConsole(new()
+{
+    Name = "Combined states",
+    Layers = [landing],
+    Routes =
+    [
+        LeftVpcStickWarBRD.Buttons.Btn1.UseLayer(landing),
+        approach.RouteTo(VJoyDevice1.Buttons.Btn10),
+        (!gearDown & brakePulled).RouteTo(VJoyDevice1.Buttons.Btn11),
+    ],
+});
+```
+
+`State.AllOf(a, b, c)`, `State.AnyOf(...)`, `State.NoneOf(...)` and `State.NotAllOf(...)` say the same for any number of them. A comparison changes back 0.02 behind the number, so that it doesn't flicker. Something without data, such as a stick that isn't connected, is neither true nor false, so `!x` isn't true then either. A state that leads back to itself is refused when the runtime is built.
+
 ## Tray app and JSON profiles
 
 `src/App` is a small tray app that runs profiles written as JSON, one at a time. It lists the files in `~/sharpsticks/profiles`; click the icon to switch, stop, or let the app start at login. [examples/profiles](examples/profiles) has a profile that needs no joystick.

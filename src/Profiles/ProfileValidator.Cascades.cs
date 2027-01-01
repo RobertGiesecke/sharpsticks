@@ -64,6 +64,17 @@ public static partial class ProfileValidator
 				Report(circle, $"layers[{ModeOf(circle.Ids[0])}]");
 			}
 
+			var controls = _Document.LayerControls.OrEmpty();
+			for (var index = 0; index < controls.Length; index++)
+			{
+				if (controls[index] is HoldLayerDto hold && ModeOf(hold.Layer) is >= 0 and var held && !ProfileIds.IsMain(hold.Layer)
+				    && HeldModes.Find(_Layers[held].Id, NameOf(_Layers[held]), ModesIn(hold.Source, hold.Inverted == true, []).Select(read => new HeldModes.Read(
+					    _Layers[read.Mode].Id, NameOf(_Layers[read.Mode]), read.IsInverted, WithBases(held).Contains(read.Mode)))) is { } circle)
+				{
+					Report(circle, $"layerControls[{index}]");
+				}
+			}
+
 			int Number(string id) => Array.IndexOf(order, ModeOf(id));
 
 			IEnumerable<ModeStep> Steps(ImmutableArray<MacroActionDto> actions)
@@ -85,6 +96,47 @@ public static partial class ProfileValidator
 							yield return new(ModeStepKind.Wait, []);
 							break;
 					}
+				}
+			}
+		}
+
+		/// <summary>The modes that a button depends on, also through states. Not the main one, which is always active.</summary>
+		private List<(int Mode, bool IsInverted)> ModesIn(ButtonSourceDto source, bool isInverted, HashSet<string> seen)
+		{
+			var found = new List<(int, bool)>();
+			Add(source, isInverted);
+			return found;
+
+			void Add(ButtonSourceDto part, bool isOff)
+			{
+				switch (part)
+				{
+					case LayerSourceDto mode when !ProfileIds.IsMain(mode.Layer) && ModeOf(mode.Layer) is >= 0 and var place:
+						found.Add((place, isOff));
+						break;
+					case NotSourceDto not:
+						Add(not.Source, !isOff);
+						break;
+					case GroupSourceDto group:
+						foreach (var one in group.Parts.OrEmpty())
+						{
+							Add(one, isOff != (group.Of is CombinationKind.None or CombinationKind.NotAll));
+						}
+
+						break;
+					// The same state twice says the same again, and one that contains itself is reported elsewhere.
+					case ComputedButtonSourceDto computed when _Computed.TryGetValue(computed.Source, out var state) && seen.Add($"{isOff} {computed.Source}"):
+						var inner = state switch
+						{
+							{ Type: BuiltInSources.Expression, Package: null } => BuiltInSources.ConditionIn(state),
+							_ => BuiltInSources.Underlying(state),
+						};
+						if (inner is not null)
+						{
+							Add(inner, isOff != (state.Inverted == true));
+						}
+
+						break;
 				}
 			}
 		}
@@ -579,6 +631,10 @@ public static partial class ProfileValidator
 					{
 						case ComputedSourceDto.Kind when StringIn(element, "source") is { } id && _Computed.TryGetValue(id, out var source):
 							reads.Add(source);
+							break;
+						// The main mode is always on.
+						case LayerSourceDto.Kind when StringIn(element, "layer") is { } layer && !ProfileIds.IsMain(layer) && walker.ModeOf(layer) is >= 0 and var mode:
+							reads.Add(_Modes[mode]);
 							break;
 						case "key" or "mouseButton" or "button" when Read(ProfileJsonContext.Default.ButtonSourceDto) is { } button && walker.ReadBy(button) is { } control:
 							reads.Add(check.AddControl(control));

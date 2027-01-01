@@ -479,7 +479,7 @@ else if (!IsOutputs && !IsStates)
 
 	private static string NameOf(ControlLine line) => line.ListName ?? (HasName(line) ? line.End.Name : "Not named");
 	private static string UseOf(ControlLine line) => line.IsNewOfType ? string.Empty : line.Use.Length > 0 ? line.Use : line.Control is ValueOutputDto ? "No rule"
-		: line.Thing is not null ? line.IsAdded ? "Not used yet" : "Not used"
+		: line.Thing is not null ? line.IsAdded ? "Added, not used" : "Not used"
 		// A state is there for modes and rules as much as for routes.
 		: line.IsState ? "Not used"
 		: "No route";

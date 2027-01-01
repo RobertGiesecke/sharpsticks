@@ -1,0 +1,42 @@
+@* What has to be true, as a list or as a formula. Both can do the same. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="expression-head"><span class="d">@Title</span><LiveTerm Work="Work" Part="Tree"/>
+	<span class="joined" role="group" aria-label="@Title">
+		<button type="button" class="b @(_IsFormula ? null : "on")" id="@($"{Id}-as-list")" aria-pressed="@(_IsFormula ? "false" : "true")" data-action="Show the expression as a list" title="Parts in groups that can be dragged." @onclick="() => Show(isFormula: false)">List</button>
+		<button type="button" class="b @(_IsFormula ? "on" : null)" id="@($"{Id}-as-formula")" aria-pressed="@(_IsFormula ? "true" : "false")" data-action="Show the expression as a formula" title="The same as a text, such as “[Trigger] and not [Landing]”." @onclick="() => Show(isFormula: true)">Formula</button>
+	</span>
+</div>
+@if (_IsFormula)
+{
+	<FormulaEditor Work="Work" Tree="Tree" Id="@Id" Path="@Path" Self="@Self" OnChange="OnChange"/>
+}
+else
+{
+	<ExpressionEditor Work="Work" Tree="Tree" Id="@Id" Path="@Path" Self="@Self" OnChange="OnChange"/>
+}
+
+@code {
+	private bool _IsFormula;
+
+	[Parameter] public string Title { get; set; } = "True when";
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ButtonSourceDto Tree { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <inheritdoc cref="ExpressionEditor.Path"/>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	/// <inheritdoc cref="ExpressionEditor.Self"/>
+	[Parameter] public string? Self { get; set; }
+
+	[Parameter] public EventCallback<ExpressionEdit> OnChange { get; set; }
+
+	protected override void OnInitialized() => _IsFormula = FormulaSettings.IsFormula(Js);
+
+	private void Show(bool isFormula)
+	{
+		_IsFormula = isFormula;
+		FormulaSettings.SetFormula(Js, isFormula);
+	}
+}

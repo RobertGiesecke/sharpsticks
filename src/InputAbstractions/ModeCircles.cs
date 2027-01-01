@@ -8,6 +8,12 @@ internal sealed record FoundCircle
 	/// <summary>Modes that switch to each other without an end.</summary>
 	public const string LayerCascade = "layer.cascade";
 
+	/// <summary>A mode that is held only while it isn't active.</summary>
+	public const string HeldWithoutItself = "layer.flickers";
+
+	/// <summary>A mode that is held by another one, which it ends. Something else can hold it too, so it is only a possible one.</summary>
+	public const string HeldByEnded = "layer.ends";
+
 	/// <summary>A route that keeps its own input pressed.</summary>
 	public const string RouteSelf = "route.self";
 
@@ -31,7 +37,7 @@ internal sealed record FoundCircle
 	/// <summary>The parts in order, starting with the smallest id. The first isn't repeated at the end.</summary>
 	public required ImmutableArray<string> Ids { get; init; }
 
-	public bool IsCertain => Code is not (Possible or OutsidePossible or OutsideShown);
+	public bool IsCertain => Code is not (HeldByEnded or Possible or OutsidePossible or OutsideShown);
 	public bool IsOutside => Code is OutsideLoop or OutsidePossible or OutsideShown;
 }
 

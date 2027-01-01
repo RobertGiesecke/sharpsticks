@@ -35,6 +35,7 @@ public static class States
 		(BuiltInSources.AxisZone, "zone", "Zone"),
 		(BuiltInSources.Program, "program", "Program"),
 		(BuiltInSources.ButtonState, "button", "Button"),
+		(BuiltInSources.Expression, "expression", "Expression"),
 	];
 
 	public static bool Is(ComputedSourceDto source) => BuiltInSources.Find(source.Type, source.Package) is not null;
@@ -78,6 +79,14 @@ public static class States
 	/// <summary>Such as "Zone 1".</summary>
 	public static string Label(ProfileDocument document, string id) => All(document).FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Id, id))?.Label ?? "State";
 
+	/// <summary>"Expression 1" for an expression without a name. Inside of another one its formula would read like a part of that. Null for everything else.</summary>
+	internal static string? ShortOf(ProfileDocument document, object? source) =>
+		ComputedInputs.IdIn(source) is { } id && Find(document, id) is { Type: BuiltInSources.Expression, Name: null or "" } ? Label(document, id) : null;
+
+	/// <summary>The whole formula of such an expression.</summary>
+	internal static string? WholeOf(ProfileDocument document, object? source) =>
+		ShortOf(document, source) is not null && ComputedInputs.IdIn(source) is { } id && Find(document, id) is { } state ? Describe(document, state) : null;
+
 	/// <summary>The number in an id such as "zone2-0a1b2c3d4e".</summary>
 	private static int? NumberIn(string id, string prefix) =>
 		id.StartsWith(prefix, StringComparison.Ordinal) && id.IndexOf('-') is var end && end > prefix.Length
@@ -100,9 +109,10 @@ public static class States
 	/// <summary>The user's name, or else what the state is. That one follows every change of it.</summary>
 	public static string Name(ProfileDocument document, ComputedSourceDto state) => Name(document, state, 0);
 
-	private static string Name(ProfileDocument document, ComputedSourceDto state, int depth) =>
+	internal static string Name(ProfileDocument document, ComputedSourceDto state, int depth) =>
 		state.Name is { Length: > 0 } name ? name
 		: depth > MostNested ? "itself"
+		: state.Type == BuiltInSources.Expression ? ExpressionText.Cut(Describe(document, state, depth))
 		: Describe(document, state, depth);
 
 	/// <summary>What the state is, such as "Twist 0.8 to 1" or "Game.exe not in front".</summary>
@@ -117,6 +127,8 @@ public static class States
 				return $"{Source(BuiltInSources.AxisIn(state), "Missing axis")}{(isInverted ? " outside" : null)} {Edge(state, Setting.Min)} to {Edge(state, Setting.Max)}";
 			case BuiltInSources.Program:
 				return $"{(BuiltInSources.TextIn(state, Setting.Program) is { Length: > 0 } program ? program : "No program")}{(isInverted ? " not" : null)} {(IsRunning(state) ? "running" : "in front")}";
+			case BuiltInSources.Expression:
+				return Tree(state) is { } tree ? ExpressionText.Describe(document, tree, depth) : "Missing expression";
 			default:
 				var button = Source(BuiltInSources.ButtonIn(state), "Missing button");
 				return IsHeld(state) ? $"{button}{(isInverted ? " not" : null)} held" : $"{button} switched {(isInverted ? "off" : "on")}";
@@ -150,7 +162,7 @@ public static class States
 	{
 		return ComputedInputs.Change(document, id, state =>
 		{
-			var wanted = name?.Trim() is { Length: > 0 } typed && typed != Describe(document, state) ? typed : null;
+			var wanted = name?.Trim() is { Length: > 0 } typed && typed != Name(document, state with { Name = null }) ? typed : null;
 			return state.Name == wanted ? state : state with { Name = wanted };
 		});
 	}
@@ -220,7 +232,15 @@ public static class States
 	/// <summary>The states that read this axis or button themselves.</summary>
 	public static IEnumerable<StateEntry> Of(ProfileDocument document, object control) => All(document).Where(entry => Input(entry.State)?.Equals(control) == true);
 
+	/// <summary>What makes an expression true. One that is turned around as a whole is so in its parts here. Null if it can't be read.</summary>
+	public static ButtonSourceDto? Tree(ComputedSourceDto state) => BuiltInSources.ConditionIn(state) is { } tree ? ExpressionTree.Tidy(state.Inverted == true ? Expressions.Not(tree) : tree) : null;
+
 	// Everything below changes the profile.
+
+	public static (ProfileDocument Document, string Id) AddExpression(ProfileDocument document, ButtonSourceDto tree) =>
+		Add(document, BuiltInSources.Expression, isInverted: false, new() { [Setting.Condition] = Node(tree) });
+
+	public static ComputedSourceDto WithTree(ComputedSourceDto state, ButtonSourceDto tree) => With(state, Setting.Condition, Node(tree)) with { Inverted = null };
 
 	/// <summary>A state for the top of an axis, or the one that is there already.</summary>
 	public static (ProfileDocument Document, string Id) AddZone(ProfileDocument document, AxisSourceDto axis)

@@ -117,7 +117,7 @@ public static class ComputedInputs
 		var id = ModeEdits.NewId(document, "cs");
 		if (name.Length == 0)
 		{
-			name = Free(document, offer.Text);
+			name = Free(document, offer);
 		}
 
 		var entry = new ComputedSourceDto
@@ -131,9 +131,16 @@ public static class ComputedInputs
 	}
 
 	// Two of the same type must differ in the lists.
-	private static string Free(ProfileDocument document, string name)
+	private static string Free(ProfileDocument document, CustomOffer offer)
 	{
 		var used = document.Computed?.Values.Select(source => Name(document, source)).ToHashSet(StringComparer.CurrentCultureIgnoreCase) ?? [];
+		var name = offer.Text;
+		if (used.Contains(name) && offer.Device is { } device)
+		{
+			// The same of another device: that says more than a number.
+			name = $"{name}, {document.Devices?.GetValueOrDefault(device)?.Name ?? device}";
+		}
+
 		var free = name;
 		for (var number = 2; used.Contains(free); number++)
 		{
@@ -275,6 +282,9 @@ public static class ComputedInputs
 			case "axis" or "mouseAxis" or ComputedKind:
 				object? axis = CustomText.Read(value, ProfileJsonContext.Default.AxisSourceDto);
 				return [..axis is null ? [] : new[] { axis }, ..value.TryGetProperty("recenter", out var recenter) ? In(kinds, recenter, true) : []];
+			// The parts of an expression. All of them are read.
+			case "group" or "compare" or "not":
+				return value.EnumerateObject().SelectMany(property => In(kinds, property.Value, true));
 			case "button" or "hat" or "process":
 			case "key" or "mouseButton" when isInput:
 				return CustomText.Read(value, ProfileJsonContext.Default.ButtonSourceDto) is { } button ? [button] : [];

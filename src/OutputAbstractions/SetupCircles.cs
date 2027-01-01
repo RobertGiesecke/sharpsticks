@@ -76,6 +76,16 @@ internal sealed partial class SetupCircles
 			}
 		}
 
+		foreach (var hold in Holds)
+		{
+			var held = LayerId(hold.Layer);
+			if (HeldModes.Find(Layers[held].Name, Layers[held].Name, ModesIn(hold.Source, hold.Inverted).Select(read => new HeldModes.Read(
+				    Layers[read.Layer].Name, Layers[read.Layer].Name, read.IsInverted, WithBases(held).Contains(read.Layer)))) is { } circle)
+			{
+				yield return circle;
+			}
+		}
+
 		var modes = ModeCircles.Find(
 		[
 			..Layers.Select((layer, index) => new CircleMode
@@ -89,6 +99,15 @@ internal sealed partial class SetupCircles
 			yield return circle;
 		}
 	}
+
+	/// <summary>The modes that a button depends on. Not the main one, which is always active.</summary>
+	private IEnumerable<(int Layer, bool IsInverted)> ModesIn(IButtonSource source, bool isInverted) => source switch
+	{
+		LayerState state when LayerId(state.Layer) is > 0 and var layer => [(layer, isInverted)],
+		InvertedButton inverted => ModesIn(inverted.Button, !isInverted),
+		CombinedState combined => (combined.Parts.IsDefault ? [] : combined.Parts).SelectMany(part => ModesIn(part, isInverted != (combined.Kind is CombinationKind.None or CombinationKind.NotAll))),
+		_ => [],
+	};
 
 	private int LayerId(LayerReference reference)
 	{
@@ -384,7 +403,7 @@ internal sealed partial class SetupCircles
 
 	private bool CanBeSent(object? source) => source switch
 	{
-		KeyBinding or MouseButtonBinding or MouseAxisBinding or INamesOutsideState or LayerState => true,
+		KeyBinding or MouseButtonBinding or MouseAxisBinding or INamesOutsideState => true,
 		ComputedAxisBinding binding => CanBeSent(binding.Source),
 		InputBinding binding => OutputOf(binding.DeviceId) is not null,
 		_ => false,

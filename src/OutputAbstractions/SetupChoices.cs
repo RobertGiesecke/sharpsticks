@@ -74,7 +74,18 @@ internal sealed partial class SetupCircles
 				return MarkedBehind(binding.Source, seen);
 			}
 
-			return !seen.Add(source) ? null : MarkOf(source) is not null ? source : inputs[source].Select(read => MarkedBehind(read, seen)).FirstOrDefault(static found => found is not null);
+			if (!seen.Add(source))
+			{
+				return null;
+			}
+
+			if (MarkOf(source) is not null)
+			{
+				return source;
+			}
+
+			// Whoever can switch a layer would otherwise press something by way of it.
+			return (source is LayerState state ? SwitchesOf(LayerId(state.Layer)) : inputs[source]).Select(read => MarkedBehind(read, seen)).FirstOrDefault(static found => found is not null);
 		}
 	}
 
@@ -94,9 +105,16 @@ internal sealed partial class SetupCircles
 		}
 	}
 
+	/// <summary>The controls that make a layer active, or one that is based on it.</summary>
+	private IEnumerable<object> SwitchesOf(int layer) =>
+	[
+		..Cycles.Where(cycle => cycle.Layers.Any(one => WithBases(LayerId(one)).Contains(layer))).Select(static cycle => cycle.Source),
+		..Holds.Where(hold => WithBases(LayerId(hold.Layer)).Contains(layer)).Select(static hold => hold.Source),
+	];
+
 	private static ChoosesOnlyAttribute? MarkOf(object source) => (source is ComputedAxisBinding binding ? binding.Source : source).GetType().GetCustomAttribute<ChoosesOnlyAttribute>();
 
-	private static string NameOf(object marked) => marked.GetType().GetCustomAttribute<DisplayNameAttribute>()?.DisplayName is { Length: > 0 } name ? name : marked.GetType().Name;
+	private static string NameOf(object marked) => DeclaredNames.Find(marked) is { Length: > 0 } declared ? declared : marked.GetType().GetCustomAttribute<DisplayNameAttribute>()?.DisplayName is { Length: > 0 } name ? name : marked.GetType().Name;
 
 	/// <summary>The steps that run when this layer starts because of a control, or when another one ends because of it.</summary>
 	/// <param name="hold">How many of <see cref="Holds"/> come before the control, which count only for one of them.</param>

@@ -84,7 +84,7 @@ public enum CompareSign
 	Greater,
 	GreaterOrEqual,
 
-	/// <summary>Only for whole numbers that an extension reports.</summary>
+	/// <summary>Only for whole numbers. An axis is hardly ever exactly at a place, so it can't be compared like this.</summary>
 	Equal,
 
 	/// <inheritdoc cref="Equal"/>
@@ -92,18 +92,11 @@ public enum CompareSign
 }
 
 /// <summary>
-/// A button that is pressed while a value is, for example, above a number or above another value:
-/// <c>brake &lt; 0.2</c>.
+/// A button that is pressed while an axis is, for example, below a number or below another axis: <c>brake &lt; 0.2</c>.
 /// </summary>
 /// <remarks>
-/// <para>
-/// An axis counts as it is read, from 0 to 1 or from -1 to 1. If an extension reports a number for it, such as a speed, that number
-/// counts and never its place on the axis.
-/// </para>
-/// <para>
-/// So that it doesn't flicker, it changes back only a little past the number: 0.02 for an axis, 1 % of the other number for
-/// a number, and nothing for a whole number.
-/// </para>
+/// The axis counts as it is read, from 0 to 1 or from -1 to 1. So that it doesn't flicker, it changes back only
+/// <see cref="Margin"/> past the number. For another margin, take <see cref="StateExtensions.InZone"/>.
 /// </remarks>
 public sealed record ComparedState : IButtonSource
 {
@@ -113,7 +106,10 @@ public sealed record ComparedState : IButtonSource
 	/// <summary>What it is compared with, if <see cref="Other"/> is null.</summary>
 	public double Number { get; init; }
 
-	/// <summary>Compares with another value instead of <see cref="Number"/>. Both have to be positions of axes, or both numbers.</summary>
+	/// <summary>How far past the other number the value has to go before it changes back.</summary>
+	public const double Margin = AxisZoneState.DefaultMargin;
+
+	/// <summary>Compares with another axis instead of <see cref="Number"/>.</summary>
 	public IAxisSource? Other { get; init; }
 
 	public void FillDevices(ICollection<int> deviceIds)
@@ -132,17 +128,10 @@ public sealed record ComparedState : IButtonSource
 		_ => CompareSign.Equal,
 	};
 
-	/// <summary>How far past the other number the value has to go before it changes back.</summary>
-	/// <param name="other">What it is compared with.</param>
-	/// <param name="isNumber">An extension reports it. Otherwise it is the position of an axis.</param>
-	/// <param name="isWhole">See <see cref="IReportsNumber.IsWhole"/>.</param>
-	public static double MarginOf(double other, bool isNumber, bool isWhole) =>
-		!isNumber ? AxisZoneState.DefaultMargin : isWhole ? 0.0 : Math.Abs(other) * 0.01;
-
 	/// <param name="value">What is compared.</param>
 	/// <param name="sign">How.</param>
 	/// <param name="other">What it is compared with.</param>
-	/// <param name="margin">See <see cref="MarginOf"/>.</param>
+	/// <param name="margin">See <see cref="Margin"/>.</param>
 	/// <param name="wasOn">Whether it has held until now.</param>
 	public static bool Holds(double value, CompareSign sign, double other, double margin, bool wasOn)
 	{
@@ -164,22 +153,23 @@ public sealed record ComparedState : IButtonSource
 }
 
 /// <summary>A button that is pressed while a layer is active, also while one is that is based on it. See <see cref="Layer.IsActive"/>.</summary>
-public sealed record LayerState(Layer Layer) : IButtonSource
+/// <param name="Layer">The layer, or its name.</param>
+public sealed record LayerState(LayerReference Layer) : IButtonSource
 {
 	public void FillDevices(ICollection<int> deviceIds)
 	{
 	}
 
-	public bool Equals(LayerState? other) => other is not null && StringComparer.OrdinalIgnoreCase.Equals(Layer.Name, other.Layer.Name);
-	public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Layer.Name);
-	public override string ToString() => $"{Layer.Name} is active";
+	public bool Equals(LayerState? other) => other is not null && LayerReference.LayerNameComparer.Equals(Layer, other.Layer);
+	public override int GetHashCode() => LayerReference.LayerNameComparer.GetHashCode(Layer);
+	public override string ToString() => $"{Layer.LayerName} is active";
 }
 
 /// <summary>
 /// States that are made from others. The operators say the same:
 /// <code>
-/// var ready = !gearDown &amp; (brake &lt; 0.2 | crime &gt; 2);
-/// var same = State.AllOf(!gearDown, State.AnyOf(brake &lt; 0.2, crime &gt; 2));
+/// var ready = !gearDown &amp; (brake &lt; 0.2 | landing.IsActive);
+/// var same = State.AllOf(!gearDown, State.AnyOf(brake &lt; 0.2, landing.IsActive));
 /// </code>
 /// </summary>
 public static class State
@@ -218,18 +208,6 @@ public static class CombinationExtensions
 		public static IButtonSource operator <=(IAxisSource value, IAxisSource other) => Compare(value, CompareSign.LessOrEqual, other);
 		public static IButtonSource operator >=(IAxisSource value, IAxisSource other) => Compare(value, CompareSign.GreaterOrEqual, other);
 	}
-
-	/// <summary>Pressed while an extension reports exactly this number. Only for whole numbers.</summary>
-	public static ComparedState IsEqualTo(this IAxisSource value, double number) => Compare(value, CompareSign.Equal, number);
-
-	/// <summary>Pressed while an extension reports another number than this one. Only for whole numbers.</summary>
-	public static ComparedState IsNotEqualTo(this IAxisSource value, double number) => Compare(value, CompareSign.NotEqual, number);
-
-	/// <inheritdoc cref="IsEqualTo(IAxisSource,double)"/>
-	public static ComparedState IsEqualTo(this IAxisSource value, IAxisSource other) => Compare(value, CompareSign.Equal, other);
-
-	/// <inheritdoc cref="IsNotEqualTo(IAxisSource,double)"/>
-	public static ComparedState IsNotEqualTo(this IAxisSource value, IAxisSource other) => Compare(value, CompareSign.NotEqual, other);
 
 	private static ComparedState Compare(IAxisSource value, CompareSign sign, double number) => new() { Value = value, Sign = sign, Number = number };
 	private static ComparedState Compare(IAxisSource value, CompareSign sign, IAxisSource other) => new() { Value = value, Sign = sign, Other = other };

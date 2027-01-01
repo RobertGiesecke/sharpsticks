@@ -272,6 +272,12 @@ public static partial class ProfileValidator
 				case CustomValueKinds.ButtonSource:
 					if (Parse(value, ProfileJsonContext.Default.ButtonSourceDto, path, out var source))
 					{
+						if (schema is { Type: BuiltInSources.Expression, Package: null })
+						{
+							CheckCondition(source, path);
+							break;
+						}
+
 						CheckSource(source, path);
 						CheckAccepts(setting, DiscriminatorOf(value), path);
 					}

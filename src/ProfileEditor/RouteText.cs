@@ -288,6 +288,8 @@ public sealed class RouteText(ProfileDocument document)
 				return new($"{process.Program} {process.Condition}", "Program", process.Program, IsNamed: true);
 			case ComputedButtonSourceDto computed:
 				return Computed(computed.Source, computed);
+			case ExpressionSourceDto expression:
+				return Endpoint.Plain(ExpressionText.Describe(document, expression));
 			case IUnsupportedDto unsupported:
 				return Endpoint.Plain(unsupported.Description);
 			default:

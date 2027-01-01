@@ -158,10 +158,10 @@ internal sealed class EditorPage : IAsyncDisposable
 	public string Address => _Browser.Navigation.Uri;
 
 	/// <summary>Says how far below the top of the window an element is, as if the pane around it had been scrolled. All others are at 0.</summary>
-	public Task PlaceAsync(string selector, double top, double height = 0.0, double width = 0.0) => DoAsync(() =>
+	public Task PlaceAsync(string selector, double top, double height = 0.0, double width = 0.0, double left = 0.0) => DoAsync(() =>
 	{
 		var path = _Renderer.Page.One(selector).Path;
-		(_Browser.Tops[path], _Browser.Heights[path], _Browser.Widths[path]) = (top, height, width);
+		(_Browser.Tops[path], _Browser.Heights[path], _Browser.Widths[path], _Browser.Lefts[path]) = (top, height, width, left);
 		return Task.CompletedTask;
 	});
 
@@ -275,7 +275,11 @@ internal sealed class EditorPage : IAsyncDisposable
 		await HoverNowAsync(element);
 		await RaiseAsync(element.Path, "onpointerdown", new PointerEventArgs { Type = "pointerdown", Buttons = 1 });
 		await RaiseAsync(element.Path, "onmousedown", new MouseEventArgs { Type = "mousedown", Buttons = 1 });
-		await FocusNowAsync(element.Closest("button, input, select, textarea, a[href], [tabindex]"));
+		if (element.Closest("[__internal_preventDefault_onmousedown]") is null)
+		{
+			await FocusNowAsync(element.Closest("button, input, select, textarea, a[href], [tabindex]"));
+		}
+
 		await RaiseAsync(element.Path, "onpointerup", new PointerEventArgs { Type = "pointerup" });
 		await RaiseAsync(element.Path, "onmouseup", new MouseEventArgs { Type = "mouseup" });
 		await RaiseAsync(element.Path, "onclick", new MouseEventArgs { Type = "click", Detail = times, ShiftKey = isShift });
@@ -425,13 +429,43 @@ internal sealed class EditorPage : IAsyncDisposable
 				_Browser.Focus(Next(_Browser.Focused ?? target, args.ShiftKey));
 				break;
 			case { Length: 1 } letter when isText:
-				await InputAsync(target, (_Browser.Selected == target.Path ? string.Empty : ValueOf(target)) + letter);
+				await ReplaceAsync(target, letter);
 				break;
 			case "Backspace" when isText && ValueOf(target) is { Length: > 0 } text:
-				await InputAsync(target, _Browser.Selected == target.Path ? string.Empty : text[..^1]);
+				if (_Browser.RangeIn(target) is var (from, to) && from == to)
+				{
+					if (from == 0)
+					{
+						break;
+					}
+
+					_Browser.Selected = null;
+					_Browser.Range = (target.Path, from - 1, to);
+				}
+
+				await ReplaceAsync(target, string.Empty);
 				break;
 		}
 	});
+
+	/// <summary>Types something where the caret is, or in place of what is selected.</summary>
+	private Task ReplaceAsync(PageElement field, string typed)
+	{
+		var (text, (from, to)) = (ValueOf(field), _Browser.RangeIn(_Renderer.At(field.Path)!));
+		_Browser.Range = to == text.Length ? null : (field.Path, from + typed.Length, from + typed.Length);
+		return InputAsync(field, text[..from] + typed + text[to..]);
+	}
+
+	/// <summary>Clicks between two letters of a field.</summary>
+	public async Task ClickAtAsync(string selector, int caret)
+	{
+		_Browser.Selected = null;
+		_Browser.Range = (One(selector).Path, caret, caret);
+		await ClickAsync(selector);
+	}
+
+	/// <summary>What is selected in a field.</summary>
+	public (int From, int To) RangeIn(string selector) => _Browser.RangeIn(One(selector));
 
 	private string SliderAfter(PageElement slider, double direction)
 	{

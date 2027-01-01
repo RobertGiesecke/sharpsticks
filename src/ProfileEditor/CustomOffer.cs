@@ -24,6 +24,9 @@ public sealed record CustomOffer(CustomSchema Schema, string? Name, string? Grou
 	/// <summary>The same where nothing else says the group.</summary>
 	public string AboutInGroup => Name is null || Group is null ? About : InGroup(Group, About);
 
+	/// <summary>The same with the type, where nothing else says which extension it is from.</summary>
+	public string AboutInType => Name is null || Group is null || Group == CustomText.Name(Schema) ? AboutInGroup : InGroup($"{Group}, {CustomText.Name(Schema)}", About);
+
 	public static string InGroup(string group, string about) => about.Length > 0 ? $"{group} · {about}" : group;
 
 	public CardSubject Card => Name is null || Device is not null ? new CardSubject.Custom(Schema.Type, Schema.Package) : new CardSubject.Offer(Schema.Type, Schema.Package, Name, Group);

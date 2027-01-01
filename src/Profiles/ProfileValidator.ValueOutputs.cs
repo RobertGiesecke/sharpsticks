@@ -54,7 +54,7 @@ public static partial class ProfileValidator
 				switch (rule.When)
 				{
 					case InputConditionDto input:
-						CheckSource(input.Source, $"{rulePath}.when.source");
+						CheckCondition(input.Source, $"{rulePath}.when.source");
 						var source = JsonSerializer.Serialize(input.Source, ProfileJsonContext.Default.ButtonSourceDto);
 						// One that follows an axis lets those below it count while the axis has no data.
 						isCovered = (rule.Along is null ? !inputs.Add(source) : inputs.Contains(source)) || modes.Contains(ModeOf(LayerDto.MainId));

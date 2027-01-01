@@ -1,0 +1,613 @@
+@* An expression as a text. What is typed is colored, and below it is what fits at the caret. *@
+@using System.Collections.Immutable
+@using Microsoft.JSInterop
+@using SharpSticks.InputAbstractions
+@inject IJSRuntime Js
+@inject TimeProvider Clock
+@implements IDisposable
+<div class="formula">
+	<FormulaText Work="Work" Formula="_Formula" IsEdited="true" HidesMistake="IsWriting" OnBox="Take"/>
+	<textarea id="@FieldId" spellcheck="false" autocomplete="off" aria-label="@Label" aria-invalid="@(_Formula.Problem is null ? null : "true")" aria-autocomplete="list" aria-controls="@(_Offers.Count > 0 ? $"{Id}-offers" : null)"
+	          aria-activedescendant="@(_Offers.Count > 0 && _Pick >= 0 ? OfferId(_Pick) : null)" title="Write what has to be true, with “and”, “or”, “not” and brackets. Ctrl+Space shows what fits, Enter ends it, and Shift+Enter begins a line." data-action="Edit the formula"
+	          @bind:get="_Text" @bind:set="Type" @bind:event="oninput" @onkeydown="OnKey" @onkeyup="OnKeyUp" @onclick="OnClick" @onfocusin="OnFocus" @onfocusout="OnLeave"></textarea>
+</div>
+@if (_Offers.Count > 0)
+{
+	@* A line must not take the focus from the text. *@
+	<div class="offers" id="@($"{Id}-offers")" role="listbox" aria-label="What fits here" @onmousedown:preventDefault="true">
+		@if (_Says is not null)
+		{
+			<p class="d small">@_Says</p>
+		}
+		@for (var number = 0; number < _Offers.Count; number++)
+		{
+			var index = number;
+			var offer = _Offers[index];
+			@if (offer.Heading is not null)
+			{
+				<p class="d small in">@offer.Heading</p>
+			}
+			<div class="offer @(index == _Pick ? "cur" : null) @(offer.Refusal is null ? null : "refused")" id="@OfferId(index)" role="option" aria-selected="@(index == _Pick ? "true" : "false")" aria-disabled="@(offer.Refusal is null ? null : "true")" title="@offer.Refusal" @onclick="() => Choose(index)">
+				<span class="nm">@offer.Text</span><span class="d small nm">@(offer.Refusal ?? offer.Sub)</span>
+				@if (offer.Control is { } control)
+				{
+					<LiveOperand Work="Work" Control="control"/>
+				}
+			</div>
+		}
+	</div>
+}
+@if (_Formula.Problem is { } problem && !IsWriting)
+{
+	<div class="formula-problem" role="status">
+		<p class="small bad">@problem.Text
+			@foreach (var fix in problem.Fixes)
+			{
+				<button type="button" class="b" @onclick="() => Fix(fix)">@(problem.Fixes.Length == 1 ? $"Use {fix.Label}" : fix.Group)</button>
+			}
+		</p>
+		@if (_Text != Written())
+		{
+			<p class="small d">The last formula without an error stays in use.</p>
+		}
+	</div>
+}
+else if (_Formula.Problem is null)
+{
+	@foreach (var found in Work.Problems.Where(found => found.Path.StartsWith(Path, StringComparison.Ordinal)))
+	{
+		<p class="small @(found.Severity == ProblemSeverity.Error ? "bad" : "d") term-problem" role="status">@ProblemText.Message(Work, found)</p>
+	}
+}
+<PickerDialog @ref="_Dialog"/>
+
+@code {
+	/// <summary>Something that can stand where the caret is.</summary>
+	private sealed record Offer(string Text, string Sub, Action Choose)
+	{
+		public string? Heading { get; init; }
+		public string? Refusal { get; init; }
+		public object? Control { get; init; }
+		public PickerItem? Item { get; init; }
+	}
+
+	private PickerDialog _Dialog = null!;
+	private FormulaScope _Scope = null!;
+	private Formula _Formula = null!;
+	private FormulaStyle _Style;
+	private string _Text = null!;
+	private ProfileDocument? _Document;
+
+	// The expression as the text has it, or had it before there was a mistake.
+	private ButtonSourceDto? _Known;
+
+	private (int From, int To) _Selection;
+	private (int From, int To)? _SelectNext;
+	private bool _HasFocus;
+	private bool _IsFocusDue;
+
+	// ---- What fits ----
+	private bool _IsOpen;
+	private List<Offer> _Offers = [];
+	private int _Pick;
+	private bool _IsRevealDue;
+	private string? _Says;
+	private FormulaCaret _Caret = null!;
+	private (ProfileDocument Document, bool IsBeside, string? Axis, PickerPage Page)? _Page;
+	private (PickerEars Ears, IDisposable Watching, bool IsBeside, string? Axis)? _Ears;
+
+	// What was typed, for Ctrl+Z: the browser forgets its own as soon as the page puts a name into a box.
+	private readonly List<(string Text, int Caret)> _Steps = [];
+	private int _Step;
+	private bool _IsTyping;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ButtonSourceDto Tree { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <summary>Where the profile has it, for its problems.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	/// <summary>The state that it is of, which can't be a part of it. Null if it is of something else.</summary>
+	[Parameter] public string? Self { get; set; }
+
+	[Parameter] public string Label { get; set; } = "Formula";
+
+	[Parameter] public EventCallback<ExpressionEdit> OnChange { get; set; }
+
+	/// <summary>Nobody has to read what is wrong with something that isn't finished. A name that nothing starts with is wrong already.</summary>
+	private bool IsWriting => _Offers.Count > 0 || _IsOpen && _Formula.Tokens.Any(token => token.To == _Selection.To && token.Kind == FormulaTokenKind.Number);
+
+	private string FieldId => $"{Id}-formula";
+	private string OfferId(int index) => $"{Id}-offer-{index}";
+
+	// All that is typed in a row is one step for undo.
+	private string EditKey => $"formula:{Id}";
+
+	protected override void OnParametersSet()
+	{
+		var (isFirst, style, tree) = (_Document is null, FormulaSettings.Style(Js), Formula.Canonical(Tree));
+		var hasChanged = isFirst || !Equals(tree, _Known) || style != _Style;
+		_Known = tree;
+		_Style = style;
+		if (!ReferenceEquals(_Document, Work.Document))
+		{
+			Look();
+		}
+
+		if (hasChanged || !_HasFocus && _Formula.Problem is null)
+		{
+			Rewrite();
+		}
+	}
+
+	/// <summary>The profile is another one, and with it what can be named.</summary>
+	private void Look()
+	{
+		_Document = Work.Document;
+		_Scope = FormulaScope.Of(Work, Tree, Self);
+		_Text ??= Written();
+		_Formula = Formula.Parse(_Text, _Scope);
+	}
+
+	private string Written() => _Known is null ? string.Empty : Formula.Write(_Known, _Scope, _Style);
+
+	private void Rewrite()
+	{
+		if (Written() is var written && written != _Text)
+		{
+			_Text = written;
+			_Formula = Formula.Parse(_Text, _Scope);
+			_Selection = (Math.Min(_Selection.From, _Text.Length), Math.Min(_Selection.To, _Text.Length));
+			_SelectNext = _HasFocus ? _Selection : null;
+			_Steps.Clear();
+			_Step = 0;
+		}
+		else if (_Formula.Problem is not null)
+		{
+			_Formula = Formula.Parse(_Text, _Scope);
+		}
+
+		Find();
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_IsFocusDue)
+		{
+			_IsFocusDue = false;
+			ModeDom.Focus(Js, FieldId);
+		}
+
+		if (_SelectNext is var (from, to))
+		{
+			_SelectNext = null;
+			ModeDom.Select(Js, FieldId, from, to);
+		}
+
+		if (_IsRevealDue && _Offers.Count > 0)
+		{
+			_IsRevealDue = false;
+			ModeDom.Reveal(Js, OfferId(Math.Max(0, _Pick)));
+		}
+	}
+
+	// ---- Typing ----------------------------------------------------------------------------------
+
+	private void Type(string? text)
+	{
+		var typed = (text ?? string.Empty).ReplaceLineEndings("\n");
+		var caret = ModeDom.Selection(Js, FieldId)?.From ?? typed.Length;
+		// Letters in a row are taken back together.
+		var goesOn = _IsTyping && typed.Length == _Text.Length + 1 && caret > 0 && !char.IsWhiteSpace(typed[caret - 1]);
+		var isLonger = typed.Length > _Text.Length;
+		_IsOpen = true;
+		(typed, caret) = Gather(typed, caret);
+		Put(typed, caret, goesOn);
+		_IsTyping = isLonger;
+	}
+
+	/// <summary>A name becomes one thing when the caret has left it.</summary>
+	private (string Text, int Caret) Gather(string text, int caret)
+	{
+		foreach (var name in Formula.Parse(text, _Scope).Names.Where(name => !name.IsBox && name.To < caret).Reverse())
+		{
+			text = text[..name.From] + name.Term.Written + text[name.To..];
+			caret += name.Term.Written.Length - (name.To - name.From);
+		}
+
+		return (text, caret);
+	}
+
+	private void Put(string text, int caret, bool goesOn = false)
+	{
+		if (_Step == 0)
+		{
+			_Steps.Clear();
+			_Steps.Add((_Text, _Selection.To));
+		}
+
+		if (_Step + 1 < _Steps.Count)
+		{
+			_Steps.RemoveRange(_Step + 1, _Steps.Count - _Step - 1);
+		}
+
+		if (goesOn && _Step > 0)
+		{
+			_Steps[_Step] = (text, caret);
+		}
+		else
+		{
+			_Steps.Add((text, caret));
+			_Step++;
+		}
+
+		_IsTyping = false;
+		Set(text, caret);
+	}
+
+	private void Set(string text, int caret)
+	{
+		_Text = text;
+		_Selection = (caret, caret);
+		_SelectNext = _Selection;
+		_Formula = Formula.Parse(text, _Scope);
+		Find();
+		// "a" is a key, but also the first letter of something else. It counts when the caret has left it.
+		if (!_Formula.Tokens.Any(token => token.To == caret && token.Kind is FormulaTokenKind.Name or FormulaTokenKind.Number && text[token.From] != '['))
+		{
+			Send();
+		}
+	}
+
+	private void Send()
+	{
+		if (_Formula.Tree is { } tree && !tree.Equals(_Known))
+		{
+			_Known = tree;
+			_ = OnChange.InvokeAsync(new(tree, null, EditKey));
+		}
+	}
+
+	/// <returns>Whether there was something to take back or to bring back.</returns>
+	private bool Back(int by)
+	{
+		if (_Step + by is var step && (step < 0 || step >= _Steps.Count))
+		{
+			return false;
+		}
+
+		_Step += by;
+		_IsTyping = false;
+		Close();
+		Set(_Steps[_Step].Text, _Steps[_Step].Caret);
+		return true;
+	}
+
+	private void OnKey(KeyboardEventArgs args)
+	{
+		if (ModeDom.Selection(Js, FieldId) is { } now)
+		{
+			_Selection = now;
+		}
+
+		var isPlain = args is { CtrlKey: false, AltKey: false, MetaKey: false, ShiftKey: false };
+		var hasPick = _Offers.Count > 0 && _Pick >= 0;
+		var isDone = args.Key switch
+		{
+			"ArrowLeft" or "ArrowRight" or "Backspace" or "Delete" when isPlain => Box(args.Key),
+			" " when args is { CtrlKey: true, AltKey: false } => Open(),
+			"z" or "Z" when args is { CtrlKey: true, AltKey: false } or { MetaKey: true } => Back(args.ShiftKey ? 1 : -1),
+			"y" when args is { CtrlKey: true, AltKey: false } => Back(1),
+			"ArrowDown" or "ArrowUp" when isPlain && _Offers.Count > 0 => Pick(args.Key == "ArrowDown" ? 1 : -1),
+			"Enter" or "Tab" when isPlain && hasPick => Choose(_Pick),
+			"Enter" when isPlain => Finish(),
+			"Escape" when isPlain && _Offers.Count > 0 => Close(),
+			_ => false,
+		};
+		if (isDone)
+		{
+			ModeDom.PreventDefault(Js);
+		}
+	}
+
+	/// <summary>It counts as it is now, and is written as the editor writes it. Shift+Enter begins a line.</summary>
+	private bool Finish()
+	{
+		Close();
+		if (_Formula.Problem is null)
+		{
+			Send();
+			Work.EndStep();
+			Rewrite();
+		}
+
+		return true;
+	}
+
+	/// <summary>A box is one thing: the arrows step over it, and it is removed as a whole.</summary>
+	private bool Box(string key)
+	{
+		var isBack = key is "ArrowLeft" or "Backspace";
+		if (_Selection.From != _Selection.To || _Formula.Names.FirstOrDefault(name => name.IsBox && _Selection.From > name.From - (isBack ? 0 : 1) && _Selection.From < name.To + (isBack ? 1 : 0)) is not { } box)
+		{
+			return false;
+		}
+
+		if (key.StartsWith("Arrow", StringComparison.Ordinal))
+		{
+			Close();
+			_Selection = isBack ? (box.From, box.From) : (box.To, box.To);
+			_SelectNext = _Selection;
+		}
+		else
+		{
+			_IsOpen = true;
+			Put(_Text[..box.From] + _Text[box.To..], box.From);
+		}
+
+		return true;
+	}
+
+	/// <summary>The caret was moved.</summary>
+	private void OnKeyUp(KeyboardEventArgs args)
+	{
+		if (args.Key is "ArrowLeft" or "ArrowRight" or "ArrowUp" or "ArrowDown" or "Home" or "End" && ModeDom.Selection(Js, FieldId) is { } now && now != _Selection)
+		{
+			_Selection = now;
+			_IsTyping = false;
+			Find();
+		}
+	}
+
+	private void OnClick()
+	{
+		_Selection = ModeDom.Selection(Js, FieldId) ?? _Selection;
+		_IsTyping = false;
+		if (_Selection.From == _Selection.To && _Formula.Names.FirstOrDefault(name => name.IsBox && _Selection.From > name.From && _Selection.From < name.To) is { } box)
+		{
+			Take(box);
+			return;
+		}
+
+		_IsOpen = _Text.Length == 0;
+		Find();
+	}
+
+	/// <summary>All of a box is selected, and something else can be chosen for it.</summary>
+	private void Take(FormulaName box)
+	{
+		_Selection = (box.From, box.To);
+		_SelectNext = _Selection;
+		_IsFocusDue = true;
+		_IsTyping = false;
+		_IsOpen = true;
+		Find();
+	}
+
+	private void OnFocus()
+	{
+		_HasFocus = true;
+		if (_Text.Length == 0 && !_IsOpen)
+		{
+			Open();
+		}
+	}
+
+	private void OnLeave()
+	{
+		_HasFocus = false;
+		Close();
+		Send();
+		Work.EndStep();
+		if (_Formula.Problem is null)
+		{
+			Rewrite();
+		}
+	}
+
+	// ---- What fits -------------------------------------------------------------------------------
+
+	private bool Open()
+	{
+		_IsOpen = true;
+		Find();
+		return true;
+	}
+
+	private bool Close()
+	{
+		_IsOpen = false;
+		Find();
+		return true;
+	}
+
+	private bool Pick(int by)
+	{
+		var at = _Pick < 0 ? by > 0 ? -1 : 0 : _Pick;
+		_Pick = (at + by + _Offers.Count) % _Offers.Count;
+		_IsRevealDue = true;
+		return true;
+	}
+
+	private void Find()
+	{
+		(_Offers, _Says, _IsRevealDue) = ([], null, true);
+		if (!_IsOpen)
+		{
+			Deafen();
+			return;
+		}
+
+		var box = _Selection.From == _Selection.To ? null : _Formula.Names.FirstOrDefault(name => name.IsBox && (name.From, name.To) == _Selection);
+		_Caret = box is null ? _Formula.At(_Selection.To) : new(box.Beside is null ? FormulaPlace.Value : FormulaPlace.Beside, box.From, box.To, string.Empty, box.Beside);
+		switch (_Caret.Place)
+		{
+			case FormulaPlace.Sign:
+				Deafen();
+				_Offers = [Sign("<", "below"), Sign(">", "above")];
+				_Pick = 0;
+				break;
+			case FormulaPlace.Join:
+				Deafen();
+				var (and, or) = _Style == FormulaStyle.Signs ? ("&&", "||") : ("and", "or");
+				_Offers = [..((Offer[])[Sign(and, "both of them"), Sign(or, "at least one of them")]).Where(offer => offer.Text.StartsWith(_Caret.Typed, StringComparison.OrdinalIgnoreCase))];
+				// The formula can be over here. Then Enter ends it.
+				_Pick = _Caret.Typed.Length > 0 ? 0 : -1;
+				break;
+			case FormulaPlace.Nothing:
+				Deafen();
+				break;
+			default:
+				FindValues(box);
+				break;
+		}
+
+		Offer Sign(string sign, string says) => new(sign, says, () => Insert(sign));
+	}
+
+	private void FindValues(FormulaName? box)
+	{
+		var isBeside = _Caret.Place == FormulaPlace.Beside;
+		if (_Page is not { } known || !ReferenceEquals(known.Document, Work.Document) || (known.IsBeside, known.Axis) != (isBeside, _Caret.Axis?.Label))
+		{
+			_Page = known = (Work.Document, isBeside, _Caret.Axis?.Label, isBeside && _Caret.Axis is { } axis
+				? PickerExpressions.Other(Work, new() { Value = (AxisSourceDto)axis.Source, Sign = CompareSign.Less }, Self, (other, prepare) => Take(other!, prepare))
+				: PickerExpressions.Part(Work, string.Empty, Self, Take));
+		}
+
+		Hear(known.Page, isBeside, _Caret.Axis?.Label);
+		// "LeftStick.Trigger" is looked for as "Trigger", at the left stick.
+		var dot = _Caret.Typed.LastIndexOf('.');
+		var (group, typed) = dot < 0 ? (string.Empty, _Caret.Typed) : (FormulaScope.Key(_Caret.Typed[..dot].Replace(".axes", "", StringComparison.OrdinalIgnoreCase).Replace(".buttons", "", StringComparison.OrdinalIgnoreCase)), _Caret.Typed[(dot + 1)..]);
+		var heard = _Ears?.Ears.Heard;
+		var used = heard is null ? [] : PickerSearch.Used(heard.Entries.Select(static entry => entry.Item), typed);
+		var rows = (List<PickerRow>)[..used, ..PickerSearch.Rows(known.Page, typed).Where(row => !row.Item.IsNew && Fits(row.Item))];
+		string? last = null;
+		foreach (var (item, index) in rows.Select(static (row, index) => (row.Item, index)))
+		{
+			var heading = index < used.Count ? PickerSearch.Detected : item.Group;
+			_Offers.Add(new(item.Text, item.Sub, () => Take(item))
+			{
+				Heading = heading.Length > 0 && heading != last ? heading : null, Refusal = item.Refusal?.Text, Item = item,
+				Control = item.Of switch { CardSubject.Control { End.Control: { } control } when control is ButtonSourceDto or AxisSourceDto => control, CardSubject.Mode mode => new LayerSourceDto { Layer = mode.Id }, _ => null },
+			});
+			last = heading;
+		}
+
+		_Pick = typed.Length == 0 && heard?.Likely is { } likely && _Offers.FindIndex(offer => ReferenceEquals(offer.Item, likely.Item)) is >= 0 and var reacted ? reacted
+			: rows.Count == 0 ? -1 : PickerSearch.First(rows, used.Count, typed);
+		// The one that is called exactly so, and not one in whose name it is too.
+		if (typed.Length > 0 && used.Count == 0 && FormulaScope.Key(typed) is var key && _Offers.FindIndex(offer => offer.Refusal is null && FormulaScope.Key(offer.Text) == key) is >= 0 and var exact)
+		{
+			_Pick = exact;
+		}
+
+		if (_Pick >= 0 && _Pick < _Offers.Count && _Offers[_Pick].Refusal is not null)
+		{
+			_Pick = _Offers.FindIndex(static offer => offer.Refusal is null);
+		}
+
+		_Says = _Offers.Count == 0 ? null : isBeside && _Caret.Axis is { } beside ? $"Compare {beside.Plain} with a number, or choose:"
+			: $"{(box is null ? "Type to find it" : "Choose another one")}{(_Ears?.Ears.IsListening == true ? ", or press it on the device" : null)}.";
+
+		bool Fits(PickerItem item) => (group.Length == 0 || FormulaScope.Key($"{item.Group} {item.Sub}").Contains(group, StringComparison.Ordinal))
+			&& (box is not { Beside: null } || item.Of is not CardSubject.Control { End.Control: { } control } || control is AxisSourceDto == box.Term.IsAxis);
+	}
+
+	private bool Choose(int index)
+	{
+		if (_Offers.ElementAtOrDefault(index) is { Refusal: null } offer)
+		{
+			offer.Choose();
+		}
+
+		return true;
+	}
+
+	/// <summary>What it leads to can be one more question, such as for a setting of an extension.</summary>
+	private void Take(PickerItem item)
+	{
+		if (item.Choose() is { } next)
+		{
+			_Dialog.Open(next, FieldId);
+		}
+	}
+
+	private void Take(object input, Func<ProfileDocument, ProfileDocument>? prepare)
+	{
+		if (prepare is not null)
+		{
+			Work.Edit(prepare, EditKey);
+		}
+
+		if (!ReferenceEquals(_Document, Work.Document))
+		{
+			Look();
+		}
+
+		if (_Scope.Of(input) is { } term)
+		{
+			Insert(term.Written);
+		}
+	}
+
+	private void Insert(string text)
+	{
+		var (before, after) = (_Text[.._Caret.From], _Text[_Caret.To..]);
+		before += before.Length > 0 && !char.IsWhiteSpace(before[^1]) && before[^1] is not ('(' or '!') ? " " : string.Empty;
+		before += $"{text} ";
+		_IsOpen = true;
+		Put(before + (after.StartsWith(' ') ? after[1..] : after), before.Length);
+		_IsFocusDue = true;
+		StateHasChanged();
+	}
+
+	private void Fix(FormulaTerm term)
+	{
+		if (_Formula.Problem is { } problem)
+		{
+			_IsOpen = false;
+			Put(_Text[..problem.From] + term.Written + _Text[problem.To..], problem.From + term.Written.Length);
+			_IsFocusDue = true;
+		}
+	}
+
+	// ---- The devices -----------------------------------------------------------------------------
+
+	private void Hear(PickerPage page, bool isBeside, string? axis)
+	{
+		if (Values is not { } values || _Ears is { } known && (known.IsBeside, known.Axis) == (isBeside, axis))
+		{
+			return;
+		}
+
+		Deafen();
+		// Keys and clicks are for the text.
+		var asked = page with { Hears = page.Hears.Remove(ListenMessages.NameOf(RuntimeControlKind.Key)).Remove(ListenMessages.NameOf(RuntimeControlKind.MouseButton)) };
+		_Ears = (new(asked, values, Clock, () => ModeDom.FocusOf(Js, FieldId), Listen), values.ShowControls(), isBeside, axis);
+	}
+
+	private void Listen()
+	{
+		if (_Ears is var (ears, _, _, _) && ears.Update())
+		{
+			Find();
+			StateHasChanged();
+		}
+	}
+
+	private void Deafen()
+	{
+		if (_Ears is var (ears, watching, _, _))
+		{
+			_Ears = null;
+			ears.Dispose();
+			watching.Dispose();
+		}
+	}
+
+	public void Dispose() => Deafen();
+}

@@ -34,18 +34,15 @@ internal readonly struct AxisPlace
 	/// <summary>Without data the rule doesn't count. The mouse always has some.</summary>
 	public bool HasData(LiveValues values) => _IsMouse || (_Key is not null && values.Controls.Of(_Key)?.Value is not null);
 
-	/// <returns>From 0 at the low end to 1. Null if nobody can tell.</returns>
-	public double? Find(LiveValues? values)
-	{
-		if (_IsMouse || _Key is null || values?.Controls.Of(_Key)?.Value is not { } raw)
-		{
-			return null;
-		}
+	private AxisMode Mode => _Reading is { } reading ? reading.Mode ?? AxisMode.Signed : _IsCentered ? AxisMode.Signed : AxisMode.Unsigned;
 
-		var (mode, value) = _Reading is { } reading
-			? (reading.Mode ?? AxisMode.Signed, AxisMath.Normalize(raw, reading))
-			: (_IsCentered ? AxisMode.Signed : AxisMode.Unsigned, AxisArithmetic.Read(raw, _IsCentered ? AxisMode.Signed : AxisMode.Unsigned, _IsInverted, _Deadzone));
+	/// <returns>From 0 at the low end to 1. Null if nobody can tell.</returns>
+	public double? Find(LiveValues? values) => Read(values) is not { } value ? null
 		// Finer than can be seen, and a part that shows it is only drawn again when it changes.
-		return Math.Round(Math.Clamp(mode == AxisMode.Unsigned ? value : (value + 1.0) / 2.0, 0.0, 1.0), 3);
-	}
+		: Math.Round(Math.Clamp(Mode == AxisMode.Unsigned ? value : (value + 1.0) / 2.0, 0.0, 1.0), 3);
+
+	/// <returns>In the range that the axis is read in. Null if nobody can tell.</returns>
+	public double? Read(LiveValues? values) => _IsMouse || _Key is null || values?.Controls.Of(_Key)?.Value is not { } raw ? null
+		: _Reading is { } reading ? AxisMath.Normalize(raw, reading)
+		: AxisArithmetic.Read(raw, Mode, _IsInverted, _Deadzone);
 }

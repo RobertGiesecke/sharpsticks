@@ -36,6 +36,10 @@ public sealed partial class KeysPageTests
 		("ValueOutputDetails.razor", "Alt+ArrowUp", "light", ".mod-grip", Step),
 		("ValueOutputDetails.razor", "Alt+ArrowDown", "light", ".mod-grip", Step),
 		("ValueOutputDetails.razor", "Ctrl+d", "light", ".mod-grip", Step),
+		("ExpressionEditor.razor", "Alt+ArrowUp", "expression", ".mod-grip", "Alt+Up"),
+		("ExpressionEditor.razor", "Alt+ArrowDown", "expression", ".mod-grip", "Alt+Down"),
+		("ExpressionEditor.razor", "Ctrl+d", "expression", ".mod-grip", "Ctrl+D"),
+		("ExpressionEditor.razor", "Delete", "expression", ".mod-grip", "Delete removes"),
 		("AxisZonesBar.razor", "Ctrl+a", "zones", "#zones-equal", "Ctrl+A"),
 		("ControlsList.razor", "F2", "inputs", "aside input[data-action^='Rename input']", "(F2)"),
 		("ControlsList.razor", "Alt+1", "inputs", "[data-scope]", "(Alt+1)"),
@@ -60,9 +64,13 @@ public sealed partial class KeysPageTests
 
 	private static async Task<EditorPage> OpenAsync(string at)
 	{
-		var page = await EditorPage.OpenAsync((at == "light" ? new EditorHost(ValueOutputPageTests.Kinds, ValueOutputPageTests.Gear()) : new EditorHost(at == "zones" ? AxisZonesPageTests.Route : Flight)).With(Connected));
+		var page = await EditorPage.OpenAsync((at == "light" ? new EditorHost(ValueOutputPageTests.Kinds, ValueOutputPageTests.Gear()) : new EditorHost(at == "zones" ? AxisZonesPageTests.Route : at == "expression" ? Change("Expression", $$""" "computed": { {{ExpressionPageTests.Ready}} } """) : Flight)).With(Connected));
 		switch (at)
 		{
+			case "expression":
+				await page.ClickAsync("#tab-states");
+				await page.ClickAsync(page.All("main .row.ctl").Single(static row => row["data-control"] == "READY"));
+				break;
 			case "light":
 				await page.ClickAsync("#tab-outputs");
 				await page.ClickAsync("[data-device=Extensions]");

@@ -130,6 +130,21 @@ public static partial class ProfileExporter
 				unit.Id = UniqueId("r-" + Hash(Key(unit)), _Ids);
 			}
 
+			// Only a state can be used several times, so a mode that has the same expression as a route uses that one.
+			foreach (var unit in units)
+			{
+				IButtonSource? used = unit.Route switch
+				{
+					ButtonToTargetRoute button => button.Source,
+					ButtonMacroRoute macro => macro.Binding,
+					_ => null,
+				};
+				if (used is not null && BuiltInSources.IsExpression(used))
+				{
+					ComputedId(used);
+				}
+			}
+
 			ImmutableArray<LayerControlDto> layerControls = [..controls.Select(ToControl)];
 			ImmutableArray<RouteDto> routes = [..units.Select(unit => ToRoute(unit) with { Replaces = ReplacedBy(unit) })];
 			ImmutableArray<LayerDto> layers =
@@ -425,7 +440,7 @@ public static partial class ProfileExporter
 					return new HoldLayerDto
 					{
 						Id = UniqueId("lc-" + Hash($"hold|{Key(hold.Source)}|{layer}"), _Ids),
-						Source = Source(hold.Source), Layer = layer, Inverted = Unless(hold.Inverted, false),
+						Source = Condition(hold.Source), Layer = layer, Inverted = Unless(hold.Inverted, false),
 					};
 				case LayerCycleRoute cycle:
 					return new CycleLayersDto
@@ -496,7 +511,7 @@ public static partial class ProfileExporter
 			KeyBinding key => new KeySourceDto { Key = key.Key },
 			MouseButtonBinding mouse => new MouseButtonSourceDto { Button = mouse.Button },
 			ProcessCondition process => new ProcessSourceDto { Program = process.ProcessName, Condition = process.Kind },
-			IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton => ComputedButton(buttonSource),
+			IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton or CombinedState or ComparedState or LayerState => ComputedButton(buttonSource),
 			_ => new UnsupportedButtonSourceDto { Description = Describe(buttonSource), Reason = Unsupported },
 		};
 

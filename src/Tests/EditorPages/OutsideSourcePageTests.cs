@@ -148,7 +148,7 @@ public sealed class OutsideSourcePageTests
 		var (page, _) = await OpenAsync(kinds: """{ "type": "demo.fuel", "category": "source", "output": "axis", "centered": false, "properties": [] }""");
 		await using var closes = page;
 		await page.ClickAsync("#state-add");
-		Assert.Equal(["Axis zone…", "Button…", "Program…", "New custom source…"], Offered(page));
+		Assert.Equal(["Axis zone…", "Button…", "Program…", "Custom expression…", "New custom source…"], Offered(page));
 	}
 
 	/// <summary>The other list and the pickers have it as well, but only once.</summary>

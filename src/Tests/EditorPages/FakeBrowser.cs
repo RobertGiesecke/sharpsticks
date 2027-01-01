@@ -32,6 +32,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	/// <summary>The same for their width.</summary>
 	public Dictionary<ElementPath, double> Widths { get; } = [];
 
+	/// <summary>How far from the left edge of the window those are that aren't there.</summary>
+	public Dictionary<ElementPath, double> Lefts { get; } = [];
+
 	// What a field shows, and what the page had given it then.
 	private readonly Dictionary<ElementPath, (string? Given, string Shown)> _Typed = [];
 	private readonly Dictionary<string, string> _Local = [];
@@ -72,6 +75,7 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 		Tops.Clear();
 		Heights.Clear();
 		Widths.Clear();
+		Lefts.Clear();
 		_Typed.Clear();
 		Caused.Clear();
 		(_Focus, Hovered, Selected, EventTarget, IsPrevented) = (null, null, null, null, false);
@@ -120,6 +124,13 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 		_Typed[field.Path] = (_Typed.TryGetValue(field.Path, out var before) ? before.Given : field["value"], text);
 		Renderer.Forget();
 	}
+
+	/// <summary>What is selected in the field where somebody writes. Null if the caret is at the end of it.</summary>
+	public (ElementPath Path, int From, int To)? Range { get; set; }
+
+	/// <summary>What is selected in a field. All of it after "select", and otherwise the caret is at the end, if nobody has moved it.</summary>
+	public (int From, int To) RangeIn(PageElement field) => Selected == field.Path ? (0, field.Value.Length)
+		: Range is var (path, from, to) && path == field.Path ? (Math.Min(from, field.Value.Length), Math.Min(to, field.Value.Length)) : (field.Value.Length, field.Value.Length);
 
 	/// <summary>The page has got the text of a field, so the field shows what the page has made of it.</summary>
 	public void Settle(ElementPath path)
@@ -276,6 +287,7 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 		{
 			"target" => browser.EventTarget,
 			"pointerType" => "mouse",
+			"defaultPrevented" => browser.IsPrevented,
 			_ => throw Unknown(name),
 		};
 	}
@@ -462,6 +474,10 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 				case "focus":
 					browser.Focus(Now);
 					return null;
+				case "setSelectionRange":
+					browser.Selected = null;
+					browser.Range = (element.Path, (int)args[0]!, (int)args[1]!);
+					return null;
 				case "select":
 					browser.Selected = element.Path;
 					return null;
@@ -513,7 +529,8 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 					var top = browser.Tops.GetValueOrDefault(element.Path);
 					var height = browser.Heights.GetValueOrDefault(element.Path);
 					var width = browser.Widths.GetValueOrDefault(element.Path);
-					return new { left = 0.0, top, right = width, bottom = top + height, width, height, x = 0.0, y = top };
+					var left = browser.Lefts.GetValueOrDefault(element.Path);
+					return new { left, top, right = left + width, bottom = top + height, width, height, x = left, y = top };
 				case "scrollIntoView" or "scrollBy" or "setPointerCapture":
 					return null;
 				default:
@@ -536,6 +553,8 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 			"textContent" => Now.RawText,
 			"text" => Now.Text,
 			"value" => Now.Value,
+			"selectionStart" => browser.RangeIn(Now).From,
+			"selectionEnd" => browser.RangeIn(Now).To,
 			"options" => Now.All("option"),
 			"parentElement" => Now.Parent,
 			"lastElementChild" => Now.Children.LastOrDefault(),

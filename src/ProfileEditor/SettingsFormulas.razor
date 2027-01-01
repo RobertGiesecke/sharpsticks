@@ -1,0 +1,14 @@
+@* How formulas are written. Both ways are always understood. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<section class="settings-section" id="settings-formula" aria-labelledby="settings-formula-title">
+	<h2 id="settings-formula-title">Formulas</h2>
+	<p class="d">A custom expression can be shown as a formula. You can always type both, and the editor writes the one that you choose here.</p>
+	<label class="settings-line" title="This browser remembers it.">
+		<span>Formulas are written with</span>
+		<select class="f" id="settings-formulas" data-action="how formulas are written" @bind:get="FormulaSettings.Style(Js)" @bind:set="style => FormulaSettings.SetStyle(Js, style)">
+			<option value="@FormulaStyle.Words">and, or, not</option>
+			<option value="@FormulaStyle.Signs">&amp;&amp;, ||, !</option>
+		</select>
+	</label>
+</section>

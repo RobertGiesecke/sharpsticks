@@ -21,6 +21,38 @@ public static partial class ProfileExporter
 				? new ComputedButtonSourceDto { Source = id }
 				: new UnsupportedButtonSourceDto { Description = Describe(button), Reason = ReasonFor(button) };
 
+		/// <summary>For a mode or a rule, which can have an expression themselves. One with a name, or that something else uses too, is a state.</summary>
+		private ButtonSourceDto Condition(IButtonSource button) =>
+			BuiltInSources.IsExpression(button) && !_ComputedIds.ContainsKey(button) && DeclaredNames.Find(button) is null ? Tree(button) : Source(button);
+
+		private ButtonSourceDto Tree(IButtonSource button)
+		{
+			switch (button)
+			{
+				case CombinedState combined:
+					return new GroupSourceDto { Of = combined.Kind, Parts = [..combined.Parts.OrEmpty().Select(Part)] };
+				case ComparedState compared:
+					return new CompareSourceDto
+					{
+						Value = Source(compared.Value), Sign = compared.Sign, Number = compared.Other is null ? compared.Number : null, Other = compared.Other is { } other ? Source(other) : null,
+					};
+				case LayerState layer:
+					return new LayerSourceDto { Layer = LayerId(layer.Layer) };
+				case InvertedButton inverted:
+					return Expressions.Not(Part(inverted.Button));
+				default:
+					return Source(button);
+			}
+
+			// What is turned around is usually a state that other places use as it is.
+			ButtonSourceDto Part(IButtonSource part) => _ComputedIds.ContainsKey(part) || DeclaredNames.Find(part) is not null ? Source(part) : part switch
+			{
+				AxisZoneState { Inverted: true } zone => new NotSourceDto { Source = Source(zone with { Inverted = false }) },
+				ToggleState { Inverted: true } toggle => new NotSourceDto { Source = Source(toggle with { Inverted = false }) },
+				_ => Tree(part),
+			};
+		}
+
 		private string ReasonFor(object computed) => KindOf(computed, CustomCategories.Source) is null ? Unsupported : NotWritten;
 
 		private string? ComputedId(object computed)
@@ -46,7 +78,7 @@ public static partial class ProfileExporter
 			_ComputedIds.Add(computed, id);
 			_Computed.Add(id, new()
 			{
-				Type = kind.Schema.Type, Package = kind.Schema.Package, Settings = settings,
+				Name = DeclaredNames.Find(computed), Type = kind.Schema.Type, Package = kind.Schema.Package, Settings = settings,
 				Inverted = BuiltInSources.IsInverted(computed) ? true : null,
 			});
 			return id;

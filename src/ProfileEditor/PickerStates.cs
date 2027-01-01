@@ -41,6 +41,7 @@ public static class PickerStates
 				Kind("Axis zone…", "an axis is inside a range", () => zone),
 				Kind("Button…", "switched by each press, or true while it is held", () => button),
 				Kind("Program…", ProgramIs, () => Program(work, commands, added)),
+				Kind("Custom expression…", "other states, buttons, modes and axes together", () => AddExpression(work, added)),
 				..extensions.Select(extension => Kind($"{extension.Name}…", "what it reports", () => PickerCustom.AddState(work, added, extension.Package, go))),
 				..PickerCustom.CanCreate(work)
 					? new[] { Kind(PickerCustom.NewText(CustomCategories.Source), "worked out by your own C# code", () => PickerCustom.NewState(work)) with { IsNew = true } }
@@ -127,6 +128,11 @@ public static class PickerStates
 		added(Add(work, document => States.AddButton(picked.Apply(document), (ButtonSourceDto)picked.Value)));
 		return null;
 	});
+
+	/// <summary>Asks for the first part of a new expression.</summary>
+	/// <inheritdoc cref="AddZone"/>
+	public static PickerPage AddExpression(Workspace work, Action<string> added) => PickerExpressions.Part(work, "Choose the first part. You can add more afterwards.", self: null, (input, prepare) =>
+		added(Add(work, document => States.AddExpression(prepare?.Invoke(document) ?? document, ExpressionTree.Around(ExpressionTree.PartOf(input))))));
 
 	public static string AddProgram(Workspace work) => Add(work, States.AddProgram);
 

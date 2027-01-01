@@ -49,7 +49,17 @@ public static class PickerControls
 	/// <param name="accepts">Whether a control is a possible answer.</param>
 	/// <param name="done">Gets the answer. Returns the next question or null.</param>
 	public static PickerPage InputOfRoute(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done) =>
-		Input(work, title, accepts, done, asksName: false, isOfRoute: true);
+		InputBut(work, title, accepts, done, control => OutsideInputs.WhyNotInput(work, control), static schema => schema.ChoosesOnly ? OutsideInputs.WhyNotInput(schema) : null);
+
+	/// <summary>Asks for an input. Some are listed, but can't be the answer.</summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="title">The question.</param>
+	/// <param name="accepts">Whether a control is a possible answer.</param>
+	/// <param name="done">Gets the answer. Returns the next question or null.</param>
+	/// <param name="refuse">Says why an input can't be the answer. Null if it can.</param>
+	/// <param name="refuseNew">The same for an input that an extension offers and the profile doesn't have yet.</param>
+	public static PickerPage InputBut(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<object, PickerRefusal?> refuse, Func<CustomSchema, PickerRefusal?> refuseNew) =>
+		Input(work, title, accepts, done, asksName: false, refuse: refuse, refuseNew: refuseNew);
 
 	/// <summary>Asks for a control of one device, as a picture of it does.</summary>
 	/// <param name="work">The profile.</param>
@@ -71,12 +81,13 @@ public static class PickerControls
 		};
 
 	// With every direction of a hat: the diagonals have no row in the Inputs list until something uses them, and this is where they are chosen.
-	private static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool asksName, string device = "", bool isOfRoute = false)
+	private static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool asksName, string device = "",
+		Func<object, PickerRefusal?>? refuse = null, Func<CustomSchema, PickerRefusal?>? refuseNew = null)
 	{
 		var inputs = new KnownInputs(work, allDirections: true);
-		return Controls("input", title, Lines(inputs.Groups, accepts), done, PickerCustom.NamedInputs(work, accepts, done, isOfRoute), typed => PickerCustom.NewInputs(work, typed, accepts, done, isOfRoute),
+		return Controls("input", title, Lines(inputs.Groups, accepts), done, PickerCustom.NamedInputs(work, accepts, done, refuseNew), typed => PickerCustom.NewInputs(work, typed, accepts, done, refuseNew),
 			(live, control) => inputs.Find(live, control, accepts), (list, heard) => Heard(work, list, heard, accepts, inputs), Hears(accepts, device), asksName,
-			refuse: isOfRoute ? control => OutsideInputs.WhyNotInput(work, control) : null);
+			refuse: refuse);
 	}
 
 	/// <summary>
@@ -383,10 +394,15 @@ public static class PickerControls
 			],
 		};
 
+		static string? InHeading(ControlGroup group, string where) =>
+			ComputedInputs.IsGroup(group.Id) && where.StartsWith($"{group.Name}, ", StringComparison.Ordinal) ? where[(group.Name.Length + 2)..] : null;
+
 		PickerItem Known((ControlGroup Group, ControlLine Line) entry) => new()
 		{
 			Text = entry.Line.End.Name,
-			Sub = entry.Line.End.Where,
+			// Only without the heading, which says "States" too.
+			Sub = InHeading(entry.Group, entry.Line.End.Where) ?? entry.Line.End.Where,
+			SaysGroup = InHeading(entry.Group, entry.Line.End.Where) is not null,
 			Origin = entry.Line.End.Origin,
 			Words = entry.Line.Words,
 			Hardware = entry.Line.Hardware,

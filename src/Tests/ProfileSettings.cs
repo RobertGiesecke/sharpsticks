@@ -54,6 +54,8 @@ internal static class ProfileSettings
 	private static readonly Dictionary<string, (string Name, JsonNode Value)> Needs = new()
 	{
 		["NeutralDto.value"] = ("kind", "value"), ["PausedAxisDto.value"] = ("output", "value"), ["BlockDto.value"] = ("output", "value"), ["GroupPartDto.hat"] = ("direction", "up"), ["GroupPartDto.direction"] = ("hat", 1), ["ZoneDto.pulseMs"] = ("mode", "pulse"),
+		// Of one part, all and any are the same.
+		["GroupSourceDto.of"] = ("parts", new JsonArray(new JsonObject { ["kind"] = "key", ["key"] = "F5" }, new JsonObject { ["kind"] = "key", ["key"] = "F6" })),
 		["BlendedCurveDto.offsetFadeStart"] = ("stateful", true), ["BlendedCurveDto.offsetFadeEnd"] = ("stateful", true), ["BlendedCurveDto.restThreshold"] = ("stateful", true), ["BlendedCurveDto.offsetDecayMs"] = ("stateful", true),
 	};
 

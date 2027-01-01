@@ -97,6 +97,8 @@ public static class StateExtensions
 	/// <summary>Pressed while <paramref name="source"/> isn't. Twice gives the source itself again.</summary>
 	public static IButtonSource Inverted(this IButtonSource source) => source switch
 	{
+		// It stays the one with the name, in a profile and in messages.
+		not InvertedButton when DeclaredNames.Find(source) is not null => new InvertedButton { Button = source },
 		AxisZoneState zone => zone with { Inverted = !zone.Inverted },
 		ToggleState toggle => toggle with { Inverted = !toggle.Inverted },
 		InvertedButton inverted => inverted.Button,

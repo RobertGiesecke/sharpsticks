@@ -67,6 +67,10 @@ public sealed record ComputedAxisSourceDto : AxisSourceDto
 [JsonDerivedType(typeof(MouseButtonSourceDto), "mouseButton")]
 [JsonDerivedType(typeof(ProcessSourceDto), "process")]
 [JsonDerivedType(typeof(ComputedButtonSourceDto), ComputedSourceDto.Kind)]
+[JsonDerivedType(typeof(GroupSourceDto), GroupSourceDto.Kind)]
+[JsonDerivedType(typeof(CompareSourceDto), CompareSourceDto.Kind)]
+[JsonDerivedType(typeof(LayerSourceDto), LayerSourceDto.Kind)]
+[JsonDerivedType(typeof(NotSourceDto), NotSourceDto.Kind)]
 [JsonDerivedType(typeof(UnsupportedButtonSourceDto), UnsupportedKind.Discriminator)]
 public abstract record ButtonSourceDto;
 
@@ -117,6 +121,61 @@ public sealed record ComputedButtonSourceDto : ButtonSourceDto
 {
 	/// <inheritdoc cref="ComputedAxisSourceDto.Source"/>
 	public required string Source { get; init; }
+}
+
+/// <summary>
+/// A part of an expression. An expression is a tree of them: it can be a state of its own, see <see cref="BuiltInSources.Expression"/>, or
+/// stand at a mode or in a rule of an output. Everywhere else, a state with the expression is used. Only the tree is stored: its formula
+/// is another way to show it. A profile with one has the version <see cref="ProfileDocument.ExpressionFormatVersion"/>.
+/// </summary>
+public abstract record ExpressionSourceDto : ButtonSourceDto;
+
+/// <summary>Several things together. A <see cref="CombinedState"/>.</summary>
+public sealed record GroupSourceDto : ExpressionSourceDto
+{
+	internal const string Kind = "group";
+
+	public required CombinationKind Of { get; init; }
+
+	/// <summary>At least one.</summary>
+	public required ImmutableArray<ButtonSourceDto> Parts { get; init; }
+
+	public bool Equals(GroupSourceDto? other) => ReferenceEquals(this, other) || other is not null && Of == other.Of && Parts.OrEmpty().SequenceEqual(other.Parts.OrEmpty());
+
+	public override int GetHashCode() => HashCode.Combine(Of, Parts.OrEmpty().Length);
+}
+
+/// <summary>An axis compared with a number or with another axis. A <see cref="ComparedState"/>.</summary>
+public sealed record CompareSourceDto : ExpressionSourceDto
+{
+	internal const string Kind = "compare";
+
+	public required AxisSourceDto Value { get; init; }
+	public required CompareSign Sign { get; init; }
+
+	/// <summary>In the range that the axis is read in. Either this or <see cref="Other"/>.</summary>
+	public double? Number { get; init; }
+
+	public AxisSourceDto? Other { get; init; }
+}
+
+/// <summary>On while a mode is active, or one that is based on it. A <see cref="LayerState"/>.</summary>
+public sealed record LayerSourceDto : ExpressionSourceDto
+{
+	internal const string Kind = "mode";
+
+	public required string Layer { get; init; }
+}
+
+/// <summary>
+/// On while something isn't. Only around what has no opposite of its own: a group and a comparison are turned around by their
+/// <see cref="GroupSourceDto.Of"/> and <see cref="CompareSourceDto.Sign"/>.
+/// </summary>
+public sealed record NotSourceDto : ExpressionSourceDto
+{
+	internal const string Kind = "not";
+
+	public required ButtonSourceDto Source { get; init; }
 }
 
 public sealed record AxisTargetDto

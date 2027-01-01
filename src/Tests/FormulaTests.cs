@@ -1,0 +1,210 @@
+using System.Collections.Immutable;
+using SharpSticks.InputAbstractions;
+using SharpSticks.ProfileEditor;
+using SharpSticks.Profiles;
+using SharpSticks.Tests.EditorPages;
+
+namespace SharpSticks.Tests;
+
+/// <summary>An expression as a text and back.</summary>
+public sealed class FormulaTests
+{
+	// Two things are called "Trigger" and "Brake lever", and "Gear down" is a state and a button.
+	private static readonly ProfileDocument _Profile = EditorProfiles.Change("Formula",
+		"""
+		"computed": {
+		  "gear": { "type": "buttonState", "name": "Gear down", "settings": { "button": { "kind": "button", "device": "left", "button": 3 }, "how": "held" } },
+		  "odd": { "type": "buttonState", "name": "VTOL [on]", "settings": { "button": { "kind": "button", "device": "left", "button": 4 }, "how": "held" } }
+		}
+		""") is var profile && profile.Devices is { } devices
+		? profile with
+		{
+			Devices = devices.SetItem("right", devices["right"] with
+			{
+				Axes = devices["right"].Axes!.SetItem("rx", devices["right"].Axes!["rx"] with { Name = "Brake lever" }),
+				Buttons = devices["right"].Buttons!.SetItem("7", new() { Name = "Gear down" }).SetItem("8", new() { Name = "Left trigger" }),
+			}),
+		}
+		: throw new InvalidOperationException();
+
+	private static readonly Workspace _Work = new("formula", 1, _Profile);
+
+	private static FormulaScope Scope(ButtonSourceDto? tree = null, string? self = null) => FormulaScope.Of(_Work, tree, self);
+
+	private static string Spaces(string text) => text.Replace('\u00a0', ' ');
+
+	private static string Said(string text, FormulaStyle style = FormulaStyle.Words) =>
+		Formula.Parse(text, Scope()) is { Tree: { } tree } ? Spaces(Formula.Write(tree, Scope(), style)) : $"{Formula.Parse(text, Scope()).Problem!.Text}";
+
+	[Theory]
+	[InlineData("geardown", "[Gear down]")]
+	[InlineData("GEAR_DOWN", "[Gear down]")]
+	[InlineData("[gear down]", "[Gear down]")]
+	[InlineData("LeftStick.Button5 and Landing", "[Left stick.Button 5] and [Landing]")]
+	[InlineData("leftstick.buttons.pinky", "[Pinky]")]
+	[InlineData("LeftStick.Axes.BrakeLever < 20%", "[Left stick.Brake lever] < 0.2")]
+	[InlineData("LeftStick.Slider1 > .25", "[Left stick.Brake lever] > 0.25")]
+	[InlineData("Twist<-0.5", "[Twist] < -0.5")]
+	[InlineData("Twist ≥ −0.5", "[Twist] >= -0.5")]
+	[InlineData("Twist > Seesaw", "[Twist] > [Seesaw]")]
+	[InlineData("pinky or trigger AND landing", "[Pinky] or ([Trigger] and [Landing])")]
+	[InlineData("(pinky or trigger) && landing", "([Pinky] or [Trigger]) and [Landing]")]
+	[InlineData("!pinky || not (trigger && landing)", "not [Pinky] or not ([Trigger] and [Landing])")]
+	[InlineData("not not pinky", "[Pinky]")]
+	[InlineData("not (not (pinky or trigger))", "[Pinky] or [Trigger]")]
+	[InlineData("not (twist < 0)", "not ([Twist] < 0)")]
+	[InlineData("not not twist < 0", "[Twist] < 0")]
+	[InlineData("pinky = true and trigger == false", "[Pinky] and not [Trigger]")]
+	[InlineData("pinky <> true", "not [Pinky]")]
+	[InlineData("((pinky))", "[Pinky]")]
+	[InlineData("vtolon", "[VTOL (on)]")]
+	[InlineData("pinky\n\tand trigger", "[Pinky] and [Trigger]")]
+	public void WhatIsTyped_IsUnderstood(string typed, string expected) => Assert.Equal(expected, Said(typed));
+
+	[Theory]
+	[InlineData("pinky and not (trigger or twist<0)", "[Pinky] && !([Trigger] || [Twist] < 0)")]
+	[InlineData("not pinky", "![Pinky]")]
+	public void TheOtherSpelling_IsWritten(string typed, string expected) => Assert.Equal(expected, Said(typed, FormulaStyle.Signs));
+
+	[Theory]
+	[InlineData("", "Choose what has to be true.", 0, 0)]
+	[InlineData("pinky and ", "Something is missing at the end.", 8, 9)]
+	[InlineData("pinky trigger", "Before “trigger”, “and” or “or” is missing.", 6, 13)]
+	[InlineData("(pinky", "This bracket is never closed.", 0, 1)]
+	[InlineData("pinky)", "This bracket was never opened.", 5, 6)]
+	[InlineData("[pinky", "Here a “]” is missing.", 0, 6)]
+	[InlineData("pinky + trigger", "Before “+”, “and” or “or” is missing.", 6, 7)]
+	[InlineData("and pinky", "Before “and”, the name of something is missing.", 0, 3)]
+	[InlineData("twist", "Twist is an axis. Compare it, such as “> 0.5”.", 0, 5)]
+	[InlineData("twist = 0.5", "An axis is hardly ever exactly at one place. Use < or >.", 6, 7)]
+	[InlineData("twist > 3", "Twist goes from -1 to 1.", 8, 9)]
+	[InlineData("twist > pinky", "Pinky is only true or false, so it can’t be compared with Twist.", 8, 13)]
+	[InlineData("twist > twist", "This compares Twist with itself.", 8, 13)]
+	[InlineData("twist >", "After “>”, a number or an axis is missing.", 6, 7)]
+	[InlineData("pinky > 2", "Pinky is only true or false, so it can’t be compared.", 6, 9)]
+	[InlineData("brakelever < 0.2", "“brakelever” is there twice. Choose one.", 0, 10)]
+	[InlineData("pinki", "There is no “pinki”.", 0, 5)]
+	[InlineData("left. and", "There is no “left. and”.", 0, 9)]
+	[InlineData("pinky and left.", "After the dot, a name is missing.", 14, 15)]
+	public void AMistake_IsSaid_WhereItIs(string typed, string text, int from, int to)
+	{
+		var formula = Formula.Parse(typed, Scope());
+		Assert.Null(formula.Tree);
+		Assert.Equal((text, from, to), (formula.Problem!.Text, formula.Problem.From, formula.Problem.To));
+	}
+
+	[Theory]
+	[InlineData("pinki", "Pinky")]
+	[InlineData("GearDwn", "Gear down")]
+	[InlineData("BrakeLever", "Left stick.Brake lever|Right stick.Brake lever")]
+	[InlineData("Left trigger", "Left stick.Left trigger|Right stick.Left trigger")]
+	[InlineData("somethingelse", "")]
+	public void WhatWasProbablyMeant_IsOffered(string typed, string expected)
+	{
+		var fixes = Formula.Parse($"[{typed}]", Scope()).Problem!.Fixes;
+		Assert.Equal(expected, string.Join('|', fixes.Select(static fix => fix.Label)));
+		Assert.All(fixes, static fix => Assert.NotNull(Formula.Parse(fix.IsAxis ? $"{fix.Written} > 0.5" : fix.Written, Scope()).Tree));
+	}
+
+	[Fact]
+	public void EachLabel_LeadsToItsOwnThing()
+	{
+		var scope = Scope();
+		Assert.Equal(scope.Terms.Length, scope.Terms.Select(static term => term.Label).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+		Assert.All(scope.Terms, term => Assert.Same(term, Assert.Single(scope.Find(term.Written[1..^1]))));
+		string[] labels = [..scope.Terms.Select(static term => term.Label)];
+		Assert.Contains("A key", labels);
+		Assert.Contains("Left stick.Button 5", labels);
+		Assert.Contains("Pinky", labels);
+	}
+
+	[Fact]
+	public void TheStateItself_CantBeAPart()
+	{
+		var problem = Formula.Parse("[Gear down]", Scope(self: "gear")).Problem;
+		Assert.Equal("An expression can’t be a part of itself.", problem!.Text);
+	}
+
+	[Fact]
+	public void WhatTheProfileHasLost_KeepsItsPlace()
+	{
+		var tree = new GroupSourceDto { Of = CombinationKind.All, Parts = [new LayerSourceDto { Layer = "gone" }, new DeviceButtonSourceDto { Device = "nowhere", Button = 99 }] };
+		var scope = Scope(tree);
+		var text = Formula.Write(tree, scope, FormulaStyle.Words);
+		Assert.DoesNotContain("?", text, StringComparison.Ordinal);
+		var problem = Formula.Parse(text, scope).Problem;
+		Assert.Equal("This mode was deleted. Choose another one.", problem!.Text);
+		Assert.Equal(tree.Parts[1], Formula.Parse(text[(text.IndexOf(" and ", StringComparison.Ordinal) + 5)..], scope).Tree);
+	}
+
+	/// <summary>Both views can do the same, so nothing may change on the way from one to the other.</summary>
+	[Theory]
+	[InlineData(FormulaStyle.Words)]
+	[InlineData(FormulaStyle.Signs)]
+	public void AnyExpression_IsTheSame_AfterItWasWrittenAndRead(FormulaStyle style)
+	{
+		var random = new Random(11);
+		var all = Scope();
+		var buttons = all.Terms.Where(static term => !term.IsAxis).ToArray();
+		var axes = all.Terms.Where(static term => term.IsAxis).ToArray();
+		for (var round = 0; round < 3000; round++)
+		{
+			var tree = Make(0);
+			var scope = Scope2(tree);
+			var wanted = Formula.Canonical(tree);
+			var text = Formula.Write(tree, scope, style);
+			if (wanted is null)
+			{
+				Assert.Empty(text);
+				continue;
+			}
+
+			var formula = Formula.Parse(text, scope);
+			Assert.True(formula.Problem is null, $"{text}: {formula.Problem?.Text}");
+			Assert.True(wanted.Equals(formula.Tree), text);
+			Assert.Equal(text, Formula.Write(formula.Tree!, scope, style));
+			Assert.Equal(wanted, Formula.Canonical(wanted));
+			Assert.All(formula.Names, static name => Assert.True(name.IsBox));
+
+			// Whatever somebody is writing just then, it is read without a fault.
+			var cut = random.Next(text.Length);
+			_ = Formula.Parse(text[..cut], scope).At(cut);
+			_ = Formula.Parse(text.Remove(cut, 1), scope).At(Math.Min(cut, text.Length - 1));
+		}
+
+		FormulaScope Scope2(ButtonSourceDto tree) => tree is LayerSourceDto ? Scope(tree) : all;
+
+		ButtonSourceDto Make(int depth) => random.Next(depth == 0 ? 6 : 9) switch
+		{
+			< 4 when depth < 4 => new GroupSourceDto { Of = (CombinationKind)random.Next(4), Parts = [..Enumerable.Range(0, random.Next(0, 4)).Select(_ => Make(depth + 1))] },
+			4 => new NotSourceDto { Source = Make(depth + 1) },
+			5 when axes[random.Next(axes.Length)] is var axis => new CompareSourceDto { Value = (AxisSourceDto)axis.Source, Sign = (CompareSign)random.Next(4), Number = Math.Round(axis.Range!.Value.Low + random.NextDouble() * (1.0 - axis.Range.Value.Low), random.Next(7)) },
+			6 when random.Next(axes.Length) is var one => new CompareSourceDto { Value = (AxisSourceDto)axes[one].Source, Sign = (CompareSign)random.Next(4), Other = (AxisSourceDto)axes[(one + 1) % axes.Length].Source },
+			_ => (ButtonSourceDto)buttons[random.Next(buttons.Length)].Source,
+		};
+	}
+
+	[Theory]
+	[InlineData("|", FormulaPlace.Value, "")]
+	[InlineData("pin|", FormulaPlace.Value, "pin")]
+	[InlineData("LeftStick.pin|", FormulaPlace.Value, "LeftStick.pin")]
+	[InlineData("[Gear d|", FormulaPlace.Value, "Gear d")]
+	[InlineData("[Pinky] |", FormulaPlace.Join, "")]
+	[InlineData("[Pinky] a|", FormulaPlace.Join, "a")]
+	[InlineData("[Pinky] and |", FormulaPlace.Value, "")]
+	[InlineData("[Pinky] and (|", FormulaPlace.Value, "")]
+	[InlineData("([Pinky]) |", FormulaPlace.Join, "")]
+	[InlineData("[Twist] |", FormulaPlace.Sign, "")]
+	[InlineData("[Twist] > |", FormulaPlace.Beside, "")]
+	[InlineData("[Twist] > se|", FormulaPlace.Beside, "se")]
+	[InlineData("[Twist] > 0.5 |", FormulaPlace.Join, "")]
+	[InlineData("[Twist] > [Seesaw] |", FormulaPlace.Join, "")]
+	[InlineData("not |", FormulaPlace.Value, "")]
+	[InlineData("pin| and [Trigger]", FormulaPlace.Value, "pin")]
+	public void AtTheCaret_WhatFitsIsKnown(string text, FormulaPlace place, string typed)
+	{
+		var caret = Formula.Parse(text.Replace("|", ""), Scope()).At(text.IndexOf('|'));
+		Assert.Equal((place, typed), (caret.Place, caret.Typed));
+		Assert.Equal(place is FormulaPlace.Sign or FormulaPlace.Beside ? "Twist" : null, caret.Axis?.Label);
+	}
+}

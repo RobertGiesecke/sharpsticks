@@ -1,0 +1,35 @@
+@* Whether a part of an expression is true now. *@
+@inherits LivePart
+@* Without data it is neither, which a dark dot wouldn't say. *@
+<span class="live-dot @(_Now is null && IsLive ? "none" : _Now == true ? "lit" : null)" title="@(_Now switch { true => "True now.", false => "False now.", _ => IsLive ? "No data, so it counts as off." : null })">@(_Now is null && IsLive ? "–" : null)</span>
+
+@code {
+	private bool? _Now;
+	private (ProfileDocument Document, ButtonSourceDto Part, ExpressionNow Now)? _Part;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ButtonSourceDto Part { get; set; } = null!;
+
+	private bool IsLive => Values is { IsRunning: true } or { IsWatch: true };
+
+	protected override string Key => LiveValues.ModeKey;
+
+	protected override System.Collections.Immutable.ImmutableArray<string> MoreKeys => _Part is { } known ? known.Now.Keys : [];
+
+	protected override void OnParametersSet()
+	{
+		if (_Part is not { } known || !ReferenceEquals(known.Document, Work.Document) || !ReferenceEquals(known.Part, Part))
+		{
+			_Part = (Work.Document, Part, new(Work, Part));
+		}
+
+		base.OnParametersSet();
+	}
+
+	protected override bool Update()
+	{
+		var before = _Now;
+		_Now = _Part?.Now.Find(Values);
+		return _Now != before;
+	}
+}

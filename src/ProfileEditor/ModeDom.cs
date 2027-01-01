@@ -112,6 +112,27 @@ public static class ModeDom
 		}
 	}
 
+	/// <summary>What is selected in a text field. Both ends are the same if it is only the caret.</summary>
+	public static (int From, int To)? Selection(IJSRuntime js, string elementId)
+	{
+		using var element = Find(js, elementId);
+		return element is null ? null : (element.GetValue<int>("selectionStart"), element.GetValue<int>("selectionEnd"));
+	}
+
+	/// <summary>Selects a part of a text field, or moves the caret.</summary>
+	public static void Select(IJSRuntime js, string elementId, int from, int to)
+	{
+		using var element = Find(js, elementId);
+		element?.InvokeVoid("setSelectionRange", from, to);
+	}
+
+	/// <summary>A part of the page has done what the key is for, so the page itself has nothing left to do.</summary>
+	public static bool IsPrevented(IJSRuntime js)
+	{
+		using var current = (js as IJSInProcessRuntime)?.GetValue<IJSInProcessObjectReference?>("window.event");
+		return current?.GetValue<bool>("defaultPrevented") == true;
+	}
+
 	/// <summary>Nothing has the focus, for example because what had it is gone or off.</summary>
 	public static bool HasNoFocus(IJSRuntime js)
 	{

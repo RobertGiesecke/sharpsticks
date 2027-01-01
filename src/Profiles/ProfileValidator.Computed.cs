@@ -71,6 +71,12 @@ public static partial class ProfileValidator
 				return null;
 			}
 
+			return RangeOf(source);
+		}
+
+		/// <summary>The same for an axis that is compared.</summary>
+		private (double Low, double High)? RangeOf(AxisSourceDto source)
+		{
 			return source switch
 			{
 				DeviceAxisSourceDto axis when AxisReading.InModifier(profile.Devices, axis) is { IsChoiceMissing: false } reading =>

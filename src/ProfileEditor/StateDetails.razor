@@ -38,7 +38,7 @@
 	{
 		<label><span class="d">Name</span><input class="f" id="state-name" title="Your name for this state. Leave it empty for the automatic name. (F2)" data-action="Rename state…"
 			@attributes="@(Cards?.On("state-name", Line.End, CardOn.Text))"
-			@bind:get="Line.End.Name" @bind:set="Rename"/></label>
+			placeholder="@Line.End.Name" @bind:get="state.Name" @bind:set="Rename"/></label>
 	}
 	<ControlUses Work="Work" Uses="uses" Nothing="@ZoneLinks.NotUsed(Work.Document, id)" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
 	@if (OutsideInputs.WhatFor(Work, Line.Control) is { } chooses)
@@ -106,6 +106,12 @@ else
 				<span class="small live" id="state-unseen">This profile pauses while @BuiltInSources.TextIn(state, Setting.Program) is not in front, so it never sees this state turn @(state.Inverted == true ? "true" : "false"). It is useful for another program, or with “keep running”.</span>
 			}
 			break;
+		case BuiltInSources.Expression:
+			@if (States.Tree(state) is { } tree)
+			{
+				<ExpressionPart @key="id" Work="Work" Tree="tree" Id="@Field(id, Setting.Condition)" Path="@ConditionPath(id)" Self="@id" OnChange="SetTree"/>
+			}
+			break;
 		default:
 			<div class="state-line"><span class="d">Button</span><span class="state-text"><ControlLink End="source" Text="@(source?.Control is null ? "Missing button" : null)" Class="q"/>
 				<PickerButton Id="state-input" Action="Change the button of the state…" Class="q" Title="Choose another button for this state." Page="() => PickerStates.ChangeInput(Work, id)">Change button</PickerButton></span></div>
@@ -119,14 +125,18 @@ else
 			</select></label>
 			break;
 	}
-	@foreach (var problem in ComputedInputs.ProblemsOf(Work.Problems, id))
+	@* The list of an expression has the problems of its parts. *@
+	@foreach (var problem in ComputedInputs.ProblemsOf(Work.Problems, id).Where(problem => state.Type != BuiltInSources.Expression || !problem.Path.StartsWith(ConditionPath(id), StringComparison.Ordinal)))
 	{
 		<p class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") state-problem" role="status">@ProblemText.Message(Work, problem)</p>
 	}
 	<div class="state-foot">
+		@if (state.Type != BuiltInSources.Expression)
+		{
 		<label title="Turns the state around: true where it would be false. A zone is then true outside, a program while it is not in front or not running, a button while it is not held or switched off."><input type="checkbox" id="state-invert" data-action="Invert the state" @bind:get="state.Inverted == true" @bind:set="Invert"/>@SettingFields.Invert.Label</label>
 		<LiveState Work="Work" Origin="@Line.Origin" State="state" Axis="axis" Reading="reading" IsLost="wait is not null"/>
-		<button class="b" id="state-remove" data-menu="state-remove" data-action="Remove state" data-why="it is still used" disabled="@(uses.Count > 0)" title="@(uses.Count > 0 ? "It is still used. Remove its routes and mode switches first." : "Remove this state from the profile.")" @onclick="RemoveAsync">Remove state</button>
+		}
+		<button class="b @(state.Type == BuiltInSources.Expression ? "alone" : null)" id="state-remove" data-menu="state-remove" data-action="Remove state" data-why="it is still used" disabled="@(uses.Count > 0)" title="@(uses.Count > 0 ? "It is still used. Remove its routes and mode switches first." : "Remove this state from the profile.")" @onclick="RemoveAsync">Remove state</button>
 	</div>
 	@if (_Refused == (Work.Document, Line.Origin))
 	{
@@ -262,9 +272,17 @@ else
 	/// <summary>The same as in the form of a custom type, so that a problem leads to its field.</summary>
 	private static string Field(string id, string setting) => CustomText.FieldId($"{ComputedInputs.Path(id)}.settings.{setting}");
 
+	private static string ConditionPath(string id) => $"{ComputedInputs.Path(id)}.settings.{Setting.Condition}";
+
+	private void SetTree(ExpressionEdit edit)
+	{
+		var id = Id;
+		Work.Edit(document => ComputedInputs.Change(edit.Prepare?.Invoke(document) ?? document, id, state => States.WithTree(state, edit.Tree)), edit.Key);
+	}
+
 	private void Rename(string? name)
 	{
-		if (name?.Trim() != Line.End.Name)
+		if ((name?.Trim() ?? "") != (States.Find(Work.Document, Line.Origin)?.Name ?? ""))
 		{
 			Work.Edit(document => Line.End.Rename!(document, name));
 		}

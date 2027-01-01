@@ -10,6 +10,9 @@ internal interface ICustomValueTarget
 	JsonNode? MacroAction(IMacroAction action);
 	JsonNode? AxisSource(IAxisSource source);
 	JsonNode? ButtonSource(IButtonSource source);
+
+	/// <summary>A button, or the tree of an expression. Only the library's own state has one.</summary>
+	JsonNode? Expression(IButtonSource source) => null;
 	JsonNode? ButtonTarget(ButtonTarget target);
 	string InputDevice(int deviceId);
 	string InputDeviceByName(string productName);
@@ -114,6 +117,8 @@ public sealed class CustomWriter
 	public JsonNode? Modifier(IAxisModifier? modifier) => modifier is null ? null : _Target.Modifier(modifier);
 	public JsonNode? MacroAction(IMacroAction? action) => action is null ? null : _Target.MacroAction(action);
 	public JsonNode? AxisSource(IAxisSource? source) => source is null ? null : _Target.AxisSource(source);
+	internal JsonNode? Expression(IButtonSource source) => _Target.Expression(source);
+
 	public JsonNode? ButtonSource(IButtonSource? source) => source is null ? null : _Target.ButtonSource(source);
 	public JsonNode? ButtonTarget(ButtonTarget? target) => target is null ? null : _Target.ButtonTarget(target);
 

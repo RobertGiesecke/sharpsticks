@@ -98,7 +98,7 @@ public static partial class ProfileValidator
 			};
 		}
 
-		private string NameOfComputed(string id) => _Computed[id] is var source && !string.IsNullOrWhiteSpace(source.Name)
+		private string NameOfComputed(string id) => id.StartsWith(ModeMark) ? ModeOf(id[1..]) is >= 0 and var mode ? NameOf(_Layers[mode]) : id[1..] : _Computed[id] is var source && !string.IsNullOrWhiteSpace(source.Name)
 			? source.Name
 			: customTypes.Find(source, CustomCategories.Source)?.Schema.Label is { Length: > 0 } label && !BuiltInSources.All.Any(kind => kind.Schema.Type == source.Type)
 				? label
@@ -132,6 +132,13 @@ public static partial class ProfileValidator
 						return behind;
 					}
 
+					// Whoever can switch a mode would otherwise press something by way of it.
+					if (StringIn(value, ProfileJson.Discriminator) == LayerSourceDto.Kind && StringIn(value, "layer") is { } layer && MarkedBehindMode(layer) is { } switched)
+					{
+						used = ModeMark + layer;
+						return switched;
+					}
+
 					foreach (var property in value.EnumerateObject())
 					{
 						if (MarkedIn(property.Value, ref used) is { } marked)
@@ -144,6 +151,36 @@ public static partial class ProfileValidator
 				default:
 					return null;
 			}
+		}
+
+		private const char ModeMark = '\0';
+
+		private string? MarkedBehindMode(string layer)
+		{
+			var key = ModeMark + ProfileIds.Normalize(layer);
+			if (_ChoosingOnly.TryGetValue(key, out var known))
+			{
+				return known;
+			}
+
+			_ChoosingOnly.Add(key, null);
+			var mode = ModeOf(layer);
+			foreach (var control in _Document.LayerControls.OrEmpty())
+			{
+				ImmutableArray<string> targets = control switch
+				{
+					HoldLayerDto hold => [hold.Layer],
+					CycleLayersDto cycle => cycle.Layers.OrEmpty(),
+					_ => [],
+				};
+				var used = string.Empty;
+				if (mode >= 0 && targets.Any(target => ModeOf(target) is >= 0 and var place && WithBases(place).Contains(mode)) && MarkedIn(ToJson(control.Source), ref used) is { } marked)
+				{
+					return _ChoosingOnly[key] = marked;
+				}
+			}
+
+			return null;
 		}
 
 		private string? MarkedBehind(string id)

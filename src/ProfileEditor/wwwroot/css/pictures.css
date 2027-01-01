@@ -44,7 +44,8 @@
 .ss .pic-un { display: inline-flex; align-items: center; gap: 5px; height: 20px; max-width: min(280px, 100%); padding: 0 6px; border: 0; border-radius: 3px; background: none; color: var(--tx); font: inherit; cursor: pointer; }
 .ss .pic-un:hover, .ss .pic-un:focus-visible { background: var(--hover, color-mix(in srgb, var(--ac) 18%, transparent)); }
 .ss .pic-un > :is(.pz-name, .pz-use) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ss .pic-un > .pz-name { flex: 0 1 auto; }
+/* A share of the shrinking, however small, would already cut its last letter. */
+.ss .pic-un > .pz-name { flex: none; max-width: 100%; }
 .ss .pic-un > .pz-use { flex: 0 1000 auto; color: var(--dim); }
 .ss .pic-un > .pz-mark { margin: 0; }
 .ss #unplaced-more { font-size: 11px; }

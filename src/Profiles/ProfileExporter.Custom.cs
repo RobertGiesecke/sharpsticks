@@ -111,7 +111,7 @@ public static partial class ProfileExporter
 				});
 			}
 
-			return new() { Id = id, Type = kind.Schema.Type, Package = kind.Schema.Package, Values = values, Rules = rules.ToImmutable() };
+			return new() { Id = id, Name = DeclaredNames.Find(output), Type = kind.Schema.Type, Package = kind.Schema.Package, Values = values, Rules = rules.ToImmutable() };
 
 			ValueOutputDto? NotStored()
 			{
@@ -122,7 +122,7 @@ public static partial class ProfileExporter
 
 		private OutputConditionDto ToCondition(OutputCondition condition) => condition switch
 		{
-			IButtonSource button => new InputConditionDto { Source = Source(button) },
+			IButtonSource button => new InputConditionDto { Source = Condition(button) },
 			Layer layer => new LayerConditionDto { Layer = LayerId(layer) },
 		};
 
@@ -210,6 +210,9 @@ public static partial class ProfileExporter
 
 		JsonNode? ICustomValueTarget.ButtonSource(IButtonSource buttonSource) =>
 			JsonSerializer.SerializeToNode(Source(buttonSource), ProfileJsonContext.Default.ButtonSourceDto);
+
+		JsonNode? ICustomValueTarget.Expression(IButtonSource buttonSource) =>
+			JsonSerializer.SerializeToNode(Tree(buttonSource), ProfileJsonContext.Default.ButtonSourceDto);
 
 		JsonNode? ICustomValueTarget.ButtonTarget(ButtonTarget target) =>
 			JsonSerializer.SerializeToNode(Target(target), ProfileJsonContext.Default.ButtonTargetDto);
