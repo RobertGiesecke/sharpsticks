@@ -100,6 +100,8 @@ public static class StateExtensions
 		AxisZoneState zone => zone with { Inverted = !zone.Inverted },
 		ToggleState toggle => toggle with { Inverted = !toggle.Inverted },
 		InvertedButton inverted => inverted.Button,
+		CombinedState combined => combined with { Kind = CombinedState.Opposite(combined.Kind) },
+		ComparedState compared => compared with { Sign = ComparedState.Opposite(compared.Sign) },
 		_ => new InvertedButton { Button = source },
 	};
 }

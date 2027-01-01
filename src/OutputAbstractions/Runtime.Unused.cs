@@ -67,6 +67,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		AxisZoneState zone => IsWithinReach(zone.Axis),
 		ToggleState toggle => IsWithinReach(toggle.Button),
 		InvertedButton inverted => IsWithinReach(inverted.Button),
+		CombinedState combined => combined.Parts.All(IsWithinReach),
+		ComparedState compared => IsWithinReach(compared.Value) && (compared.Other is null || IsWithinReach(compared.Other)),
+		LayerState => true,
 		_ => false,
 	};
 

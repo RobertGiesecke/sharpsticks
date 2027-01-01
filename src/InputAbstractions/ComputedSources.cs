@@ -106,13 +106,30 @@ public interface IOutsideRuntimeSource : IReportsProblem, IDisposable
 }
 
 /// <summary>
-/// For the runtime object of a computed axis that is made of a number, such as a speed: that number, for the list in the editor.
-/// The unit is in <see cref="OfferedEntry{T}.Unit"/>.
+/// For the runtime object of a computed axis that is made of a number, such as a speed: that number, for the list in the editor
+/// and for comparing it, as in <c>speed &gt; 200</c>. The unit is in <see cref="OfferedEntry{T}.Unit"/>.
 /// </summary>
 public interface IReportsNumber
 {
-	/// <summary>Asked for right after <see cref="IRuntimeAxisSource.GetValue"/>, and only while somebody looks at the list. Null if there is none now.</summary>
+	/// <summary>Asked for right after <see cref="IRuntimeAxisSource.GetValue"/>, while somebody looks at the list or something compares it. Null if there is none now.</summary>
 	double? Number { get; }
+
+	/// <summary>False if this one only has its place on the axis, such as a share from 0 to 1. It is compared by that then. Has to stay the same.</summary>
+	bool HasNumber => true;
+
+	/// <summary>
+	/// It only ever is 0, 1, 2 and so on, such as a count. Only then can it be compared with an exact number. Say the same in
+	/// <see cref="OfferedEntry{T}.IsWhole"/>, which the editor knows without a running profile.
+	/// </summary>
+	bool IsWhole => false;
+
+	/// <summary>
+	/// Called once while the runtime is built, if something compares the number. Data from outside has to call
+	/// <see cref="OutsideSignal.Set"/> from then on also when only the number has changed, for example above the end of the axis.
+	/// </summary>
+	void ReportChanges()
+	{
+	}
 }
 
 /// <summary>

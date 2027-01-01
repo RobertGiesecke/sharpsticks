@@ -17,6 +17,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		/// <summary>A custom axis or button whose data comes from outside.</summary>
 		Outside,
+
+		/// <summary>See <see cref="CombinedState"/>.</summary>
+		Combined,
+
+		/// <summary>See <see cref="ComparedState"/>.</summary>
+		Compared,
+
+		/// <summary>See <see cref="LayerState"/>.</summary>
+		Layer,
 	}
 
 	// Mutable: zones and toggles keep their state here between frames.
@@ -24,6 +33,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	{
 		public required ComputedKind Kind;
 		public required int Slot;
+
+		/// <summary>Only for <see cref="ComputedKind.Combined"/>.</summary>
+		public CombinationKind Combination;
 
 		/// <summary>The one slot that a state reads.</summary>
 		public int Input;
@@ -49,6 +61,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		// Only for custom ones.
 		public IRuntimeAxisSource? Axis;
 		public IRuntimeButtonSource? Button;
+
+		/// <summary>Only for <see cref="ComputedKind.Compared"/>.</summary>
+		public Comparison? Comparison;
+
+		/// <summary>By layer: whether this one is active then. Only for <see cref="ComputedKind.Layer"/>.</summary>
+		public bool[]? Layers;
 
 		/// <summary>The same object once more, only for <see cref="ComputedKind.Outside"/>.</summary>
 		public IOutsideRuntimeSource? Outside;
@@ -102,7 +120,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_ComputedSlots.Any(static slot => slot.Axis is IContinuousRuntimeModifier || slot.Button is IContinuousRuntimeModifier);
 
 	private static bool IsComputed(IButtonSource source) =>
-		source is IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton;
+		source is IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton or CombinedState or ComparedState or LayerState;
 
 	public AxisSourceSlot RegisterAxisSource(IAxisSource source)
 	{
@@ -355,6 +373,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					// It has just lost its data. What comes after it may read it. What came before is done for this frame.
 					ResolveComputedSourcesAfterLoss(slots, index + 1);
 					return;
+				case ComputedKind.Combined or ComputedKind.Compared or ComputedKind.Layer:
+					ResolveCombination(ref slot, false);
+					break;
 				default:
 					ResolveCustom(ref slot, false);
 					break;
@@ -423,6 +444,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				}
 				case ComputedKind.Outside:
 					ResolveOutside(ref slot, true);
+					break;
+				case ComputedKind.Combined or ComputedKind.Compared or ComputedKind.Layer:
+					ResolveCombination(ref slot, true);
 					break;
 				default:
 					ResolveCustom(ref slot, true);
@@ -541,14 +565,14 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			ref var slot = ref _ComputedSlots[index];
 			var source = _ComputedSources[index];
-			if (slot.Kind is ComputedKind.Zone or ComputedKind.Toggle)
+			if (slot.Kind is ComputedKind.Zone or ComputedKind.Toggle or ComputedKind.Compared or ComputedKind.Combined)
 			{
 				for (var oldIndex = 0; oldIndex < old._ComputedSlots.Length; oldIndex++)
 				{
 					if (IsSame(source, old._ComputedSources[oldIndex]))
 					{
 						slot.IsOn = old._ComputedSlots[oldIndex].IsOn;
-						if (slot.Kind == ComputedKind.Zone && old._ComputedSlots[oldIndex].Loss is not 0 and var loss)
+						if (slot.Kind != ComputedKind.Toggle && old._ComputedSlots[oldIndex].Loss is not 0 and var loss)
 						{
 							// Its device is still lost, or it still waits to be left once.
 							slot.Loss = loss;
@@ -566,6 +590,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			(ToggleState a, ToggleState b) => a.Button.Equals(b.Button),
 			(AxisZoneState a, AxisZoneState b) => a with { Inverted = false } == b with { Inverted = false },
+			(ComparedState a, ComparedState b) => a == b,
+			(CombinedState a, CombinedState b) => a == b,
 			_ => false,
 		};
 	}

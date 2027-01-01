@@ -867,6 +867,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			case InvertedButton inverted:
 				slot = AddInverted(inverted);
 				break;
+			case CombinedState combined:
+				slot = AddCombined(combined);
+				break;
+			case ComparedState compared:
+				slot = AddCompared(compared);
+				break;
+			case LayerState layer:
+				slot = AddLayerState(layer);
+				break;
 			case ButtonBinding binding:
 				_JoystickButtonSlotBuilder!.Add(new(slot, DeviceIndexesById[binding.DeviceId], binding.ButtonNumber));
 				break;
@@ -1166,6 +1175,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	public int ComputeWaitTimeoutMs()
 	{
+		if (_AreLayerStatesOld)
+		{
+			return 0;
+		}
+
 		long? deadline = null;
 		if (_Macros?.NextDeadlineTicks is { } macroDeadline)
 		{
@@ -1225,11 +1239,17 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		ReadInputs();
 		ResolveSources();
+		var layer = _ActiveLayerId;
 		SelectLayer();
 		var shouldLogNow = debugLogger?.ShouldLogNow() is true;
 
 		_Macros?.Step(_Frame, _ActiveSelection.Macros);
 		SelectLayer();
+		if (_HasLayerStates)
+		{
+			NoteLayerChange(layer != _ActiveLayerId);
+		}
+
 		StepAxisZones();
 		ApplyButtons(shouldLogNow ? debugLogger : null);
 		if (_Trace is { } trace)

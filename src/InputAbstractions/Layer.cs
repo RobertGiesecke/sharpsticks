@@ -21,6 +21,12 @@ public sealed class Layer
 	/// <summary>Single inherited routes, or everything one input does, that are off in this layer.</summary>
 	public ImmutableArray<LayerBlock> Blocks { get; init; } = [];
 
+	/// <summary>
+	/// A button that is pressed while this layer is active, or one that is based on it. For a state that is made from several
+	/// things: <c>landing.IsActive &amp; trigger</c>.
+	/// </summary>
+	public LayerState IsActive => new(this);
+
 	public Layer(string name)
 	{
 		Name = name;

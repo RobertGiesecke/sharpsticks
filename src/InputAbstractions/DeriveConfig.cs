@@ -221,6 +221,9 @@ public sealed record OfferedEntry<T> where T : class
 
 	/// <summary>Of the number that <see cref="IReportsNumber"/> gives, such as "m/s".</summary>
 	public string? Unit { get; init; }
+
+	/// <inheritdoc cref="IReportsNumber.IsWhole"/>
+	public bool IsWhole { get; init; }
 }
 
 /// <summary>Says what the value of a setting means. A setting has at most one of these.</summary>

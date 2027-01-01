@@ -129,7 +129,7 @@ public sealed class ZonesWithoutOutputTests
 		document = document with { Routes = [route with { Zones = [route.Zones[0] with { State = "zone1" }, route.Zones[1], route.Zones[2]] }] };
 		var script = ProfileScript.Export(LoadedProfile.FromDocument(document));
 
-		Assert.Single(Regex.Matches(script.Text, @"var brakePulled = .*\.InZone\(0\.5, 1\);"));
+		Assert.Single(Regex.Matches(script.Text, @"var brakePulled = .*\.InZone\(0\.5, 1\)\.Named\(""Brake pulled""\);"));
 		const string left = "The zone from 0.5 to 1 of the route “z” has no output yet, so the script has nothing for it.";
 		Assert.Single(script.Notes, left);
 		Assert.Contains("\t\t//TODO: " + left, script.Text, StringComparison.Ordinal);

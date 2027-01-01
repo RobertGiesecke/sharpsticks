@@ -331,7 +331,10 @@ internal sealed partial class SetupCircles
 					return [check.AddControl(CircleControl.OfOutput($"{output}", $"output {output}", axis.Axis))];
 				case ComputedAxisBinding binding:
 					return NodesOf(binding.Source);
-				case IComputedAxisSource or IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton:
+				case LayerState active:
+					// The main one is always on, so nothing changes it.
+					return LayerId(active.Layer) is > 0 and var mode ? [modes[mode]] : [];
+				case IComputedAxisSource or IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton or CombinedState or ComparedState:
 					return
 					[
 						..readers.Contains(source) ? [PartOf(source)] : Array.Empty<int>(),
@@ -381,7 +384,7 @@ internal sealed partial class SetupCircles
 
 	private bool CanBeSent(object? source) => source switch
 	{
-		KeyBinding or MouseButtonBinding or MouseAxisBinding or INamesOutsideState => true,
+		KeyBinding or MouseButtonBinding or MouseAxisBinding or INamesOutsideState or LayerState => true,
 		ComputedAxisBinding binding => CanBeSent(binding.Source),
 		InputBinding binding => OutputOf(binding.DeviceId) is not null,
 		_ => false,

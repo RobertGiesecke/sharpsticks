@@ -57,13 +57,16 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			null when rule.Along is not null => new(ValueRuleKind.Always, default, null),
 			IButtonSource source => new(ValueRuleKind.Input, RegisterButtonSource(source), null),
-			Layer layer when _LayerTable.LayerIds.TryGetValue(layer, out var layerId) =>
-				new(ValueRuleKind.Layer, default, [.._LayerTable.Ancestries.Select(ancestry => ancestry.Contains(layerId))]),
-			Layer layer => throw new InvalidOperationException($"Unknown layer '{layer.Name}' in a rule of an output."),
+			Layer layer => new(ValueRuleKind.Layer, default, LayersWith(layer)),
 			_ => throw new InvalidOperationException("A rule of an output doesn't say when it counts."),
 		};
 		return rule.Along is { } axis ? when with { Along = RegisterAxisSource(axis), Lowest = AxisArithmetic.Lowest(axis) } : when;
 	}
+
+	/// <summary>By the number of the active layer: whether this one is active then.</summary>
+	private bool[] LayersWith(Layer layer) => _LayerTable.LayerIds.TryGetValue(layer, out var layerId)
+		? [.._LayerTable.Ancestries.Select(ancestry => ancestry.Contains(layerId))]
+		: throw new InvalidOperationException($"Unknown layer '{layer.Name}'.");
 
 	/// <summary>After everything else in the frame, so that macros and changes of the layer in it count already.</summary>
 	private void ShowValues(ValueOutputSlot[] outputs)
