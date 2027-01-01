@@ -252,9 +252,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		return AddComputed(new()
 		{
 			Kind = ComputedKind.Zone, Slot = _ButtonSourceRegistry!.Count, Input = input, IsInverted = zone.Inverted,
-			Low = zone.Min, High = zone.Max, OuterLow = zone.Min - zone.Margin, OuterHigh = zone.Max + zone.Margin,
+			Low = zone.Min, High = zone.Max, OuterLow = zone.Min - Margin(zone.Min - AxisArithmetic.Lowest(zone.Axis)), OuterHigh = zone.Max + Margin(1.0 - zone.Max),
 			AxisInputs = [], ButtonInputs = [],
 		}, zone);
+
+		// An axis that can't get past the margin would stay in the zone. At the end itself there is nothing to leave.
+		double Margin(double toEnd) => toEnd > 0.0 ? Math.Min(zone.Margin, toEnd / 2.0) : zone.Margin;
 	}
 
 	private int AddToggle(ToggleState toggle)

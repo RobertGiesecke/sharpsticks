@@ -72,6 +72,22 @@ public sealed class StateTests : IDisposable
 		Assert.False(At(0.65));
 	}
 
+	/// <summary>With the whole margin, the axis would have to go past its end.</summary>
+	[Fact]
+	public void AZoneNearAnEnd_LetsGoBeforeTheEnd()
+	{
+		var lever = X with { Mode = AxisMode.Unsigned };
+		Show(lever.InZone(0.01, 1), lever.InZone(0, 0.99), lever.InZone(0, 1));
+		At(0.5);
+		Assert.Equal("111", Shown());
+		At(0);
+		Assert.Equal("011", Shown());
+		At(1);
+		Assert.Equal("101", Shown());
+
+		string Shown() => string.Concat(Enumerable.Range(1, 3).Select(button => _Output.GetButtonState(button) ? '1' : '0'));
+	}
+
 	[Fact]
 	public void EqualZones_FillTheAxis_OrAPartOfIt()
 	{

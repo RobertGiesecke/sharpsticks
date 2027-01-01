@@ -247,11 +247,13 @@
 	// An axis is hardly ever exactly at a place, so "or equal" makes no difference. A script can have it.
 	private static IEnumerable<CompareSign> Signs(CompareSign now) => ((CompareSign[])[CompareSign.Less, CompareSign.Greater]).Append(now).Distinct().Order();
 
-	private static string? BackAt(CompareSourceDto compare)
+	private string? BackAt(CompareSourceDto compare)
 	{
 		var isAbove = compare.Sign is CompareSign.Greater or CompareSign.GreaterOrEqual;
+		var margin = compare.Number is { } with ? ComparedState.MarginAt(compare.Sign, with, ExpressionText.Range(Work, compare.Value).Low) : ComparedState.Margin;
 		return compare.Number is { } number
-			? $"It changes back {(isAbove ? "below" : "above")} {ExpressionText.Number(Math.Round(isAbove ? number - ComparedState.Margin : number + ComparedState.Margin, 6))}, so that it doesn’t flicker."
+			// At an end of the axis there is no room for one.
+			? margin <= 0.0 ? null : $"It changes back {(isAbove ? "below" : "above")} {ExpressionText.Number(Math.Round(isAbove ? number - margin : number + margin, 6))}, so that it doesn’t flicker."
 			: $"It changes back when the other one is {ExpressionText.Number(ComparedState.Margin)} {(isAbove ? "above" : "below")} it, so that it doesn’t flicker.";
 	}
 

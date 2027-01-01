@@ -18,7 +18,7 @@ public sealed record AxisZoneState : IButtonSource
 	/// <summary>The upper edge, which belongs to the zone.</summary>
 	public required double Max { get; init; }
 
-	/// <summary>How far outside the axis has to be before the button lets go, so that it doesn't flicker at an edge.</summary>
+	/// <summary>How far outside the axis has to be before the button lets go, so that it doesn't flicker at an edge. At most half the way to the end of the axis.</summary>
 	public double Margin { get; init; } = DefaultMargin;
 
 	/// <summary>Pressed outside of the zone instead.</summary>

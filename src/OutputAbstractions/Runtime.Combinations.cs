@@ -13,6 +13,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		public required int Other { get; init; }
 
 		public required double Number { get; init; }
+
+		/// <summary>The lowest that the value can be.</summary>
+		public required double Lowest { get; init; }
 		public required CompareSign Sign { get; init; }
 	}
 
@@ -77,7 +80,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			Kind = ComputedKind.Compared, Slot = _ButtonSourceRegistry!.Count, AxisInputs = other < 0 ? [value] : [value, other], ButtonInputs = [],
 			Comparison = new()
 			{
-				Value = value, Other = other, Number = compared.Number, Sign = compared.Sign,
+				Value = value, Other = other, Number = compared.Number, Sign = compared.Sign, Lowest = AxisArithmetic.Lowest(compared.Value),
 			},
 		}, compared);
 	}
@@ -187,7 +190,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			return null;
 		}
 
-		return slot.IsOn = ComparedState.Holds(value, comparison.Sign, other, ComparedState.Margin, slot.IsOn);
+		return slot.IsOn = ComparedState.Holds(value, comparison.Sign, other, ComparedState.MarginAt(comparison.Sign, other, comparison.Lowest), slot.IsOn);
 
 		bool Read(int input, out double result)
 		{

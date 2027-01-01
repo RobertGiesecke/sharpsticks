@@ -96,7 +96,7 @@ public enum CompareSign
 /// </summary>
 /// <remarks>
 /// The axis counts as it is read, from 0 to 1 or from -1 to 1. So that it doesn't flicker, it changes back only
-/// <see cref="Margin"/> past the number. For another margin, take <see cref="StateExtensions.InZone"/>.
+/// <see cref="Margin"/> past the number, or halfway to the end of the axis if that is nearer. For another margin, take <see cref="StateExtensions.InZone"/>.
 /// </remarks>
 public sealed record ComparedState : IButtonSource
 {
@@ -128,6 +128,13 @@ public sealed record ComparedState : IButtonSource
 		_ => CompareSign.Equal,
 	};
 
+	/// <summary>How far past the other number it has to go: never as far as the end of the axis, where it couldn't get past.</summary>
+	/// <param name="sign">How it is compared.</param>
+	/// <param name="other">What it is compared with.</param>
+	/// <param name="lowest">See <see cref="AxisArithmetic.Lowest"/>.</param>
+	public static double MarginAt(CompareSign sign, double other, double lowest) =>
+		Math.Min(Margin, Math.Max(0.0, sign is CompareSign.Less or CompareSign.LessOrEqual ? 1.0 - other : other - lowest) / 2.0);
+
 	/// <param name="value">What is compared.</param>
 	/// <param name="sign">How.</param>
 	/// <param name="other">What it is compared with.</param>
@@ -135,6 +142,7 @@ public sealed record ComparedState : IButtonSource
 	/// <param name="wasOn">Whether it has held until now.</param>
 	public static bool Holds(double value, CompareSign sign, double other, double margin, bool wasOn)
 	{
+		// Without one it is as if it had been off: "> 0" has to end at 0.
 		if (wasOn && margin > 0)
 		{
 			return sign is CompareSign.Less or CompareSign.LessOrEqual ? value <= other + margin : value >= other - margin;

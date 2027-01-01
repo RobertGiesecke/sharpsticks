@@ -101,6 +101,20 @@ public sealed class ExpressionTests : IDisposable
 
 	// ---- Comparing --------------------------------------------------------------------------------
 
+	/// <summary>With the whole margin, the axis would have to go past its end, and "> 0" would stay on for good.</summary>
+	[Fact]
+	public void AComparisonNearAnEnd_ChangesBackBeforeTheEnd()
+	{
+		var lever = X with { Mode = AxisMode.Unsigned };
+		Show(lever > 0, lever > 0.01, lever < 1, lever < 0.99, lever > Y with { Mode = AxisMode.Unsigned });
+		_Stick.SetAxisValue(Axis.X, 0.5);
+		Assert.Equal("11111", Shown(5));
+		_Stick.SetAxisValue(Axis.X, 0);
+		Assert.Equal("00110", Shown(5));
+		_Stick.SetAxisValue(Axis.X, 1);
+		Assert.Equal("11001", Shown(5));
+	}
+
 	[Fact]
 	public void AComparison_ChangesBackOnlyBeyondItsMargin()
 	{
