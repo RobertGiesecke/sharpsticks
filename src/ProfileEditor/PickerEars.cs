@@ -29,6 +29,7 @@ internal sealed class PickerEars : IDisposable
 	public PickerEars(PickerPage page, LiveValues values, TimeProvider clock, Func<PageFocus> focus, Action changed)
 	{
 		(_Page, _Values, _Clock, _Changed) = (page, values, clock, changed);
+		Heard = new(clock);
 		if (page.Listen is not null)
 		{
 			_Used = new();
@@ -38,13 +39,13 @@ internal sealed class PickerEars : IDisposable
 
 		if (page.Hear is not null && !page.Hears.IsEmpty)
 		{
-			_Client = new(values.Host, focus, clock);
+			_Client = new(values.Host, focus, clock) { Before = new(values) };
 			_Client.Changed += changed;
 			_Client.Start(page.Hears);
 		}
 	}
 
-	public HeardList<PickerItem> Heard { get; } = new();
+	public HeardList<PickerItem> Heard { get; }
 
 	public bool IsListening => _Used is not null && _Values.Controls.DeviceIds.Any() || _Client is { State: ListenState.Listening };
 
@@ -61,7 +62,7 @@ internal sealed class PickerEars : IDisposable
 		if (_Used is not null && _Page.Listen is { } find)
 		{
 			_Used.Update(_Values.Controls.All, Stopwatch.GetElapsedTime(0),
-				(control, presses) => hasChanged |= Line(control) is { } item && Heard.Press(Key(item), presses, () => item),
+				(control, did) => hasChanged |= Line(control) is { } item && Heard.Press(Key(item), did.Presses, () => item, did.Held, did.Unsure),
 				(control, amount) => hasChanged |= Line(control) is { } item && Heard.Move(Key(item), amount, () => item));
 
 			PickerItem? Line(LiveControl control) => _UsedItems.TryGetValue(control, out var known) ? known : _UsedItems[control] = find(_Values.Controls, control);
@@ -79,7 +80,7 @@ internal sealed class PickerEars : IDisposable
 				if (item is not null)
 				{
 					hasChanged |= heard.IsButton
-						? Heard.Press(Key(item), heard.Candidate.Presses, () => item)
+						? Heard.Press(Key(item), heard.Candidate.Presses, () => item, heard.Candidate.Held, heard.Candidate.Unsure)
 						: Heard.Move(Key(item), heard.Candidate.Travel ?? 0.0, () => item);
 				}
 			}

@@ -168,6 +168,12 @@ public sealed class ListenClient : IDisposable
 		];
 	}
 
+	/// <summary>What the page knows by itself of the buttons that were on before. Null for nothing.</summary>
+	public PressedBefore? Before { get; init; }
+
+	// The candidates that are no press the first time, because they were on before.
+	private readonly HashSet<int> _WereOn = [];
+
 	/// <summary>One key is asked for, and whoever asks keeps the page from using it. See <see cref="ListenRule.Counts"/>.</summary>
 	public bool TakesPageKeys { get; init; }
 
@@ -191,6 +197,8 @@ public sealed class ListenClient : IDisposable
 	/// <param name="accept">The kinds of controls that are wanted, as <c>listen.start</c> names them.</param>
 	public void Start(ImmutableArray<string> accept)
 	{
+		Before?.Look();
+
 		// From the start, so that it is known when the focus went away before the first key.
 		if (accept.Contains(ListenMessages.NameOf(RuntimeControlKind.Key)) || accept.Contains(ListenMessages.NameOf(RuntimeControlKind.MouseButton)))
 		{
@@ -212,6 +220,7 @@ public sealed class ListenClient : IDisposable
 	/// <summary>Forgets what was found and listens anew. What is still on its way from before is dropped.</summary>
 	public void Clear()
 	{
+		Before?.Look();
 		Last = null;
 		_Round = null;
 		_Heard.Clear();
@@ -330,7 +339,32 @@ public sealed class ListenClient : IDisposable
 			return;
 		}
 
-		Show(candidate, device);
+		if (device is not null && Sure(candidate, device) is { } sure)
+		{
+			Show(sure, device);
+		}
+		else if (device is null)
+		{
+			Show(candidate, null);
+		}
+	}
+
+	/// <summary>The same, by what the page knows of the time before.</summary>
+	/// <returns>Null if nobody has done anything.</returns>
+	private ListenCandidate? Sure(ListenCandidate candidate, ConnectedDevice device)
+	{
+		if (candidate.Unsure && Before?.WasOn(device, candidate.Control) is { } wasOn)
+		{
+			if (!wasOn)
+			{
+				return candidate with { Unsure = false, Presses = candidate.Presses + 1 };
+			}
+
+			_WereOn.Add(candidate.Number);
+			return null;
+		}
+
+		return !_WereOn.Contains(candidate.Number) ? candidate : candidate.Presses > 1 ? candidate with { Presses = candidate.Presses - 1 } : null;
 	}
 
 	private void Forget()
@@ -339,6 +373,7 @@ public sealed class ListenClient : IDisposable
 		_Waiting.Clear();
 		_Down.Clear();
 		_LetGo.Clear();
+		_WereOn.Clear();
 	}
 
 	private TimeSpan Now => _Clock.GetElapsedTime(0);
@@ -506,9 +541,15 @@ public sealed class ListenClient : IDisposable
 /// on a stick moves its axes a little.
 /// </summary>
 /// <typeparam name="T">The line.</typeparam>
-public sealed class HeardList<T>
+/// <param name="clock">Null for the time of the system.</param>
+public sealed class HeardList<T>(TimeProvider? clock = null)
 	where T : class
 {
+	/// <summary>A button that is pressed again within this time keeps its place. Some go on and off by themselves for as long as they are held.</summary>
+	public static readonly TimeSpan Blink = TimeSpan.FromSeconds(1);
+
+	private readonly TimeProvider _Clock = clock ?? TimeProvider.System;
+
 	/// <summary>An axis that went this share of its travel was moved on purpose. A stick that rests in the middle only gets to about a half.</summary>
 	public const double Meant = 0.4;
 
@@ -525,6 +566,20 @@ public sealed class HeardList<T>
 		internal long PressedAt { get; set; }
 
 		internal int Presses { get; set; }
+
+		/// <summary>Where it stands among the others: as <see cref="PressedAt"/>, but it doesn't move with each press of one that blinks.</summary>
+		internal long Place { get; set; }
+
+		internal long? LastPress { get; set; }
+
+		/// <summary>How many presses came soon after the one before.</summary>
+		internal int Blinks { get; set; }
+
+		/// <summary>A button that is down now.</summary>
+		public bool IsHeld { get; internal set; }
+
+		/// <summary>See <see cref="ListenCandidate.Unsure"/>. It is listed last and never meant.</summary>
+		public bool IsUnsure { get; internal set; }
 	}
 
 	private readonly Dictionary<string, Entry?> _ByKey = [];
@@ -533,34 +588,67 @@ public sealed class HeardList<T>
 
 	public IReadOnlyList<Entry> Entries => _Entries;
 
+	/// <summary>In the order they reacted, with those last that may have been on before.</summary>
+	public IEnumerable<Entry> Listed => _Entries.OrderBy(static entry => entry.IsUnsure);
+
+	/// <summary>
+	/// The newest one that is on now, and if none is, the newest. A switch that was moved away and back is on where it is. One that may have
+	/// been on before is only meant if it is the only one.
+	/// </summary>
+	public Entry? LikelyButton(IEnumerable<Entry> entries)
+	{
+		var buttons = entries.Where(static entry => entry.IsButton).ToList();
+		return buttons is [var only] ? only : buttons.Where(static entry => !entry.IsUnsure).MaxBy(entry => (IsOn(entry), entry.PressedAt));
+	}
+
+	/// <summary>It is down now, or it blinks and was a moment ago.</summary>
+	public bool IsOn(Entry entry) => entry.IsHeld || entry is { Blinks: > 1, LastPress: { } at } && _Clock.GetElapsedTime(at) < Blink;
+
 	/// <summary>
 	/// The one that was probably meant: the axis that went furthest if that is at least <see cref="Meant"/>, else
-	/// the button that was pressed last, else the axis that went furthest.
+	/// the button by <see cref="LikelyButton"/>, else the axis that went furthest.
 	/// </summary>
 	public Entry? Likely
 	{
 		get
 		{
 			var axis = _Entries.Where(static entry => !entry.IsButton).MaxBy(static entry => entry.Amount);
-			return axis is { Amount: >= Meant } ? axis : _Entries.Where(static entry => entry.IsButton).MaxBy(static entry => entry.PressedAt) ?? axis;
+			return axis is { Amount: >= Meant } ? axis : LikelyButton(_Entries) ?? axis;
 		}
 	}
 
-	/// <summary>A button was pressed.</summary>
+	/// <summary>A button was pressed or let go.</summary>
 	/// <param name="key">The same for the same control, from whatever source.</param>
 	/// <param name="presses">How often the source has seen it pressed. Only a higher number than its last one is a new press.</param>
 	/// <param name="make">Makes the line for a control that is new here. Null if the control is no answer.</param>
+	/// <param name="isHeld">See <see cref="Entry.IsHeld"/>.</param>
+	/// <param name="isUnsure">See <see cref="Entry.IsUnsure"/>.</param>
 	/// <returns>Whether anything has changed.</returns>
-	public bool Press(string key, int presses, Func<T?> make)
+	public bool Press(string key, int presses, Func<T?> make, bool isHeld = false, bool isUnsure = false)
 	{
-		if (Of(key, isButton: true, make) is not { } entry || presses <= entry.Presses)
+		if (presses <= 0 && !isUnsure || Of(key, isButton: true, make) is not { } entry)
 		{
 			return false;
 		}
 
-		entry.Presses = presses;
-		entry.PressedAt = ++_Presses;
-		return true;
+		var hasChanged = entry.IsHeld != isHeld;
+		entry.IsHeld = isHeld;
+		if (presses > entry.Presses)
+		{
+			(entry.Presses, entry.PressedAt, entry.IsUnsure) = (presses, ++_Presses, false);
+			var isBack = entry.LastPress is { } last && _Clock.GetElapsedTime(last) < Blink;
+			entry.Blinks = isBack ? entry.Blinks + 1 : 0;
+			entry.Place = isBack ? entry.Place : entry.PressedAt;
+			entry.LastPress = _Clock.GetTimestamp();
+			return true;
+		}
+
+		if (isUnsure && entry is { Presses: 0, IsUnsure: false })
+		{
+			return entry.IsUnsure = true;
+		}
+
+		return hasChanged;
 	}
 
 	/// <summary>An axis was moved.</summary>

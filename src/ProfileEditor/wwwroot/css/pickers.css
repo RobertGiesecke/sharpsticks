@@ -14,6 +14,7 @@
 .ss .row.pick-row { height: 28px; grid-template-columns: minmax(0, auto) minmax(0, auto) 84px; }
 .ss .pick-row > .d.nm.small { text-align: right; }
 .ss .row.pick-row.refused { color: var(--dim); cursor: default; }
+.ss .row.pick-row.unsure:not(.on) { color: var(--dim); }
 /* Why it can't be chosen, in full, below the name. */
 .ss .row.pick-row:has(> .pick-why) { height: auto; grid-template-rows: 27px auto; row-gap: 0; }
 .ss .pick-row > .pick-why { grid-column: 1 / -1; position: relative; top: -3px; line-height: 17px; white-space: normal; overflow: visible; text-align: left; }

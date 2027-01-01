@@ -138,6 +138,10 @@ public static class ListenMessages
 		{
 			json.WriteBoolean("held", candidate.Held);
 			json.WriteNumber("presses", candidate.Presses);
+			if (candidate.Unsure)
+			{
+				json.WriteBoolean("unsure", true);
+			}
 		}
 
 		json.WriteNumber("t", Math.Round(candidate.At.TotalMilliseconds, 1));
@@ -223,6 +227,7 @@ public static class ListenMessages
 				Counts = message.TryGetProperty("counts", out var counts) ? counts.GetInt64() : null,
 				Held = message.TryGetProperty("held", out var held) && held.GetBoolean(),
 				Presses = message.TryGetProperty("presses", out var presses) ? presses.GetInt32() : 0,
+				Unsure = message.TryGetProperty("unsure", out var unsure) && unsure.GetBoolean(),
 				At = TimeSpan.FromMilliseconds(message.GetProperty("t").GetDouble()),
 			};
 		}
@@ -274,6 +279,12 @@ public sealed class ListenLoop
 		public required ImmutableArray<AxisBinding> Axes { get; init; }
 		public JoystickState Last;
 		public bool HasLast;
+
+		/// <summary>What it says is where its controls are. Not reset with a round.</summary>
+		public bool HasReported;
+
+		/// <summary>What was said before its first report.</summary>
+		public JoystickState? Silence;
 	}
 
 	private readonly string _System;
@@ -337,6 +348,7 @@ public sealed class ListenLoop
 			{
 				Device = device,
 				Number = number,
+				HasReported = !device.StartsSilent,
 				// Unsigned, because reading a signed value makes some devices guess and remember how they are centred.
 				Axes = [..device.PhysicalAxes.Select(axis => new AxisBinding(device.DeviceId, axis, AxisMode.Unsigned))],
 			});
@@ -440,13 +452,39 @@ public sealed class ListenLoop
 		}
 	}
 
+	/// <summary>Notices the first report of a device that said nothing true before.</summary>
+	/// <returns>Whether this is it, and what is on in it can have been on before.</returns>
+	private static bool IsFirstReport(Stick stick, in JoystickState state)
+	{
+		if (stick.HasReported)
+		{
+			return false;
+		}
+
+		if (stick.Silence is not { } silence)
+		{
+			// Something is on at the first look: it has reported already.
+			stick.Silence = state;
+			stick.HasReported = state.ButtonBitsLow != 0 || state.ButtonBitsHigh != 0 || state.Hats != default;
+			return false;
+		}
+
+		return stick.HasReported = state != silence;
+	}
+
 	private void Read(Stick stick, in JoystickState state, TimeSpan now)
 	{
+		var isFirst = IsFirstReport(stick, in state) && stick.HasLast;
 		if (_Detector.Accepts(RuntimeControlKind.Axis))
 		{
 			foreach (var binding in stick.Axes)
 			{
 				var sample = stick.Device.ReadAxisDebugSample(in state, binding);
+				if (isFirst)
+				{
+					_Detector.Measure(new(RuntimeControlKind.Axis, stick.Number, (int)binding.Axis), now);
+				}
+
 				if (sample.RangeMax > sample.RangeMin)
 				{
 					_Detector.Axis(new(RuntimeControlKind.Axis, stick.Number, (int)binding.Axis),
@@ -476,9 +514,13 @@ public sealed class ListenLoop
 						_Detector.Button(ListenMessages.HatControl(stick.Number, hat, left), false, now);
 					}
 
-					if (pushed is { } entered)
+					if (pushed is { } entered && isFirst)
 					{
-						_Detector.Button(ListenMessages.HatControl(stick.Number, hat, entered), true, now);
+						_Detector.Unsure(ListenMessages.HatControl(stick.Number, hat, entered), now);
+					}
+					else if (pushed is { } used)
+					{
+						_Detector.Button(ListenMessages.HatControl(stick.Number, hat, used), true, now);
 					}
 				}
 			}
@@ -487,8 +529,8 @@ public sealed class ListenLoop
 		if (_Detector.Accepts(RuntimeControlKind.Button))
 		{
 			var count = (int)Math.Min(stick.Device.Capabilities.NumButtons, MaxButtons);
-			Buttons(RuntimeControlKind.Button, stick.Number, stick.HasLast ? stick.Last.ButtonBitsLow : null, state.ButtonBitsLow, 1, count, now);
-			Buttons(RuntimeControlKind.Button, stick.Number, stick.HasLast ? stick.Last.ButtonBitsHigh : null, state.ButtonBitsHigh, 65, count, now);
+			Buttons(RuntimeControlKind.Button, stick.Number, stick.HasLast ? stick.Last.ButtonBitsLow : null, state.ButtonBitsLow, 1, count, now, isFirst);
+			Buttons(RuntimeControlKind.Button, stick.Number, stick.HasLast ? stick.Last.ButtonBitsHigh : null, state.ButtonBitsHigh, 65, count, now, isFirst);
 		}
 
 		(stick.Last, stick.HasLast) = (state, true);
@@ -544,7 +586,8 @@ public sealed class ListenLoop
 	/// <param name="first">The number of the button of the lowest bit.</param>
 	/// <param name="count">The device has no buttons above this number.</param>
 	/// <param name="now">The clock.</param>
-	private void Buttons(RuntimeControlKind kind, int device, ulong? before, ulong bits, int first, int count, TimeSpan now)
+	/// <param name="isFirst">See <see cref="IsFirstReport"/>.</param>
+	private void Buttons(RuntimeControlKind kind, int device, ulong? before, ulong bits, int first, int count, TimeSpan now, bool isFirst = false)
 	{
 		var changed = before is { } last ? last ^ bits : bits;
 		while (changed != 0)
@@ -561,6 +604,10 @@ public sealed class ListenLoop
 			if (before is null)
 			{
 				_Detector.Held(control);
+			}
+			else if (isFirst && (bits >> index & 1) != 0)
+			{
+				_Detector.Unsure(control, now);
 			}
 			else
 			{

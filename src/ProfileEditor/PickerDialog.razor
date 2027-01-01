@@ -236,7 +236,18 @@
 	}
 
 	// The control that was probably meant, until somebody types: then the text says which one is.
-	private int First() => _Page is { StartsOnCancel: true } ? _Rows.Count - 1
+	private int First()
+	{
+		var first = FirstOf();
+		// Not one that may have been on before: only a click says that it is meant.
+		return first >= 0 && first < _HeardRows && _Typed.Trim().Length == 0 && Heard(_Rows[first].Item) is { IsUnsure: true } unsure && unsure != _Heard.Likely
+			? _Rows.FindIndex(_HeardRows, static row => row.Item is { IsTaken: false, Refusal: null, IsNew: false })
+			: first;
+	}
+
+	private HeardList<PickerItem>.Entry? Heard(PickerItem item) => _Heard.Entries.FirstOrDefault(entry => ReferenceEquals(entry.Item, item));
+
+	private int FirstOf() => _Page is { StartsOnCancel: true } ? _Rows.Count - 1
 		: _Typed.Trim().Length == 0 && _Heard.Likely is { } likely && _Rows.FindIndex(0, _HeardRows, row => ReferenceEquals(row.Item, likely.Item)) is >= 0 and var at
 		? at
 		: PickerSearch.First(_Rows, _HeardRows, _Typed) is var first && first < _Rows.Count && _Rows[first].Item.Refusal is not null
@@ -403,7 +414,7 @@
 			_Rows.InsertRange(end, _Found.Select((item, index) => new PickerRow(item, [], [], index == 0 ? _Page!.SearchName : null)));
 		}
 
-		var used = PickerSearch.Used(_Heard.Entries.Select(static entry => entry.Item), _Typed);
+		var used = PickerSearch.Used(_Heard.Listed.Select(static entry => entry.Item), _Typed);
 		_HeardRows = used.Count;
 		if (used.Count > 0)
 		{
@@ -456,9 +467,10 @@
 			Math.Max(0, _Rows.FindIndex(row => row.Item.Text == item.Text && row.Item.Sub == item.Sub && row.Item.Live is null == item.Live is null));
 	}
 
-	private string Reaction(PickerItem item) => _Heard.Entries.FirstOrDefault(entry => ReferenceEquals(entry.Item, item)) switch
+	private string Reaction(PickerItem item) => Heard(item) switch
 	{
 		null => item.Category,
+		{ IsUnsure: true } => "on",
 		{ IsButton: true } => "pressed",
 		var entry => string.Create(CultureInfo.InvariantCulture, $"moved {Math.Round(entry.Amount * 100.0)} %"),
 	};
@@ -481,7 +493,9 @@
 	/// <summary>Another button than the left one is an answer here and no reason for the text field to lose the focus: what is typed next still filters. On release, because the press itself takes the focus away after this ran.</summary>
 	private void KeepFocus(PointerEventArgs args) => _Focus |= args.Button != 0;
 
-	private string HearText(PickerPage page) => _Heard.Entries.Count switch
+	private const string UnsureTip = "It may have been on before.";
+
+	private string HearText(PickerPage page) => _Heard.Entries.Count(static entry => !entry.IsUnsure) switch
 	{
 		0 when !page.Hears.IsEmpty && !page.Hears.Contains("axis") => "Press a button on your device.",
 		0 when !page.Hears.IsEmpty && !page.Hears.Contains("button") => "Move an axis on your device.",
@@ -730,7 +744,7 @@
 	// Chooses a file in the browser. It isn't an answer itself.
 	private static readonly PickerItem _ChooseFile = new() { Text = "Choose a file…", Sub = "a .nupkg file", IsNew = true, Choose = static () => null };
 
-	private RenderFragment Line(PickerRow row, int index) => @<button type="button" class="row pick-row @(index == _Index ? "on" : null) @(row.Item.Refusal is null ? null : "refused")" id="@RowId(index)" role="option" tabindex="-1" aria-disabled="@(row.Item.Refusal is null ? null : "true")"
+	private RenderFragment Line(PickerRow row, int index) => @<button type="button" class="row pick-row @(index == _Index ? "on" : null) @(row.Item.Refusal is null ? null : "refused") @(IsUnsure(row, index) ? "unsure" : null)" id="@RowId(index)" title="@(IsUnsure(row, index) ? UnsureTip : null)" role="option" tabindex="-1" aria-disabled="@(row.Item.Refusal is null ? null : "true")"
 	        aria-selected="@(index == _Index ? "true" : "false")" @onclick="() => Choose(row)">
 		@if (row.Item is { Hardware: { } hardware, IsPartInSub: false })
 		{
@@ -756,6 +770,8 @@
 			<span class="small pick-why" style="height: @(row.Item.Refusal.Lines * 17)px">@why</span>
 		}
 	</button>;
+
+	private bool IsUnsure(PickerRow row, int index) => index < _HeardRows && Heard(row.Item) is { IsUnsure: true };
 
 	private RenderFragment? Said(PickerPage question) => question.Search is null && Note(question) is { Length: > 0 } note
 		? @<p class="@(_IsRefused ? "bad" : "d") pick-none" id="picker-none">@note</p>

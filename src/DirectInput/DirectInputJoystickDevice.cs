@@ -71,6 +71,9 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 		DirectInputNative.Release(_DevicePointer);
 	}
 
+	/// <inheritdoc/>
+	public override bool StartsSilent => true;
+
 	public override bool TryReadState(out JoystickState state, out string? error)
 	{
 		var pollResult = DirectInputNative.Poll(_DevicePointer);

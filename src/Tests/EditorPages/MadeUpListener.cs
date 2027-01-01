@@ -41,6 +41,9 @@ internal sealed class MadeUpListener : IInputListener
 	public void Press(int device, int button, bool isHeld = true) =>
 		Tell(new(RuntimeControlKind.Button, device, button), found => found with { Held = isHeld, Presses = isHeld ? found.Presses + 1 : found.Presses });
 
+	/// <summary>It is on in the first report of the device.</summary>
+	public void WasOn(int device, int button) => Tell(new(RuntimeControlKind.Button, device, button), static found => found with { Held = true, Unsure = true });
+
 	/// <param name="travel">The share of its way that it went.</param>
 	public void Move(int device, Axis axis, double travel) => Tell(new(RuntimeControlKind.Axis, device, (int)axis), found => found with { Travel = travel });
 

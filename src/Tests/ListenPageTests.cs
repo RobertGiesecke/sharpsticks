@@ -5,6 +5,68 @@ namespace SharpSticks.Tests;
 
 public sealed class HeardListTests
 {
+	[Fact]
+	public void OfSeveralButtons_TheNewestThatIsOnNow_IsMeant_ElseTheNewest()
+	{
+		var heard = new HeardList<string>();
+		Press("26", 1, true);
+		Press("26", 1, false);
+		Press("27", 1, true);
+		Assert.Equal("27", heard.Likely?.Item);
+
+		// Away and back. Then a button that springs back while the switch stays on.
+		Press("27", 1, false);
+		Press("26", 2, true);
+		Assert.Equal("26", heard.Likely?.Item);
+		Press("5", 1, true);
+		Assert.Equal("5", heard.Likely?.Item);
+		Press("5", 1, false);
+		Assert.Equal("26", heard.Likely?.Item);
+		Press("26", 2, false);
+		Assert.Equal("5", heard.Likely?.Item);
+
+		void Press(string name, int presses, bool isHeld) => Assert.True(heard.Press(name, presses, () => name, isHeld));
+	}
+
+	[Fact]
+	public void OneThatBlinks_KeepsItsPlace_AndIsOnInBetween()
+	{
+		var clock = new ManualTimers();
+		var heard = new HeardList<string>(clock);
+		var presses = 0;
+		for (var time = 0; time < 3; time++)
+		{
+			heard.Press("55", ++presses, static () => "55", isHeld: true);
+			clock.Pass(FromMilliseconds(100));
+			heard.Press("55", presses, static () => "55");
+			clock.Pass(FromMilliseconds(100));
+			if (time == 1)
+			{
+				heard.Press("hat", 1, static () => "hat", isHeld: true);
+			}
+		}
+
+		Assert.Equal("55", heard.Likely?.Item);
+		Assert.Equal(["hat", "55"], heard.Entries.OrderByDescending(static entry => entry.Place).Select(static entry => entry.Item));
+		clock.Pass(FromSeconds(1));
+		Assert.Equal("hat", heard.Likely?.Item);
+	}
+
+	[Fact]
+	public void WhatMayHaveBeenOn_IsListedLast_AndNotMeant_UntilItIsLetGo()
+	{
+		var heard = new HeardList<string>();
+		Assert.True(heard.Press("36", 0, static () => "36", isHeld: true, isUnsure: true));
+		Assert.False(heard.Press("36", 0, static () => "36", isHeld: true, isUnsure: true));
+		Assert.Equal(("36", true), (heard.Likely?.Item, heard.Likely?.IsUnsure));
+		heard.Press("5", 1, static () => "5", isHeld: true);
+		Assert.Equal(["5", "36"], heard.Listed.Select(static entry => entry.Item));
+		heard.Press("5", 1, static () => "5");
+
+		heard.Press("36", 1, static () => "36");
+		Assert.Equal(("36", false), (heard.Likely?.Item, heard.Likely?.IsUnsure));
+	}
+
 	private readonly HeardList<string> _List = new();
 
 	private readonly Dictionary<string, int> _Presses = [];
@@ -573,8 +635,9 @@ public sealed class JustUsedTests
 		for (var count = 0; count < times; count++)
 		{
 			_Now += FromMilliseconds(milliseconds);
-			_Used.Update([_Button, _Switch, _Axis, _Key], _Now, (control, presses) =>
+			_Used.Update([_Button, _Switch, _Axis, _Key], _Now, (control, did) =>
 			{
+				var presses = did.Presses;
 				// A release is told too, with the same number.
 				if (!_Pressed.Contains((control, presses)))
 				{

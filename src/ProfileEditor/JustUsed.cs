@@ -21,9 +21,9 @@ public sealed class JustUsed
 	/// <summary>Looks at the controls once more.</summary>
 	/// <param name="controls">Everything that is reported now.</param>
 	/// <param name="now">Any clock that only goes forward.</param>
-	/// <param name="pressed">Gets a button that went down, and how often it has done so.</param>
+	/// <param name="pressed">Gets a button that went down or up, and how often it has done so.</param>
 	/// <param name="moved">Gets an axis that was moved, and the share of its travel that it got away from where it was at first.</param>
-	public void Update(IEnumerable<LiveControl> controls, TimeSpan now, Action<LiveControl, int> pressed, Action<LiveControl, double> moved)
+	public void Update(IEnumerable<LiveControl> controls, TimeSpan now, Action<LiveControl, ListenCandidate> pressed, Action<LiveControl, double> moved)
 	{
 		if (_Detector.Round == 0)
 		{
@@ -74,6 +74,11 @@ public sealed class JustUsed
 					_Detector.Held(id);
 				}
 
+				if (control.IsUnsure && value != 0.0)
+				{
+					_Detector.Unsure(id, now);
+				}
+
 				_Detector.Button(id, value != 0.0, now);
 			}
 		}
@@ -87,9 +92,9 @@ public sealed class JustUsed
 			{
 				moved(control, travel);
 			}
-			else if (candidate.Presses > 0)
+			else
 			{
-				pressed(control, candidate.Presses);
+				pressed(control, candidate);
 			}
 		}
 	}

@@ -32,6 +32,12 @@ public abstract class JoystickDevice : IDisposable, IJoystickDevice
 	public required WaitHandle DataAvailable { get; init; }
 
 	/// <summary>
+	/// Whether the device is said to be at rest from when it is opened until it reports for the first time, also with a switch that is
+	/// on. What its first report has pressed can then have been on all along.
+	/// </summary>
+	public virtual bool StartsSilent => false;
+
+	/// <summary>
 	/// Whether the device has the axis. What a state says about one that it doesn't have means nothing: read as a
 	/// position it is the middle on one system and an end of the travel on another.
 	/// </summary>

@@ -483,7 +483,7 @@ else if (_Formula.Problem is null)
 		var dot = _Caret.Typed.LastIndexOf('.');
 		var (group, typed) = dot < 0 ? (string.Empty, _Caret.Typed) : (FormulaScope.Key(_Caret.Typed[..dot].Replace(".axes", "", StringComparison.OrdinalIgnoreCase).Replace(".buttons", "", StringComparison.OrdinalIgnoreCase)), _Caret.Typed[(dot + 1)..]);
 		var heard = _Ears?.Ears.Heard;
-		var used = heard is null ? [] : PickerSearch.Used(heard.Entries.Select(static entry => entry.Item), typed);
+		var used = heard is null ? [] : PickerSearch.Used(heard.Entries.Where(entry => !entry.IsUnsure || entry == heard.Likely).Select(static entry => entry.Item), typed);
 		var rows = (List<PickerRow>)[..used, ..PickerSearch.Rows(known.Page, typed).Where(row => !row.Item.IsNew && Fits(row.Item))];
 		string? last = null;
 		foreach (var (item, index) in rows.Select(static (row, index) => (row.Item, index)))

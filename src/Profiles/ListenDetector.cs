@@ -15,6 +15,9 @@ public readonly record struct ListenCandidate(int Round, int Number, RuntimeCont
 	public bool Held { get; init; }
 	public int Presses { get; init; }
 
+	/// <summary>It is down, and nobody knows since when: see <see cref="JoystickDevice.StartsSilent"/>. Letting it go makes it a press.</summary>
+	public bool Unsure { get; init; }
+
 	/// <summary>When it was pressed last, or when it got as far as it is.</summary>
 	public TimeSpan At { get; init; }
 }
@@ -60,6 +63,7 @@ public sealed class ListenDetector
 		// A button, a key or a direction of a hat.
 		public bool MustRelease;
 		public bool IsHeld;
+		public bool IsUnsure;
 		public int Presses;
 
 		// An axis.
@@ -109,6 +113,30 @@ public sealed class ListenDetector
 		}
 	}
 
+	/// <summary>The button is down in the first report of its device, so it may have been before. It is no press until it is let go.</summary>
+	public void Unsure(RuntimeControl control, TimeSpan now)
+	{
+		if (Accepts(control.Kind) && Of(control) is { IsHeld: false, MustRelease: false } entry)
+		{
+			(entry.IsHeld, entry.IsUnsure, entry.At) = (true, true, now);
+			if (entry.Number == 0)
+			{
+				Report(entry);
+			}
+
+			entry.IsDue = true;
+		}
+	}
+
+	/// <summary>Where the axis was so far means nothing, see <see cref="JoystickDevice.StartsSilent"/>. Its place is measured from now on.</summary>
+	public void Measure(RuntimeControl control, TimeSpan now)
+	{
+		if (Accepts(control.Kind) && Of(control) is { Number: 0 } entry)
+		{
+			(entry.HasBaseline, entry.Sum, entry.Count, entry.Min, entry.Max, entry.MeasuredSince, entry.AwaySince, entry.Furthest) = (false, 0.0, 0, double.MaxValue, double.MinValue, now, null, 0.0);
+		}
+	}
+
 	/// <summary>A button, a key or a direction of a hat is down or up now. Saying the same again changes nothing.</summary>
 	public void Button(RuntimeControl control, bool isPressed, TimeSpan now)
 	{
@@ -125,6 +153,12 @@ public sealed class ListenDetector
 			{
 				entry.IsHeld = false;
 				entry.IsDue = true;
+				if (entry.IsUnsure)
+				{
+					// A switch that is always on isn't let go by itself, so somebody has used it.
+					(entry.IsUnsure, entry.At) = (false, now);
+					entry.Presses++;
+				}
 			}
 		}
 		else if (entry is { MustRelease: false, IsHeld: false })
@@ -243,6 +277,7 @@ public sealed class ListenDetector
 				Counts = entry.Control.Kind == RuntimeControlKind.MouseAxis ? entry.Counts : null,
 				Held = entry.IsHeld,
 				Presses = entry.Presses,
+				Unsure = entry.IsUnsure,
 				At = entry.At,
 			});
 		}

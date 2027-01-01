@@ -389,7 +389,7 @@ else if (!IsOutputs && !IsStates)
 	private void OnOtherHeard()
 	{
 		// An axis of a new device may tremble. Only one that was moved on purpose leads there.
-		if (_Ears is not { } ears || !ears.Update() || ears.Heard.Likely is not { } heard || !heard.IsButton && heard.Amount < HeardList<PickerItem>.Meant)
+		if (_Ears is not { } ears || !ears.Update() || ears.Heard.Likely is not { IsUnsure: false } heard || !heard.IsButton && heard.Amount < HeardList<PickerItem>.Meant)
 		{
 			return;
 		}

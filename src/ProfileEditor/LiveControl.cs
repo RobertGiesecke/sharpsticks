@@ -47,6 +47,9 @@ public sealed record LiveControl(string Group, string Origin)
 	/// </summary>
 	public NeutralKind? SeenAtRest { get; internal set; }
 
+	/// <summary>It was on in the first report of its device, so it may have been on before. Until it is let go.</summary>
+	public bool IsUnsure { get; internal set; }
+
 	/// <summary>It is a computed input, and one that it reads can't be read.</summary>
 	public bool IsUnavailable { get; internal set; }
 

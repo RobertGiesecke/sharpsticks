@@ -21,11 +21,13 @@ namespace SharpSticks.App;
 /// { "key": "F5", "pressed": true }
 /// { "mouseButton": "X1", "pressed": false }
 /// { "device": 3, "plugged": false }
+/// { "device": 3, "silent": true }
 /// { "mouseAxis": "x", "counts": 120 }
 /// </code>
 /// The device is its number in the list. An axis goes from -1 to 1 and rests at 0, a slider at -1. A device
 /// that is pulled out is gone for whoever listens, until a line plugs it in again. The mouse moves on by its
-/// counts, which can be negative. A hat without a direction is at rest.
+/// counts, which can be negative. A hat without a direction is at rest. A silent device seems to be at rest whenever
+/// somebody begins to listen, until something on it is moved (<see cref="JoystickDevice.StartsSilent"/>).
 /// </summary>
 internal sealed class SimulatedListener : IInputListener, IDisposable
 {
@@ -53,6 +55,11 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 		_Listener = new((accept, ignored) =>
 		{
 			var there = Present(ignored);
+			foreach (var stick in _Sticks)
+			{
+				stick.Open();
+			}
+
 			var loop = new ListenLoop(_System, there, _Mouse, _Keyboard, accept);
 			loop.Plugs = _ =>
 			{
@@ -159,6 +166,12 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 				}
 			}
 
+			if (move.TryGetProperty("silent", out var silent))
+			{
+				stick.IsSilent = silent.ValueKind == JsonValueKind.True;
+				return true;
+			}
+
 			if (move.TryGetProperty("button", out var button))
 			{
 				return button.TryGetInt32(out var which) && stick.SetButton(which, isPressed);
@@ -233,6 +246,18 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 		private readonly Dictionary<Axis, double> _Axes = [];
 		private ulong _Low, _High;
 		private HatStates _Hats;
+		private bool _HasMoved;
+
+		public bool IsSilent { get; set; }
+		public override bool StartsSilent => IsSilent;
+
+		public void Open()
+		{
+			lock (_Gate)
+			{
+				_HasMoved = false;
+			}
+		}
 
 		[SetsRequiredMembers]
 		public Stick(ConnectedDevice device)
@@ -251,6 +276,7 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 		{
 			lock (_Gate)
 			{
+				_HasMoved = true;
 				_Axes[axis] = Math.Clamp(position, -1.0, 1.0);
 				return PhysicalAxes.Contains(axis);
 			}
@@ -265,6 +291,7 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 
 			lock (_Gate)
 			{
+				_HasMoved = true;
 				_Hats = _Hats.With(number, direction);
 				return true;
 			}
@@ -279,6 +306,7 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 
 			lock (_Gate)
 			{
+				_HasMoved = true;
 				ref var bits = ref number <= 64 ? ref _Low : ref _High;
 				var bit = 1UL << (number - 1) % 64;
 				bits = isPressed ? bits | bit : bits & ~bit;
@@ -290,7 +318,8 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 		{
 			lock (_Gate)
 			{
-				state = new(At(Axis.X), At(Axis.Y), At(Axis.Z), At(Axis.Rx), At(Axis.Ry), At(Axis.Rz), At(Axis.Slider1), At(Axis.Slider2), _Low, _High) { Hats = _Hats };
+				var isSilent = IsSilent && !_HasMoved;
+				state = new(At(Axis.X), At(Axis.Y), At(Axis.Z), At(Axis.Rx), At(Axis.Ry), At(Axis.Rz), At(Axis.Slider1), At(Axis.Slider2), isSilent ? 0 : _Low, isSilent ? 0 : _High) { Hats = isSilent ? default : _Hats };
 			}
 
 			error = null;

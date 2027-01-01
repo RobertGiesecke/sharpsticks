@@ -109,7 +109,7 @@
 
 		(_Counts, _Note) = (0, null);
 		_Down.Clear();
-		_Client = new(values.Host, () => ModeDom.FocusOf(Js), Clock) { TakesPageKeys = IsKey };
+		_Client = new(values.Host, () => ModeDom.FocusOf(Js), Clock) { TakesPageKeys = IsKey, Before = new(values) };
 		_Client.Changed += Heard;
 		_Client.Start([ListenMessages.NameOf(IsCounts ? RuntimeControlKind.MouseAxis : IsKey ? RuntimeControlKind.Key : RuntimeControlKind.Button)]);
 	}
@@ -145,7 +145,7 @@
 				OnPicked(usage);
 			}
 		}
-		else if (client.Last is { Control.Kind: RuntimeControlKind.Button, Device: { } device } last)
+		else if (client.Last is { Control.Kind: RuntimeControlKind.Button, Device: { } device, Candidate.Presses: > 0 } last)
 		{
 			var devices = Work.Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
 			var alias = DeviceMatch.Find(devices, client.Devices).FirstOrDefault(match => match is { Alias: not null, Current: { } current } && ListenClient.IsSame(current, device))?.Alias;

@@ -18,6 +18,15 @@ public sealed class LiveControls(TimeProvider clock)
 
 		/// <summary>Null before the first message.</summary>
 		public bool? IsAvailable { get; set; }
+
+		/// <summary>Something was on or has changed. Before that, a switch can be on that nobody knows of (<see cref="JoystickDevice.StartsSilent"/>).</summary>
+		public bool HasReported { get; set; }
+
+		/// <summary>In the message that is read now: an axis has changed.</summary>
+		public bool HasMoved { get; set; }
+
+		/// <summary>In the message that is read now: what has gone on.</summary>
+		public List<LiveControl> On { get; } = [];
 	}
 
 	// Values go from -1 to 1, so these are 5 % and 1 % of the travel.
@@ -116,6 +125,41 @@ public sealed class LiveControls(TimeProvider clock)
 	/// <param name="device">Its id in the profile.</param>
 	public bool? IsAvailable(string device) => _Missing.Contains(device) ? false : _Devices.GetValueOrDefault(device)?.IsAvailable;
 
+	/// <summary>Whether what is known of a device is where its controls are, see <see cref="Device.HasReported"/>.</summary>
+	/// <param name="device">Its id in the profile.</param>
+	public bool HasReported(string device) => _Devices.GetValueOrDefault(device)?.HasReported == true;
+
+	/// <summary>
+	/// The end of a message. One button alone that goes on in the first report of a device was pressed just now. With others, or with an
+	/// axis that has moved, any of them can have been on all along.
+	/// </summary>
+	private void SeeReports()
+	{
+		foreach (var device in _Devices.Values)
+		{
+			if (!device.HasReported && (device.HasMoved || device.On.Count > 0))
+			{
+				device.HasReported = true;
+				if (device.On.Count > (device.HasMoved ? 0 : 1))
+				{
+					foreach (var control in device.On)
+					{
+						control.IsUnsure = true;
+						_Buttons.RemoveAll(used => ReferenceEquals(used.Control, control));
+					}
+
+					foreach (var axis in device.Axes.Values)
+					{
+						axis.Baseline = axis.Value ?? axis.Baseline;
+					}
+				}
+			}
+
+			device.HasMoved = false;
+			device.On.Clear();
+		}
+	}
+
 	/// <summary>Values of a device that is not there are not shown, whoever sends them.</summary>
 	/// <returns>Whether one is back. Only what changes is sent, so all values have to be asked for again.</returns>
 	internal bool SetMissing(HashSet<string> missing, Action<string> changed)
@@ -155,9 +199,11 @@ public sealed class LiveControls(TimeProvider clock)
 		foreach (var control in device.All)
 		{
 			control.Pushed = null;
-			control.IsPushedTo = false;
+			control.IsPushedTo = control.IsUnsure = false;
 			Set(control, null, changed);
 		}
+
+		device.HasReported = false;
 	}
 
 	/// <summary>From now on <see cref="LiveControl.Travel"/> starts at where the axes are.</summary>
@@ -202,6 +248,7 @@ public sealed class LiveControls(TimeProvider clock)
 			Read(layout, message.Index, message.Sample, changed);
 		}
 
+		SeeReports();
 		return End(before, changed);
 	}
 
@@ -230,10 +277,10 @@ public sealed class LiveControls(TimeProvider clock)
 		switch (entry.Kind)
 		{
 			case RuntimeControlKind.Axis:
-				ReadAxis(control, sample, changed);
+				ReadAxis(device!, control, sample, changed);
 				break;
 			case RuntimeControlKind.Button:
-				ReadButton(control, sample.Value != 0, changed);
+				ReadButton(device!, control, sample.Value != 0, changed);
 				break;
 			case RuntimeControlKind.MouseAxis:
 				ReadMouseAxis(control, sample.Value, (MouseAxis)entry.Number == MouseAxis.Wheel, changed);
@@ -336,14 +383,13 @@ public sealed class LiveControls(TimeProvider clock)
 		{
 			control.Value = null;
 			control.Pushed = null;
-			control.IsPushedTo = false;
-			control.IsUnavailable = false;
+			control.IsPushedTo = control.IsUnavailable = control.IsUnsure = false;
 			changed(control.Key);
 		}
 
 		foreach (var (id, device) in _Devices)
 		{
-			device.IsAvailable = null;
+			(device.IsAvailable, device.HasReported) = (null, false);
 			changed(ControlsModel.DeviceGroup(id));
 		}
 	}
@@ -392,7 +438,7 @@ public sealed class LiveControls(TimeProvider clock)
 		return device;
 	}
 
-	private void ReadAxis(LiveControl control, in ControlSample sample, Action<string> changed)
+	private void ReadAxis(Device device, LiveControl control, in ControlSample sample, Action<string> changed)
 	{
 		if (!sample.IsAvailable)
 		{
@@ -401,17 +447,34 @@ public sealed class LiveControls(TimeProvider clock)
 			return;
 		}
 
-		var isFirst = control.Value is null;
+		var before = control.Value;
 		Set(control, sample.Max > sample.Min ? Math.Clamp((sample.Value - (double)sample.Min) / ((double)sample.Max - sample.Min) * 2.0 - 1.0, -1.0, 1.0) : 0.0, changed);
-		if (isFirst)
+		if (before is { } old)
+		{
+			device.HasMoved |= old != control.Value;
+		}
+		else
 		{
 			control.Baseline = control.Value!.Value;
 			control.SeenAtRest = See(control.Key, control.Value!.Value);
 		}
 	}
 
-	private void ReadButton(LiveControl control, bool isPressed, Action<string> changed)
+	private void ReadButton(Device device, LiveControl control, bool isPressed, Action<string> changed)
 	{
+		if (!isPressed)
+		{
+			control.IsUnsure = false;
+		}
+		else if (control.Value is null)
+		{
+			device.HasReported = true;
+		}
+		else if (control.Value == 0.0)
+		{
+			device.On.Add(control);
+		}
+
 		if (control.Value is { } old && old != 0.0 != isPressed)
 		{
 			_Buttons.Add((control, isPressed));
@@ -455,9 +518,21 @@ public sealed class LiveControls(TimeProvider clock)
 			}
 		}
 
+		// The direction it leaves, or all of them if it comes back to rest.
+		foreach (var direction in hat.Directions)
+		{
+			direction.IsUnsure &= direction.Direction == pushed;
+		}
+
+		device.HasReported |= pushed is not null && hat.Whole.Value is null;
 		if (hat.Read(pushed, (control, value) => Set(control, value, changed), turned => changed(turned.Key)) is { } used)
 		{
 			_Buttons.Add(used);
+			if (used.IsPressed)
+			{
+				device.On.Add(used.Control);
+			}
+
 			changed(group);
 		}
 	}
