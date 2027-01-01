@@ -117,7 +117,8 @@ public static class PlaceText
 			place = place with { Group = null, Origin = null };
 		}
 
-		if (IsComputed(place) && ComputedInputs.Find(work.Document, place.Origin) is null || IsState(place) && States.Find(work.Document, place.Origin) is null)
+		// A state can also be one that an extension brings.
+		if ((IsComputed(place) || IsState(place)) && ComputedInputs.Find(work.Document, place.Origin) is null)
 		{
 			place = place with { Origin = null };
 		}

@@ -150,9 +150,11 @@ public sealed record ControlUse(string Id, string Text, Place Place)
 /// <summary>Where the Inputs or Outputs list has a control.</summary>
 public sealed record ControlSpot(bool IsOutput, string Group, string Origin)
 {
+	/// <summary>A state that code works out is in both lists. Links lead to the one of the states.</summary>
 	public Place In(Workspace work) => Group == ComputedInputs.Group && DirectSources.IsDirect(Origin) ? DirectOffers.PlaceOf(work, Origin) : new()
 	{
-		Profile = work.ProfileId, Mode = work.Layer.Id, Tab = IsOutput ? EditorTab.Outputs : EditorTab.Inputs, Group = Group, Origin = Origin,
+		Profile = work.ProfileId, Mode = work.Layer.Id, Tab = IsOutput ? EditorTab.Outputs : EditorTab.Inputs, Origin = Origin,
+		Group = !IsOutput && Group == ComputedInputs.Group && ComputedInputs.IsButton(work.Kinds, ComputedInputs.Find(work.Document, Origin)) ? States.Group : Group,
 	};
 }
 
@@ -956,7 +958,7 @@ public sealed class ControlsModel
 		return ComputedInputs.Schema(_Work.Kinds, entry.Value)?.Output switch
 		{
 			CustomOutputs.Axis => Line(ComputedInputs.Group, axis) with { Label = "Axis" },
-			CustomOutputs.Button => Line(ComputedInputs.Group, new ComputedButtonSourceDto { Source = entry.Key }) with { Label = "Button" },
+			CustomOutputs.Button => Line(ComputedInputs.Group, new ComputedButtonSourceDto { Source = entry.Key }) with { Label = "State" },
 			// Nobody knows where it fits, so it can't be chosen for anything.
 			_ => Line(ComputedId(entry.Key), _Text.Source(axis)) with { Label = "Unknown" },
 		};

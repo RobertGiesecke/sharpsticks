@@ -74,6 +74,18 @@ public sealed class ChangedPartsTests
 		Assert.Equal("1 curve and more", VersionText.About(before with { Routes = null }, curve with { Routes = null }));
 	}
 
+	/// <summary>Only the extension knows whether what it works out is on or off.</summary>
+	[Fact]
+	public void AState_IsCalledOne_AlsoIfAnExtensionBringsIt()
+	{
+		var before = With(""" "name": "A" """);
+		var built = With(""" "name": "A", "computed": { "s": { "type": "program", "settings": { "process": "game.exe" } } } """);
+		var ofExtension = With(""" "name": "A", "computed": { "s": { "type": "demo.state", "package": "Demo.Game", "settings": {} } } """);
+		Assert.Equal("1 state", VersionText.About(before, built));
+		Assert.Equal("1 computed input", VersionText.About(before, ofExtension));
+		Assert.Equal("1 state", VersionText.About(before, ofExtension, static source => source.Type == "demo.state"));
+	}
+
 	// ---- Read back -------------------------------------------------------------------------------
 
 	[Fact]

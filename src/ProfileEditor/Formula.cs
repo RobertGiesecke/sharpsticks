@@ -427,7 +427,7 @@ public sealed class Formula
 		var range = new RangeSourceDto { Value = (AxisSourceDto)term.Source, Lower = IsUp(sign.Sign) ? first : last, Upper = IsUp(sign.Sign) ? last : first };
 		if (ExpressionTree.IsEmpty(range))
 		{
-			throw new Mistake(new(from, to, "No number is in there.", false)
+			throw new Mistake(new(from, to, "No number fits between them.", false)
 			{
 				Instead = ExpressionTree.Swapped(range) is { } swapped ? ("Swap them", Write(swapped, _Scope, FormulaStyle.Words)) : null,
 			});

@@ -102,7 +102,7 @@ public sealed class FormulaTests
 	[InlineData("twist > 0 < 0.5", "The axis belongs in the middle, such as “0 < Twist < 0.5”.", 10, 11)]
 	[InlineData("seesaw < twist > 0.5", "Both signs have to point the same way, such as “-0.5 < Twist < 0.5”.", 15, 16)]
 	[InlineData("0 < twist <", "After “<”, a number or an axis is missing.", 10, 11)]
-	[InlineData("pinky and 0.5 < twist < 0.5", "No number is in there.", 10, 27)]
+	[InlineData("pinky and 0.5 < twist < 0.5", "No number fits between them.", 10, 27)]
 	[InlineData("pinky > 2", "Pinky is only true or false, so it can’t be compared.", 6, 9)]
 	[InlineData("brakelever < 0.2", "“brakelever” is there twice. Choose one.", 0, 10)]
 	[InlineData("pinki", "There is no “pinki”.", 0, 5)]

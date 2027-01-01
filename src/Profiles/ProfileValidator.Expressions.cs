@@ -81,7 +81,7 @@ public static partial class ProfileValidator
 
 			if (range is { Lower: { Number: { } lower, Other: null }, Upper: { Number: { } upper, Other: null } } && RangeState.IsEmpty(lower, upper, range.Lower.IsIncluded, range.Upper.IsIncluded))
 			{
-				Error(EmptyRange, path, "No number is in there.");
+				Error(EmptyRange, path, "No number fits between them.");
 			}
 		}
 

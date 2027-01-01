@@ -226,6 +226,27 @@ public sealed class ReportedPageTests
 		Assert.Equal(["Flight/Gear"], page.All("main .row.ctl").Select(static row => row["data-control"]));
 	}
 
+	/// <summary>It has its details there, and not once more among the computed inputs.</summary>
+	[Fact]
+	public async Task AStateThatIsThere_LeadsToTheStates()
+	{
+		var (page, _) = await OpenAsync(computed: """ "gear": { "name": "Gear is down", "type": "demo.state", "package": "Demo.Game", "settings": { "field": "down" } } """);
+		await using var closes = page;
+		await PickAsync(page, "Gear");
+		await page.ClickAsync(page.All(".reported-value a").First(static link => link.Text == "Gear is down"));
+		Assert.True(page.One("#tab-states").HasClass("on"));
+		await page.UntilAsync(() => page.Has("main .row.ctl.on"));
+		Assert.Contains("Extension", page.One("main .row.ctl.on").Text, StringComparison.Ordinal);
+		await page.PassAsync(2000);
+		await page.ReloadAsync();
+		await page.UntilAsync(() => page.One("#tab-states").HasClass("on") && page.Has("main .row.ctl.on"));
+
+		// The other list has it too, and calls it the same.
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device=Computed]");
+		Assert.Contains("State", page.One("main .row.ctl").Text, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public async Task WithoutTheGame_OneLineSaysWhy()
 	{

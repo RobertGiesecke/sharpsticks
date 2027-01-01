@@ -5,13 +5,17 @@ namespace SharpSticks.Profiles;
 /// <summary>What a version without a name is called behind its time: "3 routes in Combat".</summary>
 public static class VersionText
 {
+	// Not a part of the file: there, a state is among the computed inputs.
+	private const string States = "states";
+
 	/// <summary>What most of the changes are about.</summary>
+	/// <param name="isState">Says whether something that an extension works out is on or off, as a state is. Nobody knows that without the extension.</param>
 	/// <returns>Null if nothing was changed.</returns>
-	public static string? About(ProfileDocument before, ProfileDocument after)
+	public static string? About(ProfileDocument before, ProfileDocument after, Func<ComputedSourceDto, bool>? isState = null)
 	{
 		// Ten changed settings of one route are still one route.
 		var groups = ShownChanges.Compare(before, after)
-			.Select(static change => (Part: change.Path[0], Id: change.Path is ["activation", ..] or [_] ? string.Empty : change.Path[1]))
+			.Select(change => (Part: change.Path is ["computed", var source, ..] && IsState(source) ? States : change.Path[0], Id: change.Path is ["activation", ..] or [_] ? string.Empty : change.Path[1]))
 			.Distinct()
 			.GroupBy(item => (item.Part, Mode: item.Part == "routes" ? ModeOf(item.Id) : null))
 			.OrderByDescending(static group => group.Count())
@@ -31,6 +35,7 @@ public static class VersionText
 			"routes" => $"{Number("route")} in {most.Key.Mode}",
 			"curves" => Number("curve"),
 			"computed" => Number("computed input"),
+			States => Number("state"),
 			"layers" => Number("mode"),
 			"layerControls" => Number("mode switch", "es"),
 			"devices" => Number("device"),
@@ -43,6 +48,9 @@ public static class VersionText
 		return groups.Count > 1 ? $"{text} and more" : text;
 
 		string Number(string one, string more = "s") => count == 1 ? $"1 {one}" : $"{count} {one}{more}";
+
+		bool IsState(string id) => (after.Computed?.GetValueOrDefault(id) ?? before.Computed?.GetValueOrDefault(id)) is { } source
+			&& (BuiltInSources.Find(source.Type, source.Package) is not null || isState?.Invoke(source) == true);
 
 		string? ModeOf(string route) => (LayerOf(after, route) ?? LayerOf(before, route)) is { } layer
 			? Name(after, layer) ?? Name(before, layer) ?? "a missing mode"

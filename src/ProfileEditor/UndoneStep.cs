@@ -92,7 +92,7 @@ public sealed record UndoneText(string Text, ImmutableArray<ChangedSetting> Chan
 				return null;
 			case 1:
 				var item = own.IsEmpty ? library[0] : own[0];
-				return (NameOf(step, item), item, own.IsEmpty);
+				return (NameOf(work, step, item), item, own.IsEmpty);
 		}
 
 		if (own.IsEmpty)
@@ -100,13 +100,13 @@ public sealed record UndoneText(string Text, ImmutableArray<ChangedSetting> Chan
 			return (VersionText.About(step.Library!.Value.Before, step.Library.Value.After)!, null, true);
 		}
 
-		var about = VersionText.About(step.Before, step.After)!;
+		var about = VersionText.About(step.Before, step.After, source => ComputedInputs.IsButton(work.Kinds, source))!;
 		return (library.IsEmpty || about.EndsWith(More, StringComparison.Ordinal) ? about : about + More, null, false);
 	}
 
 	private const string More = " and more";
 
-	private static string NameOf(UndoneStep step, ChangedItem item)
+	private static string NameOf(Workspace work, UndoneStep step, ChangedItem item)
 	{
 		if (item.Key is ("routes", { Length: > 0 } id) && (InMode(step.After, id) ?? InMode(step.Before, id)) is { } route)
 		{
@@ -118,7 +118,7 @@ public sealed record UndoneText(string Text, ImmutableArray<ChangedSetting> Chan
 			_ when item.Key.Id.Length == 0 => null,
 			"routes" => "route",
 			"curves" => "curve",
-			"computed" => States.Find(step.After, item.Key.Id) is null && States.Find(step.Before, item.Key.Id) is null ? "computed input" : "state",
+			"computed" => (ComputedInputs.Find(step.After, item.Key.Id) ?? ComputedInputs.Find(step.Before, item.Key.Id)) is { } source && (States.Is(source) || ComputedInputs.IsButton(work.Kinds, source)) ? "state" : "computed input",
 			"layers" => "mode",
 			"layerControls" => "mode switch",
 			"devices" => "device",
