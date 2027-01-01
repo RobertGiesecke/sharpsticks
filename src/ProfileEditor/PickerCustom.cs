@@ -19,7 +19,7 @@ public static class PickerCustom
 	public static IEnumerable<PickerItem> Items(Workspace work, string category, Func<CustomOffer, PickerPage?> done)
 	{
 		var group = category switch { CustomCategories.Modifier => "Custom modifiers", CustomCategories.Output => OutputsGroup, _ => "Custom actions" };
-		foreach (var offer in CustomOffer.Of(Schemas(work, category)))
+		foreach (var offer in CustomOffer.Of(Schemas(work, category), category == CustomCategories.Output ? work.Document : null))
 		{
 			yield return new()
 			{
@@ -95,11 +95,16 @@ public static class PickerCustom
 	{
 		var takesAxis = accepts(new ComputedAxisSourceDto { Source = string.Empty });
 		var takesButton = accepts(new ComputedButtonSourceDto { Source = string.Empty });
+		var values = ReportedThings.Values(work);
 		return
 		[
 			..CustomOffer.Of(Schemas(work, CustomCategories.Source).Where(schema => schema.Output switch { CustomOutputs.Axis => takesAxis, CustomOutputs.Button => takesButton, _ => false }), work.Document)
 				.Where(offer => offer.Name is not null && ComputedInputs.IdOf(work.Document, offer) is null)
-				.Select(offer => Directly(offer, InputItem(work, string.Empty, offer, done, refuse) with { Sub = offer.AboutInType, Group = "From extensions", OnlyFiltered = true, SaysGroup = false })),
+				.Select(offer => Directly(offer, Marked(InputItem(work, string.Empty, offer, done, refuse), offer, values) with
+				{
+					// What a device says stands with its controls.
+					Sub = PlaceOf(work, offer) ?? offer.AboutInType, Group = offer.Device is null ? "From extensions" : PickerControls.Free, OnlyFiltered = true, SaysGroup = false,
+				})),
 		];
 
 		PickerItem Directly(CustomOffer offer, PickerItem item) => !isDirect || DirectOffers.IdOf(work.Document, offer) is not { } id ? item : item with
@@ -108,6 +113,28 @@ public static class PickerCustom
 			Direct = id, OnlyFiltered = ComputedInputs.Find(work.Document, id) is null, Choose = () => done(DirectOffers.Pick(work.Document, offer)!),
 		};
 	}
+
+	/// <summary>Where the value of a device is: "Left stick, Virpil". Null for anything else.</summary>
+	private static string? PlaceOf(Workspace work, CustomOffer offer) => offer is { Device: { } device, Schema.Package: { } package }
+		? $"{work.Document.Devices?.GetValueOrDefault(device)?.Name ?? device}, {ReportedThings.NameOf(work.Kinds, package)}"
+		: null;
+
+	/// <summary>The same for an input of the profile. Null if it isn't the value of a device.</summary>
+	public static string? PlaceOf(Workspace work, object? input) => ComputedInputs.Find(work.Document, ComputedInputs.IdIn(input)) is { Package: { } package } source
+		&& ComputedInputs.Schema(work.Kinds, source) is { } schema && OfferedEntries.DeviceOf(schema) is not null && ComputedInputs.DevicesOf(work.Document, schema, source) is { } device
+			? $"{device}, {ReportedThings.NameOf(work.Kinds, package)}"
+			: null;
+
+	/// <summary>With what it says now, if somebody can ask that.</summary>
+	private static PickerItem Marked(PickerItem item, CustomOffer offer, ILookup<(string, string?, string?, string?, string?), ReportedThing> values) =>
+		values[ReportedThings.KeyOf(offer)].FirstOrDefault() is not { } thing ? item : item with
+		{
+			Mark = new(ReportedThings.GroupOf(thing.Package), new()
+			{
+				Origin = thing.Origin, Label = item.Text, End = Endpoint.Plain(item.Text), Thing = thing, IsState = offer.Schema.Output == CustomOutputs.Button,
+				Control = offer.Schema.Output == CustomOutputs.Button ? new ComputedButtonSourceDto { Source = string.Empty } : new ComputedAxisSourceDto { Source = string.Empty },
+			}, false),
+		};
 
 	private static PickerItem InputItem(Workspace work, string name, CustomOffer offer, Func<Picked<object>, PickerPage?> done, Func<CustomSchema, PickerRefusal?>? refuse) => new()
 	{
@@ -191,12 +218,16 @@ public static class PickerCustom
 	/// <inheritdoc cref="AddState(Workspace, Action{string}, string, Action{Place})"/>
 	public static IEnumerable<(CustomOffer Offer, PickerItem Item)> StateItems(Workspace work, Action<string> added, string? package) => StateItems(work, added, StateSchemas(work, package));
 
-	private static IEnumerable<(CustomOffer Offer, PickerItem Item)> StateItems(Workspace work, Action<string> added, ImmutableArray<CustomSchema> schemas) => CustomOffer.Of(schemas, work.Document).Select(offer => (offer, InputItem(work, string.Empty, offer, picked =>
+	private static IEnumerable<(CustomOffer Offer, PickerItem Item)> StateItems(Workspace work, Action<string> added, ImmutableArray<CustomSchema> schemas)
+	{
+		var values = ReportedThings.Values(work);
+		return CustomOffer.Of(schemas, work.Document).Select(offer => (offer, Marked(InputItem(work, string.Empty, offer, picked =>
 	{
 		work.Edit(picked.Apply);
 		added(ComputedInputs.IdIn(picked.Value)!);
 		return null;
-	}, refuse: null) with { Category = string.Empty }));
+	}, refuse: null), offer, values) with { Category = string.Empty }));
+	}
 
 	private static ImmutableArray<CustomSchema> StateSchemas(Workspace work, string? package) =>
 		[..StateSchemas(work).Where(schema => package is null ? schema.Package is null : schema.Package is { } own && ProfileIds.Comparer.Equals(own, package))];
@@ -240,7 +271,7 @@ public static class PickerCustom
 		Title = "Which output?",
 		Items =
 		[
-			..CustomOffer.Of(Schemas(work, CustomCategories.ValueOutput)).Select(offer => new PickerItem
+			..CustomOffer.Of(Schemas(work, CustomCategories.ValueOutput), work.Document).Select(offer => new PickerItem
 			{
 				Text = offer.Text, Sub = offer.About, SaysGroup = offer.Name is not null, Group = offer.Group ?? string.Empty, Of = offer.Card,
 				Choose = () =>
@@ -256,6 +287,51 @@ public static class PickerCustom
 			..CanCreate(work) ? new[] { new PickerItem { Text = NewText(CustomCategories.ValueOutput), IsNew = true, Choose = () => New(work, CustomCategories.ValueOutput) } } : [],
 		],
 	};
+
+	/// <summary>Adds something that an extension can make. Asks which one if there are several, such as one for each device.</summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="kind">What was chosen on the page of the extension.</param>
+	/// <param name="go">Gets where the new one is, if something is left to do there.</param>
+	/// <returns>The question. Null if it is added.</returns>
+	public static PickerPage? Add(Workspace work, OfferedKind kind, Action<ControlSpot> go)
+	{
+		ImmutableArray<CustomOffer> offers = [..CustomOffer.Of([kind.Schema], work.Document)
+			.Where(offer => (kind.Device is null || ProfileIds.Comparer.Equals(offer.Device, kind.Device)) && (kind.Entry is null || offer.Name == kind.Entry.Name))];
+		return offers is [var only] ? Take(only) : new()
+		{
+			Title = offers.All(static offer => offer.Name is null) ? $"{kind.Name}: for which device?" : $"{kind.Name}: which one?",
+			// One without entries differs only by the device.
+			Items = [..offers.Select(offer => offer is { Name: null, Group: { } device }
+				? new PickerItem { Text = device, Of = offer.Card, Choose = () => Take(offer) }
+				: new() { Text = offer.Text, Sub = offer.About, SaysGroup = true, Group = offer.Group ?? string.Empty, Words = [offer.Group ?? string.Empty], Of = offer.Card, Choose = () => Take(offer) })],
+		};
+
+		PickerPage? Take(CustomOffer offer)
+		{
+			if (kind.Schema.Category == CustomCategories.Output)
+			{
+				return PickerRoutes.AddWith(work, NewOutput(work.Document, offer));
+			}
+
+			work.EndStep();
+			if (kind.IsOutput)
+			{
+				var id = ModeEdits.NewId(work.Document, "vo");
+				work.Edit(document => ValueOutputEdits.Add(document, offer, id));
+				go(new(true, ControlsModel.ExtensionsGroup, ValueOutputEdits.Origin(id)));
+				return null;
+			}
+
+			var picked = ComputedInputs.New(work.Document, offer, string.Empty);
+			work.Edit(picked.Apply);
+			if (offer.Device is null)
+			{
+				go(new(false, ComputedInputs.Group, ComputedInputs.Origin(ComputedInputs.IdIn(picked.Value)!)));
+			}
+
+			return null;
+		}
+	}
 
 	/// <summary>Asks which code the new one goes into, or for the id of a new extension, and then for its name.</summary>
 	public static PickerPage New(Workspace work, string category) => ExtensionPages.NewType(work, What(category), category);

@@ -53,7 +53,7 @@
 					<div class="pick-first @(question.HasMarks ? "with-marks" : null)">@Line(always, 0)</div>
 				}
 				<LiveScreen class="@(question.HasMarks ? "pick-list with-marks" : "pick-list")" Id="pick-list" role="listbox" aria-label="@question.Title" @onmouseover="Over" @onmousemove="Move" @onmouseleave="Leave"
-				            Routes="[.._Rows.Skip(Above is null ? 0 : 1).Select(static row => row.Item.Mark?.RouteId)]" Scrolled="@(() => _View.Scroll(ModeDom.ScrollTop(Js, "pick-list")))">
+				            Routes="[.._Rows.Skip(Above is null ? 0 : 1).Select(static row => row.Item.Mark?.RouteId)]" Packages="[.._Rows.Skip(Above is null ? 0 : 1).Select(static row => row.Item.Mark?.Line.Thing?.Package)]" Scrolled="@(() => _View.Scroll(ModeDom.ScrollTop(Js, "pick-list")))">
 					@if (question.HasMarks)
 					{
 						<ListMarks View="_View"/>

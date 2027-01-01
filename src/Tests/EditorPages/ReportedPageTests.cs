@@ -107,15 +107,47 @@ public sealed class ReportedPageTests
 		{ "type": "maker.light", "category": "valueOutput", "package": "Maker.Sticks", "label": "Maker light", "properties": [], "shown": { "name": "value", "value": "bool", "required": true } }
 		""";
 
-	private static async Task<(EditorPage Page, LiveRun Run)> OpenMakerAsync(string computed = "", bool isWatch = true)
+	// What one can do with the left stick, which only code knows, and with every device of the maker.
+	private const string PartedKinds =
+		"""
+		{ "type": "maker.grip", "category": "source", "output": "button", "package": "Maker.Sticks", "label": "Maker grip", "description": "What the grip says.", "offersForDevice": true,
+		  "properties": [{ "name": "device", "value": "inputDevice", "vendor": 1, "required": true }, { "name": "part", "value": "text", "required": true }] },
+		{ "type": "maker.shift", "category": "output", "package": "Maker.Sticks", "label": "Maker shift", "description": "Switches the device.",
+		  "properties": [{ "name": "device", "value": "inputDevice", "vendor": 1, "required": true }] },
+		{ "type": "maker.lamp", "category": "valueOutput", "package": "Maker.Sticks", "label": "Maker lamp", "description": "One of its lamps.",
+		  "properties": [{ "name": "device", "value": "inputDevice", "vendor": 1, "required": true }], "shown": { "name": "value", "value": "bool", "required": true } }
+		""";
+
+	private static async Task<(EditorPage Page, LiveRun Run)> OpenPartedAsync(string computed = "")
+	{
+		var host = new EditorHost(PartedKinds, string.Empty, [Maker(computed)], """, "forDevices": { "maker.grip": { "Left": [{ "name": "Dial", "values": { "part": "dial" } }, { "name": "Fold", "group": "Hinge", "values": { "part": "fold" } }], "Pedals": "No answer from the pedals." } }""").With(ConnectedMaker);
+		var run = new LiveRun(host) { IsWatch = true, Offers = [("maker.grip", "Maker.Sticks", [On, Off])], OfferedDevices = ["left"] };
+		return (await EditorPage.OpenAsync(host), run);
+	}
+
+	private static string[] Controls(EditorPage page) => [..page.All("main .row.ctl").Select(static row => row["data-control"]!)];
+	private static string[] Headings(EditorPage page) => [..page.All(".ctl-head").Select(static head => head.One("span").Text)];
+
+	/// <summary>With the pedals of <see cref="Maker"/>.</summary>
+	private static DeviceList ConnectedMaker => Connected with
+	{
+		Devices = [..Connected.Devices!.Value.Select(static device => device.ProductName == "Pedals" ? device with { ProductGuid = InputAbstractions.ProductGuidEncoder.Encode(1, 7) } : device)],
+	};
+
+	private static ProfileDocument Maker(string computed)
 	{
 		var profile = Change("Maker", $$"""
 			"layers": [{ "id": "main" }], "computed": { {{computed}} }, "routes": [ {{AxisRoute("plain", "left", "x", "x")}} ]
 			""");
 		var pedals = profile.Devices!["pedals"];
 		var identity = pedals.Identities!["windows"] with { ProductGuid = InputAbstractions.ProductGuidEncoder.Encode(1, 7) };
-		profile = profile with { Devices = profile.Devices.SetItem("pedals", pedals with { Identities = pedals.Identities.SetItem("windows", identity) }) };
-		var host = new EditorHost(MakerKinds, profile) { IsRunning = !isWatch }.With(Connected);
+		return profile with { Devices = profile.Devices.SetItem("pedals", pedals with { Identities = pedals.Identities.SetItem("windows", identity) }) };
+	}
+
+	private static async Task<(EditorPage Page, LiveRun Run)> OpenMakerAsync(string computed = "", bool isWatch = true)
+	{
+		var profile = Maker(computed);
+		var host = new EditorHost(MakerKinds, profile) { IsRunning = !isWatch }.With(ConnectedMaker);
 		var run = new LiveRun(host) { IsWatch = isWatch, Offers = [("maker.state", "Maker.Sticks", [Off, On]), ("maker.state", "Maker.Sticks", [None, None])], OfferedDevices = ["left", "pedals"] };
 		return (await EditorPage.OpenAsync(host), run);
 	}
@@ -130,20 +162,202 @@ public sealed class ReportedPageTests
 		await page.ClickAsync("[data-device='Maker']");
 		await page.UntilAsync(() => run.Asked is [.., { Extensions: ["Maker.Sticks"] }]);
 
-		Assert.Equal(["left/Shift 1", "left/Zoom", "pedals/Shift 1", "pedals/Zoom"], page.All("main .row.ctl").Select(static row => row["data-control"]));
-		Assert.Equal(2, page.All(".ctl-head").Count());
-		await page.UntilAsync(() => page.All("main .row.ctl").ElementAt(1).Text.Contains("yes", StringComparison.Ordinal));
+		// First what isn't tied to one device.
+		Assert.Equal(["/type/maker.light", "/type/maker.state", "left/Shift 1", "left/Zoom", "pedals/Shift 1", "pedals/Zoom"], Controls(page));
+		Assert.Equal(["In general", "Left stick", "Pedals"], Headings(page));
+		await page.UntilAsync(() => page.All("main .row.ctl").ElementAt(3).Text.Contains("yes", StringComparison.Ordinal));
 		var rows = page.All("main .row.ctl").Select(static row => row.Text).ToArray();
-		Assert.Contains("no", rows[0], StringComparison.Ordinal);
-		Assert.Contains("–", rows[3], StringComparison.Ordinal);
+		Assert.Contains("no", rows[2], StringComparison.Ordinal);
+		Assert.Contains("–", rows[5], StringComparison.Ordinal);
 
 		// What the profile has of the pedals isn't that of the stick.
-		await page.ClickAsync(page.All("main .row.ctl").ElementAt(3));
+		await page.ClickAsync(page.All("main .row.ctl").ElementAt(5));
 		Assert.Contains("In this profile as", page.Text(".reported-one"), StringComparison.Ordinal);
-		await page.ClickAsync(page.All("main .row.ctl").ElementAt(1));
+		await page.ClickAsync(page.All("main .row.ctl").ElementAt(3));
 		await page.ClickAsync("#reported-add");
 		await page.UntilAsync(() => page.Text(".reported-one").Contains("In this profile as", StringComparison.Ordinal));
 		await page.UntilAsync(() => page.Host.Edited("maker").Computed!.Values.Any(static source => source.Settings["device"]!.ToString() == "left" && source.Settings["function"]!.ToString() == "zoom"));
+	}
+
+	[Fact]
+	public async Task TheTabOfADevice_HasItsStates_UnderTheNameOfTheExtension()
+	{
+		var (page, run) = await OpenMakerAsync(""" "one": { "name": "Closer", "type": "maker.state", "package": "Maker.Sticks", "settings": { "device": "left", "function": "zoom" } } """);
+		await using var closes = page;
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device='Right stick']");
+		Assert.False(page.Has(".ctl-head"));
+		await page.ClickAsync("[data-device='Left stick']");
+
+		await page.UntilAsync(() => run.Asked is [.., { Extensions: ["Maker.Sticks"] }]);
+		Assert.Equal(["Maker"], Headings(page));
+		Assert.Equal(["MAKER.STICKS/Shift 1", "MAKER.STICKS/Zoom"], Controls(page)[^2..]);
+		await page.UntilAsync(() => page.All("main .row.ctl").Last().Text.Contains("yes", StringComparison.Ordinal));
+		Assert.Contains("Closer", page.All("main .row.ctl").Last().Text, StringComparison.Ordinal);
+
+		// It is here, so it isn't under "Computed" as well. With the states it is always.
+		await page.ClickAsync("[data-device=Computed]");
+		Assert.Empty(Controls(page));
+		await page.ClickAsync("#tab-states");
+		Assert.Single(Controls(page));
+
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device='Left stick']");
+		await page.ClickAsync(page.All("main .row.ctl").ElementAt(page.All("main .row.ctl").Count() - 2));
+		await page.ClickAsync("#reported-add");
+		await page.UntilAsync(() => page.Host.Edited("maker").Computed?.Count == 2);
+		await page.PassAsync(2000);
+		await page.ReloadAsync();
+		await page.UntilAsync(() => page.Has("main .row.ctl.on") && page.One("main .row.ctl.on")["data-control"] == "MAKER.STICKS/Shift 1");
+	}
+
+	[Fact]
+	public async Task WhatTheCodeSaysOfADevice_IsOnItsTab_AndAFailureInTheHeading()
+	{
+		var (page, run) = await OpenPartedAsync();
+		await using var closes = page;
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device='Left stick']");
+		await page.UntilAsync(() => Headings(page) is ["Maker", "Hinge"]);
+		Assert.Equal(["MAKER.STICKS/Dial", "MAKER.STICKS/Hinge/Fold"], Controls(page)[^2..]);
+		await page.UntilAsync(() => page.All("main .row.ctl").ElementAt(Controls(page).Length - 2).Text.Contains("yes", StringComparison.Ordinal));
+		Assert.NotEmpty(run.Asked);
+
+		await page.ClickAsync("[data-device=Pedals]");
+		Assert.Equal(["Maker"], Headings(page));
+		Assert.Equal("Error in the extension: No answer from the pedals.", page.Text(".ctl-head .bad"));
+
+		await page.ClickAsync("[data-device=Maker]");
+		Assert.Equal(["In general", "Left stick", "Left stick, Hinge", "Pedals"], Headings(page));
+		Assert.Equal(["/type/maker.grip", "/type/maker.lamp", "/type/maker.shift", "left/Dial", "left/type/maker.lamp", "left/type/maker.shift", "left/Hinge/Fold", "pedals/type/maker.lamp", "pedals/type/maker.shift"], Controls(page));
+		Assert.Contains("No answer from the pedals.", page.All(".ctl-head").Last().Text, StringComparison.Ordinal);
+	}
+
+	private const string Used = """ "one": { "name": "Toe brake", "type": "maker.grip", "package": "Maker.Sticks", "settings": { "device": "pedals", "part": "toe" } }, "two": { "type": "maker.grip", "package": "Maker.Sticks", "settings": { "device": "left", "part": "fold" } } """;
+
+	/// <summary>The profile still has it, and may use it, although the extension can't say what there is.</summary>
+	[Fact]
+	public async Task WhatTheProfileHas_StaysAfterAFailure()
+	{
+		var (page, _) = await OpenPartedAsync(Used);
+		await using var closes = page;
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device=Pedals]");
+		await page.UntilAsync(() => Headings(page) is ["Maker"]);
+		Assert.Contains("Error in the extension", page.Text(".ctl-head .bad"), StringComparison.Ordinal);
+		var row = page.All("main .row.ctl").Last();
+		Assert.Contains("Toe brake", row.Text, StringComparison.Ordinal);
+		Assert.Contains("–", row.Text, StringComparison.Ordinal);
+		Assert.Contains("Added, not used", row.Text, StringComparison.Ordinal);
+		await page.ClickAsync(row);
+		Assert.Contains("In this profile as Toe brake", page.Text(".reported-one"), StringComparison.Ordinal);
+		Assert.Contains("Maker", page.Text("#reported-details .computed-type"), StringComparison.Ordinal);
+		Assert.DoesNotContain("Maker.Sticks", page.Text("#reported-details"), StringComparison.Ordinal);
+
+		// It isn't once more under "Computed", and neither is the other one.
+		await page.ClickAsync("[data-device=Computed]");
+		Assert.Empty(Controls(page));
+		await page.ClickAsync("[data-device=Maker]");
+		Assert.Single(Controls(page), static control => control == "pedals/profile/ONE");
+	}
+
+	/// <summary>Without the program nobody knows what there is, which isn't the same as nothing.</summary>
+	[Theory]
+	[InlineData("failed", "The extensions aren’t running, so ")]
+	[InlineData("building", "The extensions are being built, so ")]
+	public async Task WhileTheProgramIsNotThere_TheHeadingsSayWhy(string state, string why)
+	{
+		var host = new EditorHost(PartedKinds, string.Empty, [Maker(Used)], state: state).With(ConnectedMaker);
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device=Pedals]");
+		await page.UntilAsync(() => page.Has(".ctl-head-why") && page.Text(".ctl-head-why") == $"{why}only what this profile uses is listed.");
+		Assert.Contains("Toe brake", page.All("main .row.ctl").Last().Text, StringComparison.Ordinal);
+		Assert.False(page.Has(".ctl-head .bad"));
+
+		await page.ClickAsync("[data-device=Maker]");
+		Assert.Equal(["In general", "Left stick", "Pedals"], Headings(page));
+		Assert.Equal(2, page.All(".ctl-head-why").Count(head => head.Text == $"{why}only the states that this profile uses are listed."));
+
+		await page.ClickAsync("[data-device='Right stick']");
+		Assert.False(page.Has(".ctl-head"));
+	}
+
+	/// <summary>A use stands with the device. What the extension can do in general isn't used by anything.</summary>
+	[Fact]
+	public async Task InGeneral_CountsNowhere()
+	{
+		var (page, _) = await OpenPartedAsync(Used);
+		await using var closes = page;
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device=Maker]");
+		await page.UntilAsync(() => Controls(page).Length == 10);
+		Assert.EndsWith("7", page.Text("[data-scope=All]"), StringComparison.Ordinal);
+		Assert.All(page.All("main .row.ctl").Take(3), static row => Assert.DoesNotContain("used", row.Text, StringComparison.OrdinalIgnoreCase));
+		await page.ClickAsync("[data-scope=Profile]");
+		Assert.DoesNotContain("In general", Headings(page));
+	}
+
+	[Fact]
+	public async Task OnThePage_ADeviceThatIsNotConnected_SaysSo()
+	{
+		var host = new EditorHost(PartedKinds, string.Empty, [Maker("")], """, "forDevices": { "maker.grip": { "Left": [], "Pedals": [] } }""").With(Connected with { Devices = Connected.Devices!.Value.RemoveAll(static device => device.ProductName == "Pedals") });
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device=Maker]");
+		await page.UntilAsync(() => page.Has(".ctl-head-why"));
+		Assert.Equal("PedalsNot connected.", page.All(".ctl-head").Single(static head => head.Text.Contains("Not connected", StringComparison.Ordinal)).Text);
+	}
+
+	[Fact]
+	public async Task AnOutputOfADevice_IsAddedFromThePage()
+	{
+		var (page, _) = await OpenPartedAsync();
+		await using var closes = page;
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device=Maker]");
+		await page.UntilAsync(() => Controls(page).Length == 9);
+
+		// One for a device: the device is known.
+		await page.ClickAsync("main .row.ctl[data-control='pedals/type/maker.lamp']");
+		Assert.Equal("One of its lamps.", page.Text("#offered-about"));
+		await page.ClickAsync("#offered-details button.b");
+		await page.UntilAsync(() => page.Host.Edited("maker").ValueOutputs is [{ } output] && output.Values["device"]!.ToString() == "pedals");
+		Assert.True(page.One("#tab-outputs").HasClass("on"));
+
+		// One in general: that asks for which.
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device=Maker]");
+		Assert.Contains("Added", page.One("main .row.ctl[data-control='pedals/type/maker.lamp']").Text, StringComparison.Ordinal);
+		await page.ClickAsync("main .row.ctl[data-control='/type/maker.lamp']");
+		await page.ClickAsync("#offered-details button.b");
+		Assert.Equal("Maker lamp: for which device?", page.Question());
+		await page.AnswerAsync("left");
+		await page.UntilAsync(() => page.Host.Edited("maker").ValueOutputs?.Length == 2);
+
+		// One that a button sets becomes a route, which still needs the button.
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device=Maker]");
+		await page.ClickAsync("main .row.ctl[data-control='left/type/maker.shift']");
+		await page.ClickAsync("#offered-details button.b");
+		await page.AnswerAsync("trigger");
+		await page.UntilAsync(() => page.Host.Edited("maker").Routes?.Length == 2);
+	}
+
+	[Fact]
+	public async Task InAPicker_TheStatesOfADevice_StandWithTheDevice_AndSayWhatIsNow()
+	{
+		var (page, run) = await OpenMakerAsync(""" "one": { "name": "Closer", "type": "maker.state", "package": "Maker.Sticks", "settings": { "device": "left", "function": "zoom" } } """);
+		await using var closes = page;
+		await page.PressAsync("Insert");
+		await page.FillAsync("#picker-text", "maker");
+		var rows = page.All("#pick-list .pick-row").Select(static row => row.Text).ToArray();
+		Assert.Single(rows, static row => row.Contains("Closer", StringComparison.Ordinal) && row.Contains("Left stick, Maker", StringComparison.Ordinal));
+		Assert.Single(rows, static row => row.Contains("Shift 1", StringComparison.Ordinal) && row.Contains("Left stick, Maker", StringComparison.Ordinal));
+		await page.UntilAsync(() => run.Asked is [.., { Extensions: ["Maker.Sticks"] }]);
+		Assert.All(rows[..2], static row => Assert.Contains("State", row, StringComparison.Ordinal));
+		await page.PressAsync("Escape");
+		await page.UntilAsync(() => run.Asked[^1].Extensions.IsEmpty);
 	}
 
 	/// <summary>Without that, it looks as if the device had nothing to say.</summary>
@@ -158,9 +372,9 @@ public sealed class ReportedPageTests
 		await page.ClickAsync("#tab-inputs");
 		await page.ClickAsync("[data-device='Maker']");
 
-		await page.UntilAsync(() => page.All(".ctl-head").ElementAt(1).Text.Contains(says, StringComparison.Ordinal));
-		Assert.DoesNotContain("No values", page.All(".ctl-head").First().Text, StringComparison.Ordinal);
-		Assert.DoesNotContain("no values", page.All(".ctl-head").First().Text, StringComparison.Ordinal);
+		await page.UntilAsync(() => page.All(".ctl-head").ElementAt(2).Text.Contains(says, StringComparison.Ordinal));
+		Assert.DoesNotContain("No values", page.All(".ctl-head").ElementAt(1).Text, StringComparison.Ordinal);
+		Assert.DoesNotContain("no values", page.All(".ctl-head").ElementAt(1).Text, StringComparison.Ordinal);
 	}
 
 	[Fact]

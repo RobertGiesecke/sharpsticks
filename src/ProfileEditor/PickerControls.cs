@@ -25,7 +25,7 @@ public static class PickerControls
 	/// <summary>What a line says of a connected device that the profile doesn't have.</summary>
 	public const string NotInProfile = "not in this profile";
 
-	private const string Free = "Not used yet";
+	internal const string Free = "Not used yet";
 
 	// The profile allows a day at most.
 	private const double LongestMs = 24 * 60 * 60 * 1000;
@@ -99,7 +99,7 @@ public static class PickerControls
 		Func<object, PickerRefusal?>? refuse = null, Func<CustomSchema, PickerRefusal?>? refuseNew = null, bool isDirect = false)
 	{
 		var inputs = new KnownInputs(work, allDirections: true);
-		return Controls("input", title, Lines(inputs.Groups, accepts), done, PickerCustom.NamedInputs(work, accepts, done, refuseNew, isDirect), typed => PickerCustom.NewInputs(work, typed, accepts, done, refuseNew),
+		return Controls(work, "input", title, Lines(inputs.Groups, accepts), done, PickerCustom.NamedInputs(work, accepts, done, refuseNew, isDirect), typed => PickerCustom.NewInputs(work, typed, accepts, done, refuseNew),
 			(live, control) => inputs.Find(live, control, accepts), (list, heard) => Heard(work, list, heard, accepts, inputs), Hears(accepts, device), asksName,
 			refuse: refuse);
 	}
@@ -247,7 +247,7 @@ public static class PickerControls
 		var ofExtensions = accepts(new CustomButtonTargetDto { Type = string.Empty, Values = [] })
 			? PickerCustom.Items(work, CustomCategories.Output, offer => done(new(PickerCustom.NewOutput(work.Document, offer))))
 			: [];
-		return Controls("output", title, [..Lines(ControlsModel.Outputs(work), accepts).Where(static entry => !entry.Line.IsNewOfType)], done, [..others, ..ofExtensions], warn: warn);
+		return Controls(work, "output", title, [..Lines(ControlsModel.Outputs(work), accepts).Where(static entry => !entry.Line.IsNewOfType)], done, [..others, ..ofExtensions], warn: warn);
 	}
 
 	/// <summary>Asks for a mode. A new one is a child of the mode being edited.</summary>
@@ -364,7 +364,7 @@ public static class PickerControls
 	// Keys and the mouse always have a name, so there only being used counts.
 	private static bool IsKnown(ControlLine line) => line.InProfile || line.End is { IsNamed: true, Rename: not null };
 
-	private static PickerPage Controls(string what, string title, ImmutableArray<(ControlGroup Group, ControlLine Line)> lines,
+	private static PickerPage Controls(Workspace work, string what, string title, ImmutableArray<(ControlGroup Group, ControlLine Line)> lines,
 		Func<Picked<object>, PickerPage?> done, ImmutableArray<PickerItem> others, Func<string, ImmutableArray<PickerItem>>? create = null, Finder? find = null, Hearer? hear = null, ImmutableArray<string> hears = default, bool asksName = false,
 		Func<object, string?>? warn = null, Func<object, PickerRefusal?>? refuse = null)
 	{
@@ -394,7 +394,11 @@ public static class PickerControls
 		static string? InHeading(ControlGroup group, string where) =>
 			ComputedInputs.IsGroup(group.Id) && where.StartsWith($"{group.Name}, ", StringComparison.Ordinal) ? where[(group.Name.Length + 2)..] : null;
 
-		PickerItem Known((ControlGroup Group, ControlLine Line) entry) => new()
+		PickerItem Known((ControlGroup Group, ControlLine Line) entry) => PickerCustom.PlaceOf(work, entry.Line.Control) is { } place
+			? OfProfile(entry) with { Sub = place, SaysGroup = false, Group = "Inputs", Category = IsAxis(entry.Line.Control!) ? "Axis" : "State" }
+			: OfProfile(entry);
+
+		PickerItem OfProfile((ControlGroup Group, ControlLine Line) entry) => new()
 		{
 			Text = entry.Line.End.Name,
 			// Only without the heading, which says "States" too.

@@ -1,7 +1,7 @@
 @* Something that an extension reports, selected in the Inputs tab: what it is now, everything it can be, and what the profile has of that. *@
 <div class="axis-details" id="reported-details" data-control="@Thing.Origin" data-about="@Thing.Name">
 	<div class="axis-head"><span class="axis-title nm">@Thing.Name</span></div>
-	<div class="axis-rest"><span class="d">From</span><span class="nm computed-type"><CardText Of="new CardSubject.PackageOf(Thing.Package)">@($"{Thing.Group}, {Thing.Package}")</CardText></span></div>
+	<div class="axis-rest"><span class="d">From</span><span class="nm computed-type"><CardText Of="new CardSubject.PackageOf(Thing.Package)">@($"{Thing.Group}, {ReportedThings.NameOf(Work.Kinds, Thing.Package)}")</CardText></span></div>
 	<div class="axis-rest"><span class="d">Now</span><span class="computed-type"><ReportedState Id="reported-state" Thing="Thing"/></span></div>
 	@if (Thing.Values is [{ Offer.Description: { Length: > 0 } only }])
 	{

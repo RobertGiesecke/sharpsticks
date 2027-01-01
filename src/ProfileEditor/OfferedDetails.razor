@@ -1,0 +1,56 @@
+@* Something that an extension can make, selected on its page: an output, or a kind of state. What it is, what the profile has of it, and a new one. *@
+<div class="axis-details" id="offered-details" data-control="@Kind.Origin" data-about="@Kind.Name">
+	<div class="axis-head"><span class="axis-title nm">@Kind.Name</span></div>
+	<div class="axis-rest"><span class="d">From</span><span class="nm computed-type"><CardText Of="new CardSubject.PackageOf(Kind.Schema.Package!)">@ReportedThings.NameOf(Work.Kinds, Kind.Schema.Package!)</CardText></span></div>
+	@if (Kind.Device is { } device)
+	{
+		<div class="axis-rest"><span class="d">For</span><span class="nm computed-type">@(Work.Document.Devices?.GetValueOrDefault(device)?.Name ?? device)</span></div>
+	}
+	@if (Kind.Description is { Length: > 0 } about)
+	{
+		<p class="d note" id="offered-about">@about</p>
+	}
+	@foreach (var line in ReportedThings.LinesOf(Work, Kind))
+	{
+		<div class="reported-one" @key="line.Origin"><span>In this profile as <ControlLink End="line.End" Class="q"/>@if (line.Uses.IsEmpty)
+			{
+				<text>, not used yet</text>
+			}
+			else
+			{
+				<text>, @(Kind.IsOutput ? "set by" : "used by") </text><ControlLink End="line.UseEnd" Text="@line.Use"/>
+			}</span></div>
+	}
+	<div class="reported-one"><button class="b" id="@ReportedDetails.First" data-action="@What" title="@Tip" @onclick="Add">@What</button></div>
+</div>
+<PickerDialog @ref="_Picker"/>
+
+@code {
+	private PickerDialog _Picker = null!;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public OfferedKind Kind { get; set; } = null!;
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+
+	private string What => Kind.Schema.Category switch
+	{
+		CustomCategories.Output => "Add a route to it…",
+		CustomCategories.ValueOutput => "Add output",
+		_ => Kind.Schema.Output == CustomOutputs.Button ? "Add state…" : "Add input…",
+	};
+
+	private string Tip => Kind.Schema.Category switch
+	{
+		CustomCategories.Output => "Choose the button that sets it.",
+		CustomCategories.ValueOutput => "Adds it to the Outputs tab, where rules say what it shows.",
+		_ => "Choose the device and what it asks.",
+	};
+
+	private void Add()
+	{
+		if (PickerCustom.Add(Work, Kind, spot => _ = OnGo.InvokeAsync(spot.In(Work))) is { } page)
+		{
+			_Picker.Open(page, ReportedDetails.First);
+		}
+	}
+}

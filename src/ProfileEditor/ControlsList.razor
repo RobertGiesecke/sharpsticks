@@ -56,7 +56,7 @@ else
 	@foreach (var scope in Scopes())
 	{
 		<button class="b @(scope.Value == Scope ? "on" : null)" data-scope="@scope.Value" title="@scope.Tip" data-action="@(scope.Value == Scope ? "" : scope.Value == ControlScope.All ? $"Show all {(IsOutputs ? "outputs" : IsStates ? "states" : "inputs")}" : $"Show only {scope.Name[..1].ToLowerInvariant()}{scope.Name[1..]}")" data-about="@Group?.Name" aria-pressed="@(scope.Value == Scope ? "true" : "false")"
-		        @onclick="() => SelectScope(scope.Value)">@scope.Name <span class="m">@Lines.Count(line => !line.IsNewOfType && line.IsIn(scope.Value))</span></button>
+		        @onclick="() => SelectScope(scope.Value)">@scope.Name <span class="m">@Lines.Count(line => !line.IsNewOfType && !line.IsGeneral && line.IsIn(scope.Value))</span></button>
 	}
 	@if (_Filter.Length > 0)
 	{
@@ -96,16 +96,25 @@ else if (!IsOutputs && !IsStates)
 }
 @* The keys go to the outer element, which doesn't scroll. So the browser doesn't scroll on the arrow keys as well. *@
 <div class="ctl-keys" id="controls" tabindex="0" @ref="_List" @onkeydown="OnKey" role="grid" aria-label="@AriaLabel">
-	<LiveScreen class="ctl-list" role="rowgroup" Id="controls-scroll" tabindex="-1" style="@_Weights" @onclick="FocusList" Routes="[.._Rows.Select(static row => row.Line.Route?.Id)]">
+	<LiveScreen class="ctl-list" role="rowgroup" Id="controls-scroll" tabindex="-1" style="@_Weights" @onclick="FocusList" Routes="[.._Rows.Select(static row => row.Line.Route?.Id)]" Packages="@(IsReported ? null : [.._Rows.Select(static row => row.Line.Thing?.Package)])">
 		@{
-			string? heading = null;
+			(string? Name, string? Section) heading = default;
 		}
 		@foreach (var row in _Rows)
 		{
-			if (row.Line.Thing is { } first && first.Group != heading)
+			if (row.Line.Heading is { } above && (above, row.Line.Section) != heading)
 			{
-				heading = first.Group;
-				<ReportedHead @key="@($"heading {heading}")" Name="@heading" Things="ThingsIn(heading)"/>
+				if (above != heading.Name)
+				{
+					<ReportedHead @key="@($"heading {above}")" Name="@above" Things="ThingsIn(above)" Note="@Group!.Notes.GetValueOrDefault(above)" IsAlone="!IsReported"/>
+				}
+
+				if (row.Line.Section is { } section)
+				{
+					<ReportedHead @key="@($"heading {above}/{section}")" Name="@section" Things="ThingsIn(above, section)" Around="ThingsIn(above)" IsAlone="!IsReported"/>
+				}
+
+				heading = (above, row.Line.Section);
 			}
 
 			if (row.Line.Origin == _Editing)
@@ -150,6 +159,14 @@ else if (!IsOutputs && !IsStates)
 				</div>
 			}
 		}
+		@if (_Filter.Length == 0 && Group is { Notes.IsEmpty: false } asked)
+		{
+			@* Of these the extension could say nothing at all. *@
+			foreach (var (name, note) in asked.Notes.Where(note => !note.Value.IsOnlyAbove && !_Rows.Exists(row => row.Line.Heading == note.Key)))
+			{
+				<ReportedHead @key="@($"heading {name}")" Name="@name" Note="note"/>
+			}
+		}
 		@if (_Rows.Count == 0 && Group?.Other is null && (!Lines.IsEmpty || Group?.Wait is null))
 		{
 			<p class="d ctl-empty" id="controls-empty">@EmptyText</p>
@@ -171,7 +188,9 @@ else if (!IsOutputs && !IsStates)
 		public int[]? HardwareHits { get; init; }
 
 		/// <summary>The width of what each column shows, see <see cref="TextWidth"/>. Without <see cref="ControlLine.Hardware"/>, which only takes what the others leave.</summary>
-		public double[] Widths { get; } = [TextWidth.Of(Line.Label, TextWidth.Small), TextWidth.Of(NameOf(Line)) + (Line.About is { } about ? TextWidth.Of(about, TextWidth.Small) + 8.0 : 0.0), TextWidth.Of(UseOf(Line))];
+		public double[] Widths { get; } = [TextWidth.Of(Line.Label, TextWidth.Small), TextWidth.Of(NameOf(Line)) + (Line.About is { } about ? TextWidth.Of(about, TextWidth.Small) + 8.0 : 0.0), 
+			// With room for what it says once it is added, or the whole list would move then.
+			Line.Thing is not null || Line.Offered is { Device: not null } ? Math.Max(TextWidth.Of(UseOf(Line)), TextWidth.Of(AddedText)) : TextWidth.Of(UseOf(Line))];
 	}
 
 	private sealed record ScopeButton(ControlScope Value, string Name, string Tip);
@@ -251,7 +270,8 @@ else if (!IsOutputs && !IsStates)
 
 	private string? PackageOf(string? group) => ReportedThings.Names(Work).FirstOrDefault(entry => entry.Group == group).Package;
 
-	private ImmutableArray<ReportedThing> ThingsIn(string heading) => [..Lines.Select(static line => line.Thing).OfType<ReportedThing>().Where(thing => thing.Group == heading)];
+	private ImmutableArray<ReportedThing> ThingsIn(string heading, string? section = null) =>
+		[..Lines.Where(line => line.Heading == heading && (section is null || line.Section == section)).Select(static line => line.Thing).OfType<ReportedThing>()];
 
 	/// <summary>The extension whose values are asked for.</summary>
 	private (string Package, IDisposable Request)? _Reported;
@@ -273,7 +293,7 @@ else if (!IsOutputs && !IsStates)
 	private void OnReportedChanged(string key)
 	{
 		if (!_View.Follows || !IsReported || IsTyping()
-		    || Lines.FirstOrDefault(line => line.Thing!.Keys.Contains(key)) is not { } line)
+		    || Lines.FirstOrDefault(line => line.Thing?.Keys.Contains(key) == true) is not { } line)
 		{
 			return;
 		}
@@ -579,8 +599,10 @@ else if (!IsOutputs && !IsStates)
 	private static bool HasName(ControlLine line) => line.End.IsNamed && (line.End.Rename is not null || line.End.Name != line.Label);
 
 	private static string NameOf(ControlLine line) => line.ListName ?? (HasName(line) ? line.End.Name : "Not named");
-	private static string UseOf(ControlLine line) => line.IsNewOfType ? string.Empty : line.Use.Length > 0 ? line.Use : line.Control is ValueOutputDto ? "No rule"
-		: line.Thing is not null ? line.IsAdded ? "Added, not used" : "Not used"
+	private const string AddedText = "Added, not used";
+
+	private static string UseOf(ControlLine line) => line.IsNewOfType || line.IsGeneral ? string.Empty : line.Use.Length > 0 ? line.Use : line.Control is ValueOutputDto ? "No rule"
+		: line.Thing is not null || line.Offered is not null ? line.IsAdded ? AddedText : "Not used"
 		// A state is there for modes and rules as much as for routes.
 		: line.IsState ? "Not used"
 		: "No route";
@@ -595,7 +617,7 @@ else if (!IsOutputs && !IsStates)
 
 	private static bool IsDim(ControlLine line) => line.Control is ValueOutputDto { Rules: null or { IsEmpty: true } } || !HasName(line) || (line.End.Rename is null && !line.InProfile);
 
-	private RenderFragment Live(ControlLine line) => line.IsNewOfType ? @<span></span> : line.Thing is { } thing ? @<ReportedMark Thing="thing"/> : line.Control is ValueOutputDto output ? @<LiveShown Work="Work" Output="output"/> : ListMark.Of(_Place.Group, line, IsOutputs);
+	private RenderFragment Live(ControlLine line) => line.IsNewOfType || line.Offered is not null ? @<span></span> : line.Thing is { } thing ? @<ReportedMark Thing="thing"/> : line.Control is ValueOutputDto output ? @<LiveShown Work="Work" Output="output"/> : ListMark.Of(_Place.Group, line, IsOutputs);
 
 	// The whole name is in its card.
 	private static RenderFragment Cut(NameCuts cuts, string name, int[]? hits) => cuts[name]?.Marked(name, hits) ?? ControlsFilter.Marked(name, hits);
@@ -775,7 +797,7 @@ else if (!IsOutputs && !IsStates)
 		{
 			await OnShowRoute.InvokeAsync(route);
 		}
-		else if (line.Thing is not null)
+		else if (line.Thing is not null || line.Offered is not null)
 		{
 			ModeDom.Focus(Js, ReportedDetails.First);
 		}
@@ -793,7 +815,16 @@ else if (!IsOutputs && !IsStates)
 	private void AddComputed() => _Picker.Open(PickerCustom.AddInput(Work, Reveal), "controls");
 
 	/// <summary>Selects a computed input or a state that was made just now.</summary>
-	private void Reveal(string id) => RevealOrigin(ComputedInputs.Origin(id));
+	private void Reveal(string id)
+	{
+		RevealOrigin(ComputedInputs.Origin(id));
+		// The list is still that of before.
+		if (!ReportedThings.WithInputs(Work).Any(group => group.Id == _Place.Group && group.Listed.Any(line => line.Is(_Place.Origin))))
+		{
+			// The state of a device stands with the device, and this is the list of the others.
+			_ = OnGo.InvokeAsync(new ControlSpot(false, ComputedInputs.Group, ComputedInputs.Origin(id)).In(Work));
+		}
+	}
 
 	private void RevealOrigin(string origin)
 	{

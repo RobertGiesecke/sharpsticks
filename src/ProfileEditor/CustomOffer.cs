@@ -44,22 +44,25 @@ public sealed record CustomOffer(CustomSchema Schema, string? Name, string? Grou
 		[
 			..named,
 			// Whoever picks one of all values never wants the type without one.
-			..all.Where(static schema => EachOf(schema) is null).Select(schema => new CustomOffer(schema, null, named.IsEmpty ? null : Plain, null, [])),
+			..all.Where(schema => EachOf(schema) is null && !named.Any(offer => offer.Name is null && ReferenceEquals(offer.Schema, schema))).Select(schema => new CustomOffer(schema, null, named.IsEmpty ? null : Plain, null, [])),
 		];
 	}
 
 	private static CustomSettingSchema? EachOf(CustomSchema schema) => OfferedEntries.EachOf(schema);
 
-	private static IEnumerable<CustomOffer> Named(CustomSchema schema, ProfileDocument document) => OfferedEntries.DeviceOf(schema) is not { } setting
-		? Named(schema)
-		: OfferedEntries.DevicesFor(document.Devices, setting).SelectMany(device => On(schema, device, document.Devices![device].Name ?? device));
+	private static IEnumerable<CustomOffer> Named(CustomSchema schema, ProfileDocument document) =>
+	[
+		// Without a maker, nobody knows which devices will do for these.
+		..OfferedEntries.DeviceOf(schema) is { Vendor: not null } ? [] : Named(schema),
+		..OfferedEntries.DevicesOf(schema, document.Devices).SelectMany(device => On(schema, device, document.Devices![device].Name ?? device)),
+	];
 
 	/// <summary>What a type offers, each for this device. Its name is the heading.</summary>
 	public static IEnumerable<CustomOffer> On(CustomSchema schema, string device, string name)
 	{
 		var setting = OfferedEntries.DeviceOf(schema)!;
 		var type = CustomText.Name(schema);
-		foreach (var offer in Named(schema))
+		foreach (var offer in OfferedEntries.Of(schema, device) is { IsEmpty: false } entries ? Named(schema, entries) : [new(schema, null, null, null, [])])
 		{
 			var values = (JsonObject)offer.Values.DeepClone();
 			values[setting.Name] = device;
@@ -67,12 +70,19 @@ public sealed record CustomOffer(CustomSchema Schema, string? Name, string? Grou
 		}
 	}
 
-	public static IEnumerable<CustomOffer> Named(CustomSchema schema)
+	/// <summary>What a type offers by name, whatever the device is.</summary>
+	public static IEnumerable<CustomOffer> Named(CustomSchema schema) => Named(schema, OfferedEntries.Of(schema));
+
+	private static IEnumerable<CustomOffer> Named(CustomSchema schema, ImmutableArray<CustomEntry> entries)
 	{
 		var type = CustomText.Name(schema);
-		return EachOf(schema) is { } each
-			? each.Options.Select(option => new CustomOffer(schema, CustomText.Words(option), type, null, IsUsual(each, option) ? [] : new() { [each.Name] = option }))
-			: schema.Entries.OrEmpty().Select(entry => new CustomOffer(schema, entry.Name, entry.Group is { Length: > 0 } group ? group : type, entry.Description, entry.Values));
+		// Those of an enum come first, and are named by their value.
+		var (each, count) = EachOf(schema) is { } setting && !entries.IsEmpty && ReferenceEquals(entries[0].Name, setting.Options[0]) ? (setting, setting.Options.Length) : (null, 0);
+		return
+		[
+			..entries.Take(count).Select(entry => new CustomOffer(schema, CustomText.Words(entry.Name), type, null, IsUsual(each!, entry.Name) ? [] : new() { [each!.Name] = entry.Name })),
+			..entries.Skip(count).Select(entry => new CustomOffer(schema, entry.Name, entry.Group is { Length: > 0 } group ? group : type, entry.Description, entry.Values)),
+		];
 	}
 
 	// Nobody stores what a setting has anyway.
@@ -110,13 +120,16 @@ public sealed record CustomOffer(CustomSchema Schema, string? Name, string? Grou
 	/// </summary>
 	public static ImmutableArray<string> SettingsOf(CustomSchema schema) => EachOf(schema) is { } each
 		? [each.Name]
-		: [..schema.Properties.OrEmpty().Where(setting => !setting.Advanced && schema.Entries.OrEmpty().Any(entry => entry.Values.ContainsKey(setting.Name))).Select(static setting => setting.Name)];
+		: [..schema.Properties.OrEmpty().Where(setting => !setting.Advanced && AllOf(schema).Any(entry => entry.Values.ContainsKey(setting.Name))).Select(static setting => setting.Name)];
+
+	private static IEnumerable<CustomEntry> AllOf(CustomSchema schema) => schema.Entries.OrEmpty().Concat(schema.DeviceEntries?.Values.SelectMany(static device => device.Entries) ?? []);
 
 	/// <summary>Which of the offers these settings are. Null if they are none of them.</summary>
 	public static CustomOffer? Find(CustomSchema schema, JsonObject values)
 	{
 		var names = SettingsOf(schema);
-		return names.IsEmpty ? null : Named(schema).FirstOrDefault(offer => names.All(name =>
+		var device = OfferedEntries.DeviceOf(schema) is { } setting ? values[setting.Name]?.ToString() : null;
+		return names.IsEmpty ? null : Named(schema, [..OfferedEntries.Of(schema, device).Concat(device is null ? [] : OfferedEntries.Of(schema))]).FirstOrDefault(offer => names.All(name =>
 			JsonNode.DeepEquals(offer.Values[name], values[name]) && offer.Values.ContainsKey(name) == values.ContainsKey(name)));
 	}
 

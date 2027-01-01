@@ -1,8 +1,8 @@
-@* The heading of a group in the list of what an extension reports. While only this group has no values, or the app sends none for it, it says so. *@
+@* The heading of a group in the list of what an extension reports, or of the extension on the tab of a device. While only this group has no values, or the app sends none for it, it says so. *@
 @inherits LivePart
-<div class="ctl-head d small" role="presentation"><span>@Name</span>@if (_Why is not null)
+<div class="ctl-head d small @(Around.IsDefault ? null : "below")" role="presentation"><span>@Name</span>@if ((Note?.Text ?? _Why) is { } why)
 	{
-		<span class="ctl-head-why">@_Why</span>
+		<span class="ctl-head-why @(Note is { IsBad: true } ? "bad" : null)" title="@why">@why</span>
 	}</div>
 
 @code {
@@ -11,7 +11,16 @@
 	[Parameter, EditorRequired] public string Name { get; set; } = null!;
 
 	/// <summary>Everything in the group, also what a filter hides.</summary>
-	[Parameter, EditorRequired] public ImmutableArray<ReportedThing> Things { get; set; }
+	[Parameter] public ImmutableArray<ReportedThing> Things { get; set; } = [];
+
+	/// <summary>What is more important than that there are no values.</summary>
+	[Parameter] public HeadingNote? Note { get; set; }
+
+	/// <summary>For a heading below another one: everything below that one. What is so for all of it is said there.</summary>
+	[Parameter] public ImmutableArray<ReportedThing> Around { get; set; }
+
+	/// <summary>There is no note above the list that says what is missing for the whole extension.</summary>
+	[Parameter] public bool IsAlone { get; set; }
 
 	protected override string Key => LiveOfferValues.ListKey;
 	protected override ImmutableArray<string> MoreKeys => [..Things.SelectMany(static thing => thing.Keys)];
@@ -19,17 +28,26 @@
 	protected override bool Update()
 	{
 		var before = _Why;
-		_Why = Values?.Offers is not { } offers ? null
-			// Of a whole extension that is missing in the running profile, the note above the list says it.
-			: !Things.IsEmpty && Things.All(thing => thing.Values.All(offers.IsLeftOut)) ? Values is { IsRunning: true, IsWatch: false } ? offers.IsMissing(Things[0].Package) ? null : "No values from the running profile." : "The app sends no values for these."
-			: offers.WhyNone is null ? WhyNone(offers) : null;
+		_Why = Values?.Offers is not { } offers || Things.IsEmpty ? null : Why(offers, Things);
+		if (_Why is not null && !Around.IsDefault && Values?.Offers is { } all && Why(all, Around) == _Why)
+		{
+			_Why = null;
+		}
+
 		return _Why != before;
 	}
 
-	private string? WhyNone(LiveOfferValues offers)
+	private string? Why(LiveOfferValues offers, ImmutableArray<ReportedThing> things) =>
+		things.All(thing => thing.Values.All(offers.IsLeftOut))
+			? Values is not { IsRunning: true, IsWatch: false } ? "The app sends no values for these."
+				: !offers.IsMissing(things[0].Package) ? "No values from the running profile."
+				: IsAlone ? ReportedNote.Missing : null
+			: IsAlone || offers.WhyNone is null ? WhyNone(offers, things) : null;
+
+	private static string? WhyNone(LiveOfferValues offers, ImmutableArray<ReportedThing> things)
 	{
 		string? why = null;
-		foreach (var thing in Things)
+		foreach (var thing in things)
 		{
 			foreach (var value in thing.Values)
 			{

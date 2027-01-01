@@ -335,8 +335,10 @@ public sealed record CardFacts
 		}),
 	];
 
+	private static string ExtensionOf(Workspace work, CustomSchema schema) => schema.Package is { } package ? ReportedThings.NameOf(work.Kinds, package) : CustomText.Origin(schema);
+
 	private static CardLine From(Workspace work, string type, string? package, CustomSchema? schema) =>
-		schema is null ? new("From", CustomText.Needs(work, type, package)) { Tone = "bad" } : new("From", CustomText.Origin(schema)) { Go = ToExtension(work, schema.Package) };
+		schema is null ? new("From", CustomText.Needs(work, type, package)) { Tone = "bad" } : new("From", ExtensionOf(work, schema)) { Go = ToExtension(work, schema.Package) };
 
 	private static CardFacts? OfControl(Workspace work, Endpoint end)
 	{
@@ -363,7 +365,14 @@ public sealed record CardFacts
 		{
 			var source = ComputedInputs.Find(document, spot.Origin);
 			hardware = source is null ? "Missing" : $"Worked out by {CustomNames.OfType(source)}";
-			about = source is null ? null : ComputedInputs.Schema(work.Kinds, source)?.Description;
+			var schema = source is null ? null : ComputedInputs.Schema(work.Kinds, source);
+			about = schema?.Description;
+			if (schema is not null && OfferedEntries.DeviceOf(schema) is { } setting && source!.Settings[setting.Name]?.ToString() is { } alias && document.Devices?.ContainsKey(alias) == true)
+			{
+				// It is the device that says it.
+				(key, device) = (KeyOf(spot with { Group = ControlsModel.DeviceGroup(alias) }), document.Devices[alias].Name ?? alias);
+				hardware = CustomOffer.Find(schema, source.Settings)?.Text is { } text ? $"{text}, {CustomNames.OfType(source)}" : CustomNames.OfType(source);
+			}
 		}
 		else if (spot.Group == States.Group && States.Find(document, spot.Origin) is { } state)
 		{
@@ -735,7 +744,7 @@ public sealed record CardFacts
 			case CustomModifierDto custom:
 				var schema = work.Kinds.Find(custom.Type, custom.Package)?.Schema;
 				yield return new("Kind", $"Custom modifier, {(schema is null ? CustomText.Name(custom.Type) : CustomText.Name(schema))}") { More = new CardSubject.Custom(custom.Type, custom.Package) };
-				yield return schema is null ? new("From", CustomText.Needs(work, custom.Type, custom.Package)) { Tone = "bad" } : new("From", CustomText.Origin(schema));
+				yield return schema is null ? new("From", CustomText.Needs(work, custom.Type, custom.Package)) { Tone = "bad" } : new("From", ExtensionOf(work, schema));
 				if (schema is not null)
 				{
 					yield return new("Settings", CustomText.Summary(work, schema, custom.Values));

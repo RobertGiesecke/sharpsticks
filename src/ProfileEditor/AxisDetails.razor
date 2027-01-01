@@ -27,6 +27,10 @@
 {
 	<ReportedDetails @key="line.Origin" Work="Work" Thing="thing"/>
 }
+else if (line.Offered is { } offered)
+{
+	<OfferedDetails @key="line.Origin" Work="Work" Kind="offered" OnGo="OnGo"/>
+}
 else if (isOfCode)
 {
 	<ComputedDetails @key="line.Origin" Work="Work" Line="line" IsState="_Place.Group == States.Group" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnRemoved="() => { _Place.Origin = null; }"/>

@@ -229,9 +229,14 @@ public static class PlaceText
 				: null;
 		}
 
+		if (isInput && place.Origin is { } origin && ReportedThings.NameAt(work, place.Group, origin) is { } thing)
+		{
+			return $"{group}: {thing}";
+		}
+
 		if (isInput && ReportedThings.IsGroup(place.Group))
 		{
-			return place.Origin is { } origin && ReportedThings.Find(work, place.Group, origin) is { } thing ? $"{group}: {thing.Name}" : $"All of {group}";
+			return $"All of {group}";
 		}
 
 		return place.Origin is null

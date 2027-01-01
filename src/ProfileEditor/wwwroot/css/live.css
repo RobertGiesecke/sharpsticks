@@ -194,6 +194,7 @@
 .ss .live-hat.lit > path { stroke: var(--live); }
 /* What an extension reports: numbers stand below each other, and their figures don't move while they count. */
 .ss .ctl-head { display: flex; gap: 10px; align-items: end; height: 27px; padding: 0 10px 4px; white-space: nowrap; }
+.ss .ctl-head.below { padding-left: 22px; }
 .ss .ctl-head-why { overflow: hidden; text-overflow: ellipsis; }
 .ss .reported-now.num { font-variant-numeric: tabular-nums; }
 .ss .row.ctl .reported-now.num { display: block; text-align: right; max-width: 76px; }

@@ -88,9 +88,12 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 				ClearOutput();
 			}
 
-			work.SetCustom(state);
+			// What the devices can do is known from before, until the new code has said it.
+			work.SetCustom(state with { Kinds = CustomEntries.WithDevicesOf(state.Kinds, work.Kinds) });
+			_Described = null;
 			SayReplaced(state);
 			TellUpdated(state);
+			_ = LoadEntriesAsync();
 
 			// Other code can refuse other values.
 			_Checked = null;
@@ -120,6 +123,54 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 		work.Say(_Replaced.Length == 1
 			? $"This version ran with {packages}, which isn’t on this PC anymore. The current one is used."
 			: $"This version ran with {packages}, which aren’t on this PC anymore. The current ones are used.", NoticeKind.Bad);
+	}
+
+	/// <summary>What was asked last, and about which devices.</summary>
+	private string? _Described;
+
+	private ImmutableSortedDictionary<string, DeviceDto>? _Devices;
+	private int _Questions;
+
+	/// <summary>
+	/// Asks the code what it offers for the devices of the profile. Again only if the profile knows something else of them. Nobody
+	/// waits for it: what the code says about each device of a maker is there without it.
+	/// </summary>
+	private async Task LoadEntriesAsync()
+	{
+		if (work.Custom?.Status != CustomBuildStatus.Ok || _Described is not null && ReferenceEquals(_Devices, work.Document.Devices) || !work.Kinds.Any(static kind => kind.Schema.OffersForDevice))
+		{
+			return;
+		}
+
+		_Devices = work.Document.Devices;
+		var devices = JsonSerializer.Serialize(OfferedEntries.Describe(_Devices), ProfileJsonContext.Default.ImmutableSortedDictionaryStringDeviceDescription);
+		if (devices == _Described)
+		{
+			return;
+		}
+
+		_Described = devices;
+		var question = ++_Questions;
+		try
+		{
+			var reply = await host.AskAsync("entries.get", json =>
+			{
+				WriteBranch(json);
+				json.WritePropertyName("devices");
+				json.WriteRawValue(devices);
+			});
+			if (question == _Questions && work.Custom is { } state)
+			{
+				work.SetCustom(state with { Kinds = CustomEntries.WithDevices(work.Kinds, reply.GetProperty("answer")) });
+			}
+		}
+		// That the code doesn't run is said elsewhere. The next change of a device asks again.
+		catch (HostException)
+		{
+		}
+		catch (Exception exception) when (IsClosed(exception))
+		{
+		}
 	}
 
 	/// <summary>Which programs can open the code. Not needed for anything else, so nobody waits for it.</summary>
@@ -230,6 +281,7 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 	{
 		// Every change of the profile has collected the problems again, without these.
 		ShowStopped();
+		_ = LoadEntriesAsync();
 		if (work.Custom?.Status != CustomBuildStatus.Ok || ReferenceEquals(_Checked, work.Document))
 		{
 			return;

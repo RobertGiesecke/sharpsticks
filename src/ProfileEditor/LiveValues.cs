@@ -791,7 +791,7 @@ public sealed class LiveValues : IDisposable
 		var target = (work.ProfileId, Branch, _Shown.Revision);
 		// Without any route, the controls keep the subscription alive: a connection says how it is even then.
 		var controls = _ControlLists > 0 || wanted.Count == 0;
-		ImmutableArray<string> offers = [.._OfferLists.Distinct()];
+		ImmutableArray<string> offers = [.._OfferLists.Concat(_Screens.SelectMany(static screen => screen.VisiblePackages())).Distinct(ProfileIds.Comparer).Order(StringComparer.OrdinalIgnoreCase)];
 		if (_SubscribedTo == target && _HasControls == controls && _SubscribedOffers.SequenceEqual(offers) && _Subscribed.SetEquals(wanted))
 		{
 			return;

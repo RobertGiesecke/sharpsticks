@@ -61,6 +61,18 @@ public sealed record ControlLine
 	/// <summary>Not an input of the profile but what an extension reports, see <see cref="ReportedThings"/>. Its values can be added as inputs.</summary>
 	public ReportedThing? Thing { get; init; }
 
+	/// <summary>Something that an extension can make, see <see cref="ReportedThings"/>. Like <see cref="Thing"/>, but without a value.</summary>
+	public OfferedKind? Offered { get; init; }
+
+	/// <summary>It says what an extension can do, whatever the device. Nothing uses that, and it counts nowhere.</summary>
+	public bool IsGeneral => Offered is { Device: null };
+
+	/// <summary>The heading above it, and a smaller one below that. Null for a control, which has none.</summary>
+	public string? Heading { get; init; }
+
+	/// <inheritdoc cref="Heading"/>
+	public string? Section { get; init; }
+
 	/// <summary>The profile has an input for <see cref="Thing"/>, also if nothing uses it yet.</summary>
 	public bool IsAdded { get; init; }
 
@@ -109,13 +121,16 @@ public sealed record ControlGroup(string Id, string Name, string? Hint, Immutabl
 	public string? Device { get; init; }
 
 	/// <summary>
-	/// What the list shows too, although its own place is another group: buttons that code works out are as good as a state. Not in
-	/// the pickers and the search, which would have them twice.
+	/// What the list shows too, although its own place is another group: buttons that code works out are as good as a state, and what
+	/// an extension knows of a device belongs to the device. Not in the pickers and the search, which would have them twice.
 	/// </summary>
 	public ImmutableArray<ControlLine> Guests { get; init; } = [];
 
 	/// <summary>What conditions read of an extension without an entry here. Only the list of the extension says so.</summary>
 	public ImmutableArray<ControlLine> Direct { get; init; } = [];
+
+	/// <summary>What the headings say, by <see cref="ControlLine.Heading"/>.</summary>
+	public ImmutableSortedDictionary<string, HeadingNote> Notes { get; init; } = ImmutableSortedDictionary<string, HeadingNote>.Empty;
 
 	/// <summary>Everything in the list.</summary>
 	public ImmutableArray<ControlLine> Listed => Guests.IsEmpty ? Lines : [..Lines, ..Guests];
@@ -131,6 +146,14 @@ public sealed record ControlGroup(string Id, string Name, string? Hint, Immutabl
 
 	/// <summary>A connected device that isn't in the profile, so it has no controls here yet. See <see cref="OtherDevices"/>.</summary>
 	public DeviceMatch? Other { get; init; }
+}
+
+/// <summary>What a heading says behind its name, such as why there is nothing below it.</summary>
+/// <param name="IsBad">It is a fault.</param>
+public sealed record HeadingNote(string Text, bool IsBad)
+{
+	/// <summary>It is no reason for a heading without anything below it.</summary>
+	public bool IsOnlyAbove { get; init; }
 }
 
 /// <summary>Something that uses an input or output, and where that is.</summary>

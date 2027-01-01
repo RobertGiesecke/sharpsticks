@@ -16,6 +16,11 @@
 	/// <summary>The mark of an input is where the device has it now. That of an output, and of an input that no device reports, comes from its route.</summary>
 	internal static RenderFragment Of(string? group, ControlLine line, bool isOutput)
 	{
+		if (line.Thing is { } thing)
+		{
+			return @<ReportedMark Thing="thing" Value="@(thing.Values is [{ IsNumber: false } only] ? only : null)"/>;
+		}
+
 		if (!isOutput && group is not null && MarkedControl.IsReported(line))
 		{
 			return @<LiveInput Class="ctl-bar" Group="@group" Line="line"/>;

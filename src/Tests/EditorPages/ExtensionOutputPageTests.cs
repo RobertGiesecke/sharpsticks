@@ -107,7 +107,7 @@ public sealed class ExtensionOutputPageTests
 		await page.UntilAsync(() => page.Text("#origin-out") == "Stick shift: Left stick, Shift 1");
 
 		var card = await page.CardAsync("#origin-out");
-		Assert.Contains("From | Contoso.Stick", card, StringComparison.Ordinal);
+		Assert.Contains("From | Stick shift", card, StringComparison.Ordinal);
 		Assert.Contains("Switches a shift of the stick on.", card, StringComparison.Ordinal);
 		Assert.DoesNotContain("{", card, StringComparison.Ordinal);
 	}

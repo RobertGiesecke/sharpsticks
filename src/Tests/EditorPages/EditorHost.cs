@@ -30,12 +30,14 @@ internal sealed class EditorHost : IDisposable
 	/// <param name="kinds">The types of made-up custom code, as in the answer to <c>kinds.get</c>. Null for no custom code.</param>
 	/// <param name="extensions">The made-up extensions, as <see cref="SimulatedBuilds"/> reads them.</param>
 	/// <param name="profiles">The first one is opened.</param>
-	public EditorHost(string? kinds, string extensions, ProfileDocument[] profiles)
+	/// <param name="more">What else the file of the made-up build has, each with a comma before it.</param>
+	/// <param name="state">See <see cref="SetBuild"/>. The app starts with it, so it knows nothing from before.</param>
+	public EditorHost(string? kinds, string extensions, ProfileDocument[] profiles, string more = "", string state = "ok")
 	{
 		if (kinds is not null)
 		{
 			(_Kinds, _Extensions) = (kinds, extensions);
-			SetBuild();
+			SetBuild(state, more: more);
 			_Builds = new(BuildFile, new CustomCode(Path.Combine(_Home, "custom"), "1.0.0", static () => [], static (_, _) => { }));
 		}
 
