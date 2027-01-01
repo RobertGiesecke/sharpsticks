@@ -58,6 +58,16 @@ public sealed class FormulaTests
 	[InlineData("pinky <> true", "not [Pinky]")]
 	[InlineData("((pinky))", "[Pinky]")]
 	[InlineData("vtolon", "[VTOL (on)]")]
+	[InlineData("0.2 < twist", "[Twist] > 0.2")]
+	[InlineData("20% >= twist and pinky", "[Twist] <= 0.2 and [Pinky]")]
+	[InlineData("-0.5<twist<=0.5", "-0.5 < [Twist] <= 0.5")]
+	[InlineData("0.5 >= twist > -0.5", "-0.5 < [Twist] <= 0.5")]
+	[InlineData("seesaw < twist < 0.5", "[Seesaw] < [Twist] < 0.5")]
+	[InlineData("0.5 > twist >= seesaw", "[Seesaw] <= [Twist] < 0.5")]
+	[InlineData("0.5 <= twist <= 0.5", "0.5 <= [Twist] <= 0.5")]
+	[InlineData("not 0 < twist < 0.5 or pinky", "not (0 < [Twist] < 0.5) or [Pinky]")]
+	[InlineData("not not 0 < twist < 0.5", "0 < [Twist] < 0.5")]
+	[InlineData("twist > 0 and twist < 0.5", "[Twist] > 0 and [Twist] < 0.5")]
 	[InlineData("pinky\n\tand trigger", "[Pinky] and [Trigger]")]
 	public void WhatIsTyped_IsUnderstood(string typed, string expected) => Assert.Equal(expected, Said(typed));
 
@@ -81,6 +91,18 @@ public sealed class FormulaTests
 	[InlineData("twist > pinky", "Pinky is only true or false, so it can’t be compared with Twist.", 8, 13)]
 	[InlineData("twist > twist", "This compares Twist with itself.", 8, 13)]
 	[InlineData("twist >", "After “>”, a number or an axis is missing.", 6, 7)]
+	[InlineData("0.5", "After “0.5”, a sign such as “<” is missing.", 2, 3)]
+	[InlineData("0.5 and pinky", "After “0.5”, a sign such as “<” is missing.", 4, 7)]
+	[InlineData("0.5 <", "After “<”, an axis is missing.", 4, 5)]
+	[InlineData("0.5 < 0.7", "After “<”, an axis is missing.", 6, 9)]
+	[InlineData("0.5 < pinky", "Pinky is only true or false, so it can’t be compared.", 6, 11)]
+	[InlineData("3 < twist", "Twist goes from -1 to 1.", 0, 1)]
+	[InlineData("0.7 < twist > 0.1", "Both signs have to point the same way, such as “0.1 < Twist < 0.7”.", 12, 13)]
+	[InlineData("0 < twist = 0.5", "Both signs have to point the same way, such as “0 < Twist < 0.5”.", 10, 11)]
+	[InlineData("twist > 0 < 0.5", "The axis belongs in the middle, such as “0 < Twist < 0.5”.", 10, 11)]
+	[InlineData("seesaw < twist > 0.5", "Both signs have to point the same way, such as “-0.5 < Twist < 0.5”.", 15, 16)]
+	[InlineData("0 < twist <", "After “<”, a number or an axis is missing.", 10, 11)]
+	[InlineData("pinky and 0.5 < twist < 0.5", "No number is in there.", 10, 27)]
 	[InlineData("pinky > 2", "Pinky is only true or false, so it can’t be compared.", 6, 9)]
 	[InlineData("brakelever < 0.2", "“brakelever” is there twice. Choose one.", 0, 10)]
 	[InlineData("pinki", "There is no “pinki”.", 0, 5)]
@@ -105,6 +127,13 @@ public sealed class FormulaTests
 		Assert.Equal(expected, string.Join('|', fixes.Select(static fix => fix.Label)));
 		Assert.All(fixes, static fix => Assert.NotNull(Formula.Parse(fix.IsAxis ? $"{fix.Written} > 0.5" : fix.Written, Scope()).Tree));
 	}
+
+	[Theory]
+	[InlineData("0.5 < twist <= 0.2", "0.2 < [Twist] <= 0.5")]
+	[InlineData("0.2 >= twist > 0.5", "0.2 < [Twist] <= 0.5")]
+	[InlineData("0.5 < twist < 0.5", null)]
+	public void AnEmptyRange_CanBeTurnedAround(string typed, string? expected) =>
+		Assert.Equal(expected, Formula.Parse(typed, Scope()).Problem!.Instead is var (_, text) ? Spaces(text) : null);
 
 	[Fact]
 	public void EachLabel_LeadsToItsOwnThing()
@@ -174,14 +203,39 @@ public sealed class FormulaTests
 
 		FormulaScope Scope2(ButtonSourceDto tree) => tree is LayerSourceDto ? Scope(tree) : all;
 
-		ButtonSourceDto Make(int depth) => random.Next(depth == 0 ? 6 : 9) switch
+		ButtonSourceDto Make(int depth) => random.Next(depth == 0 ? 6 : 11) switch
 		{
 			< 4 when depth < 4 => new GroupSourceDto { Of = (CombinationKind)random.Next(4), Parts = [..Enumerable.Range(0, random.Next(0, 4)).Select(_ => Make(depth + 1))] },
 			4 => new NotSourceDto { Source = Make(depth + 1) },
 			5 when axes[random.Next(axes.Length)] is var axis => new CompareSourceDto { Value = (AxisSourceDto)axis.Source, Sign = (CompareSign)random.Next(4), Number = Math.Round(axis.Range!.Value.Low + random.NextDouble() * (1.0 - axis.Range.Value.Low), random.Next(7)) },
 			6 when random.Next(axes.Length) is var one => new CompareSourceDto { Value = (AxisSourceDto)axes[one].Source, Sign = (CompareSign)random.Next(4), Other = (AxisSourceDto)axes[(one + 1) % axes.Length].Source },
+			7 when random.Next(axes.Length) is var one => new RangeSourceDto { Value = (AxisSourceDto)axes[one].Source, Lower = new() { Number = Math.Round(random.NextDouble() / 2.0, 3), IsIncluded = random.Next(2) == 0 }, Upper = new() { Number = Math.Round(0.6 + random.NextDouble() / 3.0, 3), IsIncluded = random.Next(2) == 0 } },
+			8 when random.Next(axes.Length) is var one => new RangeSourceDto { Value = (AxisSourceDto)axes[one].Source, Lower = new() { Other = (AxisSourceDto)axes[(one + 1) % axes.Length].Source, IsIncluded = random.Next(2) == 0 }, Upper = new() { Number = 0.5, IsIncluded = random.Next(2) == 0 } },
 			_ => (ButtonSourceDto)buttons[random.Next(buttons.Length)].Source,
 		};
+	}
+
+	[Theory]
+	[InlineData("0.5 |", FormulaPlace.Sign, null)]
+	[InlineData("[Pinky] and 0.5 |", FormulaPlace.Sign, null)]
+	[InlineData("[Pinky] 0.5 |", FormulaPlace.Nothing, null)]
+	[InlineData("[Twist] > 0 or 0.5 < |", FormulaPlace.Beside, null)]
+	[InlineData("0.5 < [Twist] |", FormulaPlace.Join, CompareSign.Less)]
+	[InlineData("0.5 >= [Twist] |", FormulaPlace.Join, CompareSign.GreaterOrEqual)]
+	[InlineData("[Seesaw] < [Twist] |", FormulaPlace.Join, CompareSign.Less)]
+	[InlineData("0 < [Twist] < 0.5 |", FormulaPlace.Join, null)]
+	[InlineData("0 < [Twist] < [Seesaw] |", FormulaPlace.Join, null)]
+	public void AtTheCaret_ARangeCanGoOn(string text, FormulaPlace place, CompareSign? sign)
+	{
+		var caret = Formula.Parse(text.Replace("|", ""), Scope()).At(text.IndexOf('|'));
+		Assert.Equal((place, sign, null), (caret.Place, caret.Range, caret.Axis));
+	}
+
+	[Fact]
+	public void AtTheSecondSign_TheAxisInTheMiddleIsKnown()
+	{
+		Assert.Equal("Twist", Formula.Parse("0 < [Twist] < ", Scope()).At(14).Axis?.Label);
+		Assert.Equal("Twist", Formula.Parse("[Seesaw] < [Twist] < ", Scope()).At(21).Axis?.Label);
 	}
 
 	[Theory]

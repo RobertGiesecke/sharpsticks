@@ -48,15 +48,21 @@ public static class ExpressionText
 				var isTurned = group.Of is CombinationKind.None or CombinationKind.NotAll;
 				var text = parts.IsEmpty ? "nothing yet"
 					: string.Join(group.Of is CombinationKind.All or CombinationKind.NotAll ? " and " : " or ", parts.Select(inner => Write(inner, nameOf, parts.Length > 1)));
-				return isTurned ? parts.Length == 1 && parts[0] is not (GroupSourceDto or CompareSourceDto or NotSourceDto) ? $"not {text}" : $"not ({text})"
+				return isTurned ? parts.Length == 1 && parts[0] is not (GroupSourceDto or CompareSourceDto or RangeSourceDto or NotSourceDto) ? $"not {text}" : $"not ({text})"
 					: isInside && parts.Length > 1 ? $"({text})" : text;
 			case NotSourceDto not:
 				return $"not {Write(not.Source, nameOf, isInside: true)}";
 			case CompareSourceDto compare:
 				return $"{nameOf(compare.Value)} {Sign(compare.Sign)} {(compare.Other is { } other ? nameOf(other) : compare.Number is { } number ? Number(number) : "?")}";
+			case RangeSourceDto range:
+				return $"{End(range.Lower)} {Than(range.Lower)} {nameOf(range.Value)} {Than(range.Upper)} {End(range.Upper)}";
 			default:
 				return nameOf(part);
 		}
+
+		string End(RangeLimitDto limit) => limit.Other is { } other ? nameOf(other) : limit.Number is { } number ? Number(number) : "?";
+
+		static string Than(RangeLimitDto limit) => Sign(limit.IsIncluded ? CompareSign.LessOrEqual : CompareSign.Less);
 	}
 
 	public static string Number(double number) => number.ToString("0.#########", CultureInfo.InvariantCulture).Replace('-', '−');

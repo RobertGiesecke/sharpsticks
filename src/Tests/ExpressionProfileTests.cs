@@ -14,6 +14,7 @@ public sealed class ExpressionProfileTests
 	private static string Not(string source) => $$"""{ "kind": "not", "source": {{source}} }""";
 	private static string Mode(string layer) => $$"""{ "kind": "mode", "layer": "{{layer}}" }""";
 	private static string Compare(string sign, string with, string axis = AxisX) => $$"""{ "kind": "compare", "value": {{axis}}, "sign": "{{sign}}", {{with}} }""";
+	private static string Range(string lower, string upper, string axis = AxisX) => $$"""{ "kind": "range", "value": {{axis}}, "lower": { {{lower}} }, "upper": { {{upper}} } }""";
 	private static string State(string condition, string more = "") => $$"""{ "type": "expression"{{more}}, "settings": { "condition": {{condition}} } }""";
 	private static string Read(string id) => $$"""{ "kind": "computed", "source": "{{id}}" }""";
 	private static string Hold(string source, string layer = "landing") => $$"""{ "kind": "hold", "id": "lc-{{layer}}", "source": {{source}}, "layer": "{{layer}}" }""";
@@ -60,6 +61,7 @@ public sealed class ExpressionProfileTests
 			Assert.Equal(text, ProfileJson.Write(ProfileJson.Parse(text)));
 		}
 
+		Assert.Contains("\"formatVersion\": 10", ProfileJson.Write(ProfileJson.Parse(Profile($"\"s\": {State(Group("none", Range("\"number\": 0, \"isIncluded\": true", "\"number\": 1, \"isIncluded\": false")))}"))), StringComparison.Ordinal);
 		Assert.Contains("\"formatVersion\": 1", ProfileJson.Write(ProfileJson.Parse(Profile(""))), StringComparison.Ordinal);
 	}
 
@@ -71,6 +73,9 @@ public sealed class ExpressionProfileTests
 		Assert.Equal([$"expression.range @ {at}.parts[0].number"], Of(Group("all", Compare("less", "\"number\": 1.5"))));
 		Assert.Equal([$"expression.sign @ {at}.sign"], Of(Compare("equal", "\"number\": 0.5")));
 		Assert.Equal([$"expression.compare @ {at}"], Of(Compare("less", "\"number\": 0.5, \"other\": " + AxisX)));
+		Assert.Equal([$"expression.empty-range @ {at}"], Of(Range("\"number\": 0.5, \"isIncluded\": true", "\"number\": 0.5, \"isIncluded\": false")));
+		Assert.Equal([$"expression.range @ {at}.upper.number"], Of(Range("\"number\": 0.5, \"isIncluded\": true", "\"number\": 1.5, \"isIncluded\": true")));
+		Assert.Equal([$"expression.compare @ {at}.lower"], Of(Range("\"isIncluded\": true", "\"number\": 0.5, \"isIncluded\": true")));
 		Assert.Equal(["layer.unknown @ computed.s.settings.condition.source.layer"], Of(Not(Mode("nowhere"))));
 		Assert.Contains($"@ {at}.parts[1]", Assert.Single(Of(Group("any", Button1, Button1.Replace("1 }", "0 }")))), StringComparison.Ordinal);
 		Assert.Equal(["expression.place @ routes[0].source"], Problems(Profile("", Route(_Ready))));
@@ -125,6 +130,8 @@ public sealed class ExpressionProfileTests
 		Group("any", Button1),
 		Group("none", Not(Button1)),
 		Compare("lessOrEqual", "\"number\": -0.25"),
+		Range("\"number\": -0.5, \"isIncluded\": false", "\"number\": 0.25, \"isIncluded\": true"),
+		Group("none", Range("\"other\": " + AxisX.Replace("\"x\"", "\"y\"") + ", \"isIncluded\": true", "\"number\": 0.25, \"isIncluded\": false")),
 		Mode("landing"),
 		Not(Mode("landing")),
 	]);

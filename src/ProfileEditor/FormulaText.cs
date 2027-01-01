@@ -70,7 +70,7 @@ public sealed class FormulaText : LivePart
 			builder.CloseElement();
 		}
 
-		if (IsEdited && Formula.Problem is { IsMissing: true } && (Formula.Text.Length == 0 || Formula.Text[^1] is '(' || char.IsWhiteSpace(Formula.Text[^1])))
+		if (IsEdited && Formula.Problem is { IsMissing: true } && Formula.Tokens is not [.., { Kind: FormulaTokenKind.Number }] && (Formula.Text.Length == 0 || Formula.Text[^1] is '(' || char.IsWhiteSpace(Formula.Text[^1])))
 		{
 			builder.OpenElement(6, "span");
 			builder.AddAttribute(7, "class", "ghost");
@@ -135,7 +135,7 @@ public sealed class FormulaText : LivePart
 
 			if (_Now.ElementAtOrDefault(index))
 			{
-				marks.Add((name.From, name.PartTo, "yes"));
+				marks.Add((name.PartFrom, name.PartTo, "yes"));
 			}
 		}
 

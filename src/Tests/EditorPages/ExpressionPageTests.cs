@@ -222,6 +222,38 @@ public sealed class ExpressionPageTests
 	}
 
 	[Fact]
+	public async Task AComparison_BecomesARange_AndAComparisonAgain()
+	{
+		var (page, run) = await OpenAsync();
+		await using var closes = page;
+		await page.ChooseAsync($"{Row(1, 0)}-sign", "in a range");
+		await UntilAsync(page, "not Gear down and (0 ≤ Brake lever < 0.2 or Landing)");
+		await page.EnterAsync($"{Row(1, 0)}-lower", "0.1");
+		await page.ChooseAsync($"{Row(1, 0)}-lower-sign", "<");
+		await page.ChooseAsync($"{Row(1, 0)}-upper-sign", "≤");
+		await UntilAsync(page, "not Gear down and (0.1 < Brake lever ≤ 0.2 or Landing)");
+		Assert.Contains("0.22", page.One($"{Row(1, 0)}-upper-sign")["title"], StringComparison.Ordinal);
+		Assert.Contains("0.08", page.One($"{Row(1, 0)}-lower-sign")["title"], StringComparison.Ordinal);
+
+		await page.ClickAsync($"{Row(1, 0)}-upper-other");
+		await page.FillAsync("#picker-text", "twist");
+		await page.PressAsync("Enter");
+		await UntilAsync(page, "not Gear down and (0.1 < Brake lever ≤ Twist or Landing)");
+		await page.ClickAsync($"{Row(1, 0)}-upper-other");
+		await page.PressAsync("Enter");
+		await UntilAsync(page, "not Gear down and (0.1 < Brake lever ≤ 1 or Landing)");
+
+		await page.EnterAsync($"{Row(1, 0)}-upper", "0.05");
+		await page.UntilAsync(() => page.Has($"{Row(1, 0)}-swap"));
+		await page.ClickAsync($"{Row(1, 0)}-swap");
+		await UntilAsync(page, "not Gear down and (0.05 < Brake lever ≤ 0.1 or Landing)");
+		await page.UntilAsync(() => !page.Has(".term-problem"));
+
+		await page.ChooseAsync($"{Row(1, 0)}-lower-sign", "no lower limit");
+		await UntilAsync(page, "not Gear down and (Brake lever ≤ 0.1 or Landing)");
+	}
+
+	[Fact]
 	public async Task AProblemOfAPart_StandsBelowIt()
 	{
 		var (page, _) = await OpenAsync(Ready.Replace("\"landing\"", "\"gone\"", StringComparison.Ordinal));

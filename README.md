@@ -131,7 +131,7 @@ BuildAndRunAsConsole(new()
 });
 ```
 
-`State.AllOf(a, b, c)`, `State.AnyOf(...)`, `State.NoneOf(...)` and `State.NotAllOf(...)` say the same for any number of them. A comparison changes back 0.02 behind the number, or halfway to the end of the axis if that is nearer, so that it doesn't flicker. Something without data, such as a stick that isn't connected, is neither true nor false, so `!x` isn't true then either. A state that leads back to itself is refused when the runtime is built.
+`State.AllOf(a, b, c)`, `State.AnyOf(...)`, `State.NoneOf(...)` and `State.NotAllOf(...)` say the same for any number of them. A comparison changes back 0.02 behind the number, or halfway to the end of the axis if that is nearer, so that it doesn't flicker. `BrakeLever.InRange(0.2, 0.6, includeLower: false)` is pressed between two numbers or other axes, and changes back like that at both ends. Something without data, such as a stick that isn't connected, is neither true nor false, so `!x` isn't true then either. A state that leads back to itself is refused when the runtime is built.
 
 ## Tray app and JSON profiles
 

@@ -134,6 +134,47 @@ public sealed class ExpressionTests : IDisposable
 		Assert.Equal("011", Shown(3));
 	}
 
+	/// <summary>Each end has its own margin, and says itself whether it counts.</summary>
+	[Fact]
+	public void ARange_ChangesBackOnlyBeyondTheMarginOfThatEnd()
+	{
+		Show(X.InRange(0.2, 0.6), X.InRange(0.2, 0.6, includeLower: false, includeUpper: false), !X.InRange(0.2, 0.6));
+		Assert.Equal("100", At(0.2));
+		Assert.Equal("110", At(0.3));
+		Assert.Equal("110", At(0.19));
+		Assert.Equal("001", At(0.17));
+		Assert.Equal("001", At(0.19));
+		Assert.Equal("100", At(0.6));
+		Assert.Equal("110", At(0.59));
+		Assert.Equal("110", At(0.61));
+		Assert.Equal("001", At(0.63));
+
+		string At(double value)
+		{
+			_Stick.SetAxisValue(Axis.X, value);
+			return Shown(3);
+		}
+	}
+
+	[Fact]
+	public void ARange_CanEndAtOtherAxes()
+	{
+		Show(X.InRange(0.1, Y), X.InRange(Y, 0.9), X.InRange(Y, Y));
+		_Stick.SetAxisValue(Axis.X, 0.5);
+		_Stick.SetAxisValue(Axis.Y, 0.7);
+		Assert.Equal("100", Shown(3));
+		_Stick.SetAxisValue(Axis.Y, 0.3);
+		Assert.Equal("010", Shown(3));
+		_Stick.SetAxisValue(Axis.Y, 0.5);
+		Assert.Equal("111", Shown(3));
+	}
+
+	[Theory]
+	[InlineData(0.6, 0.2, true)]
+	[InlineData(0.5, 0.5, false)]
+	public void AnEmptyRange_IsRefused(double lower, double upper, bool includeUpper) =>
+		Assert.StartsWith("No number is from", Refusal(X.InRange(lower, upper, includeUpper: includeUpper).RouteTo(_Output.BindButton(1))), StringComparison.Ordinal);
+
 	[Theory]
 	[InlineData(CompareSign.Less, "100")]
 	[InlineData(CompareSign.LessOrEqual, "110")]
@@ -223,7 +264,7 @@ public sealed class ExpressionTests : IDisposable
 	public void WorkingOneOut_MakesNoGarbage()
 	{
 		var landing = new Layer("Landing");
-		Build([landing], (Button(1) & (X < 0.2 | !Button(2))).RouteTo(_Output.BindButton(1)), (X > Y & Button(3)).UseLayer(landing), landing.IsActive.RouteTo(_Output.BindButton(2)));
+		Build([landing], (Button(1) & (X < 0.2 | !Button(2))).RouteTo(_Output.BindButton(1)), (X > Y & Button(3) & X.InRange(-0.5, Y)).UseLayer(landing), landing.IsActive.RouteTo(_Output.BindButton(2)));
 		Run(200);
 		var start = AllocatedBytes.Start();
 		Run(2000);

@@ -38,6 +38,9 @@ public sealed record ProfileDocument
 	/// <summary>The version of a file where a condition reads something of an extension itself, see <see cref="DirectSources"/>.</summary>
 	public const int DirectSourceFormatVersion = 10;
 
+	/// <summary>The version of a file with a range in a condition, see <see cref="RangeSourceDto"/>. It came together with the direct sources.</summary>
+	public const int RangeFormatVersion = DirectSourceFormatVersion;
+
 	/// <summary>
 	/// A file with a higher version is refused. A profile is written with the lowest version that has everything in it,
 	/// so an app from before can still open all the others.

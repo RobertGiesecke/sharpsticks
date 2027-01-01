@@ -168,7 +168,9 @@
 
 		var box = element.Invoke<System.Text.Json.JsonElement>("getBoundingClientRect");
 		var x = Math.Max(8, Math.Min(Side("left"), browser.GetValue<double>("innerWidth") - 288));
-		var isAbove = Side("bottom") + 6 > browser.GetValue<double>("innerHeight") - 110;
+		// What is wrong with a row stands below it, and whoever has just made the mistake has to read that.
+		using var wrong = element.Invoke<IJSInProcessObjectReference?>("closest", ".term:has(> .term-problem)");
+		var isAbove = wrong is not null || Side("bottom") + 6 > browser.GetValue<double>("innerHeight") - 110;
 
 		// A notice is small and asks for an answer: the tooltip goes beside it, not over its buttons.
 		using var notice = element.Invoke<IJSInProcessObjectReference?>("closest", ".toasts > *");

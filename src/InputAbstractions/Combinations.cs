@@ -160,6 +160,45 @@ public sealed record ComparedState : IButtonSource
 	}
 }
 
+/// <summary>One end of a <see cref="RangeState"/>.</summary>
+public readonly record struct RangeLimit
+{
+	/// <summary>Where it is, if <see cref="Other"/> is null.</summary>
+	public double Number { get; init; }
+
+	/// <summary>The place of this axis instead of <see cref="Number"/>.</summary>
+	public IAxisSource? Other { get; init; }
+
+	/// <summary>Whether the value may also be exactly there.</summary>
+	public required bool IsIncluded { get; init; }
+
+	internal CompareSign Sign(bool isLower) => (isLower, IsIncluded) switch
+	{
+		(true, true) => CompareSign.GreaterOrEqual, (true, _) => CompareSign.Greater, (_, true) => CompareSign.LessOrEqual, _ => CompareSign.Less,
+	};
+}
+
+/// <summary>
+/// A button that is pressed while an axis is between two others or two numbers: <c>brake.InRange(0.2, 0.6, includeLower: false)</c>.
+/// At each end, it changes back like a <see cref="ComparedState"/>. Without data of any of them, it has none either.
+/// </summary>
+public sealed record RangeState : IButtonSource
+{
+	public required IAxisSource Value { get; init; }
+	public required RangeLimit Lower { get; init; }
+	public required RangeLimit Upper { get; init; }
+
+	public void FillDevices(ICollection<int> deviceIds)
+	{
+		Value.FillDevices(deviceIds);
+		Lower.Other?.FillDevices(deviceIds);
+		Upper.Other?.FillDevices(deviceIds);
+	}
+
+	/// <summary>Whether no number can be in it.</summary>
+	public static bool IsEmpty(double lower, double upper, bool isLowerIncluded, bool isUpperIncluded) => lower > upper || lower.Equals(upper) && !(isLowerIncluded && isUpperIncluded);
+}
+
 /// <summary>A button that is pressed while a layer is active, also while one is that is based on it. See <see cref="Layer.IsActive"/>.</summary>
 /// <param name="Layer">The layer, or its name.</param>
 public sealed record LayerState(LayerReference Layer) : IButtonSource
@@ -217,6 +256,30 @@ public static class CombinationExtensions
 		public static IButtonSource operator >=(IAxisSource value, IAxisSource other) => Compare(value, CompareSign.GreaterOrEqual, other);
 	}
 
+	extension(IAxisSource value)
+	{
+		/// <summary>Pressed while the axis is from <paramref name="lower"/> to <paramref name="upper"/>, as it is read. See <see cref="RangeState"/>.</summary>
+		/// <param name="lower">A number, or another axis.</param>
+		/// <param name="upper">A number, or another axis.</param>
+		/// <param name="includeLower">Whether it may also be exactly at <paramref name="lower"/>.</param>
+		/// <param name="includeUpper">Whether it may also be exactly at <paramref name="upper"/>.</param>
+		public RangeState InRange(double lower, double upper, bool includeLower = true, bool includeUpper = true) =>
+			Between(value, new() { Number = lower, IsIncluded = includeLower }, new() { Number = upper, IsIncluded = includeUpper });
+
+		/// <inheritdoc cref="InRange(IAxisSource, double, double, bool, bool)"/>
+		public RangeState InRange(IAxisSource lower, double upper, bool includeLower = true, bool includeUpper = true) =>
+			Between(value, new() { Other = lower, IsIncluded = includeLower }, new() { Number = upper, IsIncluded = includeUpper });
+
+		/// <inheritdoc cref="InRange(IAxisSource, double, double, bool, bool)"/>
+		public RangeState InRange(double lower, IAxisSource upper, bool includeLower = true, bool includeUpper = true) =>
+			Between(value, new() { Number = lower, IsIncluded = includeLower }, new() { Other = upper, IsIncluded = includeUpper });
+
+		/// <inheritdoc cref="InRange(IAxisSource, double, double, bool, bool)"/>
+		public RangeState InRange(IAxisSource lower, IAxisSource upper, bool includeLower = true, bool includeUpper = true) =>
+			Between(value, new() { Other = lower, IsIncluded = includeLower }, new() { Other = upper, IsIncluded = includeUpper });
+	}
+
+	private static RangeState Between(IAxisSource value, RangeLimit lower, RangeLimit upper) => new() { Value = value, Lower = lower, Upper = upper };
 	private static ComparedState Compare(IAxisSource value, CompareSign sign, double number) => new() { Value = value, Sign = sign, Number = number };
 	private static ComparedState Compare(IAxisSource value, CompareSign sign, IAxisSource other) => new() { Value = value, Sign = sign, Other = other };
 

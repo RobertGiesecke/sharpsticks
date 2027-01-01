@@ -163,7 +163,7 @@ public static class BuiltInSources
 	};
 
 	/// <summary>Whether a source from code is stored as an expression.</summary>
-	internal static bool IsExpression(object? source) => source is CombinedState or ComparedState or LayerState or InvertedButton { Button: LayerState };
+	internal static bool IsExpression(object? source) => source is CombinedState or ComparedState or RangeState or LayerState or InvertedButton { Button: LayerState or RangeState };
 
 	/// <summary>What <see cref="ComputedSourceDto.Inverted"/> is for a state from code. An expression says it itself.</summary>
 	internal static bool IsInverted(object source) =>

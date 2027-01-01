@@ -21,7 +21,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		/// <summary>See <see cref="CombinedState"/>.</summary>
 		Combined,
 
-		/// <summary>See <see cref="ComparedState"/>.</summary>
+		/// <summary>See <see cref="ComparedState"/> and <see cref="RangeState"/>.</summary>
 		Compared,
 
 		/// <summary>See <see cref="LayerState"/>.</summary>
@@ -120,7 +120,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_ComputedSlots.Any(static slot => slot.Axis is IContinuousRuntimeModifier || slot.Button is IContinuousRuntimeModifier);
 
 	private static bool IsComputed(IButtonSource source) =>
-		source is IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton or CombinedState or ComparedState or LayerState;
+		source is IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton or CombinedState or ComparedState or RangeState or LayerState;
 
 	public AxisSourceSlot RegisterAxisSource(IAxisSource source)
 	{
@@ -594,6 +594,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			(ToggleState a, ToggleState b) => a.Button.Equals(b.Button),
 			(AxisZoneState a, AxisZoneState b) => a with { Inverted = false } == b with { Inverted = false },
 			(ComparedState a, ComparedState b) => a == b,
+			(RangeState a, RangeState b) => a == b,
 			(CombinedState a, CombinedState b) => a == b,
 			_ => false,
 		};

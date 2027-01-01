@@ -102,6 +102,7 @@
 .ss .term > .mod-grip { padding: 0; display: flex; align-items: center; color: var(--dim); cursor: grab; touch-action: none; }
 .ss .term > .term-remove { padding: 0; }
 .ss .term > .term-problem { grid-column: 3 / -1; margin: 0; }
+.ss .term-problem > .b { margin-left: 6px; }
 .ss .term > span > .f { width: auto; padding: 0 4px; }
 .ss .term-what { display: flex; min-width: 0; }
 .ss .term-what > .pick-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
@@ -113,6 +114,19 @@
 .ss .term-say > label > .d { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .ss .term-say > label > .f { width: 62px; }
 .ss .term-say > .term-other { padding: 0 5px; max-width: 110px; }
+.ss .term > .term-say > .term-sign { width: 40px; padding: 0 2px; }
+/* Both ends and the name have to fit beside each other. The arrow keys still count up and down. */
+.ss .term.term-range { grid-template-columns: 10px 14px auto minmax(0, 1fr) auto 16px; gap: 3px 4px; }
+.ss .term.term-range.wide { grid-template-columns: 10px 14px auto minmax(0, 1fr) 16px; }
+.ss .term-range.wide > .term-upper { grid-row: 2; grid-column: 3 / -1; }
+.ss .term-range.wide > .term-say > .term-other { max-width: 170px; }
+.ss .bad-limit > label > .f, .ss .bad-limit > .term-other.pick-what { color: var(--bad); border-color: var(--bad); }
+.ss .term-range > .term-say { gap: 2px; }
+.ss .term-range > .term-say > label > .f { width: 40px; padding: 0 3px; appearance: textfield; text-align: right; }
+.ss .term-range > .term-say > label > .f::-webkit-inner-spin-button { display: none; }
+.ss .term-range > .term-say > .term-other { padding: 0 4px; }
+.ss .term-say > .term-other.pick-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss .term-range > .term-what > .pick-what { padding: 0 6px; }
 .ss .term-none { min-height: 22px; }
 .ss .live-dot.none { background: none; border: 0; box-shadow: none; color: var(--dim); font-size: 12px; line-height: 8px; text-align: center; }
 .ss .term.drop { position: relative; }
@@ -155,10 +169,12 @@
 .ss .offers { border: 1px solid var(--ac); border-radius: 3px; background: var(--pane); margin-top: -4px; max-height: 216px; overflow-y: auto; }
 .ss .offers > p { margin: 0; padding: 3px 8px; }
 .ss .offers > p.in { border-top: 1px solid var(--line); background: var(--up); }
-.ss .offer { display: grid; grid-template-columns: minmax(0, 1fr) auto 50px; gap: 10px; padding: 2px 8px; cursor: pointer; }
+.ss .offers.with-now > .offer { grid-template-columns: minmax(40%, auto) minmax(0, 1fr) 50px; }
+.ss .offer { display: grid; grid-template-columns: minmax(40%, auto) minmax(0, 1fr); gap: 10px; padding: 2px 8px; cursor: pointer; }
 .ss .offer.cur { background: var(--sel); }
 .ss .offer.refused { cursor: default; color: var(--dim); }
 .ss .offer > .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss .offer > .nm + .nm { text-align: right; }
 .ss .offer-now { text-align: right; }
 .ss .formula-problem > p { margin: 0 0 4px; }
 .ss .formula-problem .b { margin-left: 6px; }

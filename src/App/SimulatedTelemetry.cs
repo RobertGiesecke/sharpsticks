@@ -1162,6 +1162,9 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					}
 
 					return _Layers.Any(known => Same(known.Id, mode.Layer)) ? false : null;
+				case RangeSourceDto range:
+					return At(range.Value) is not { } place || End(range.Lower) is not { } lower || End(range.Upper) is not { } upper ? null
+						: (range.Lower.IsIncluded ? place >= lower : place > lower) && (range.Upper.IsIncluded ? place <= upper : place < upper);
 				case CompareSourceDto compare:
 					return At(compare.Value) is not { } value || (compare.Other is { } other ? At(other) : compare.Number) is not { } with ? null : compare.Sign switch
 					{
@@ -1171,6 +1174,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				default:
 					return LostDeviceOf(part, depth) is not null || part is ComputedButtonSourceDto { Source: var computed } && IsMissing(computed) ? null : IsPressed(part, seconds, depth);
 			}
+
+			double? End(RangeLimitDto limit) => limit.Other is { } other ? At(other) : limit.Number;
 
 			double? At(AxisSourceDto axis) => LostDeviceOf(axis, depth) is not null || axis is ComputedAxisSourceDto { Source: var source } && IsMissing(source) ? null
 				: Normalized(axis is DeviceAxisSourceDto known ? As(known, AxisReading.InModifier(_Document.Devices, known)) : axis, seconds);

@@ -511,7 +511,7 @@ public static partial class ProfileExporter
 			KeyBinding key => new KeySourceDto { Key = key.Key },
 			MouseButtonBinding mouse => new MouseButtonSourceDto { Button = mouse.Button },
 			ProcessCondition process => new ProcessSourceDto { Program = process.ProcessName, Condition = process.Kind },
-			IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton or CombinedState or ComparedState or LayerState => ComputedButton(buttonSource),
+			IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton or CombinedState or ComparedState or RangeState or LayerState => ComputedButton(buttonSource),
 			_ => new UnsupportedButtonSourceDto { Description = Describe(buttonSource), Reason = Unsupported },
 		};
 

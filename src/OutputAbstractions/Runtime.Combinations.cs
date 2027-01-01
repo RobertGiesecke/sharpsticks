@@ -17,6 +17,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		/// <summary>The lowest that the value can be.</summary>
 		public required double Lowest { get; init; }
 		public required CompareSign Sign { get; init; }
+
+		/// <summary>The other end of a range. It has to hold too, for the same value.</summary>
+		public Comparison? Upper { get; init; }
 	}
 
 	/// <summary>Something reads whether a layer is active.</summary>
@@ -60,15 +63,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private int AddCompared(ComparedState compared)
 	{
 		var (value, other) = RegisterInputs(compared, () => (AddAxisSource(compared.Value).Index, compared.Other is { } source ? AddAxisSource(source).Index : -1));
-		if (IsNumber(compared.Value) || IsNumber(compared.Other))
-		{
-			throw new InvalidOperationException("The number that an extension reports can't be compared. Its place on an axis would be something else than that number.");
-		}
-
-		if (!double.IsFinite(compared.Number))
-		{
-			throw new InvalidOperationException("An axis can only be compared with a real number.");
-		}
+		CheckCompared(compared.Value, compared.Other, compared.Number);
 
 		if (compared.Sign is CompareSign.Equal or CompareSign.NotEqual)
 		{
@@ -83,6 +78,43 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				Value = value, Other = other, Number = compared.Number, Sign = compared.Sign, Lowest = AxisArithmetic.Lowest(compared.Value),
 			},
 		}, compared);
+	}
+
+	private int AddRange(RangeState range)
+	{
+		var (value, lower, upper) = RegisterInputs(range, () => (AddAxisSource(range.Value).Index, Add(range.Lower), Add(range.Upper)));
+		CheckCompared(range.Value, range.Lower.Other, range.Lower.Number);
+		CheckCompared(range.Value, range.Upper.Other, range.Upper.Number);
+		if (lower < 0 && upper < 0 && RangeState.IsEmpty(range.Lower.Number, range.Upper.Number, range.Lower.IsIncluded, range.Upper.IsIncluded))
+		{
+			throw new InvalidOperationException($"No number is from {range.Lower.Number} to {range.Upper.Number}.");
+		}
+
+		return AddComputed(new()
+		{
+			Kind = ComputedKind.Compared, Slot = _ButtonSourceRegistry!.Count, AxisInputs = [value, ..((int[])[lower, upper]).Where(static input => input >= 0)], ButtonInputs = [],
+			Comparison = Limit(range.Lower, lower, isLower: true, Limit(range.Upper, upper, isLower: false, null)),
+		}, range);
+
+		int Add(RangeLimit limit) => limit.Other is { } source ? AddAxisSource(source).Index : -1;
+
+		Comparison Limit(RangeLimit limit, int other, bool isLower, Comparison? next) => new()
+		{
+			Value = value, Other = other, Number = limit.Number, Sign = limit.Sign(isLower), Lowest = AxisArithmetic.Lowest(range.Value), Upper = next,
+		};
+	}
+
+	private void CheckCompared(IAxisSource value, IAxisSource? other, double number)
+	{
+		if (IsNumber(value) || IsNumber(other))
+		{
+			throw new InvalidOperationException("The number that an extension reports can't be compared. Its place on an axis would be something else than that number.");
+		}
+
+		if (!double.IsFinite(number))
+		{
+			throw new InvalidOperationException("An axis can only be compared with a real number.");
+		}
 	}
 
 	//TODO: compare it as the number that it is, once an extension can report values that are no axes.
@@ -181,16 +213,25 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	{
 		var comparison = slot.Comparison!;
 		lost = afterLoss ? ReadsLost(in slot) : LossCause.None;
-		var other = comparison.Number;
+		var (other, upper) = (comparison.Number, 0.0);
 		if (lost != LossCause.None || !Read(comparison.Value, out var value)
-		    || comparison.Other >= 0 && !Read(comparison.Other, out other))
+		    || comparison.Other >= 0 && !Read(comparison.Other, out other)
+		    || comparison.Upper is { } second && !ReadUpper(second, out upper))
 		{
 			// When there is data again, the margin doesn't count for it.
 			slot.IsOn = false;
 			return null;
 		}
 
-		return slot.IsOn = ComparedState.Holds(value, comparison.Sign, other, ComparedState.MarginAt(comparison.Sign, other, comparison.Lowest), slot.IsOn);
+		return slot.IsOn = Holds(comparison, other, slot.IsOn) && (comparison.Upper is null || Holds(comparison.Upper, upper, slot.IsOn));
+
+		bool Holds(Comparison part, double with, bool wasOn) => ComparedState.Holds(value, part.Sign, with, ComparedState.MarginAt(part.Sign, with, part.Lowest), wasOn);
+
+		bool ReadUpper(Comparison part, out double result)
+		{
+			result = part.Number;
+			return part.Other < 0 || Read(part.Other, out result);
+		}
 
 		bool Read(int input, out double result)
 		{

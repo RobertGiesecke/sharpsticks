@@ -663,7 +663,7 @@ else if (!IsOutputs && !IsStates)
 	}
 
 	// How wide the empty column behind the last text of a row is.
-	private double Behind(Row row) => row.Line.Control is ValueOutputDto && Trouble(row.Line) is not null ? 0.0 : IsOwn ? (IsStates && DeviceWaits.OfState(Work, row.Line.Origin) is not null) || Trouble(row.Line) is not null || OutsideInputs.Of(Work, row.Line.Control) is not null ? 0.0 : 66.0 : !_HasPictures ? 54.0 : IsOnPicture(row.Line) ? 0.0 : 76.0;
+	private double Behind(Row row) => IsStates && row.Line.Use.Length == 0 || row.Line.Control is ValueOutputDto && Trouble(row.Line) is not null ? 0.0 : IsOwn ? (IsStates && DeviceWaits.OfState(Work, row.Line.Origin) is not null) || Trouble(row.Line) is not null || OutsideInputs.Of(Work, row.Line.Control) is not null ? 0.0 : 66.0 : !_HasPictures ? 54.0 : IsOnPicture(row.Line) ? 0.0 : 76.0;
 
 	private bool IsOnPicture(ControlLine line) => PictureZones.IsFor(_OnPictures, line);
 

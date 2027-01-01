@@ -37,6 +37,9 @@ public static partial class ProfileValidator
 				case CompareSourceDto compare:
 					CheckCompare(compare, path);
 					break;
+				case RangeSourceDto range:
+					CheckRange(range, path);
+					break;
 				default:
 					CheckSource(source, path);
 					break;
@@ -60,17 +63,41 @@ public static partial class ProfileValidator
 				Error("expression.sign", $"{path}.sign", "This sign is not known here.");
 			}
 
-			if (compare.Number is null == compare.Other is null)
+			CheckWith(compare.Value, compare.Number, compare.Other, path);
+		}
+
+		private void CheckRange(RangeSourceDto range, string path)
+		{
+			CheckCompared(range.Value, $"{path}.value");
+			foreach (var (limit, name) in ((RangeLimitDto, string)[])[(range.Lower, "lower"), (range.Upper, "upper")])
+			{
+				if (limit.Other is { } other)
+				{
+					CheckCompared(other, $"{path}.{name}.other");
+				}
+
+				CheckWith(range.Value, limit.Number, limit.Other, $"{path}.{name}");
+			}
+
+			if (range is { Lower: { Number: { } lower, Other: null }, Upper: { Number: { } upper, Other: null } } && RangeState.IsEmpty(lower, upper, range.Lower.IsIncluded, range.Upper.IsIncluded))
+			{
+				Error(EmptyRange, path, "No number is in there.");
+			}
+		}
+
+		private void CheckWith(AxisSourceDto value, double? with, AxisSourceDto? other, string path)
+		{
+			if (with is null == other is null)
 			{
 				Error("expression.compare", path, "This needs either a number or another axis to compare with.");
 			}
-			else if (compare.Number is { } number)
+			else if (with is { } number)
 			{
 				if (!double.IsFinite(number))
 				{
 					Error("value.finite", $"{path}.number", "This is not a usable number.");
 				}
-				else if (RangeOf(compare.Value) is var (low, high) && (number < low || number > high))
+				else if (RangeOf(value) is var (low, high) && (number < low || number > high))
 				{
 					Error("expression.range", $"{path}.number", $"This axis goes from {Text(low)} to {Text(high)}.");
 				}
@@ -91,6 +118,9 @@ public static partial class ProfileValidator
 			}
 		}
 	}
+
+	/// <summary>The lower end of a range is above its upper end.</summary>
+	internal const string EmptyRange = "expression.empty-range";
 
 	/// <summary>An axis that an extension makes from a number is compared.</summary>
 	internal const string ComparesNumber = "expression.number";

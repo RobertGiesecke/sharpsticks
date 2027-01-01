@@ -14,8 +14,18 @@ public static class Expressions
 		NotSourceDto not => not.Source,
 		GroupSourceDto group => group with { Of = CombinedState.Opposite(group.Of) },
 		CompareSourceDto compare => compare with { Sign = ComparedState.Opposite(compare.Sign) },
+		// What isn't in a range is below it or above it, and no other range says that.
+		RangeSourceDto => new GroupSourceDto { Of = CombinationKind.None, Parts = [source] },
 		_ => new NotSourceDto { Source = source },
 	};
+
+	/// <summary>Whether it has something that versions before <see cref="ProfileDocument.RangeFormatVersion"/> don't know.</summary>
+	internal static bool HasRange(ProfileDocument document) =>
+		document.Computed?.Values.Any(static source => source is { Type: BuiltInSources.Expression, Package: null } && Has(BuiltInSources.ConditionIn(source))) == true
+		|| document.LayerControls.OrEmpty().Any(static control => Has(control.Source))
+		|| document.ValueOutputs.OrEmpty().Any(static output => output.Rules.OrEmpty().Any(static rule => Has((rule.When as InputConditionDto)?.Source)));
+
+	private static bool Has(ButtonSourceDto? source) => source is ExpressionSourceDto && Leaves(source).Any(static leaf => leaf is RangeSourceDto);
 
 	/// <summary>Everything in the expression that isn't a part of one itself: buttons, states, and the modes and comparisons.</summary>
 	public static IEnumerable<ButtonSourceDto> Leaves(ButtonSourceDto source) => source switch
@@ -30,6 +40,7 @@ public static class Expressions
 	{
 		CompareSourceDto { Other: { } other } compare => (object[])[compare.Value, other],
 		CompareSourceDto compare => [compare.Value],
+		RangeSourceDto range => [range.Value, ..((AxisSourceDto?[])[range.Lower.Other, range.Upper.Other]).OfType<AxisSourceDto>()],
 		LayerSourceDto => [],
 		_ => [leaf],
 	});

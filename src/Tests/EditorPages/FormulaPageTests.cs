@@ -112,19 +112,39 @@ public sealed class FormulaPageTests
 	}
 
 	[Fact]
-	public async Task ANumberAlone_IsNothingToGoOnFrom()
+	public async Task ANumberAlone_NeedsASign()
 	{
 		var (page, _) = await OpenAsync();
 		await using var closes = page;
 		await EmptyAsync(page);
 		await page.TypeAsync("pinky and 0.5");
-		Assert.False(page.Has(".offers"));
 		Assert.False(page.Has(".formula-problem"));
 		Assert.False(page.Has(".formula-text .wrong"));
 		await page.TypeAsync(" ");
-		Assert.False(page.Has(".offers"));
-		Assert.Equal("0.5", page.Text(".formula-text .wrong"));
+		Assert.Equal("<|>", Offers(page));
+		await page.PressAsync("Escape");
 		Assert.True(page.Has(".formula-problem"));
+	}
+
+	[Fact]
+	public async Task ARange_IsTyped_AndTurnedAround()
+	{
+		var (page, _) = await OpenAsync();
+		await using var closes = page;
+		await EmptyAsync(page);
+		await page.TypeAsync("0.5 ");
+		await page.PressAsync("Enter");
+		Assert.Equal("0.5 < ", Shown(page));
+		await page.TypeAsync("twist");
+		Assert.DoesNotContain("Pinky", Offers(page), StringComparison.Ordinal);
+		await page.PressAsync("Enter");
+		Assert.Equal("and|or|<", Offers(page));
+		await UntilAsync(page, "Twist > 0.5");
+		await page.TypeAsync("<= 0.2");
+		await page.PressAsync("Escape");
+		await page.ClickAsync(".formula-problem button");
+		Assert.Equal("0.2 < [Twist] <= 0.5", Shown(page).Trim());
+		await UntilAsync(page, "0.2 < Twist ≤ 0.5");
 	}
 
 	/// <summary>Its formula would read like a part of this one.</summary>

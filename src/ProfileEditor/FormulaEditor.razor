@@ -14,7 +14,7 @@
 @if (_Offers.Count > 0)
 {
 	@* A line must not take the focus from the text. *@
-	<div class="offers" id="@($"{Id}-offers")" role="listbox" aria-label="What fits here" @onmousedown:preventDefault="true">
+	<div class="offers @(_Offers.Exists(static offer => offer.Control is not null) ? "with-now" : null)" id="@($"{Id}-offers")" role="listbox" aria-label="What fits here" @onmousedown:preventDefault="true">
 		@if (_Says is not null)
 		{
 			<p class="d small">@_Says</p>
@@ -43,7 +43,11 @@
 		<p class="small bad">@problem.Text
 			@foreach (var fix in problem.Fixes)
 			{
-				<button type="button" class="b" @onclick="() => Fix(fix)">@(problem.Fixes.Length == 1 ? $"Use {fix.Label}" : fix.Group)</button>
+				<button type="button" class="b" @onclick="() => Fix(fix.Written)">@(problem.Fixes.Length == 1 ? $"Use {fix.Label}" : fix.Group)</button>
+			}
+			@if (problem.Instead is var (fixes, instead))
+			{
+				<button type="button" class="b" id="@($"{Id}-instead")" @onclick="() => Fix(instead)">@fixes</button>
 			}
 		</p>
 		@if (_Text != Written())
@@ -235,10 +239,10 @@ else if (_Formula.Problem is null)
 		_IsTyping = isLonger;
 	}
 
-	/// <summary>A name becomes one thing when the caret has left it.</summary>
+	/// <summary>A name becomes one thing when the caret has left it, and a box gets the name that it has everywhere.</summary>
 	private (string Text, int Caret) Gather(string text, int caret)
 	{
-		foreach (var name in Formula.Parse(text, _Scope).Names.Where(name => !name.IsBox && name.To < caret).Reverse())
+		foreach (var name in Formula.Parse(text, _Scope).Names.Where(name => name.To < caret && text[name.From..name.To] != name.Term.Written).Reverse())
 		{
 			text = text[..name.From] + name.Term.Written + text[name.To..];
 			caret += name.Term.Written.Length - (name.To - name.From);
@@ -473,13 +477,20 @@ else if (_Formula.Problem is null)
 		{
 			case FormulaPlace.Sign:
 				Deafen();
-				_Offers = [Sign("<", "below"), Sign(">", "above")];
+				// Behind a number, the axis is on the other side.
+				_Offers = _Caret.Axis is null ? [Sign("<", "the axis is above it"), Sign(">", "the axis is below it")] : [Sign("<", "below"), Sign(">", "above")];
 				_Pick = 0;
 				break;
 			case FormulaPlace.Join:
 				Deafen();
 				var (and, or) = _Style == FormulaStyle.Signs ? ("&&", "||") : ("and", "or");
 				_Offers = [..((Offer[])[Sign(and, "both of them"), Sign(or, "at least one of them")]).Where(offer => offer.Text.Length > _Caret.Typed.Length && offer.Text.StartsWith(_Caret.Typed, StringComparison.OrdinalIgnoreCase))];
+				if (_Caret is { Range: { } range, Typed.Length: 0 })
+				{
+					var isUp = range is CompareSign.Less or CompareSign.LessOrEqual;
+					_Offers.Add(Sign(isUp ? "<" : ">", isUp ? "with an upper limit too" : "with a lower limit too"));
+				}
+
 				// The formula can be over here. Then Enter ends it.
 				_Pick = _Caret.Typed.Length > 0 && _Offers.Count > 0 ? 0 : -1;
 				break;
@@ -500,7 +511,8 @@ else if (_Formula.Problem is null)
 		if (_Page is not { } known || !ReferenceEquals(known.Document, Work.Document) || (known.IsBeside, known.Axis) != (isBeside, _Caret.Axis?.Label))
 		{
 			_Page = known = (Work.Document, isBeside, _Caret.Axis?.Label, isBeside && _Caret.Axis is { } axis
-				? PickerExpressions.Other(Work, new() { Value = (AxisSourceDto)axis.Source, Sign = CompareSign.Less }, Self, (other, prepare) => Take(other!, prepare))
+				? PickerExpressions.Other(Work, (AxisSourceDto)axis.Source, isAxis: false, Self, (other, prepare) => Take(other!, prepare))
+				: isBeside ? PickerExpressions.Other(Work, null, isAxis: false, Self, (other, prepare) => Take(other!, prepare))
 				: PickerExpressions.Part(Work, string.Empty, Self, Take, mode: OfMode));
 		}
 
@@ -601,12 +613,14 @@ else if (_Formula.Problem is null)
 		StateHasChanged();
 	}
 
-	private void Fix(FormulaTerm term)
+	private void Fix(string text)
 	{
 		if (_Formula.Problem is { } problem)
 		{
 			_IsOpen = false;
-			Put(_Text[..problem.From] + term.Written + _Text[problem.To..], problem.From + term.Written.Length);
+			Put(_Text[..problem.From] + text + _Text[problem.To..], problem.From + text.Length);
+			// Nobody is still typing the number at its end.
+			Send();
 			_IsFocusDue = true;
 		}
 	}

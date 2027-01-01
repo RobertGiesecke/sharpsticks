@@ -183,6 +183,8 @@ public static class SettingFields
 	[
 		Key<GroupSourceDto>(nameof(GroupSourceDto.Of)), Key<GroupSourceDto>(nameof(GroupSourceDto.Parts)), Key<NotSourceDto>(nameof(NotSourceDto.Source)), Key<LayerSourceDto>(nameof(LayerSourceDto.Layer)),
 		Key<CompareSourceDto>(nameof(CompareSourceDto.Value)), Key<CompareSourceDto>(nameof(CompareSourceDto.Sign)), Key<CompareSourceDto>(nameof(CompareSourceDto.Number)), Key<CompareSourceDto>(nameof(CompareSourceDto.Other)),
+		Key<RangeSourceDto>(nameof(RangeSourceDto.Value)), Key<RangeSourceDto>(nameof(RangeSourceDto.Lower)), Key<RangeSourceDto>(nameof(RangeSourceDto.Upper)),
+		Key<RangeLimitDto>(nameof(RangeLimitDto.Number)), Key<RangeLimitDto>(nameof(RangeLimitDto.Other)), Key<RangeLimitDto>(nameof(RangeLimitDto.IsIncluded)),
 		Key<DeviceAxisSourceDto>(nameof(DeviceAxisSourceDto.Device)), Key<DeviceAxisSourceDto>(nameof(DeviceAxisSourceDto.Axis)),
 		Key<MouseAxisSourceDto>(nameof(MouseAxisSourceDto.Axis)), Key<ComputedAxisSourceDto>(nameof(ComputedAxisSourceDto.Source)),
 		Key<UnsupportedAxisSourceDto>(nameof(UnsupportedAxisSourceDto.Description)),

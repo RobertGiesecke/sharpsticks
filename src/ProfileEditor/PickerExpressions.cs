@@ -97,14 +97,14 @@ internal static class PickerExpressions
 	}
 
 	/// <summary>Asks what an axis is compared with.</summary>
-	public static PickerPage Other(Workspace work, CompareSourceDto compare, string? self, Action<AxisSourceDto?, Func<ProfileDocument, ProfileDocument>?> done)
+	public static PickerPage Other(Workspace work, AxisSourceDto? value, bool isAxis, string? self, Action<AxisSourceDto?, Func<ProfileDocument, ProfileDocument>?> done)
 	{
-		var axes = PickerControls.InputBut(work, $"Compare {new RouteText(work.Document).Source(compare.Value).Full} with", control => PickerStates.IsAxis(control) && !control.Equals(compare.Value) && !Reads(work, control, self), picked =>
+		var axes = PickerControls.InputBut(work, value is null ? "Choose an axis" : $"Compare {new RouteText(work.Document).Source(value).Full} with", control => PickerStates.IsAxis(control) && !control.Equals(value) && !Reads(work, control, self), picked =>
 		{
 			done((AxisSourceDto)picked.Value, picked.Prepare);
 			return null;
 		}, control => WhyNot(work, control), WhyNot, isDirect: true);
-		return compare.Other is null ? axes : axes with
+		return !isAxis ? axes : axes with
 		{
 			Items = axes.Items.Insert(0, new()
 			{

@@ -36,6 +36,8 @@ public static partial class ProfileExporter
 					{
 						Value = Source(compared.Value), Sign = compared.Sign, Number = compared.Other is null ? compared.Number : null, Other = compared.Other is { } other ? Source(other) : null,
 					};
+				case RangeState range:
+					return new RangeSourceDto { Value = Source(range.Value), Lower = Limit(range.Lower), Upper = Limit(range.Upper) };
 				case LayerState layer:
 					return new LayerSourceDto { Layer = LayerId(layer.Layer) };
 				case InvertedButton inverted:
@@ -43,6 +45,8 @@ public static partial class ProfileExporter
 				default:
 					return Source(button);
 			}
+
+			RangeLimitDto Limit(RangeLimit limit) => new() { Number = limit.Other is null ? limit.Number : null, Other = limit.Other is { } other ? Source(other) : null, IsIncluded = limit.IsIncluded };
 
 			// What is turned around is usually a state that other places use as it is.
 			ButtonSourceDto Part(IButtonSource part) => _ComputedIds.ContainsKey(part) || DeclaredNames.Find(part) is not null ? Source(part) : part switch

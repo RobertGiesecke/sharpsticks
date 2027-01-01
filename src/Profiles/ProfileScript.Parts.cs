@@ -271,6 +271,8 @@ public static partial class ProfileScript
 						_ => throw new NotWrittenException("An axis can’t be compared like this."),
 					};
 					return $"{ModifierAxis(compare.Value)} {sign} {(compare.Other is { } other ? ModifierAxis(other) : ScriptNames.Number(compare.Number ?? 0.0))}";
+				case RangeSourceDto range:
+					return $"{ModifierAxis(range.Value)}.InRange({End(range.Lower)}, {End(range.Upper)}{(range.Lower.IsIncluded ? "" : ", includeLower: false")}{(range.Upper.IsIncluded ? "" : ", includeUpper: false")})";
 				case LayerSourceDto mode:
 					// What several places share comes before the modes.
 					return ProfileIds.IsMain(mode.Layer) ? "Layer.Main.IsActive" : _DefinitionDepth > 0 ? $"new LayerState({LayerTitle(mode.Layer)})" : LayerVariable(mode.Layer) + ".IsActive";
@@ -279,6 +281,8 @@ public static partial class ProfileScript
 				default:
 					throw Unknown(expression);
 			}
+
+			string End(RangeLimitDto limit) => limit.Other is { } other ? ModifierAxis(other) : ScriptNames.Number(limit.Number ?? 0.0);
 
 			static string Bracketed(string code) => IsJoined(code) ? $"({code})" : code;
 		}

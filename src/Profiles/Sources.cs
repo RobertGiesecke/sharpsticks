@@ -69,6 +69,7 @@ public sealed record ComputedAxisSourceDto : AxisSourceDto
 [JsonDerivedType(typeof(ComputedButtonSourceDto), ComputedSourceDto.Kind)]
 [JsonDerivedType(typeof(GroupSourceDto), GroupSourceDto.Kind)]
 [JsonDerivedType(typeof(CompareSourceDto), CompareSourceDto.Kind)]
+[JsonDerivedType(typeof(RangeSourceDto), RangeSourceDto.Kind)]
 [JsonDerivedType(typeof(LayerSourceDto), LayerSourceDto.Kind)]
 [JsonDerivedType(typeof(NotSourceDto), NotSourceDto.Kind)]
 [JsonDerivedType(typeof(UnsupportedButtonSourceDto), UnsupportedKind.Discriminator)]
@@ -157,6 +158,29 @@ public sealed record CompareSourceDto : ExpressionSourceDto
 	public double? Number { get; init; }
 
 	public AxisSourceDto? Other { get; init; }
+}
+
+/// <summary>
+/// An axis between two numbers or other axes. A <see cref="RangeState"/>. A profile with one has the version <see cref="ProfileDocument.RangeFormatVersion"/>.
+/// </summary>
+public sealed record RangeSourceDto : ExpressionSourceDto
+{
+	internal const string Kind = "range";
+
+	public required AxisSourceDto Value { get; init; }
+	public required RangeLimitDto Lower { get; init; }
+	public required RangeLimitDto Upper { get; init; }
+}
+
+public sealed record RangeLimitDto
+{
+	/// <summary>In the range that the axis is read in. Either this or <see cref="Other"/>.</summary>
+	public double? Number { get; init; }
+
+	public AxisSourceDto? Other { get; init; }
+
+	/// <summary>Whether the value may also be exactly there.</summary>
+	public required bool IsIncluded { get; init; }
 }
 
 /// <summary>On while a mode is active, or one that is based on it. A <see cref="LayerState"/>.</summary>

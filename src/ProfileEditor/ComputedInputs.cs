@@ -286,7 +286,7 @@ public static class ComputedInputs
 				object? axis = CustomText.Read(value, ProfileJsonContext.Default.AxisSourceDto);
 				return [..axis is null ? [] : new[] { axis }, ..value.TryGetProperty("recenter", out var recenter) ? In(kinds, recenter, true) : []];
 			// The parts of an expression. All of them are read.
-			case "group" or "compare" or "not":
+			case "group" or "compare" or "range" or "not":
 				return value.EnumerateObject().SelectMany(property => In(kinds, property.Value, true));
 			case "button" or "hat" or "process":
 			case "key" or "mouseButton" when isInput:

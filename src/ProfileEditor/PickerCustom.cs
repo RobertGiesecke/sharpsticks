@@ -116,7 +116,7 @@ public static class PickerCustom
 		// Whoever types "flight" or "virpil" means all of them.
 		Words = offer is { Name: not null, Group: { } heading } ? [heading] : [],
 		SaysGroup = offer.Name is not null,
-		Category = offer.Schema.Output == CustomOutputs.Button ? "Button" : "Axis",
+		Category = offer.Schema.Output == CustomOutputs.Button ? "State" : "Axis",
 		Group = offer.Group ?? string.Empty,
 		Refusal = refuse?.Invoke(offer.Schema),
 		Of = offer.Card,

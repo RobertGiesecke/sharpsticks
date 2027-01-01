@@ -41,9 +41,49 @@ public static class ExpressionTree
 	public static ButtonSourceDto WithInput(ButtonSourceDto part, object input) => (part, input) switch
 	{
 		(CompareSourceDto compare, AxisSourceDto axis) => compare with { Value = axis, Other = axis.Equals(compare.Other) ? null : compare.Other, Number = axis.Equals(compare.Other) ? 0.5 : compare.Number },
+		(RangeSourceDto range, AxisSourceDto axis) => range with { Value = axis, Lower = Without(range.Lower, axis, -1.0), Upper = Without(range.Upper, axis, 1.0) },
 		(NotSourceDto, ButtonSourceDto button) => Expressions.Not(button),
 		_ => PartOf(input),
 	};
+
+	// An axis isn't compared with itself.
+	private static RangeLimitDto Without(RangeLimitDto limit, AxisSourceDto axis, double number) => axis.Equals(limit.Other) ? limit with { Other = null, Number = number } : limit;
+
+	/// <summary>A comparison that gets a second limit. The one it has stays what it is.</summary>
+	/// <param name="compare">The comparison.</param>
+	/// <param name="low">Where the axis begins.</param>
+	/// <param name="high">Where it ends.</param>
+	public static RangeSourceDto InRange(CompareSourceDto compare, double low, double high)
+	{
+		const double Wide = 0.2;
+		var isLower = compare.Sign is CompareSign.Greater or CompareSign.GreaterOrEqual;
+		var known = new RangeLimitDto { Number = compare.Number, Other = compare.Other, IsIncluded = compare.Sign is CompareSign.LessOrEqual or CompareSign.GreaterOrEqual };
+		var end = isLower ? high : low;
+		var free = new RangeLimitDto { Number = compare.Number is { } number ? Math.Round(isLower ? Math.Min(high, number + Wide) : Math.Max(low, number - Wide), 6) : end, IsIncluded = true };
+		return new() { Value = compare.Value, Lower = isLower ? known : free, Upper = isLower ? free : known };
+	}
+
+	/// <summary>A range with only one of its limits: a comparison.</summary>
+	public static CompareSourceDto Without(RangeSourceDto range, bool isLower)
+	{
+		var (left, isIncluded) = isLower ? (range.Upper, range.Upper.IsIncluded) : (range.Lower, range.Lower.IsIncluded);
+		return new()
+		{
+			Value = range.Value, Number = left.Number, Other = left.Other,
+			Sign = (isLower, isIncluded) switch { (true, true) => CompareSign.LessOrEqual, (true, _) => CompareSign.Less, (_, true) => CompareSign.GreaterOrEqual, _ => CompareSign.Greater },
+		};
+	}
+
+	/// <summary>Whether no number can be in it.</summary>
+	public static bool IsEmpty(RangeSourceDto range) =>
+		range is { Lower: { Number: { } lower, Other: null }, Upper: { Number: { } upper, Other: null } } && RangeState.IsEmpty(lower, upper, range.Lower.IsIncluded, range.Upper.IsIncluded);
+
+	/// <summary>An empty range with its numbers the other way round. Null if that doesn't help.</summary>
+	public static RangeSourceDto? Swapped(RangeSourceDto range)
+	{
+		var swapped = range with { Lower = range.Lower with { Number = range.Upper.Number }, Upper = range.Upper with { Number = range.Lower.Number } };
+		return IsEmpty(range) && !IsEmpty(swapped) ? swapped : null;
+	}
 
 	public static ButtonSourceDto? Find(ButtonSourceDto tree, ReadOnlySpan<int> path) => path.IsEmpty ? tree
 		: tree is GroupSourceDto group && path[0] >= 0 && path[0] < group.Parts.OrEmpty().Length ? Find(group.Parts[path[0]], path[1..])

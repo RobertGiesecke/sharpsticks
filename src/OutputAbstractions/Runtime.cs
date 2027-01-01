@@ -873,6 +873,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			case ComparedState compared:
 				slot = AddCompared(compared);
 				break;
+			case RangeState range:
+				slot = AddRange(range);
+				break;
 			case LayerState layer:
 				slot = AddLayerState(layer);
 				break;

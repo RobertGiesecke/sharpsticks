@@ -107,7 +107,55 @@
 		</div>
 	</text>;
 
-	private RenderFragment PartRow(ButtonSourceDto part, ImmutableArray<int> path) => @<div class="term @DropClass(path)" id="@RowId(path)" role="treeitem" aria-level="@(path.Length + 1)" style="@RowStyle(path)" @onpointerdown="args => Down(args, path)">
+	private RenderFragment RangeRow(RangeSourceDto range, ImmutableArray<int> path) => @<div class="term term-range @(IsWide(range) ? "wide" : null) @DropClass(path)" id="@RowId(path)" role="treeitem" aria-level="@(path.Length + 1)" style="@RowStyle(path)" @onpointerdown="args => Down(args, path)">
+		@Handle(path)
+		<LiveTerm Work="Work" Part="range"/>
+		@{
+			var (name, of, about, origin) = Named(range);
+			// There is little room, and a name says enough.
+			of = End(range.Value).IsNamed ? null : of;
+		}
+		<span class="term-say @(IsLimitBad(path, "lower") ? "bad-limit" : null)" @onpointerdown:stopPropagation="true">
+			@Limit(range, name, path, isLower: true)
+			@LimitSign(range, name, path, isLower: true)
+		</span>
+		<span class="term-what" @onpointerdown:stopPropagation="true"><PickerButton Id="@($"{RowId(path)}-what")" Class="@(IsValueBad(path) ? "b pick-what missing" : "b pick-what")" Title="@origin" Of="about" Action="" Page="() => Ask(ChangeTitle, input => Change(path, found => ExpressionTree.WithInput(found, input)))">@name@if (of is not null)
+			{
+				<span class="d small term-of">@of</span>
+			}</PickerButton></span>
+		<span class="term-say term-upper @(IsLimitBad(path, "upper") ? "bad-limit" : null)" @onpointerdown:stopPropagation="true">
+			@LimitSign(range, name, path, isLower: false)
+			@Limit(range, name, path, isLower: false)
+		</span>
+		@Remove(path)
+		@Problems(path, isGroup: false)
+	</div>;
+
+	private RenderFragment Limit(RangeSourceDto range, string name, ImmutableArray<int> path, bool isLower) => @<text>
+		@{
+			var limit = isLower ? range.Lower : range.Upper;
+			var id = LimitId(path, isLower);
+			var what = isLower ? "lower" : "upper";
+		}
+		@if (limit.Other is null)
+		{
+			var (low, high) = ExpressionText.Range(Work, range.Value);
+			<DetailsNumber Id="@id" Label="@($"The {what} limit of {name}")" Action="" Tip="@($"The {what} limit, {ExpressionText.Number(low)} to {ExpressionText.Number(high)}.")" Value="limit.Number" Step="0.05" Min="low" Max="high"
+			               OnChange="number => SetLimit(path, isLower, known => known with { Number = number }, id)" OnDone="Work.EndStep"/>
+		}
+		<PickerButton Id="@($"{id}-other")" Class="@(limit.Other is null ? "b term-other" : "b term-other pick-what")" Title="@(limit.Other is { } shown ? $"{End(shown).Full}" : $"Take another axis as the {what} limit instead of a number.")" Label="@(limit.Other is null ? $"Take another axis as the {what} limit" : null)" Of="@(limit.Other is { } other ? End(other) : null)" Action=""
+		              Page="() => PickerExpressions.Other(Work, range.Value, limit.Other is not null, Self, (axis, prepare) => SetLimitAxis(range, path, isLower, axis, prepare))">@(limit.Other is { } axis ? LimitText(range, axis) : "▾")</PickerButton>
+	</text>;
+
+	private RenderFragment LimitSign(RangeSourceDto range, string name, ImmutableArray<int> path, bool isLower) => @<select class="f term-sign" id="@($"{LimitId(path, isLower)}-sign")" title="@LimitTip(range, isLower)" aria-label="@($"Whether {name} can be exactly at the {(isLower ? "lower" : "upper")} limit")" @bind:get="@((isLower ? range.Lower : range.Upper).IsIncluded ? "included" : "excluded")" @bind:set="how => SetLimitSign(path, isLower, how)">
+			<option value="excluded">&lt;</option>
+			<option value="included">≤</option>
+			<option value="none">@(isLower ? "no lower limit" : "no upper limit")</option>
+		</select>;
+
+	private RenderFragment PartRow(ButtonSourceDto part, ImmutableArray<int> path) => part is RangeSourceDto range ? RangeRow(range, path) : SingleRow(part, path);
+
+	private RenderFragment SingleRow(ButtonSourceDto part, ImmutableArray<int> path) => @<div class="term @DropClass(path)" id="@RowId(path)" role="treeitem" aria-level="@(path.Length + 1)" style="@RowStyle(path)" @onpointerdown="args => Down(args, path)">
 		@Handle(path)
 		<LiveTerm Work="Work" Part="part"/>
 		@{
@@ -121,11 +169,12 @@
 		<span class="term-say" @onpointerdown:stopPropagation="true">
 			@if (part is CompareSourceDto compare)
 			{
-				<select class="f term-sign" id="@($"{RowId(path)}-sign")" title="@BackAt(compare)" aria-label="@($"How {name} is compared")" @bind:get="compare.Sign" @bind:set="sign => Change(path, found => found is CompareSourceDto known ? known with { Sign = sign } : found)">
+				<select class="f term-sign" id="@($"{RowId(path)}-sign")" title="@BackAt(compare)" aria-label="@($"How {name} is compared")" @bind:get="@($"{compare.Sign}")" @bind:set="sign => SetSign(path, compare, sign)">
 					@foreach (var sign in Signs(compare.Sign))
 					{
 						<option value="@sign">@ExpressionText.Sign(sign)</option>
 					}
+					<option value="range">in a range</option>
 				</select>
 				@if (compare.Other is null)
 				{
@@ -134,7 +183,7 @@
 					               OnChange="number => SetNumber(path, number)" OnDone="Work.EndStep"/>
 				}
 				<PickerButton Id="@($"{RowId(path)}-other")" Class="@(compare.Other is null ? "b term-other" : "b term-other pick-what")" Title="@(compare.Other is { } shown ? End(shown).Origin : "Compare it with another axis instead of a number.")" Label="@(compare.Other is null ? "Compare it with another axis" : null)" Of="@(compare.Other is { } other ? End(other) : null)" Action=""
-				              Page="() => PickerExpressions.Other(Work, compare, Self, (axis, prepare) => SetOther(path, axis, prepare))">@(compare.Other is { } axis ? End(axis).Full : "▾")</PickerButton>
+				              Page="() => PickerExpressions.Other(Work, compare.Value, compare.Other is not null, Self, (axis, prepare) => SetOther(path, axis, prepare))">@(compare.Other is { } axis ? End(axis).Full : "▾")</PickerButton>
 			}
 			else
 			{
@@ -161,7 +210,12 @@
 	private RenderFragment Problems(ImmutableArray<int> path, bool isGroup) => @<text>
 		@foreach (var problem in Work.Problems.Where(problem => IsAbout(problem, path, isGroup)))
 		{
-			<p class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") term-problem" role="status">@(problem.Code == "layer.unknown" ? "This mode was deleted. Choose another one or remove this row." : ProblemText.Message(Work, problem))</p>
+			<p class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") term-problem" role="status">@(problem.Code == "layer.unknown" ? "This mode was deleted. Choose another one or remove this row." : ProblemText.Message(Work, problem))
+				@if (problem.Code == ProfileValidator.EmptyRange && ExpressionTree.Find(_Top, path.AsSpan()) is RangeSourceDto range && ExpressionTree.Swapped(range) is { } swapped)
+				{
+					<button type="button" class="b" id="@($"{RowId(path)}-swap")" @onpointerdown:stopPropagation="true" @onclick="() => Change(path, _ => swapped)">Swap them</button>
+				}
+			</p>
 		}
 	</text>;
 
@@ -185,6 +239,43 @@
 	private void Change(ImmutableArray<int> path, Func<ButtonSourceDto, ButtonSourceDto> change, string? key = null) => Send(ExpressionTree.Change(_Top, path.AsSpan(), change), key);
 
 	private void SetNumber(ImmutableArray<int> path, double? number) => Change(path, found => found is CompareSourceDto known ? known with { Number = number } : found, $"{Id}.{RowId(path)}");
+
+	private void SetSign(ImmutableArray<int> path, CompareSourceDto compare, string? sign)
+	{
+		if (Enum.TryParse<CompareSign>(sign, out var known))
+		{
+			Change(path, found => found is CompareSourceDto now ? now with { Sign = known } : found);
+			return;
+		}
+
+		// The one that was there stays. The new one is probably what has to be changed.
+		_FocusNext = LimitId(path, isLower: compare.Sign is CompareSign.Less or CompareSign.LessOrEqual);
+		var (low, high) = ExpressionText.Range(Work, compare.Value);
+		Change(path, found => found is CompareSourceDto now ? ExpressionTree.InRange(now, low, high) : found);
+	}
+
+	private void SetLimit(ImmutableArray<int> path, bool isLower, Func<RangeLimitDto, RangeLimitDto> change, string? key = null) =>
+		Change(path, found => found is not RangeSourceDto range ? found : isLower ? range with { Lower = change(range.Lower) } : range with { Upper = change(range.Upper) }, key);
+
+	private void SetLimitSign(ImmutableArray<int> path, bool isLower, string? how)
+	{
+		if (how != "none")
+		{
+			SetLimit(path, isLower, limit => limit with { IsIncluded = how == "included" });
+			return;
+		}
+
+		_FocusNext = $"{RowId(path)}-sign";
+		Change(path, found => found is RangeSourceDto range ? ExpressionTree.Without(range, isLower) : found);
+	}
+
+	private void SetLimitAxis(RangeSourceDto range, ImmutableArray<int> path, bool isLower, AxisSourceDto? axis, Func<ProfileDocument, ProfileDocument>? prepare)
+	{
+		var (low, high) = ExpressionText.Range(Work, range.Value);
+		_Prepare = prepare;
+		SetLimit(path, isLower, limit => limit with { Other = axis, Number = axis is null ? isLower ? low : high : null });
+		_Prepare = null;
+	}
 
 	private void SetIs(ImmutableArray<int> path, string? to) => Change(path, found => found is NotSourceDto == (to == "true") ? Expressions.Not(found) : found);
 
@@ -235,13 +326,14 @@
 			return (ModeTree.Name(Work.Layers, mode.Layer), "Mode", isThere ? new CardSubject.Mode(mode.Layer) : null, null);
 		}
 
-		var end = part is CompareSourceDto compare ? End(compare.Value) : new RouteText(Work.Document).Source(part);
+		var axis = part switch { CompareSourceDto compare => compare.Value, RangeSourceDto range => range.Value, _ => null };
+		var end = axis is not null ? End(axis) : new RouteText(Work.Document).Source(part);
 		if (States.ShortOf(Work.Document, part) is { } small)
 		{
 			return (small, null, end.Control is null ? null : end, States.WholeOf(Work.Document, part));
 		}
 
-		return (end.Name, end.Group is "" or States.GroupName ? null : ComputedInputs.IdIn(part is CompareSourceDto value ? value.Value : part) is { } id && ComputedInputs.Find(Work.Document, id) is { } computed ? Work.Kinds.Find(computed.Type, computed.Package)?.Schema.Label ?? computed.Type : end.Group, end.Control is null ? null : end, end.Origin);
+		return (end.Name, end.Group is "" or States.GroupName ? null : ComputedInputs.IdIn(axis ?? (object)part) is { } id && ComputedInputs.Find(Work.Document, id) is { } computed ? Work.Kinds.Find(computed.Type, computed.Package)?.Schema.Label ?? computed.Type : end.Group, end.Control is null ? null : end, end.Origin);
 	}
 
 	// An axis is hardly ever exactly at a place, so "or equal" makes no difference. A script can have it.
@@ -256,6 +348,23 @@
 			? margin <= 0.0 ? null : $"It changes back {(isAbove ? "below" : "above")} {ExpressionText.Number(Math.Round(isAbove ? number - margin : number + margin, 6))}, so that it doesn’t flicker."
 			: $"It changes back when the other one is {ExpressionText.Number(ComparedState.Margin)} {(isAbove ? "above" : "below")} it, so that it doesn’t flicker.";
 	}
+
+	/// <summary>With its device if that isn't the one of the value: "Y" alone would be taken for the one of the same stick.</summary>
+	private string LimitText(RangeSourceDto range, AxisSourceDto axis) => End(axis) is var end && end.Group == End(range.Value).Group ? end.Name : end.Full;
+
+	/// <summary>An axis as a limit can need more room than one line has.</summary>
+	private bool IsWide(RangeSourceDto range) => ((AxisSourceDto?[])[range.Lower.Other, range.Upper.Other]).Any(other => other is not null && LimitText(range, other).Length > 9);
+
+	private bool IsLimitBad(ImmutableArray<int> path, string limit) => Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && IsAbout(problem, path, isGroup: false)
+		&& (problem.Code == ProfileValidator.EmptyRange || problem.Path.Contains($".{limit}", StringComparison.Ordinal)));
+
+	private string LimitTip(RangeSourceDto range, bool isLower)
+	{
+		var says = $"With ≤, the {(isLower ? "lower" : "upper")} limit itself counts too.";
+		return BackAt(ExpressionTree.Without(range, !isLower)) is { } back ? $"{says} {back}" : says;
+	}
+
+	private string LimitId(ImmutableArray<int> path, bool isLower) => $"{RowId(path)}-{(isLower ? "lower" : "upper")}";
 
 	// ---- Places ----------------------------------------------------------------------------------
 
@@ -272,6 +381,9 @@
 	}
 
 	private bool IsBad(ImmutableArray<int> path) => Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && IsAbout(problem, path, isGroup: false));
+
+	// A wrong limit doesn't make the axis wrong that it is for.
+	private bool IsValueBad(ImmutableArray<int> path) => IsBad(path) && !IsLimitBad(path, "lower") && !IsLimitBad(path, "upper");
 
 	// ---- Dragging --------------------------------------------------------------------------------
 

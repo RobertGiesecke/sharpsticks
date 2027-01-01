@@ -69,6 +69,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		InvertedButton inverted => IsWithinReach(inverted.Button),
 		CombinedState combined => combined.Parts.All(IsWithinReach),
 		ComparedState compared => IsWithinReach(compared.Value) && (compared.Other is null || IsWithinReach(compared.Other)),
+		RangeState range => IsWithinReach(range.Value) && (range.Lower.Other is null || IsWithinReach(range.Lower.Other)) && (range.Upper.Other is null || IsWithinReach(range.Upper.Other)),
 		LayerState => true,
 		_ => false,
 	};

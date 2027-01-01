@@ -104,7 +104,7 @@ public sealed class SettingWordsTests
 	}
 
 	/// <summary>How an axis of an expression is read is only set by a script, and neither the list nor the formula shows it.</summary>
-	private static bool IsInComparison(ProfileSetting setting) => setting.Where.Contains("/compare/", StringComparison.Ordinal) && setting.Type.IsAssignableTo(typeof(AxisSourceDto));
+	private static bool IsInComparison(ProfileSetting setting) => (setting.Where.Contains("/compare/", StringComparison.Ordinal) || setting.Where.Contains("/range/", StringComparison.Ordinal)) && setting.Type.IsAssignableTo(typeof(AxisSourceDto));
 
 	private static bool IsCount(string? text) => Regex.IsMatch(text ?? string.Empty, @"^\d+ entr(y|ies)$");
 

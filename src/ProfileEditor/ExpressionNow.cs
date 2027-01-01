@@ -44,6 +44,11 @@ internal sealed class ExpressionNow
 				var first = Place(compare.Value);
 				AxisPlace? second = compare.Other is { } other ? Place(other) : null;
 				return values => first.Read(values) is { } value && (second is null ? compare.Number : second.Value.Read(values)) is { } with ? Holds(compare.Sign, value, with) : null;
+			case RangeSourceDto range:
+				var (middle, lower, upper) = (Place(range.Value), Limit(range.Lower), Limit(range.Upper));
+				return values => middle.Read(values) is { } at && lower(values) is { } from && upper(values) is { } to
+					? Holds(range.Lower.IsIncluded ? CompareSign.GreaterOrEqual : CompareSign.Greater, at, from) == true && Holds(range.Upper.IsIncluded ? CompareSign.LessOrEqual : CompareSign.Less, at, to) == true
+					: null;
 			default:
 				var key = ControlsModel.Find(_Work, new RouteText(_Work.Document).Source(part)) is { } spot ? LiveControl.KeyOf(spot.Group, spot.Origin) : null;
 				if (key is not null)
@@ -53,6 +58,17 @@ internal sealed class ExpressionNow
 
 				return values => values.Controls.Of(key) is { IsUnavailable: false, Value: { } value } ? value != 0.0 : null;
 		}
+	}
+
+	private Func<LiveValues, double?> Limit(RangeLimitDto limit)
+	{
+		if (limit.Other is not { } other)
+		{
+			return _ => limit.Number;
+		}
+
+		var place = Place(other);
+		return values => place.Read(values);
 	}
 
 	private AxisPlace Place(AxisSourceDto axis)
