@@ -362,7 +362,7 @@ public sealed record CardFacts
 		if (spot.Group == ComputedInputs.Group)
 		{
 			var source = ComputedInputs.Find(document, spot.Origin);
-			hardware = source is null ? "Missing" : $"Worked out by {CustomText.Name(source.Type)}";
+			hardware = source is null ? "Missing" : $"Worked out by {CustomNames.OfType(source)}";
 			about = source is null ? null : ComputedInputs.Schema(work.Kinds, source)?.Description;
 		}
 		else if (spot.Group == States.Group && States.Find(document, spot.Origin) is { } state)

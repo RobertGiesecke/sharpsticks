@@ -1,5 +1,5 @@
 @* The button of a selected input or output that adds a route for it. The search has the same as "Add route with this input…". *@
-@if (Control is not null)
+@if (Control is not null && OutsideInputs.WhyNotInput(Work, Control) is null)
 {
 	<button class="b nm" id="control-add" data-menu="control-add" data-action="" title="@Tip" @onclick="() => OnAdd.InvokeAsync(Control)">Add route in @ModeTree.Name(Work.Layer)</button>
 }

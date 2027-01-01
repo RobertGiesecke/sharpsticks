@@ -21,16 +21,19 @@ public sealed record MarkedControl(string Group, ControlLine Line, bool IsOutput
 /// </summary>
 public sealed class LiveView
 {
-	// Those of .pick-row, .pick-list and .search-list in pickers.css and search.css. A heading is a little lower than a row.
+	// Those of .pick-row, .pick-list and .search-list in pickers.css and search.css.
 	private const double RowHeight = 28.0;
+	private const double HeadingHeight = 27.0;
+
+	/// <summary>Of each line of text that a row has below its first one.</summary>
+	private const double LineHeight = 17.0;
 
 	// 14 of them fit into the list. The others are above and below, four and four, so that a step of the wheel shows no gaps.
 	private const int MostRows = 22;
 	private const double Above = 4.0 * RowHeight;
 
-	private readonly List<(MarkedControl? Mark, int Headings)> _Rows = [];
+	private readonly List<(MarkedControl? Mark, double Top)> _Rows = [];
 	private double _Top;
-	private int _Headings;
 	private int _First;
 
 	/// <summary>Other rows are on screen now, or the rows are others.</summary>
@@ -40,27 +43,28 @@ public sealed class LiveView
 	public int Version { get; private set; }
 
 	/// <summary>How many marks are enough for every place in the list.</summary>
-	public int Count => MostRows + _Headings;
+	public int Count => MostRows;
 
 	/// <summary>The row of one of the marks. A row keeps its mark for as long as it is on screen, and none is ever idle in a long list, so none is made again.</summary>
 	/// <param name="number">From 0 to <see cref="Count"/>.</param>
-	/// <returns>What it shows, the row, and how many headings are above that. Nothing is shown if there is no such row or it has no mark.</returns>
-	public (MarkedControl? Mark, int Row, int Headings) Of(int number)
+	/// <returns>What it shows, and how far down. Nothing is shown if there is no such row or it has no mark.</returns>
+	public (MarkedControl? Mark, double Top) Of(int number)
 	{
 		var row = _First + ((number - _First) % Count + Count) % Count;
-		return row < _Rows.Count ? (_Rows[row].Mark, row, _Rows[row].Headings) : default;
+		return row < _Rows.Count ? _Rows[row] : default;
 	}
 
 	/// <summary>The list has other rows.</summary>
-	/// <param name="rows">All of them, each with whether there is a heading above it.</param>
-	public void Show(IEnumerable<(MarkedControl? Mark, bool HasHeading)> rows)
+	/// <param name="rows">All of them, each with whether there is a heading above it, and how many lines of text it has below its first one.</param>
+	public void Show(IEnumerable<(MarkedControl? Mark, bool HasHeading, int Lines)> rows)
 	{
 		_Rows.Clear();
-		_Headings = 0;
-		foreach (var (mark, hasHeading) in rows)
+		var top = 0.0;
+		foreach (var (mark, hasHeading, lines) in rows)
 		{
-			_Headings += hasHeading ? 1 : 0;
-			_Rows.Add((mark, _Headings));
+			top += hasHeading ? HeadingHeight : 0.0;
+			_Rows.Add((mark, top));
+			top += RowHeight + lines * LineHeight;
 		}
 
 		Look();
@@ -87,8 +91,14 @@ public sealed class LiveView
 	private bool Look()
 	{
 		var before = _First;
-		// Where the headings are doesn't matter: it can be one row less for each of them, and there are as many marks more.
-		_First = Math.Max(Math.Min((int)((_Top - Above) / RowHeight) - _Headings, _Rows.Count - Count), 0);
+		var (low, high) = (0, _Rows.Count);
+		while (low < high)
+		{
+			var middle = (low + high) / 2;
+			(low, high) = _Rows[middle].Top >= _Top - Above ? (low, middle) : (middle + 1, high);
+		}
+
+		_First = Math.Max(Math.Min(low, _Rows.Count - Count), 0);
 		return before != _First;
 	}
 }

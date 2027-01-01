@@ -174,7 +174,7 @@ public static partial class ProfileValidator
 			foreach (var mode in entered.Where(HasSteps))
 			{
 				yield return mode == target
-					? $"can't switch to '{NameOf(_Layers[mode])}', which has steps of its own"
+					? $"can't switch to '{NameOf(_Layers[mode])}', which has steps that run when it starts or ends"
 					: $"can't switch to '{NameOf(_Layers[target])}', which is based on '{NameOf(_Layers[mode])}' with its steps";
 			}
 
@@ -184,7 +184,7 @@ public static partial class ProfileValidator
 				{
 					foreach (var left in WithBases(mode).Except(entered).Where(HasSteps))
 					{
-						yield return $"can't switch to '{NameOf(_Layers[target])}', because that can end '{NameOf(_Layers[left])}', which has steps of its own";
+						yield return $"can't switch to '{NameOf(_Layers[target])}', because that can end '{NameOf(_Layers[left])}', which has steps that run when it starts or ends";
 					}
 				}
 			}

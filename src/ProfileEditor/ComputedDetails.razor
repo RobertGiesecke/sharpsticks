@@ -24,7 +24,10 @@
 	<span class="d small">Used by</span>
 	<ControlUses Work="Work" Uses="uses" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
 	@* One that is on or off is among the states already. *@
-	<StatesOf Work="Work" Control="Line.Control" CanAdd="isAxis" OnGo="OnGo"/>
+	@if (isAxis)
+	{
+		<StatesOf Work="Work" Control="Line.Control" OnGo="OnGo"/>
+	}
 	<div class="axis-rest"><span class="d">Type</span><span class="nm computed-type" id="computed-type" title="@schema?.Description"><CardText Of="new CardSubject.Custom(source.Type, source.Package)">@(schema is null ? source.Type : $"{CustomText.Name(schema)}, {CustomText.Origin(schema)}")</CardText></span></div>
 	@if (schema is not null)
 	{
@@ -35,9 +38,9 @@
 	{
 		<p class="d note" id="computed-about">@description</p>
 	}
-	@if (schema?.ChoosesOnly == true)
+	@if (OutsideInputs.WhatFor(Work, Line.Control) is { } chooses)
 	{
-		<p class="d note" id="computed-chooses">@(schema.ChoosesOnlyReason is { } reason ? $"{reason} You can use this for modes, curves and lights." : "This can’t press anything. You can use it for modes, curves and lights.")</p>
+		<p class="d note" id="computed-chooses">@chooses</p>
 	}
 	<CustomForm @key="@($"{Line.Origin} {source.Type}")" Work="Work" Type="@source.Type" Package="@source.Package" Category="@CustomCategories.Source" Values="source.Settings"
 	            Path="@ComputedInputs.Path(Id)" OnChange="Change"/>

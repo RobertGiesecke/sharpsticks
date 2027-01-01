@@ -6,7 +6,7 @@
 .ss .live-dot.lit { background: var(--live); border-color: var(--live); }
 /* The marks of a picker and of the search lie over their rows, see ListMarks.razor. The heights are those of a row and of a heading in pickers.css and search.css. */
 .ss .list-marks { position: absolute; left: 10px; top: 0; width: 52px; pointer-events: none; }
-.ss .list-mark { position: absolute; left: 0; top: calc(var(--row) * 28px + var(--heads) * 27px); width: 100%; height: 27px; display: grid; align-items: center; }
+.ss .list-mark { position: absolute; left: 0; width: 100%; height: 27px; display: grid; align-items: center; }
 /* The control that moved last, and its device. In the colour of what is live, because a blue line is the keyboard focus. */
 .ss .row.ctl:has(.live-moved) { box-shadow: inset 3px 0 var(--live); }
 .ss .row.ctl:has(.live-moved) > .nm:nth-child(2) { color: var(--live); }

@@ -27,7 +27,7 @@ public sealed class ListMarkPageTests
 		var lines = row.Parent!.Children.Where(static line => line.Matches(".row, .pick-head, .search-head")).ToList();
 		var at = lines.FindIndex(line => line.Path == row.Path);
 		var headings = lines.Take(at).Count(static line => !line.Matches(".row"));
-		return row.Parent.All(".list-mark").SingleOrDefault(mark => mark["style"] == $"--row:{at - headings};--heads:{headings}");
+		return row.Parent.All(".list-mark").SingleOrDefault(mark => mark["style"] == $"top:{(at - headings) * 28 + headings * 27}px");
 	}
 
 	private static string Mark(PageElement row) => MarkOf(row) is { } mark ? ((string[])[Bar, Dot]).Single(kind => mark.Find(kind) is not null) : Nothing;

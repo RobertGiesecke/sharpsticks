@@ -12,6 +12,10 @@
 .ss .row.pick-row { height: 28px; grid-template-columns: minmax(0, auto) minmax(0, auto) 84px; }
 .ss .pick-row > .d.nm.small { text-align: right; }
 .ss .row.pick-row.refused { color: var(--dim); cursor: default; }
+/* Why it can't be chosen, in full, below the name. */
+.ss .row.pick-row:has(> .pick-why) { height: auto; grid-template-rows: 27px auto; row-gap: 0; }
+.ss .pick-row > .pick-why { grid-column: 1 / -1; position: relative; top: -3px; line-height: 17px; white-space: normal; overflow: visible; text-align: left; }
+.ss .with-marks > .pick-row > .pick-why { grid-column: 2 / -1; }
 /* With room for the mark of an input or an output before its name. */
 .ss .with-marks > .row.pick-row { grid-template-columns: 52px minmax(0, auto) minmax(0, auto) 84px; }
 .ss .with-marks > .row.pick-row > :first-child, .ss .search-list .row > :first-child { grid-column: 2; }

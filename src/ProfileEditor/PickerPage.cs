@@ -3,6 +3,37 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
+/// <summary>Why a line can't be chosen.</summary>
+public sealed record PickerRefusal(string Text)
+{
+	/// <summary>It has a line of its own, in full. Otherwise it is a few words behind where the line is.</summary>
+	public bool IsSentence { get; init; }
+
+	// What is left for it in the row, a little less for a scroll bar.
+	private const double Width = 600.0;
+
+	/// <summary>How many lines it has below the first one of its row. Worked out here, because the marks beside the rows need to know how high those are.</summary>
+	public int Lines
+	{
+		get
+		{
+			if (!IsSentence)
+			{
+				return 0;
+			}
+
+			var (lines, used) = (1, 0.0);
+			foreach (var word in Text.Split(' '))
+			{
+				var width = TextWidth.Of(word + " ", TextWidth.Small);
+				(lines, used) = used > 0.0 && used + width > Width ? (lines + 1, width) : (lines, used + width);
+			}
+
+			return lines;
+		}
+	}
+}
+
 /// <summary>One line of a picker.</summary>
 public sealed record PickerItem
 {
@@ -33,7 +64,7 @@ public sealed record PickerItem
 	/// Why it can't be chosen here, said in the row. It is listed all the same, because somebody who looks for it would otherwise
 	/// not know what became of it. Null if it can.
 	/// </summary>
-	public string? Refusal { get; init; }
+	public PickerRefusal? Refusal { get; init; }
 
 	/// <summary>Heading above the first line of the group. Headings only show if there is more than one.</summary>
 	public string Group { get; init; } = string.Empty;

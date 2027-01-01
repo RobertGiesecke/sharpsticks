@@ -687,7 +687,7 @@ else if (!IsOutputs && !IsStates)
 			// It has rules and no routes.
 			ModeDom.Focus(Js, "rule-add");
 		}
-		else if (line.Control is { } control)
+		else if (line.Control is { } control && OutsideInputs.WhyNotInput(Work, control) is null)
 		{
 			_Picker.Open(PickerRoutes.AddWith(Work, control), "controls");
 		}

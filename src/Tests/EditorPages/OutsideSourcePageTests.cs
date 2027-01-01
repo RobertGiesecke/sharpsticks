@@ -293,18 +293,38 @@ public sealed class OutsideSourcePageTests
 	public async Task TheReasonOfTheExtension_IsInTheDetails_ThePickerAndTheProblem()
 	{
 		const string reason = "The game doesn't allow that.";
-		var kinds = Kinds.Replace("\"choosesOnly\": true", $"\"choosesOnly\": true, \"choosesOnlyReason\": \"{reason}\"", StringComparison.Ordinal);
-		await using var page = await EditorPage.OpenAsync(new EditorHost(kinds, WithRoute("gear")).With(Connected));
+		var with = WithRoute("gear");
+		var profile = with with
+		{
+			Computed = with.Computed!.SetItem("switched", new()
+			{
+				Name = "Gear switched", Type = BuiltInSources.ButtonState,
+				Settings = System.Text.Json.Nodes.JsonNode.Parse("""{ "button": { "kind": "computed", "source": "gear" }, "how": "toggle" }""")!.AsObject(),
+			}),
+		};
+		var kinds = Kinds.Replace("\"label\": \"Ship state\"", "\"label\": \"Demo ship\"", StringComparison.Ordinal).Replace("\"choosesOnly\": true", $"\"choosesOnly\": true, \"choosesOnlyReason\": \"{reason}\"", StringComparison.Ordinal);
+		await using var page = await EditorPage.OpenAsync(new EditorHost(kinds, profile).With(Connected));
 		await page.ClickAsync("[data-route=press]");
 		await page.UntilAsync(() => page.Has(".names > .input-refused"));
 		Assert.EndsWith($"can't be the input of a route. {reason}", page.Text(".input-refused"), StringComparison.Ordinal);
 		await page.ClickAsync("#origin-in");
-		Assert.EndsWith(reason, page.One("#pick-list .pick-row.refused [title]").Text, StringComparison.Ordinal);
+		Assert.Equal(["Comes from Gear down. The game doesn't allow that.", reason], page.All("#pick-list .pick-row.refused .pick-why").Select(static why => why.Text).Order());
+		// The marks go on beside their rows, although two of those are higher now.
+		Assert.Equal(["top:250px", "top:295px", "top:350px"], page.All("#pick-list .list-mark").Select(static mark => mark["style"]).TakeLast(3));
 		await page.PressAsync("Escape");
 
 		await page.ClickAsync("#tab-states");
 		await page.ClickAsync("main [data-control='GEAR']");
 		Assert.Equal($"{reason} You can use this for modes, curves and lights.", page.Text("#computed-chooses"));
 		Assert.False(page.Has("#source-try"));
+		Assert.Equal("Demo ship", page.Text("#computed-details .axis-title"));
+		Assert.Equal(2, page.All("[data-use]").Count());
+
+		// Nothing here leads to a route that would only be an error.
+		await page.ClickAsync("main [data-control='SWITCHED']");
+		Assert.Equal($"This comes from Gear down. {reason} You can use this for modes, curves and lights.", page.Text("#state-chooses"));
+		Assert.False(page.Has("#control-add"));
+		await page.PressAsync("Enter");
+		Assert.False(page.Has("#picker"));
 	}
 }

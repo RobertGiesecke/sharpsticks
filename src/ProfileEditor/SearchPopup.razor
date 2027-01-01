@@ -142,7 +142,7 @@
 			..New(_Query.Trim()).Where(item => _Group == SearchGroup.All ? _Query.Trim().Length > 0 : item.IsIn(_Group))
 				.Select(static item => new SearchHit(item, [])),
 		];
-		_View.Show(_Shown.Select((hit, index) => (hit.Item.Mark, HeadOf(index) is not null)));
+		_View.Show(_Shown.Select((hit, index) => (hit.Item.Mark, HeadOf(index) is not null, 0)));
 		_At = 0;
 		_Reveal = true;
 		Peek(_At);

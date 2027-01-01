@@ -75,17 +75,21 @@
 							{
 								<span class="nm @(row.Item.IsNew ? "pick-new" : null)">@ControlsFilter.Marked(row.Item.Text, row.TextHits)</span>
 							}
-							<span class="d nm small" title="@(row.Item.Refusal ?? row.Item.Warning)">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)@if (row.Item is { Hardware: { } behind, IsPartInSub: true })
+							<span class="d nm small" title="@(row.Item.Refusal is { IsSentence: false } few ? few.Text : row.Item.Warning)">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)@if (row.Item is { Hardware: { } behind, IsPartInSub: true })
 								{
 									<span class="hw">@ControlsFilter.Marked(behind, row.HardwareHits)</span>
 								}@if (row.Item.Warning is { } warning)
 								{
 									<span class="bad pick-warn"> · @warning</span>
-								}@if (row.Item.Refusal is { } refusal)
+								}@if (row.Item.Refusal is { IsSentence: false, Text: var refusal })
 								{
 									<span class="pick-warn"> · @refusal</span>
 								}</span>
 							<span class="d small right">@(index < _HeardRows ? Reaction(row.Item) : row.Item.Category)</span>
+							@if (row.Item.Refusal is { IsSentence: true, Text: var why })
+							{
+								<span class="small pick-why" style="height: @(row.Item.Refusal.Lines * 17)px">@why</span>
+							}
 						</button>
 					}
 					@if (question.TakePackage is not null)
@@ -438,7 +442,7 @@
 			_Rows.InsertRange(0, used);
 		}
 
-		_View.Show(_Rows.Select(static row => (row.Item.Mark, row.Heading is not null)));
+		_View.Show(_Rows.Select(static row => (row.Item.Mark, row.Heading is not null, row.Item.Refusal?.Lines ?? 0)));
 	}
 
 	/// <summary>The devices have reported something, or the app has heard something.</summary>

@@ -28,6 +28,10 @@
 			@bind:get="Line.End.Name" @bind:set="Rename"/></label>
 	}
 	<ControlUses Work="Work" Uses="uses" Nothing="@ZoneLinks.NotUsed(Work.Document, id)" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
+	@if (OutsideInputs.WhatFor(Work, Line.Control) is { } chooses)
+	{
+		<p class="d note" id="state-chooses">@chooses</p>
+	}
 	@if (wait is not null)
 	{
 		<div class="wait" id="state-waits" role="status" data-device="@wait.Alias">

@@ -8,8 +8,11 @@ public static class OutsideInputs
 	/// <summary>What a row says of one without data. That is nothing to fix: most of the time, the game just isn't running.</summary>
 	public const string NoData = "no data";
 
-	/// <summary>The line in the picker of one that is marked with <see cref="CustomSchema.ChoosesOnly"/>.</summary>
-	public static string WhyNotInput(CustomSchema schema) => schema.ChoosesOnlyReason ?? "can’t press anything";
+	private const string PressesNothing = "can’t press anything";
+
+	/// <summary>What the picker says of one that is marked with <see cref="CustomSchema.ChoosesOnly"/>.</summary>
+	public static PickerRefusal WhyNotInput(CustomSchema schema) =>
+		schema.ChoosesOnlyReason is { } reason ? new(reason) { IsSentence = true } : new(PressesNothing);
 
 	/// <summary>
 	/// The id of the input from outside that this one is or is made from. Null if there is none. One that reads other inputs has
@@ -22,13 +25,28 @@ public static class OutsideInputs
 	/// Why an input can't work a route or a macro, for its line in the picker, see <see cref="CustomSchema.ChoosesOnly"/>. Null if it can.
 	/// The validator says the same of a profile that has it anyway.
 	/// </summary>
-	public static string? WhyNotInput(Workspace work, object control) => Behind(work, control).FirstOrDefault(static found => found.Schema?.ChoosesOnly == true) switch
+	public static PickerRefusal? WhyNotInput(Workspace work, object control) => Chooser(work, control) switch
 	{
-		{ Id: null } => null,
-		var found when ProfileIds.Comparer.Equals(found.Id, ComputedInputs.IdIn(control)) => WhyNotInput(found.Schema!),
-		{ Schema.ChoosesOnlyReason: { } reason } found => $"comes from {ComputedInputs.Name(work.Document, found.Source)}. {reason}",
-		var found => $"comes from {ComputedInputs.Name(work.Document, found.Source)}, which can’t press anything",
+		null => null,
+		(null, var schema) => WhyNotInput(schema),
+		(var from, { ChoosesOnlyReason: { } reason }) => new($"Comes from {from}. {reason}") { IsSentence = true },
+		var (from, _) => new($"comes from {from}, which {PressesNothing}"),
 	};
+
+	/// <summary>The same for its details, with what it can be used for. Null if that is everything.</summary>
+	public static string? WhatFor(Workspace work, object? control) => Chooser(work, control) switch
+	{
+		null => null,
+		(null, { ChoosesOnlyReason: { } reason }) => $"{reason} You can use this for modes, curves and lights.",
+		(null, _) => $"This {PressesNothing}. You can use it for modes, curves and lights.",
+		(var from, { ChoosesOnlyReason: { } reason }) => $"This comes from {from}. {reason} You can use this for modes, curves and lights.",
+		var (from, _) => $"This comes from {from}, which {PressesNothing}. You can use it for modes, curves and lights.",
+	};
+
+	/// <summary>The input that keeps this one from pressing anything. It has no name if it is this one itself.</summary>
+	private static (string? From, CustomSchema Schema)? Chooser(Workspace work, object? control) =>
+		Behind(work, control).FirstOrDefault(static found => found.Schema?.ChoosesOnly == true) is not { Id: { } id, Source: var source, Schema: { } schema } ? null
+		: (ProfileIds.Comparer.Equals(id, ComputedInputs.IdIn(control)) ? null : ComputedInputs.Name(work.Document, source), schema);
 
 	/// <summary>The computed input and all that it reads, also through others.</summary>
 	private static IEnumerable<(string Id, ComputedSourceDto Source, CustomSchema? Schema, bool Reads)> Behind(Workspace work, object? control)

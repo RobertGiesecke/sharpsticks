@@ -12,7 +12,7 @@
 	<div class="conn-head">
 		@if (Connection is { Profile: null } named && HasOthers)
 		{
-			<input @key="@((named.Name, _Field))" id="@($"{IdOf(Type, named)}-name")" class="f" aria-label="@($"Name of this connection “{name}”")" title="Inputs and outputs choose it by this name. Those that had it by another name still do."
+			<input @key="@((named.Name, _Field))" id="@($"{IdOf(Type, named)}-name")" class="f" aria-label="@($"Name of this connection “{name}”")" title="Inputs and outputs choose it by this name. After renaming, those already set up keep working."
 			       placeholder="@name" autocomplete="off" spellcheck="false" value="@named.Name" @onchange="args => RenameAsync(named, (string?)args.Value)"/>
 		}
 		else

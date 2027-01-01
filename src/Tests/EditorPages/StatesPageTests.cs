@@ -326,8 +326,9 @@ public sealed class StatesPageTests
 		Assert.Contains("Right stick", page.All("main [data-device].on").Select(static device => device.Text));
 		await ChooseControlAsync(page, "Twist");
 		Assert.Contains("state Twist 0.8 to 1", string.Join(' ', page.All("main .row.ctl").Select(static row => row.Text)), StringComparison.Ordinal);
-		Assert.Equal("Zone as state | Twist 0.8 to 1", page.One("#states-of").Parts);
-		await page.ClickAsync("#states-of .q");
+		Assert.Equal("Zone as state", page.One("#states-of").Parts);
+		var use = Assert.Single(page.All("[data-use]"), static use => use.Text == "State Twist 0.8 to 1");
+		await page.ClickAsync(use);
 		Assert.Equal("Twist 0.8 to 1", page.One("#state-name").Value);
 	}
 

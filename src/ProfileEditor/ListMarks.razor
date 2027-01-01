@@ -4,8 +4,8 @@
 <div class="list-marks" aria-hidden="true">
 	@for (var number = 0; number < View.Count; number++)
 	{
-		var (mark, row, headings) = View.Of(number);
-		<ListMark Shown="mark" Row="row" Headings="headings"/>
+		var (mark, top) = View.Of(number);
+		<ListMark Shown="mark" Top="top"/>
 	}
 </div>
 

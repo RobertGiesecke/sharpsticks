@@ -77,8 +77,8 @@ public sealed class OutsideSourceProfileTests
 
 		const string mode = """{ "id": "a", "name": "Landing", "onActivated": [ { "kind": "pressKey", "key": "B" }, { "kind": "releaseKey", "key": "B" } ] }""";
 		var hold = $$"""{ "kind": "hold", "id": "h", "layer": "a", "source": {{Read("state")}} }""";
-		Assert.Equal("'In a menu' can't switch to 'Landing', which has steps of its own. The game doesn't allow that.", MessageOf(Profile(made, layers: mode, layerControls: hold)));
-		Assert.Equal("'In a menu' can't press anything, so it can't switch to 'Landing', which has steps of its own.", MessageOf(Profile(Made, layers: mode, layerControls: hold)));
+		Assert.Equal("'In a menu' can't switch to 'Landing', which has steps that run when it starts or ends. The game doesn't allow that.", MessageOf(Profile(made, layers: mode, layerControls: hold)));
+		Assert.Equal("'In a menu' can't press anything, so it can't switch to 'Landing', which has steps that run when it starts or ends.", MessageOf(Profile(Made, layers: mode, layerControls: hold)));
 	}
 
 	/// <summary>As in the editor while an extension is being built.</summary>

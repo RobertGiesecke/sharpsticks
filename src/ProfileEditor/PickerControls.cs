@@ -358,7 +358,7 @@ public static class PickerControls
 
 	private static PickerPage Controls(string what, string title, ImmutableArray<(ControlGroup Group, ControlLine Line)> lines,
 		Func<Picked<object>, PickerPage?> done, ImmutableArray<PickerItem> others, Func<string, ImmutableArray<PickerItem>>? create = null, Finder? find = null, Hearer? hear = null, ImmutableArray<string> hears = default, bool asksName = false,
-		Func<object, string?>? warn = null, Func<object, string?>? refuse = null)
+		Func<object, string?>? warn = null, Func<object, PickerRefusal?>? refuse = null)
 	{
 		var free = lines.Where(static entry => !IsKnown(entry.Line)).ToImmutableArray();
 		return new()
