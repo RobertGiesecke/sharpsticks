@@ -51,6 +51,15 @@ public sealed class StatesPageTests
 		await page.PressAsync("Enter");
 	}
 
+	private static async Task AddAsync(EditorPage page, params string[] answers)
+	{
+		await page.ClickAsync("#state-add");
+		foreach (var answer in answers)
+		{
+			await PickAsync(page, answer);
+		}
+	}
+
 	/// <summary>With the arrow behind the name of the state.</summary>
 	private static Task GoToStateAsync(EditorPage page, int zone) => page.ClickAsync($"[data-zone=z{zone + 1}] .zone-state .go");
 
@@ -277,7 +286,7 @@ public sealed class StatesPageTests
 	{
 		await using var page = await OpenAsync();
 
-		await page.ClickAsync("#state-add-program");
+		await AddAsync(page, "program…", "Game.exe");
 		Assert.Contains("Game.exe in front", Rows(page)[0], StringComparison.Ordinal);
 		Assert.Contains("never sees this state turn false", page.Text("#state-unseen"), StringComparison.Ordinal);
 
@@ -289,12 +298,59 @@ public sealed class StatesPageTests
 		Assert.Contains("Game.exe not running", Rows(page)[0], StringComparison.Ordinal);
 	}
 
+	private static string[] Offered(EditorPage page) => [..page.All("#pick-list .pick-row").Select(static row => row.One(".nm").Text)];
+
+	[Fact]
+	public async Task Add_AsksForTheKindFirst_AndEscapeComesBackToIt()
+	{
+		await using var page = await OpenAsync();
+		await page.PressAsync("Insert");
+		Assert.Equal("What makes it true?", page.Question());
+		Assert.Equal(["Axis zone…", "Button…", "Program…"], Offered(page));
+
+		await PickAsync(page, "zone");
+		Assert.Equal("Axis for the zone", page.Question());
+		await page.PressAsync("Escape");
+		Assert.Equal(("What makes it true?", "zone"), (page.Question(), page.One("#picker-text").Value));
+		await page.FillAsync("#picker-text", "");
+		// There is nothing before this one.
+		await page.PressAsync("Backspace");
+		Assert.Equal("What makes it true?", page.Question());
+
+		await PickAsync(page, "program…");
+		await page.FillAsync("#picker-text", "G");
+		await page.PressAsync("Backspace");
+		Assert.NotEqual("What makes it true?", page.Question());
+		await page.FillAsync("#picker-text", "");
+		await page.PressAsync("Backspace");
+		Assert.Equal("What makes it true?", page.Question());
+		await page.PressAsync("Escape");
+		Assert.False(page.Has("#picker"));
+		Assert.Empty(Rows(page));
+	}
+
+	[Theory]
+	[InlineData("twist", "Zone on Twist", "Twist 0.8 to 1")]
+	[InlineData("pinky", "Pinky as a state", "Pinky switched on")]
+	[InlineData("game.exe", "Program Game.exe", "Game.exe in front")]
+	[InlineData("Other.exe", "Program Other.exe", "Other.exe in front")]
+	public async Task Add_FindsTheThingItself(string typed, string offered, string state)
+	{
+		await using var page = await OpenAsync();
+		await page.ClickAsync("#state-add");
+		await page.FillAsync("#picker-text", typed);
+		Assert.Equal(offered, page.One("#pick-list .pick-row.on .nm").Text);
+		await page.PressAsync("Enter");
+		Assert.Contains(state, Assert.Single(Rows(page)), StringComparison.Ordinal);
+		Assert.True(page.Has("#state-details"));
+	}
+
 	[Fact]
 	public async Task AButton_CanSwitchAStateOrHoldIt_AndHasOnlyOne()
 	{
 		await using var page = await OpenAsync();
 
-		await page.ClickAsync("#state-add-button");
+		await AddAsync(page, "button…");
 		Assert.Equal("Button for the state", page.One("#picker")["aria-label"]);
 		await PickAsync(page, "Pinky");
 		Assert.Contains("Pinky switched on", Rows(page)[0], StringComparison.Ordinal);
@@ -351,7 +407,7 @@ public sealed class StatesPageTests
 		Assert.True(page.One("#state-remove").IsDisabled);
 		Assert.Contains("still used", page.One("#state-remove")["title"], StringComparison.Ordinal);
 
-		await page.ClickAsync("#state-add-program");
+		await AddAsync(page, "program…", "Game.exe");
 		await page.ClickAsync("[data-scope=Mode]");
 		Assert.Contains("Brake pulled", Assert.Single(Rows(page)), StringComparison.Ordinal);
 		await page.ClickAsync("[data-scope=All]");
@@ -391,7 +447,7 @@ public sealed class StatesPageTests
 	{
 		await using var page = await OpenAsync();
 		await AddZoneAsync(page, 0);
-		await page.ClickAsync("#state-add-program");
+		await AddAsync(page, "program…", "Game.exe");
 
 		await page.UntilAsync(() => page.Host.Stored("states").Computed?.Count == 2);
 		Assert.Equal(["program1", "zone1"], page.Host.Stored("states").Computed!.Keys.Select(static id => id.Split('-')[0]).Order());

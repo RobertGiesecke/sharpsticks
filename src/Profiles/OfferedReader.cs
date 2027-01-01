@@ -1,13 +1,53 @@
 using System.Collections.Frozen;
+using System.Text.Json.Nodes;
 
 namespace SharpSticks.Profiles;
 
 /// <summary>What an extension offers by name and what can be read without anything from the user, for the list with the values of now.</summary>
 public static class OfferedEntries
 {
-	/// <summary>Whether the type has entries that <see cref="IsReadable"/>.</summary>
-	public static bool HasReadable(CustomSchema schema) =>
-		schema.Category == CustomCategories.Source && schema.Entries.OrEmpty().Any(entry => IsReadable(schema, entry));
+	/// <summary>The setting whose values are each offered by themselves, see <see cref="OfferEachValueAttribute"/>.</summary>
+	public static CustomSettingSchema? EachOf(CustomSchema schema) => schema.Properties.OrEmpty().FirstOrDefault(static setting => setting.OffersEach && !setting.Options.IsDefaultOrEmpty);
+
+	/// <summary>Everything that the type offers. What comes from <see cref="EachOf"/> is named by its value.</summary>
+	public static ImmutableArray<CustomEntry> Of(CustomSchema schema) => EachOf(schema) is { } each
+		? [..each.Options.Select(option => new CustomEntry { Name = option, Values = new() { [each.Name] = option } })]
+		: schema.Entries.OrEmpty();
+
+	/// <summary>Whether the code of the type offers anything.</summary>
+	internal static bool HasAny(CustomKind kind) => kind.Entries is not null || EachOf(kind.Schema) is not null;
+
+	/// <summary>The device that the type asks, if it says which ones will do. Without that, nobody knows whom to ask.</summary>
+	public static CustomSettingSchema? DeviceOf(CustomSchema schema) =>
+		schema.Properties.OrEmpty().FirstOrDefault(static setting => setting is { Value: CustomValueKinds.InputDevice, Vendor: not null, Required: true, List: false });
+
+	/// <summary>The devices of the profile that will do for a setting, by alias.</summary>
+	public static IEnumerable<string> DevicesFor(ProfileDocument document, CustomSettingSchema setting) => (document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
+		.Where(device => !device.Value.Ignored && (setting.Vendor is not { } vendor || IsFrom(device.Value, vendor))).Select(static device => device.Key);
+
+	private static bool IsFrom(DeviceDto device, int vendor) => device.Identities?.Values
+		.Any(identity => identity.ProductGuid is { } product && ProductGuidEncoder.TryDecode(product, out var maker, out _) && maker == vendor) == true;
+
+	/// <summary>What the type has whose value can be read: once, or once for each device that will do.</summary>
+	public static ImmutableArray<OfferedList> Lists(CustomSchema schema, ProfileDocument document)
+	{
+		if (schema.Category != CustomCategories.Source)
+		{
+			return [];
+		}
+
+		var entries = Of(schema);
+		ImmutableArray<OfferedList> lists = DeviceOf(schema) is not { } setting ? [new(schema, null, entries)]
+			: [..DevicesFor(document, setting).Select(device => new OfferedList(schema, device, [..entries.Select(entry => On(entry, setting, device))]))];
+		return lists.RemoveAll(list => !list.Entries.Any(entry => IsReadable(schema, entry)));
+	}
+
+	private static CustomEntry On(CustomEntry entry, CustomSettingSchema setting, string device)
+	{
+		var values = (JsonObject)entry.Values.DeepClone();
+		values[setting.Name] = device;
+		return entry with { Values = values };
+	}
 
 	/// <summary>False if the user still has to choose something, such as a device. A connection has a default.</summary>
 	public static bool IsReadable(CustomSchema schema, CustomEntry entry) => schema.Properties.OrEmpty().All(setting =>
@@ -16,13 +56,19 @@ public static class OfferedEntries
 	internal static bool IsOf(CustomSchema schema, string package) => schema.Package is { } own && ProfileIds.Comparer.Equals(own, package);
 }
 
+/// <summary>The entries of a type, for one device if it asks one.</summary>
+/// <param name="Device">Its alias, which the entries have among their values. Null for a type without one.</param>
+/// <param name="Entries">In the order of <see cref="OfferedEntries.Of"/>.</param>
+public sealed record OfferedList(CustomSchema Schema, string? Device, ImmutableArray<CustomEntry> Entries);
+
 /// <summary>What the code of an extension has made of one of its entries.</summary>
 /// <param name="Source">An <see cref="IComputedAxisSource"/> or an <see cref="IComputedButtonSource"/>. Null if there is none.</param>
 /// <param name="WhyNot">Why there is none.</param>
 internal readonly record struct OfferedSource(object? Source, string? WhyNot);
 
 /// <summary>All entries of a type, in their order.</summary>
-internal sealed record OfferedType(string Type, string Package, ImmutableArray<OfferedSource> Sources);
+/// <param name="Device">See <see cref="OfferedList.Device"/>.</param>
+internal sealed record OfferedType(string Type, string Package, ImmutableArray<OfferedSource> Sources, string? Device = null);
 
 /// <summary>What one of the entries says at the moment.</summary>
 internal enum OfferedState : byte
@@ -59,7 +105,7 @@ internal sealed class OfferedReader : IRuntimeContext<JoystickDevice>, IDisposab
 	public OfferedReader(ImmutableArray<OfferedType> types, ITimeSource time)
 	{
 		(TimeSource, _Signal) = (time, new(_Changed));
-		Layout = [..types.Select(static type => new LiveOffers(type.Type, type.Package, type.Sources.Length))];
+		Layout = [..types.Select(static type => new LiveOffers(type.Type, type.Package, type.Sources.Length, type.Device))];
 		_Entries = [..types.SelectMany(static type => type.Sources).Select(Open)];
 		_Reporters = _Connections.Reporters;
 	}

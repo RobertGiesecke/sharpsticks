@@ -652,6 +652,11 @@ public partial class Editor
 				ModeDom.PreventDefault(Js);
 				AddRoute();
 			}
+			else if (_Tab == EditorTab.Inputs && ControlsView.Of(_Work).ShowsStates && !IsFocused("[role=dialog] *, input, textarea"))
+			{
+				ModeDom.PreventDefault(Js);
+				AddState();
+			}
 
 			return;
 		}
@@ -827,6 +832,13 @@ public partial class Editor
 		{
 			Route = null, Group = ComputedInputs.Group, Origin = ComputedInputs.Origin(id),
 		})), "controls");
+	}
+
+	private void AddState()
+	{
+		var work = _Work!;
+		_Cards.Close();
+		_Asker.Open(PickerStates.New(work, _Start, id => _ = GoAsync(PickerStates.PlaceOf(work, id)), place => _ = GoAsync(place)), "controls");
 	}
 
 	private Task RefreshDevicesAsync()
@@ -1064,6 +1076,7 @@ public partial class Editor
 			yield return Do("New computed input…", string.Empty, AddComputed);
 		}
 
+		yield return Do("Add state…", "something that is true or false: first you choose what makes it true", AddState, "Insert");
 		yield return Do("Add axis zone…", "a state that is true while an axis is inside a zone", () => _Asker.Open(PickerStates.AddZone(work, GoToState), "controls"));
 		yield return Do("Add program", "a state that is true while a program runs, or while it is in front", () => GoAsync(PickerStates.PlaceOf(work, PickerStates.AddProgram(work))));
 		yield return Do("Add button…", "a state that a button switches, or that is true while it is held", () => _Asker.Open(PickerStates.AddButton(work, GoToState), "controls"));

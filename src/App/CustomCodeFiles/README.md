@@ -545,7 +545,7 @@ They say what a number or a text means. The editor can then show the right contr
 | `[PerSecond]` | `double` | 0 or more | Number field with "per second" in its name |
 | `[Duration]` | `TimeSpan` | 0 or more. Only needed for limits, which are in milliseconds | Number field with "ms" in its name |
 | `[AxisInput(MouseMode = MouseAxisMode.Delta)]` | An axis | If it is one of the mouse, it has to give movements | Input picker, which sets that for the mouse |
-| `[InputDevice]` | `int`, `string` | An input device of the profile. You get its id or its product name | List of devices |
+| `[InputDevice]` | `int`, `string` | An input device of the profile. You get its id or its product name. `Vendor` is the USB id of a maker, such as `[InputDevice(Vendor = 0x3344)]`, if only the devices of that one will do | List of devices, or of those of that maker |
 | `[OutputDevice]` | `uint`, `string` | An output device of the profile. You get its number or the id it has in the profile | List of outputs |
 | `[InRange(0, 65535)]` | Every type of number | From the first number to the second one. `Step` is how far one step of the slider goes. Without it, a `double` has 1001 values in a [grid](#a-grid-to-choose-from) | Slider with a number field |
 | `[ChooseFrom(nameof(Steps))]` | Every type of number | Only what the static property `Steps` of the same type has: an array, a span or any other list of the same type of number. It is read once, when the extension is loaded | List |
@@ -562,7 +562,7 @@ Two are about what the editor offers by name, so that people find "Zoom" and not
 - `[OfferEachValue]` on a setting that is an enum: each of its values is an entry of its own. What is picked has that name and that value. Only one setting of a class can have it.
 - `[OfferedEntries]` on a static property of the class that is a list of `OfferedEntry<T>`, with `T` for the class itself: for a longer list, or for entries that set more than one setting. `Name` and `Settings` are needed. `Group` is the heading above the entry, and `Description` stands beside its name. The list is read once, when the extension is loaded, so it can't depend on anything outside. Leave a device empty in it, and the editor asks for it.
 
-The Inputs tab also has a list of everything that `[OfferedEntries]` gives for computed sources, with what each says now, whether or not the profile uses it. Entries that still need a device are not in it. Four more properties of `OfferedEntry<T>` make that list easier to read:
+The Inputs tab also has a list of everything that the two give for computed sources, with what each says now, whether or not the profile uses it. If a class needs a device, give its `[InputDevice]` the `Vendor`: the list then has a heading for each device of that maker in the profile. Without that, and if an entry needs anything else, it is not in the list. Your code is only asked while somebody looks at the list. Four more properties of `OfferedEntry<T>` make that list easier to read:
 
 - `Subject` and `ValueName`: entries with the same `Subject`, such as "Landing gear", are one row, and `ValueName` is what the row says while the entry is on, such as "going down". Without them, an entry is a row of its own that says "yes" or "no".
 - `IsCombination`: the entry is on for several of the others, such as "down or going down". The row says the exact one then.

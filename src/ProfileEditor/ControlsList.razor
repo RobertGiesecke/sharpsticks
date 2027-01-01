@@ -7,17 +7,8 @@
 	@if (IsStates)
 	{
 		<span class="state-adds">
-			<button class="b" id="state-add-zone" data-action="Add axis zone…" title="A state that is true while an axis is inside a zone you choose." @onclick="@(() => _Picker.Open(PickerStates.AddZone(Work, Reveal), "controls"))">Add axis zone</button>
-			<button class="b" id="state-add-program" title="A state that is true while a program runs, or while it is in front." @onclick="() => Reveal(PickerStates.AddProgram(Work))">Add program</button>
-			<button class="b" id="state-add-button" data-action="Add button…" title="A state that a button switches on and off with each press, or that is true while it is held." @onclick="@(() => _Picker.Open(PickerStates.AddButton(Work, Reveal), "controls"))">Add button</button>
-			@if (PickerCustom.CanAddState(Work))
-			{
-				<button class="b" id="state-add-custom" data-action="Add state from extension…" title="A state that an extension works out, for example from what a game reports." @onclick="@(() => _Picker.Open(PickerCustom.AddState(Work, Reveal), "controls"))">Add from extension</button>
-			}
-			@foreach (var (group, name, _) in ReportedThings.Names(Work))
-			{
-				<button class="q" @key="group" data-reported="@group" title="Everything it reports, with the values of now." @onclick="() => OnGo.InvokeAsync(ReportedThings.PlaceOf(Work, group))">Show all of @name</button>
-			}
+			<button class="b" id="state-add" data-action="Add state…" title="Something that is true or false, such as an axis inside a zone, a button that switches, a program that runs, or what a game reports. (Insert)" aria-keyshortcuts="Insert"
+			        @onclick="@(() => _Picker.Open(PickerStates.New(Work, Programs, Reveal, place => _ = OnGo.InvokeAsync(place)), "controls"))">Add state</button>
 		</span>
 	}
 	else
@@ -188,6 +179,7 @@ else if (!IsOutputs && !IsStates)
 
 	[CascadingParameter] public LiveValues? Values { get; set; }
 	[CascadingParameter] public ControlCards? Cards { get; set; }
+	[CascadingParameter] public StartCommands? Programs { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter] public bool IsOutputs { get; set; }
@@ -252,10 +244,10 @@ else if (!IsOutputs && !IsStates)
 	}
 
 	/// <summary>A state of the list that is shown has changed. Numbers do all the time, so nothing follows those.</summary>
-	private void OnReportedChanged(string type, string package, int index)
+	private void OnReportedChanged(string key)
 	{
 		if (!_View.Follows || !IsReported || IsTyping()
-		    || Lines.FirstOrDefault(line => line.Thing!.Values.Any(value => value.Index == index && value.Offer.Schema.Type == type && ProfileIds.Comparer.Equals(value.Offer.Schema.Package, package))) is not { } line)
+		    || Lines.FirstOrDefault(line => line.Thing!.Keys.Contains(key)) is not { } line)
 		{
 			return;
 		}

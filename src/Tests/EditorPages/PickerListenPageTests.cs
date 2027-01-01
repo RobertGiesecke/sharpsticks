@@ -43,7 +43,23 @@ public sealed class PickerListenPageTests
 		? [..rows.TakeWhile(static row => row.HasClass("pick-row")).Select(static row => row.Text)]
 		: [];
 	private static string On(EditorPage page) => page.One("#pick-list .pick-row.on").Text;
-	private static async Task HearsAsync(EditorPage page, int count) => await page.UntilAsync(() => Heard(page).Length == count, $"{count} heard: {(page.Has("#picker") ? page.One("#picker").Parts[..300] : null)}");
+	private static async Task HearsAsync(EditorPage page, int count) => await page.UntilAsync(() => Heard(page).Length == count, $"{count} heard: {(page.Has("#picker") ? (page.One("#picker").Parts is { Length: > 300 } parts ? parts[..300] : page.One("#picker").Parts) : null)}");
+
+	[Fact]
+	public async Task ANewState_HearsAnAxisAsAZone_AndAButtonAsAState()
+	{
+		await using var page = await OpenAsync("fire");
+		await page.ClickAsync("#tab-states");
+		await page.ClickAsync("#state-add");
+		await page.UntilAsync(() => page.Has("#picker-listen") && _Listener.IsListening);
+
+		_Listener.Move(Left, Axis.X, 0.4);
+		await HearsAsync(page, 1);
+		Assert.StartsWith("Zone on ", On(page), StringComparison.Ordinal);
+		_Listener.Press(Left, 11);
+		await HearsAsync(page, 2);
+		Assert.Contains("Pinky as a state", string.Join('\n', Heard(page)), StringComparison.Ordinal);
+	}
 
 	[Fact]
 	public async Task WhatReacts_GetsALine_AndTheLikelyOneIsHighlighted()

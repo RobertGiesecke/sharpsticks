@@ -520,6 +520,11 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		Flag("Integer", setting.Integer);
 		Flag("Advanced", setting.Advanced);
 		Flag("OffersEach", setting.OffersEach);
+		if (setting.Vendor is { } vendor)
+		{
+			parts.Add($"Vendor = {vendor.ToString(CultureInfo.InvariantCulture)}");
+		}
+
 		Flag("ShownWithoutRule", setting.ShownWithoutRule);
 		Flag("FollowsAxis", setting.FollowsAxis);
 		Flag("Secret", setting.Secret);

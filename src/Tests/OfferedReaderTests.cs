@@ -53,6 +53,31 @@ public sealed class OfferedReaderTests : IDisposable
 		}
 	}
 
+	internal enum Function
+	{
+		Shift,
+		Zoom,
+	}
+
+	/// <summary>Something that a device of one maker reports.</summary>
+	[DeriveConfig("test.offeredOfDevice")]
+	internal sealed record OfDevice : IComputedButtonSource
+	{
+		[InputDevice(Vendor = 1)] public required string Device { get; init; }
+		[OfferEachValue] public required Function Function { get; init; }
+
+		public void FillDevices(ICollection<int> deviceIds)
+		{
+		}
+
+		public IRuntimeButtonSource CreateRuntimeSource<TInputDevice>(IRuntimeContext<TInputDevice> context) where TInputDevice : JoystickDevice => new Runtime(this);
+
+		private sealed class Runtime(OfDevice settings) : IRuntimeButtonSource
+		{
+			public bool IsPressed(InputFrame frame) => settings is { Device: "Stick", Function: Function.Zoom };
+		}
+	}
+
 	private sealed record Number(double? Real) : IComputedAxisSource
 	{
 		public void FillDevices(ICollection<int> deviceIds)
@@ -132,6 +157,27 @@ public sealed class OfferedReaderTests : IDisposable
 		}
 
 		Assert.Equal(["open 80", "close 80"], FakeServer.Log(Offered.Address)[before..]);
+	}
+
+	[Fact]
+	public void WhatADeviceSays_IsThereForEachOfItsMaker()
+	{
+		var kind = CustomTypes.All.Find("test.offeredOfDevice")!;
+		Assert.Equal(1, kind.Schema.Find("device")!.Vendor);
+		var profile = ProfileJson.Parse(ProfileTestData.Json());
+		var stick = profile.Devices!["stick"];
+		DeviceDto From(ushort maker, string name) => stick with { Identities = stick.Identities!.ToImmutableSortedDictionary(static identity => identity.Key,
+			identity => identity.Value with { ProductName = name, ProductGuid = ProductGuidEncoder.Encode(maker, 5) }) };
+		profile = profile with { Devices = profile.Devices.Add("other", From(2, "Other")).Add("pedals", From(1, "Pedals")).Add("unused", From(1, "Unused") with { Ignored = true }) };
+
+		var types = ProfileCompiler.CompileOffers(LoadedProfile.FromDocument(profile), new Dictionary<string, int> { ["stick"] = 0, ["other"] = 1, ["pedals"] = 2 },
+			CustomKinds.Create([kind with { Schema = kind.Schema with { Package = "Maker" } }]), ["Maker"]);
+		using var reader = new OfferedReader(types, _Fakes.TimeSource);
+
+		Assert.Equal([new LiveOffers("test.offeredOfDevice", "Maker", 2, "pedals"), new("test.offeredOfDevice", "Maker", 2, "stick")], reader.Layout);
+		Assert.Equal([OfferedState.Off, OfferedState.Off, OfferedState.Off, OfferedState.On], Read(reader).Select(static entry => entry.State));
+		_Writer.WriteLayout(Layout(reader));
+		Assert.Equal(reader.Layout, LiveLayout.Parse(1, _Writer.Written[LiveMessage.HeaderSize..].ToArray())!.Offers);
 	}
 
 	[Fact]

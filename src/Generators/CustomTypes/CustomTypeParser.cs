@@ -830,6 +830,8 @@ internal sealed class CustomTypeParser
 			List = list,
 			Advanced = HasAttribute(property, "AdvancedSettingAttribute"),
 			OffersEach = HasAttribute(property, "OfferEachValueAttribute"),
+			Vendor = property.GetAttributes().FirstOrDefault(static data => data.AttributeClass?.Name == "InputDeviceAttribute")
+				?.NamedArguments.FirstOrDefault(static argument => argument.Key == "Vendor").Value.Value is int and > 0 and var vendor ? vendor : null,
 			DefaultJson = property.IsRequired ? null : DefaultOf(property, type, described, nullable, list),
 			Label = TextOf(property, "DisplayNameAttribute"),
 			Description = DescriptionOf(property),

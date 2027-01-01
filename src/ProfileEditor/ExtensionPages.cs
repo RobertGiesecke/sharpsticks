@@ -423,7 +423,7 @@ public static class ExtensionPages
 	/// <param name="work">The profile.</param>
 	/// <param name="what">Such as "modifier".</param>
 	/// <param name="category">One of <see cref="CustomCategories"/>.</param>
-	public static PickerPage NewType(Workspace work, string what, string category)
+	public static PickerPage NewType(Workspace work, string what, string category, string? output = null)
 	{
 		var list = work.Code!.Extensions;
 		Extension[] own = [..list.Rows.OrEmpty().Where(static row => row.HasSource && !row.NeedsPermission)];
@@ -435,22 +435,22 @@ public static class ExtensionPages
 				..own.Select(row => new PickerItem
 				{
 					Text = row.Id, Sub = $"for {row.ScopeText}",
-					Choose = () => ClassName(list, what, category, row.Id, added => Program(work, $"Open {row.Id} with", program =>
+					Choose = () => ClassName(list, what, category, output, row.Id, added => Program(work, $"Open {row.Id} with", program =>
 						_ = AddAndShowAsync(work, row.Id, list.AddClassAsync(row.Id, added, program)))),
 				}),
 			],
 			Create = typed => [new() { Text = NewText(typed), IsNew = true, Choose = () => InNew(typed) }],
 		};
 
-		PickerPage InNew(string typed) => New(work, typed, (id, isGlobal) => ClassName(list, what, category, null, added => ProgramFor(work, id, isGlobal, added)));
+		PickerPage InNew(string typed) => New(work, typed, (id, isGlobal) => ClassName(list, what, category, output, null, added => ProgramFor(work, id, isGlobal, added)));
 	}
 
 	/// <summary>Asks for the name of a new class. The app says at once if it can't be used.</summary>
 	/// <param name="id">The package it goes into. Null for one that is still to be created.</param>
-	private static PickerPage ClassName(ExtensionList list, string what, string category, string? id, Func<NewClass, PickerPage?> done)
+	private static PickerPage ClassName(ExtensionList list, string what, string category, string? output, string? id, Func<NewClass, PickerPage?> done)
 	{
 		(string Kind, string Verb)[] kinds = category == CustomCategories.Source
-			? [("axisSource", "Create the axis"), ("buttonSource", "Create the button")]
+			? [..output == CustomOutputs.Button ? [] : new[] { ("axisSource", "Create the axis") }, ("buttonSource", output is null ? "Create the button" : "Create")]
 			: [(category, "Create")];
 		return new()
 		{

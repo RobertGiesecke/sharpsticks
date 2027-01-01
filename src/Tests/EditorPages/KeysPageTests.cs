@@ -12,6 +12,7 @@ public sealed partial class KeysPageTests
 	private static readonly (string File, string Key, string At, string Selector, string Tip)[] _Keys =
 	[
 		("PlacesEditor.cs", "Insert", "route", "#route-add", "(Insert)"),
+		("PlacesEditor.cs", "Insert", "states", "#state-add", "(Insert)"),
 		("PlacesEditor.cs", "Ctrl+k", "route", "#search-open", "Ctrl+K"),
 		("PlacesEditor.cs", "Shift", "route", "#search-open", "Shift twice"),
 		("PlacesEditor.cs", "Alt+ArrowLeft", "route", "#back", "(Alt+Left"),
@@ -94,6 +95,9 @@ public sealed partial class KeysPageTests
 			case "inputs":
 				await page.ClickAsync("#tab-inputs");
 				await page.ClickAsync("main .row.ctl");
+				break;
+			case "states":
+				await page.ClickAsync("#tab-states");
 				break;
 			case "devices":
 				await page.ClickAsync("#tab-devices");

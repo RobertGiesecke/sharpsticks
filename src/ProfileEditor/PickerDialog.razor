@@ -117,6 +117,9 @@
 	private PickerPage? _Page;
 	private List<PickerRow> _Rows = [];
 	private string _Typed = string.Empty;
+
+	// The questions that Escape goes back to, with what was typed in each.
+	private readonly Stack<(PickerPage Page, string Typed)> _Before = new();
 	/// <summary>-1 if none is selected, see <see cref="First"/>.</summary>
 	private int _Index;
 
@@ -190,6 +193,7 @@
 		using var focused = (Js as IJSInProcessRuntime)?.GetValue<IJSInProcessObjectReference?>("document.activeElement");
 		_Opener = focused?.GetValue<string?>("id");
 		_Then = then;
+		_Before.Clear();
 		Show(page);
 		StateHasChanged();
 	}
@@ -634,8 +638,21 @@
 	private int? RowAt(double x, double y) => ModeDom.IdAt(Js, x, y, ".pick-row") is { } id
 		&& int.TryParse(id.AsSpan(id.LastIndexOf('-') + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var index) ? index : null;
 
+	/// <summary>To the question before this one.</summary>
+	private void GoBack()
+	{
+		var (page, typed) = _Before.Pop();
+		End();
+		Show(page);
+		if (typed.Length > 0)
+		{
+			Type(typed);
+		}
+	}
+
 	private void Close()
 	{
+		_Before.Clear();
 		StopChecking();
 		StopSearching();
 		StopListening();
@@ -660,9 +677,20 @@
 		}
 
 		// Closed first, because the answer changes the profile and that renders the whole page.
-		var next = _Page?.Next;
+		var (page, typed) = (_Page!, _Typed);
 		End();
-		Continue(row.Item.Choose());
+		var following = row.Item.Choose();
+		if (following is null)
+		{
+			_Before.Clear();
+		}
+		else if (page.IsReturnedTo || _Before.Count > 0)
+		{
+			_Before.Push((page, typed));
+		}
+
+		Continue(following);
+		var next = page.Next;
 		if (_Page is null && next?.Invoke() is { } field)
 		{
 			_Return = field;
@@ -696,6 +724,9 @@
 	{
 		switch (args.Key)
 		{
+			case "Escape" or "Backspace" when _Before.Count > 0 && (args.Key == "Escape" || _Typed.Length == 0):
+				GoBack();
+				break;
 			case "Escape":
 				Close();
 				break;

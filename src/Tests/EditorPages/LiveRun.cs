@@ -243,7 +243,7 @@ internal sealed class LiveRun : IProfileTelemetry
 			Number = ++_Number, Profile = id, Revision = _Host.Store.Revision(id), IsWatch = IsWatch, HasProblems = Problems is not null, Modes = [..profile.Layers!.Value.Select(static mode => mode.Id)],
 			Routes = [..routes.Select(id => profile.Routes!.Value.Single(route => route.Id == id)).Select(route => new LiveRoute(route.Id, false, [..PartsOf(route), ..StepsOf(profile, route)]))],
 			MouseAxes = controls ? MouseAxes : [],
-			Offers = extensions.IsEmpty ? [] : [..Offers.Select(static offers => new LiveOffers(offers.Type, offers.Package, offers.Values.Length))],
+			Offers = extensions.IsEmpty ? [] : [..Offers.Select((offers, index) => new LiveOffers(offers.Type, offers.Package, offers.Values.Length, index < OfferedDevices.Length ? OfferedDevices[index] : null))],
 			Computed = !controls ? [] : [..(profile.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty).Keys.Select(source => new LiveComputed(source, ComputedAxes.Contains(source)))],
 			Devices = !controls ? [] :
 			[
@@ -269,6 +269,9 @@ internal sealed class LiveRun : IProfileTelemetry
 
 	/// <summary>What the types of extensions say that offer something. Empty: what runs hasn't got them.</summary>
 	public (string Type, string Package, OfferedState[] Values)[] Offers { get; set; } = [];
+
+	/// <summary>The aliases of the devices that these are about, in the same order. Empty: about none.</summary>
+	public string[] OfferedDevices { get; set; } = [];
 
 	/// <summary>The number of everything that is one.</summary>
 	public double OfferedNumber { get; set; }

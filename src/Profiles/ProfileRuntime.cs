@@ -565,7 +565,7 @@ public static class ProfileRuntime
 			Document = isTunable ? profile.Document : null,
 			Source = kept is not null ? profile : null,
 			CompileTest = isWatch || customTypes?.Any(static kind => kind.Schema.Category == CustomCategories.ValueOutput) != true ? null : (output, value) => ProfileCompiler.CompileTest(profile, deviceIds, customTypes, output, value),
-			CompileOffers = customTypes?.Any(static kind => kind.Entries is not null) != true ? null : packages => ProfileCompiler.CompileOffers(profile, deviceIds, customTypes, packages),
+			CompileOffers = customTypes?.Any(OfferedEntries.HasAny) != true ? null : packages => ProfileCompiler.CompileOffers(profile, deviceIds, customTypes, packages),
 			CompileTuned = isTunable ? (id, modifier) => ProfileCompiler.CompileTuned(profile, deviceIds, customTypes, id, modifier) : null,
 			OwnedInputs = kept is not null ? [..used] : [],
 			Inputs = inputs,

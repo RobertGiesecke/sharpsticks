@@ -96,7 +96,7 @@ public static class PickerCustom
 		var takesButton = accepts(new ComputedButtonSourceDto { Source = string.Empty });
 		return
 		[
-			..CustomOffer.Of(Schemas(work, CustomCategories.Source).Where(schema => schema.Output switch { CustomOutputs.Axis => takesAxis, CustomOutputs.Button => takesButton, _ => false }))
+			..CustomOffer.Of(Schemas(work, CustomCategories.Source).Where(schema => schema.Output switch { CustomOutputs.Axis => takesAxis, CustomOutputs.Button => takesButton, _ => false }), work.Document)
 				.Where(offer => offer.Name is not null && ComputedInputs.IdOf(work.Document, offer) is null)
 				.Select(offer => InputItem(work, string.Empty, offer, done, isOfRoute) with { Sub = offer.AboutInGroup, Group = "From extensions", OnlyFiltered = true, SaysGroup = false }),
 		];
@@ -121,7 +121,7 @@ public static class PickerCustom
 		Title = name.Length > 0 ? $"What works out “{name}”?" : "What works out the new input?",
 		Items =
 		[
-			..CustomOffer.Of(schemas).Select(offer => InputItem(work, name, offer, done, isOfRoute)),
+			..CustomOffer.Of(schemas, work.Document).Select(offer => InputItem(work, name, offer, done, isOfRoute)),
 		],
 	};
 
@@ -148,19 +148,61 @@ public static class PickerCustom
 
 	/// <summary>A new button of an extension, from the States tab.</summary>
 	/// <inheritdoc cref="AddInput"/>
-	public static PickerPage AddState(Workspace work, Action<string> added)
+	public static PickerPage AddState(Workspace work, Action<string> added) => AddState(work, added, StateSchemas(work), []);
+
+	/// <summary>The same for one extension, with a last line for everything that it reports.</summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="added">Gets the id of the state.</param>
+	/// <param name="package">The extension. Null for own code of the profile.</param>
+	/// <param name="go">Goes to that list.</param>
+	public static PickerPage AddState(Workspace work, Action<string> added, string? package, Action<Place> go) => AddState(work, added, StateSchemas(work, package),
+	[
+		..ReportedThings.Names(work).Where(entry => package is not null && ProfileIds.Comparer.Equals(entry.Package, package)).Select(entry => new PickerItem
+		{
+			Text = $"Show everything {entry.Name} reports now…", IsNew = true,
+			Choose = () =>
+			{
+				go(ReportedThings.PlaceOf(work, entry.Group));
+				return null;
+			},
+		}),
+	]);
+
+	private static PickerPage AddState(Workspace work, Action<string> added, ImmutableArray<CustomSchema> schemas, ImmutableArray<PickerItem> others)
 	{
 		string? id = null;
-		return NewInput(work, string.Empty, StateSchemas(work), picked =>
+		return new()
 		{
-			work.Edit(picked.Apply);
-			added(id = ComputedInputs.IdIn(picked.Value)!);
-			return null;
-		}) with { Title = "Which state?", Next = () => FirstDevice(work, id) };
+			Title = "Which state?",
+			Items = [..StateItems(work, made => added(id = made), schemas).Select(static state => state.Item), ..others],
+			Next = () => FirstDevice(work, id),
+		};
 	}
 
+	/// <summary>A line for each state that an extension offers.</summary>
+	/// <inheritdoc cref="AddState(Workspace, Action{string}, string, Action{Place})"/>
+	public static IEnumerable<(CustomOffer Offer, PickerItem Item)> StateItems(Workspace work, Action<string> added, string? package) => StateItems(work, added, StateSchemas(work, package));
+
+	private static IEnumerable<(CustomOffer Offer, PickerItem Item)> StateItems(Workspace work, Action<string> added, ImmutableArray<CustomSchema> schemas) => CustomOffer.Of(schemas, work.Document).Select(offer => (offer, InputItem(work, string.Empty, offer, picked =>
+	{
+		work.Edit(picked.Apply);
+		added(ComputedInputs.IdIn(picked.Value)!);
+		return null;
+	}, isOfRoute: false)));
+
+	private static ImmutableArray<CustomSchema> StateSchemas(Workspace work, string? package) =>
+		[..StateSchemas(work).Where(schema => package is null ? schema.Package is null : schema.Package is { } own && ProfileIds.Comparer.Equals(own, package))];
+
+	/// <summary>The extensions that offer states, each with its name. Own code of the profile has no package and comes last.</summary>
+	public static ImmutableArray<(string? Package, string Name)> StateExtensions(Workspace work) =>
+	[
+		..StateSchemas(work).GroupBy(static schema => schema.Package, ProfileIds.Comparer)
+			.Select(group => (Package: group.Key, Name: group.Key is { } package ? ReportedThings.NameOf(work.Kinds, package) : "Your own code"))
+			.OrderBy(static entry => entry.Package is null).ThenBy(static entry => entry.Name, StringComparer.CurrentCultureIgnoreCase),
+	];
+
 	/// <summary>The field of the device that a new computed input still needs. Null if it needs none.</summary>
-	private static string? FirstDevice(Workspace work, string? id) => ComputedInputs.Find(work.Document, id) is { } source
+	internal static string? FirstDevice(Workspace work, string? id) => ComputedInputs.Find(work.Document, id) is { } source
 		? FirstDevice(ComputedInputs.Schema(work.Kinds, source), source.Settings, $"{ComputedInputs.Path(id!)}.settings")
 		: null;
 
@@ -209,6 +251,9 @@ public static class PickerCustom
 
 	/// <summary>Asks which code the new one goes into, or for the id of a new extension, and then for its name.</summary>
 	public static PickerPage New(Workspace work, string category) => ExtensionPages.NewType(work, What(category), category);
+
+	/// <summary>The same for a state, which is always a button.</summary>
+	public static PickerPage NewState(Workspace work) => ExtensionPages.NewType(work, What(CustomCategories.Source), CustomCategories.Source, CustomOutputs.Button);
 
 	/// <summary>Asks for a modifier as the setting of a custom type.</summary>
 	public static PickerPage Modifier(Workspace work, string title, Func<ModifierDto, bool> accepts, Action<ModifierDto> done)

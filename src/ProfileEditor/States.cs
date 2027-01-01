@@ -274,9 +274,11 @@ public static class States
 	}
 
 	/// <summary>A state for the program that the profile is for.</summary>
-	public static (ProfileDocument Document, string Id) AddProgram(ProfileDocument document) => Add(document, BuiltInSources.Program, isInverted: false, new()
+	public static (ProfileDocument Document, string Id) AddProgram(ProfileDocument document) => AddProgram(document, document.Activation?.Programs.OrEmpty().FirstOrDefault() ?? string.Empty);
+
+	public static (ProfileDocument Document, string Id) AddProgram(ProfileDocument document, string program) => Add(document, BuiltInSources.Program, isInverted: false, new()
 	{
-		[Setting.Program] = document.Activation?.Programs.OrEmpty().FirstOrDefault() ?? string.Empty, [Setting.When] = Setting.Focused,
+		[Setting.Program] = program, [Setting.When] = Setting.Focused,
 	});
 
 	/// <summary>A state that a button switches on and off, or the one that this button has already.</summary>

@@ -99,6 +99,68 @@ public sealed class ReportedPageTests
 		await page.UntilAsync(() => Row(page, "Altitude").Contains("12.3 km", StringComparison.Ordinal));
 	}
 
+	// The left stick and the pedals are from this maker, the right one isn't.
+	private const string MakerKinds =
+		"""
+		{ "type": "maker.state", "category": "source", "output": "button", "package": "Maker.Sticks", "label": "Maker state",
+		  "properties": [{ "name": "device", "value": "inputDevice", "vendor": 1, "required": true }, { "name": "function", "value": "enum", "options": ["shift1", "zoom"], "offersEach": true, "required": true }] },
+		{ "type": "maker.light", "category": "valueOutput", "package": "Maker.Sticks", "label": "Maker light", "properties": [], "shown": { "name": "value", "value": "bool", "required": true } }
+		""";
+
+	private static async Task<(EditorPage Page, LiveRun Run)> OpenMakerAsync(string computed = "")
+	{
+		var profile = Change("Maker", $$"""
+			"layers": [{ "id": "main" }], "computed": { {{computed}} }, "routes": [ {{AxisRoute("plain", "left", "x", "x")}} ]
+			""");
+		var pedals = profile.Devices!["pedals"];
+		var identity = pedals.Identities!["windows"] with { ProductGuid = InputAbstractions.ProductGuidEncoder.Encode(1, 7) };
+		profile = profile with { Devices = profile.Devices.SetItem("pedals", pedals with { Identities = pedals.Identities.SetItem("windows", identity) }) };
+		var host = new EditorHost(MakerKinds, profile).With(Connected);
+		var run = new LiveRun(host) { IsWatch = true, Offers = [("maker.state", "Maker.Sticks", [Off, On]), ("maker.state", "Maker.Sticks", [None, None])], OfferedDevices = ["left", "pedals"] };
+		return (await EditorPage.OpenAsync(host), run);
+	}
+
+	[Fact]
+	public async Task AnExtensionThatNamesAMaker_HasAHeadingForEachOfItsDevices()
+	{
+		var (page, run) = await OpenMakerAsync(""" "one": { "type": "maker.state", "package": "Maker.Sticks", "settings": { "device": "pedals", "function": "zoom" } } """);
+		await using var closes = page;
+		Assert.DoesNotContain(run.Asked, static asked => !asked.Extensions.IsEmpty);
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device='Maker']");
+		await page.UntilAsync(() => run.Asked is [.., { Extensions: ["Maker.Sticks"] }]);
+
+		Assert.Equal(["left/Shift 1", "left/Zoom", "pedals/Shift 1", "pedals/Zoom"], page.All("main .row.ctl").Select(static row => row["data-control"]));
+		Assert.Equal(2, page.All(".ctl-head").Count());
+		await page.UntilAsync(() => page.All("main .row.ctl").ElementAt(1).Text.Contains("yes", StringComparison.Ordinal));
+		var rows = page.All("main .row.ctl").Select(static row => row.Text).ToArray();
+		Assert.Contains("no", rows[0], StringComparison.Ordinal);
+		Assert.Contains("–", rows[3], StringComparison.Ordinal);
+
+		// What the profile has of the pedals isn't that of the stick.
+		await page.ClickAsync(page.All("main .row.ctl").ElementAt(3));
+		Assert.Contains("In this profile as", page.Text(".reported-one"), StringComparison.Ordinal);
+		await page.ClickAsync(page.All("main .row.ctl").ElementAt(1));
+		await page.ClickAsync("#reported-add");
+		await page.UntilAsync(() => page.Text(".reported-one").Contains("In this profile as", StringComparison.Ordinal));
+		await page.UntilAsync(() => page.Host.Edited("maker").Computed!.Values.Any(static source => source.Settings["device"]!.ToString() == "left" && source.Settings["function"]!.ToString() == "zoom"));
+	}
+
+	[Fact]
+	public async Task ANewState_NamesTheDevice_AndItsListHasOnlyThoseOfTheMaker()
+	{
+		var (page, _) = await OpenMakerAsync();
+		await using var closes = page;
+		await page.ClickAsync("#tab-states");
+		await page.ClickAsync("#state-add");
+		await page.FillAsync("#picker-text", "zoom");
+		Assert.Equal(2, page.All("#pick-list .pick-row").Count(static row => row.One(".nm").Text == "Zoom" && row.Text.Contains("Maker", StringComparison.Ordinal)));
+		await page.PressAsync("Enter");
+
+		await page.UntilAsync(() => page.Host.Edited("maker").Computed?.Count == 1);
+		Assert.Equal(["left", "pedals"], page.All("select[id$=-settings-device] option").Select(static option => option["value"]).Where(static value => value is "left" or "right" or "pedals"));
+	}
+
 	/// <summary>One that needs a device isn't asked just because somebody looks.</summary>
 	[Fact]
 	public async Task AnExtensionThatNeedsADevice_HasNoList()
@@ -188,7 +250,8 @@ public sealed class ReportedPageTests
 		Assert.Equal(["Flight/Gear"], page.All("main .row.ctl").Select(static row => row["data-control"]));
 
 		await page.ClickAsync("#tab-states");
-		await page.ClickAsync("[data-reported]");
+		await page.ClickAsync("#state-add");
+		await page.AnswerAsync("demo game…", "show everything");
 		Assert.Equal(4, page.All("main .row.ctl").Count());
 	}
 

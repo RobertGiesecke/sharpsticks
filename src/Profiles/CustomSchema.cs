@@ -360,6 +360,9 @@ public sealed record CustomSettingSchema
 	/// <summary>From <see cref="OfferEachValueAttribute"/>: each of <see cref="Options"/> is offered by itself.</summary>
 	public bool OffersEach { get; init; }
 
+	/// <summary>From <see cref="InputDeviceAttribute.Vendor"/>: only devices of this maker will do. Null: any.</summary>
+	public int? Vendor { get; init; }
+
 	/// <summary>From <see cref="ShownWithoutRuleAttribute"/>: what the output shows while none of its rules counts.</summary>
 	public bool ShownWithoutRule { get; init; }
 
@@ -448,6 +451,7 @@ public sealed record CustomSettingSchema
 		WriteFlag("integer", Integer);
 		WriteFlag("advanced", Advanced);
 		WriteFlag("offersEach", OffersEach);
+		WriteNumber("vendor", Vendor);
 		WriteFlag("shownWithoutRule", ShownWithoutRule);
 		WriteFlag("followsAxis", FollowsAxis);
 		WriteFlag("secret", Secret);
@@ -550,6 +554,7 @@ public sealed record CustomSettingSchema
 			Integer = Flag("integer"),
 			Advanced = Flag("advanced"),
 			OffersEach = Flag("offersEach"),
+			Vendor = (int?)Number("vendor"),
 			ShownWithoutRule = Flag("shownWithoutRule"),
 			FollowsAxis = Flag("followsAxis"),
 			Secret = Flag("secret"),

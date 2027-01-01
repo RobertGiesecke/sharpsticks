@@ -186,6 +186,12 @@ public sealed record PickerPage
 	/// <summary>Where <see cref="Search"/> looks, as the heading of its lines.</summary>
 	public string SearchName { get; init; } = string.Empty;
 
+	/// <summary>
+	/// What comes after it is only asked in more detail: Escape there, or Backspace while nothing is typed, comes back to this question
+	/// with what was typed in it.
+	/// </summary>
+	public bool IsReturnedTo { get; init; }
+
 	/// <summary>Whether there is a column for the marks. It is there for the whole question, so that nothing moves to the side.</summary>
 	public bool HasMarks => Listen is not null || Hear is not null || Items.Any(static item => item.Mark is not null);
 }

@@ -26,13 +26,17 @@ public sealed record CustomOffer(CustomSchema Schema, string? Name, string? Grou
 
 	public static string InGroup(string group, string about) => about.Length > 0 ? $"{group} · {about}" : group;
 
-	public CardSubject Card => Name is null ? new CardSubject.Custom(Schema.Type, Schema.Package) : new CardSubject.Offer(Schema.Type, Schema.Package, Name, Group);
+	public CardSubject Card => Name is null || Device is not null ? new CardSubject.Custom(Schema.Type, Schema.Package) : new CardSubject.Offer(Schema.Type, Schema.Package, Name, Group);
+
+	/// <summary>The alias of the device that it is about, if the profile has one that will do. It is among the <see cref="Values"/> then.</summary>
+	public string? Device { get; init; }
 
 	/// <summary>Everything that these types offer. Those with a name come first.</summary>
-	public static ImmutableArray<CustomOffer> Of(IEnumerable<CustomSchema> schemas)
+	/// <param name="document">Given: what asks a device of a certain maker is there once for each of those that the profile has, and not at all without one.</param>
+	public static ImmutableArray<CustomOffer> Of(IEnumerable<CustomSchema> schemas, ProfileDocument? document = null)
 	{
 		var all = schemas.ToImmutableArray();
-		var named = all.SelectMany(Named).ToImmutableArray();
+		var named = all.SelectMany(schema => document is null ? Named(schema) : Named(schema, document)).ToImmutableArray();
 		return
 		[
 			..named,
@@ -41,7 +45,24 @@ public sealed record CustomOffer(CustomSchema Schema, string? Name, string? Grou
 		];
 	}
 
-	private static CustomSettingSchema? EachOf(CustomSchema schema) => schema.Properties.OrEmpty().FirstOrDefault(static setting => setting.OffersEach && !setting.Options.IsDefaultOrEmpty);
+	private static CustomSettingSchema? EachOf(CustomSchema schema) => OfferedEntries.EachOf(schema);
+
+	private static IEnumerable<CustomOffer> Named(CustomSchema schema, ProfileDocument document) => OfferedEntries.DeviceOf(schema) is not { } setting
+		? Named(schema)
+		: OfferedEntries.DevicesFor(document, setting).SelectMany(device => On(schema, device, document.Devices![device].Name ?? device));
+
+	/// <summary>What a type offers, each for this device. Its name is the heading.</summary>
+	public static IEnumerable<CustomOffer> On(CustomSchema schema, string device, string name)
+	{
+		var setting = OfferedEntries.DeviceOf(schema)!;
+		var type = CustomText.Name(schema);
+		foreach (var offer in Named(schema))
+		{
+			var values = (JsonObject)offer.Values.DeepClone();
+			values[setting.Name] = device;
+			yield return offer with { Values = values, Device = device, Group = offer.Group is null || offer.Group == type ? name : $"{name}, {offer.Group}" };
+		}
+	}
 
 	public static IEnumerable<CustomOffer> Named(CustomSchema schema)
 	{
@@ -59,11 +80,11 @@ public sealed record CustomOffer(CustomSchema Schema, string? Name, string? Grou
 	public JsonObject NewValues(ProfileDocument document)
 	{
 		var values = Values.DeepClone().AsObject();
-		if (document.Devices is { Count: 1 } devices)
+		foreach (var setting in Schema.Properties.OrEmpty().Where(setting => setting is { Value: CustomValueKinds.InputDevice, Required: true, List: false } && !values.ContainsKey(setting.Name)))
 		{
-			foreach (var setting in Schema.Properties.OrEmpty().Where(setting => setting is { Value: CustomValueKinds.InputDevice, Required: true, List: false } && !values.ContainsKey(setting.Name)))
+			if (OfferedEntries.DevicesFor(document, setting).Take(2).ToArray() is [var only])
 			{
-				values[setting.Name] = devices.Keys.First();
+				values[setting.Name] = only;
 			}
 		}
 

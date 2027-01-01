@@ -299,7 +299,14 @@ public sealed class ChooseFromAttribute(string property) : SettingAttribute
 /// An input device: its id on an <see cref="int"/>, or its product name on a <see cref="string"/>.
 /// The profile stores the device's alias. See also <see cref="InputDeviceRef"/>.
 /// </summary>
-public sealed class InputDeviceAttribute : SettingAttribute;
+public sealed class InputDeviceAttribute : SettingAttribute
+{
+	/// <summary>
+	/// The USB id of the maker, such as <c>0x3344</c>, if only the devices of that one will do. The editor then offers only those, and lists
+	/// what the type offers for each of them, with the values of now. 0: any device.
+	/// </summary>
+	public int Vendor { get; init; }
+}
 
 /// <summary>
 /// An output device: its number on a <see cref="uint"/>, or the id it has under <c>outputs</c> on a

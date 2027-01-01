@@ -17,14 +17,14 @@ public sealed record ReportedValue(CustomOffer Offer, CustomEntry Entry, int Ind
 	public string Name => Entry.ValueName is { Length: > 0 } name ? name : IsNumber ? "Number" : "yes";
 
 	/// <summary>Under which <see cref="LiveValues"/> draws a part again when it says something else.</summary>
-	public string Key { get; } = LiveOfferValues.KeyOf(Offer.Schema.Type, Offer.Schema.Package!, Index);
+	public string Key { get; } = LiveOfferValues.KeyOf(Offer.Schema.Type, Offer.Schema.Package!, Offer.Device, Index);
 }
 
 /// <summary>Something that an extension reports, such as "Landing gear", with everything it can be.</summary>
 public sealed record ReportedThing(string Package, string Group, string Name, ImmutableArray<ReportedValue> Values)
 {
 	/// <summary>Its id in the list. The same name can be in two groups.</summary>
-	public string Origin { get; } = $"{Group}/{Name}";
+	public string Origin { get; } = $"{Values[0].Offer.Device ?? Group}/{Name}";
 
 	public ImmutableArray<string> Keys { get; } = [..Values.Select(static value => value.Key)];
 
@@ -101,22 +101,22 @@ public static class ReportedThings
 
 	private sealed record Listed(string Package, string Name, ImmutableArray<ReportedThing> Things);
 
-	/// <summary>What there is follows from the extensions alone, and the lists are asked for all the time.</summary>
-	private static readonly ConditionalWeakTable<CustomKinds, StrongBox<ImmutableArray<Listed>>> Known = [];
+	/// <summary>What there is follows from the extensions and the devices, and the lists are asked for all the time.</summary>
+	private static readonly ConditionalWeakTable<CustomKinds, StrongBox<(ImmutableSortedDictionary<string, DeviceDto>? Devices, ImmutableArray<Listed> Listed)>> Known = [];
 
 	public static string GroupOf(string package) => Prefix + ProfileIds.Normalize(package);
 	public static bool IsGroup(string? group) => group?.StartsWith(Prefix, StringComparison.Ordinal) == true;
 
 	/// <summary>The name of the extension, such as "Star Citizen". Null if the profile hasn't got it.</summary>
-	public static string? NameOf(Workspace work, string? group) => All(work.Kinds).FirstOrDefault(listed => GroupOf(listed.Package) == group)?.Name;
+	public static string? NameOf(Workspace work, string? group) => All(work).FirstOrDefault(listed => GroupOf(listed.Package) == group)?.Name;
 
 	/// <summary>Everything in one of the groups.</summary>
-	public static ImmutableArray<ReportedThing> Of(Workspace work, string? group) => All(work.Kinds).FirstOrDefault(listed => GroupOf(listed.Package) == group)?.Things ?? [];
+	public static ImmutableArray<ReportedThing> Of(Workspace work, string? group) => All(work).FirstOrDefault(listed => GroupOf(listed.Package) == group)?.Things ?? [];
 
 	public static ReportedThing? Find(Workspace work, string? group, string origin) => Of(work, group).FirstOrDefault(thing => thing.Origin == origin);
 
 	/// <summary>The ids of the groups with their names.</summary>
-	public static IEnumerable<(string Group, string Name, string Package)> Names(Workspace work) => All(work.Kinds).Select(static listed => (GroupOf(listed.Package), listed.Name, listed.Package));
+	public static IEnumerable<(string Group, string Name, string Package)> Names(Workspace work) => All(work).Select(static listed => (GroupOf(listed.Package), listed.Name, listed.Package));
 
 	public static Place PlaceOf(Workspace work, string group) => new() { Profile = work.ProfileId, Mode = work.Layer.Id, Tab = EditorTab.Inputs, Group = group };
 
@@ -126,7 +126,7 @@ public static class ReportedThings
 	public static ImmutableArray<ControlGroup> WithInputs(Workspace work, LiveControls? live = null)
 	{
 		var inputs = ControlsModel.Inputs(work, live);
-		return All(work.Kinds) is { IsEmpty: false } all ? [..inputs, ..all.Select(listed => ToGroup(work, listed, inputs))] : inputs;
+		return All(work) is { IsEmpty: false } all ? [..inputs, ..all.Select(listed => ToGroup(work, listed, inputs))] : inputs;
 	}
 
 	private static ControlGroup ToGroup(Workspace work, Listed listed, ImmutableArray<ControlGroup> inputs)
@@ -173,7 +173,7 @@ public static class ReportedThings
 	private static List<ControlLine> LinesOf(ImmutableArray<ReportedValue> values, List<(string Id, CustomOffer Offer)> added, ImmutableArray<ControlLine> lines) =>
 	[
 		..from entry in added
-		where values.Any(value => ReferenceEquals(value.Offer.Schema, entry.Offer.Schema) && value.Offer.Name == entry.Offer.Name && value.Offer.Group == entry.Offer.Group)
+		where values.Any(value => ReferenceEquals(value.Offer.Schema, entry.Offer.Schema) && value.Offer.Name == entry.Offer.Name && (value.Offer.Device ?? value.Offer.Group) == (entry.Offer.Device ?? entry.Offer.Group))
 		let origin = ComputedInputs.Origin(entry.Id)
 		from line in lines
 		where line.Origin == origin
@@ -189,45 +189,69 @@ public static class ReportedThings
 			if (source.Package is { } own && ProfileIds.Comparer.Equals(own, package) && source.Inverted != true
 			    && ComputedInputs.Schema(work.Kinds, source) is { } schema && CustomOffer.Find(schema, source.Settings) is { } offer)
 			{
-				added.Add((id, offer));
+				// Which device it asks decides which of the headings it belongs to.
+				added.Add((id, offer with { Device = OfferedEntries.DeviceOf(schema) is { } setting ? source.Settings[setting.Name]?.ToString() ?? string.Empty : null }));
 			}
 		}
 
 		return added;
 	}
 
-	private static ImmutableArray<Listed> All(CustomKinds kinds) => Known.GetValue(kinds, static kinds => new(Find(kinds))).Value;
+	private static ImmutableArray<Listed> All(Workspace work)
+	{
+		var (kinds, devices) = (work.Kinds, work.Document.Devices);
+		var known = Known.GetValue(kinds, static _ => new());
+		if (known.Value.Listed.IsDefault || !ReferenceEquals(known.Value.Devices, devices))
+		{
+			known.Value = (devices, Find(kinds, work.Document));
+		}
 
-	private static ImmutableArray<Listed> Find(CustomKinds kinds) =>
+		return known.Value.Listed;
+	}
+
+	private static ImmutableArray<Listed> Find(CustomKinds kinds, ProfileDocument document) =>
 	[
 		..from schema in kinds.Select(static kind => kind.Schema)
-		where schema.Package is not null && OfferedEntries.HasReadable(schema)
-		group schema by ProfileIds.Normalize(schema.Package!) into package
-		let schemas = package.OrderBy(static schema => schema.Type, StringComparer.Ordinal).ToImmutableArray()
-		let listed = new Listed(schemas[0].Package!, NameOf(schemas), ThingsOf(schemas))
+		where schema.Package is not null
+		from list in OfferedEntries.Lists(schema, document)
+		group list by ProfileIds.Normalize(schema.Package!) into package
+		let lists = package.OrderBy(static list => list.Schema.Type, StringComparer.Ordinal).ToImmutableArray()
+		let listed = new Listed(lists[0].Schema.Package!, NameOf(kinds, lists[0].Schema.Package!), ThingsOf(lists, document))
 		orderby listed.Name
 		select listed,
 	];
 
-	private static ImmutableArray<ReportedThing> ThingsOf(ImmutableArray<CustomSchema> schemas)
+	private static ImmutableArray<ReportedThing> ThingsOf(ImmutableArray<OfferedList> lists, ProfileDocument document)
 	{
-		var values = schemas.SelectMany(static schema => CustomOffer.Named(schema)
-			.Zip(schema.Entries, (offer, entry) => (Offer: offer, Entry: entry))
+		var values = lists.SelectMany(list => (list.Device is { } device ? CustomOffer.On(list.Schema, device, document.Devices![device].Name ?? device) : CustomOffer.Named(list.Schema))
+			.Zip(list.Entries, static (offer, entry) => (Offer: offer, Entry: entry))
 			.Select(static (pair, index) => new ReportedValue(pair.Offer, pair.Entry, index))
-			.Where(value => OfferedEntries.IsReadable(schema, value.Entry)));
+			.Where(value => OfferedEntries.IsReadable(list.Schema, value.Entry)));
 
 		// Within a group in the order of the extension. A number stands where its group is, also if that is of another type.
 		return
 		[
-			..values.GroupBy(static value => value.Offer.Group ?? string.Empty)
-				.SelectMany(static group => group.GroupBy(static value => value.Entry.Subject is { Length: > 0 } subject ? subject : value.Entry.Name)
-					.Select(thing => new ReportedThing(thing.First().Offer.Schema.Package!, group.Key, thing.Key, [..thing]))),
+			..values.GroupBy(static value => (value.Offer.Device, Name: value.Offer.Group ?? string.Empty))
+				.SelectMany(static group => group.GroupBy(static value => value.Entry.Subject is { Length: > 0 } subject ? subject : value.Offer.Text)
+					.Select(thing => new ReportedThing(thing.First().Offer.Schema.Package!, group.Key.Name, thing.Key, [..thing]))),
 		];
 	}
 
-	/// <summary>What the names of its types have in common: "Star Citizen" of "Star Citizen state" and "Star Citizen value".</summary>
-	private static string NameOf(ImmutableArray<CustomSchema> schemas)
+	/// <summary>The name of any extension, by what the names of its inputs have in common.</summary>
+	public static string NameOf(CustomKinds kinds, string package)
 	{
+		ImmutableArray<CustomSchema> all = [..kinds.Select(static kind => kind.Schema).Where(schema => schema.Package is { } own && ProfileIds.Comparer.Equals(own, package))];
+		return Common(all) ?? Common([..all.Where(static schema => schema.Category == CustomCategories.Source)]) ?? CustomText.Name(package);
+	}
+
+	/// <summary>What the names of its types have in common: "Star Citizen" of "Star Citizen state" and "Star Citizen value".</summary>
+	private static string? Common(ImmutableArray<CustomSchema> schemas)
+	{
+		if (schemas.IsEmpty)
+		{
+			return null;
+		}
+
 		var common = CustomText.Name(schemas[0]).Split(' ');
 		foreach (var schema in schemas.AsSpan()[1..])
 		{
@@ -235,7 +259,7 @@ public static class ReportedThings
 			common = [..common.Zip(words).TakeWhile(static pair => pair.First == pair.Second).Select(static pair => pair.First)];
 		}
 
-		return common.Length > 0 ? string.Join(' ', common) : CustomText.Name(schemas[0].Package!);
+		return common.Length > 0 ? string.Join(' ', common) : null;
 	}
 
 	/// <summary>A number as somebody reads it at a glance, not as exact as it is known.</summary>

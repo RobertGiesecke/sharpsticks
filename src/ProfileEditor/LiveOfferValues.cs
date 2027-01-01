@@ -14,15 +14,16 @@ internal readonly record struct OfferValue(OfferedState State, double Number, st
 /// <summary>What everything says that extensions offer, for as long as somebody has asked with <see cref="LiveValues.ShowOffers"/>.</summary>
 internal sealed class LiveOfferValues
 {
-	private sealed class Entries(string type, string package, int count)
+	private sealed class Entries(string type, string package, string? device, int count)
 	{
 		public OfferValue[] Values { get; } = new OfferValue[count];
 
 		/// <summary>Made once: the values come five times a second.</summary>
-		public string[] Keys { get; } = [..Enumerable.Range(0, count).Select(index => KeyOf(type, package, index))];
+		public string[] Keys { get; } = [..Enumerable.Range(0, count).Select(index => KeyOf(type, package, device, index))];
 
 		public string Type => type;
 		public string Package => package;
+		public string? Device => device;
 	}
 
 	private ImmutableArray<LiveOffers> _Layout = [];
@@ -36,16 +37,16 @@ internal sealed class LiveOfferValues
 
 	private (string? Text, bool IsFault) _WhyNone;
 
-	/// <summary>An entry that is on or off has changed. Not raised for the first values, and not for something that is several others at once.</summary>
-	public event Action<string, string, int>? Changed;
+	/// <summary>An entry that is on or off has changed. Gets its <see cref="ReportedValue.Key"/>. Not raised for the first values, and not for something that is several others at once.</summary>
+	public event Action<string>? Changed;
 
-	public static string KeyOf(string type, string package, int index) => $"\0offer {index}\n{type}\n{ProfileIds.Normalize(package)}";
+	public static string KeyOf(string type, string package, string? device, int index) => $"\0offer {index}\n{type}\n{ProfileIds.Normalize(package)}\n{device}";
 
 	public OfferValue Of(ReportedValue value)
 	{
 		foreach (var type in _Types)
 		{
-			if (type.Type == value.Offer.Schema.Type && ProfileIds.Comparer.Equals(type.Package, value.Offer.Schema.Package))
+			if (type.Type == value.Offer.Schema.Type && ProfileIds.Comparer.Equals(type.Package, value.Offer.Schema.Package) && ProfileIds.Comparer.Equals(type.Device, value.Offer.Device))
 			{
 				return value.Index < type.Values.Length ? type.Values[value.Index] : default;
 			}
@@ -80,7 +81,7 @@ internal sealed class LiveOfferValues
 
 		Forget(changed);
 		_Layout = layout;
-		_Types = [..layout.Select(static offers => new Entries(offers.Type, offers.Package, offers.Count))];
+		_Types = [..layout.Select(static offers => new Entries(offers.Type, offers.Package, offers.Device, offers.Count))];
 	}
 
 	/// <param name="message">Has all of them.</param>
@@ -122,7 +123,7 @@ internal sealed class LiveOfferValues
 		SetWhyNone(hasData ? default : why, changed);
 		if (turned is var (moved, at))
 		{
-			Changed?.Invoke(moved.Type, moved.Package, at);
+			Changed?.Invoke(moved.Keys[at]);
 		}
 	}
 

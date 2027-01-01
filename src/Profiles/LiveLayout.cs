@@ -19,8 +19,9 @@ internal readonly record struct LiveComputed(string Source, bool IsAxis);
 internal readonly record struct LiveProgram(string Program, ProcessConditionKind Condition);
 
 /// <summary>What a type of an extension offers by name, whether or not the profile uses it.</summary>
-/// <param name="Count">How many entries it has. The page knows them by their places in <see cref="CustomSchema.Entries"/>.</param>
-internal readonly record struct LiveOffers(string Type, string Package, int Count);
+/// <param name="Count">How many entries it has. The page knows them by their places in <see cref="OfferedEntries.Of"/>.</param>
+/// <param name="Device">The alias of the device that is asked. Null for a type without one.</param>
+internal readonly record struct LiveOffers(string Type, string Package, int Count, string? Device = null);
 
 /// <summary>One control whose values are sent.</summary>
 /// <param name="Kind">What it is. A <see cref="RuntimeControlKind.Condition"/> is a program.</param>
@@ -200,6 +201,11 @@ internal sealed class LiveLayout
 			json.WriteString("type", offers.Type);
 			json.WriteString("package", offers.Package);
 			json.WriteNumber("count", offers.Count);
+			if (offers.Device is { } device)
+			{
+				json.WriteString("device", device);
+			}
+
 			json.WriteEndObject();
 		});
 		json.WriteEndObject();
@@ -252,7 +258,8 @@ internal sealed class LiveLayout
 				Computed = List(root, "computed", static source => new LiveComputed(Text(source, "source"), Is(source, "axis"))),
 				Programs = List(root, "programs", static program => new LiveProgram(Text(program, "program"),
 					Text(program, "condition") == "running" ? ProcessConditionKind.Running : ProcessConditionKind.Focused)),
-				Offers = List(root, "offers", static offers => new LiveOffers(Text(offers, "type"), Text(offers, "package"), offers.GetProperty("count").GetInt32())),
+				Offers = List(root, "offers", static offers => new LiveOffers(Text(offers, "type"), Text(offers, "package"), offers.GetProperty("count").GetInt32(),
+					offers.TryGetProperty("device", out var device) ? device.GetString() : null)),
 			};
 		}
 		catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)

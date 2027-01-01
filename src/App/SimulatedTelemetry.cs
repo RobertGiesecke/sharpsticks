@@ -498,12 +498,12 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				MouseButtons = [..all.Select(static control => control.MouseButton).OfType<int>()],
 				Keys = [..all.Select(static control => control.Key).OfType<Key>()],
 				Computed = [..all.Where(static control => control.Computed is not null).Select(static control => new LiveComputed(control.Computed!, !control.IsButton))],
-				Offers = [..extensions.SelectMany(OfferedBy).Select(static schema => new LiveOffers(schema.Type, schema.Package!, schema.Entries.Length))],
+				Offers = [..extensions.SelectMany(OfferedBy).Select(static list => new LiveOffers(list.Schema.Type, list.Schema.Package!, list.Entries.Length, list.Device))],
 			};
 		}
 
-		private IEnumerable<CustomSchema> OfferedBy(string package) =>
-			_Kinds.Select(static kind => kind.Schema).Where(schema => OfferedEntries.IsOf(schema, package) && OfferedEntries.HasReadable(schema));
+		private IEnumerable<OfferedList> OfferedBy(string package) =>
+			_Kinds.Select(static kind => kind.Schema).Where(schema => OfferedEntries.IsOf(schema, package)).SelectMany(schema => OfferedEntries.Lists(schema, _Document));
 
 		/// <summary>
 		/// Each thing goes through its values, numbers go up and down, and the last group has no data. A connection that says something has none at all.
@@ -516,11 +516,12 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			foreach (var offers in layout.Offers)
 			{
 				var schema = _Kinds.Find(offers.Type, offers.Package)!.Schema;
-				var last = schema.Entries[^1].Group;
-				var hasGroups = schema.Entries.Any(entry => entry.Group != last);
-				foreach (var (index, entry) in schema.Entries.Index())
+				var entries = OfferedEntries.Of(schema);
+				var last = entries[^1].Group;
+				var hasGroups = entries.Any(entry => entry.Group != last);
+				foreach (var (index, entry) in entries.Index())
 				{
-					CustomEntry[] values = [..schema.Entries.Where(other => other.Subject == entry.Subject && !other.IsCombination && entry.Subject is not null)];
+					CustomEntry[] values = [..entries.Where(other => other.Subject == entry.Subject && !other.IsCombination && entry.Subject is not null)];
 					var turn = seconds / 3.0 + (entry.Subject ?? entry.Name).Length;
 					if (texts[0].Item1 == said.Text || hasGroups && entry.Group == last)
 					{

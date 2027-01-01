@@ -34,6 +34,13 @@ public sealed class OutsideSourcePageTests
 		return (page, run);
 	}
 
+	private static async Task AddAsync(EditorPage page, string kind)
+	{
+		await page.ClickAsync("#state-add");
+		await page.FillAsync("#picker-text", kind);
+		await page.PressAsync("Enter");
+	}
+
 	private static string[] Rows(EditorPage page) => [..page.All("main .row.ctl").Select(static row => row.Text)];
 
 	[Fact]
@@ -42,7 +49,7 @@ public sealed class OutsideSourcePageTests
 		var (page, _) = await OpenAsync();
 		await using var closes = page;
 
-		await page.ClickAsync("#state-add-custom");
+		await AddAsync(page, "your own code");
 		Assert.Equal(["Lamp", "Ship state"], page.All("#pick-list .pick-row").Select(static row => row.One(".nm").Text));
 		Assert.Contains("one from an extension", page.Text("#no-control"), StringComparison.Ordinal);
 		await page.AnswerAsync("Ship state");
@@ -72,18 +79,18 @@ public sealed class OutsideSourcePageTests
 		var (page, _) = await OpenAsync(kinds: Named);
 		await using var closes = page;
 
-		await page.ClickAsync("#state-add-custom");
+		await AddAsync(page, "your own code");
 		Assert.Equal(["Gear down", "Landed", "Shift 1", "Zoom", "Ship state"], Offered(page));
 		await page.AnswerAsync("gear");
 		Assert.Contains("Gear down", Assert.Single(Rows(page)), StringComparison.Ordinal);
 		await page.UntilAsync(() => page.Host.Edited("computed").Computed?.Values.ToArray() is [{ Type: "demo.ship", Name: "Gear down" } added] && added.Settings.ToJsonString() == """{"field":"gear"}""");
 
 		// The second time it leads to the one that is there.
-		await page.ClickAsync("#state-add-custom");
+		await AddAsync(page, "your own code");
 		Assert.Contains("already", page.All("#pick-list .pick-row")[0].Text, StringComparison.Ordinal);
 		await page.AnswerAsync("gear");
 		Assert.Single(Rows(page));
-		await page.ClickAsync("#state-add-custom");
+		await AddAsync(page, "your own code");
 		await page.AnswerAsync("zoom");
 		Assert.Equal(2, Rows(page).Length);
 	}
@@ -93,7 +100,7 @@ public sealed class OutsideSourcePageTests
 	{
 		var (page, _) = await OpenAsync(kinds: Named);
 		await using var closes = page;
-		await page.ClickAsync("#state-add-custom");
+		await AddAsync(page, "your own code");
 		await page.AnswerAsync("gear");
 		Assert.Equal("Locked.", page.Text("#computed-about"));
 		Assert.False(page.Has("[data-setting=field] input"));
@@ -116,7 +123,7 @@ public sealed class OutsideSourcePageTests
 	{
 		var (page, _) = await OpenAsync(kinds: Named);
 		await using var closes = page;
-		await page.ClickAsync("#state-add-custom");
+		await AddAsync(page, "your own code");
 		await page.AnswerAsync("zoom");
 		await page.UntilAsync(() => page.FocusedId is { } id && id.EndsWith("device", StringComparison.Ordinal));
 	}
@@ -128,7 +135,7 @@ public sealed class OutsideSourcePageTests
 		var (page, _) = await OpenAsync(kinds: Named);
 		await using var closes = page;
 
-		await page.ClickAsync("#state-add-button");
+		await AddAsync(page, "button…");
 		Assert.DoesNotContain("Zoom", Offered(page));
 		await page.EnterAsync("#picker-text", "zoom");
 		Assert.Equal("Zoom", Offered(page)[0]);
@@ -140,8 +147,8 @@ public sealed class OutsideSourcePageTests
 	{
 		var (page, _) = await OpenAsync(kinds: """{ "type": "demo.fuel", "category": "source", "output": "axis", "centered": false, "properties": [] }""");
 		await using var closes = page;
-		Assert.True(page.Has("#state-add-button"));
-		Assert.False(page.Has("#state-add-custom"));
+		await page.ClickAsync("#state-add");
+		Assert.Equal(["Axis zone…", "Button…", "Program…", "New custom source…"], Offered(page));
 	}
 
 	/// <summary>The other list and the pickers have it as well, but only once.</summary>
@@ -156,7 +163,7 @@ public sealed class OutsideSourcePageTests
 		await page.ClickAsync("[data-device=Computed]");
 		Assert.Equal(2, Rows(page).Length);
 		await page.ClickAsync("#tab-states");
-		await page.ClickAsync("#state-add-button");
+		await AddAsync(page, "button…");
 		Assert.Single(page.All("#pick-list .pick-row"), static row => row.Text.Contains("Lamp", StringComparison.Ordinal));
 	}
 

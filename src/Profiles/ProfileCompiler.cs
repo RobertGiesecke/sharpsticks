@@ -126,10 +126,10 @@ public static partial class ProfileCompiler
 		[
 			..from package in packages
 			from kind in kinds
-			where kind.Entries is not null && OfferedEntries.IsOf(kind.Schema, package)
+			where OfferedEntries.HasAny(kind) && OfferedEntries.IsOf(kind.Schema, package)
 			let schema = CustomEntries.Describe(kind, kind.Schema, static _ => { })
-			where OfferedEntries.HasReadable(schema)
-			select new OfferedType(schema.Type, package, [..schema.Entries.Select(entry => Create(schema, entry))]),
+			from list in OfferedEntries.Lists(schema, profile.Document)
+			select new OfferedType(schema.Type, package, [..list.Entries.Select(entry => Create(schema, entry))], list.Device),
 		];
 
 		OfferedSource Create(CustomSchema schema, CustomEntry entry)

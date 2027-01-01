@@ -82,6 +82,7 @@ internal static class TypeDescription
 		Flag(json, "integer", setting.Integer);
 		Flag(json, "advanced", setting.Advanced);
 		Flag(json, "offersEach", setting.OffersEach);
+		Number(json, "vendor", setting.Vendor);
 		Flag(json, "shownWithoutRule", setting.ShownWithoutRule);
 		Flag(json, "followsAxis", setting.FollowsAxis);
 		Flag(json, "secret", setting.Secret);
