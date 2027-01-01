@@ -18,6 +18,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - While the lever of a fine axis (`FineAxisOptions.SwitchAxes`) is pulled, only the fine output moves now, and stops at its end. When the lever is let go, the coarse output takes over at once. Before, the coarse output also took over while the lever was pulled, for values above `FineAxisScale`. `Overflow = FineAxisOverflow.CoarseTakesOver` brings that back. Profiles change in the same way, and the editor has the choice as "Larger values while pulled". Without a lever nothing changes.
 - A modifier that moves by itself, such as one that fades or smooths, goes on when no input moves, also inside another modifier. Inside a blend, merged axes or the value of another axis it used to stop halfway.
 - A smoothed lever of a blend (`LeverSmoothingTimeConstant`) now arrives at its end without `Stateful` too. Before, the output could stop short of it when the lever stood still.
+- The overlay (`SharpSticks.Overlay.Integration` and what belongs to it) has its own repository now, github.com/SharpSticks/SharpSticks.Overlay, and its own version. A script that uses it needs at least `0.1.0-preview.4` of it.
 
 ### New for scripts
 

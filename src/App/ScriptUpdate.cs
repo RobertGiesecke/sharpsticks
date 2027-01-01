@@ -107,7 +107,7 @@ internal sealed partial class ScriptUpdater(string packages, string own)
 		}
 
 		var found = await AvailableAsync([..names, ..Projects(script, text).Select(static project => project.Id)], cancellation).ConfigureAwait(false);
-		return names.TrueForAll(found.Contains) && Change(script, text, own, (id, _) => found.Contains(id)) is { Changes.IsEmpty: false } change ? change : null;
+		return names.TrueForAll(found.Contains) && Change(script, text, found.Contains) is { Changes.IsEmpty: false } change ? change : null;
 	}
 
 	/// <summary>Those that a build can get in this app's version. Not each project of the library is a package.</summary>
@@ -116,7 +116,7 @@ internal sealed partial class ScriptUpdater(string packages, string own)
 		var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		foreach (var id in ids.Distinct(StringComparer.OrdinalIgnoreCase))
 		{
-			if (IsHere(id) || IsOnline is not null && await IsOnline(id, own, cancellation).ConfigureAwait(false))
+			if (IsHere(id) || IsOnline is not null && await IsOnline(id, VersionFor(id), cancellation).ConfigureAwait(false))
 			{
 				found.Add(id);
 			}
@@ -125,10 +125,17 @@ internal sealed partial class ScriptUpdater(string packages, string own)
 		return found;
 	}
 
+	/// <summary>The version that goes with this app. Packages that have left the library have their own.</summary>
+	private string VersionFor(string id) => LibraryPackages.FirstOwnVersion(id) ?? own;
+
+	/// <summary>Whether the version of a package has to fit this app. One that has left the library only has to if it is from before that.</summary>
+	private static bool Follows(string id, string version) => LibraryPackages.Has(id)
+		|| LibraryPackages.FirstOwnVersion(id) is { } first && PackageVersion.IsVersion(ScriptPackages.VersionIn(version)) && PackageVersion.Comparer.Compare(ScriptPackages.VersionIn(version), first) < 0;
+
 	/// <summary>In a folder of the app, or NuGet has unpacked it before.</summary>
 	// NuGet writes both in small letters.
 	private bool IsHere(string id) =>
-		FolderOf?.Invoke(id, own) is not null || Directory.Exists(Path.Combine(packages, id.ToLowerInvariant(), own.ToLowerInvariant()));
+		FolderOf?.Invoke(id, VersionFor(id)) is not null || Directory.Exists(Path.Combine(packages, id.ToLowerInvariant(), VersionFor(id).ToLowerInvariant()));
 
 	/// <summary>The projects of the library that the script names, with what they are called as packages.</summary>
 	private static ImmutableArray<ScriptProject> Projects(string script, ScriptText text) =>
@@ -143,7 +150,7 @@ internal sealed partial class ScriptUpdater(string packages, string own)
 			if (Package().Match(line.Text) is { Success: true } package)
 			{
 				// An extension with such a name has versions of its own.
-				if (LibraryPackages.Has(package.Groups["id"].Value))
+				if (Follows(package.Groups["id"].Value, package.Groups["version"].Value))
 				{
 					names.Add(package.Groups["id"].Value);
 				}
@@ -158,14 +165,14 @@ internal sealed partial class ScriptUpdater(string packages, string own)
 		return names;
 	}
 
-	private (string Text, ImmutableArray<ScriptLineChange> Changes) Change(string script, ScriptText text, string version, Func<string, string, bool> has)
+	private (string Text, ImmutableArray<ScriptLineChange> Changes) Change(string script, ScriptText text, Func<string, bool> has)
 	{
 		var lines = text.Lines;
 		var directives = Directives(lines);
 
 		// A package may be named only once. Lines that have the version already stay as they are.
 		var named = directives.Select(static line => Package().Match(line.Text))
-			.Where(match => match.Success && IsVersion(match, version))
+			.Where(match => match.Success && !IsOther(match))
 			.Select(static match => match.Groups["id"].Value)
 			.ToHashSet(StringComparer.OrdinalIgnoreCase);
 		var newLine = lines.Select(static line => line.End).FirstOrDefault(static end => end.Length > 0) ?? Environment.NewLine;
@@ -175,7 +182,7 @@ internal sealed partial class ScriptUpdater(string packages, string own)
 		var added = new List<string>();
 		foreach (var line in lines.Where(directives.Contains))
 		{
-			if (NewPackage(script, line.Text, version, has) is not { } id)
+			if (NewPackage(script, line.Text, has) is not { } id)
 			{
 				continue;
 			}
@@ -184,13 +191,13 @@ internal sealed partial class ScriptUpdater(string packages, string own)
 			if (named.Add(id))
 			{
 				added.Add(id);
-				replaced[line].Add(ScriptPackages.Line(id, version));
+				replaced[line].Add(ScriptPackages.Line(id, VersionFor(id)));
 			}
 		}
 
 		// A property may be there only once too, so one that names other folders gets this one in addition.
 		var sources = lines.Where(directives.Contains).FirstOrDefault(static line => Sources().IsMatch(line.Text));
-		var about = ScriptPackages.SourceLines(added.Select(id => (id, version)), FolderOf, sources is null ? null : Sources().Match(sources.Text).Groups["value"].Value);
+		var about = ScriptPackages.SourceLines(added.Select(id => (id, VersionFor(id))), FolderOf, sources is null ? null : Sources().Match(sources.Text).Groups["value"].Value);
 		if (!about.IsEmpty)
 		{
 			if (sources is not null && about.Any(static line => Sources().IsMatch(line)))
@@ -226,18 +233,20 @@ internal sealed partial class ScriptUpdater(string packages, string own)
 		return (result.ToString(), changes.ToImmutable());
 	}
 
-	private static bool IsVersion(Match package, string version) => ScriptPackages.VersionIn(package.Groups["version"].Value).Equals(version, StringComparison.OrdinalIgnoreCase);
+	/// <summary>Whether a line names another version than the one that goes with this app.</summary>
+	private bool IsOther(Match package) => package.Groups["id"].Value is var id && package.Groups["version"].Value is var version
+		&& (Follows(id, version) ? !ScriptPackages.VersionIn(version).Equals(VersionFor(id), StringComparison.OrdinalIgnoreCase) : LibraryPackages.FirstOwnVersion(id) is null);
 
 	/// <summary>The package that takes the place of what the line names, or null if the line stays.</summary>
-	/// <param name="has">Whether there is a package in a version. Only asked for one that takes the place of a project.</param>
-	private static string? NewPackage(string script, string line, string version, Func<string, string, bool> has)
+	/// <param name="has">Whether there is a package in the version that goes with this app. Only asked for one that takes the place of a project.</param>
+	private string? NewPackage(string script, string line, Func<string, bool> has)
 	{
 		if (Package().Match(line) is { Success: true } package)
 		{
-			return package.Groups["id"].Value is var id && LibraryPackages.Has(id) && !IsVersion(package, version) ? id : null;
+			return package.Groups["id"].Value is var id && Follows(id, package.Groups["version"].Value) && IsOther(package) ? id : null;
 		}
 
-		return ProjectPackage(script, line) is { Id: var name } && has(name, version) ? name : null;
+		return ProjectPackage(script, line) is { Id: var name } && has(name) ? name : null;
 	}
 
 	/// <summary>What a project of the library would be called as a package. Null for any other line.</summary>

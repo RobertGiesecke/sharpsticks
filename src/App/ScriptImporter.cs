@@ -306,12 +306,19 @@ internal sealed partial class ScriptImporter(IScriptProcessRunner processes, Scr
 
 		foreach (var id in library.Packages.Where(static id => !IsReplaced(id)))
 		{
+			if (LibraryPackages.FirstOwnVersion(id) is { } first)
+			{
+				items.Append($"\n    <PackageReference Update=\"{id}\" Version=\"[{first}]\" Condition=\"'$(ManagePackageVersionsCentrally)' != 'true'\"/>");
+				items.Append($"\n    <PackageReference Update=\"{id}\" VersionOverride=\"[{first}]\" Condition=\"'$(ManagePackageVersionsCentrally)' == 'true'\"/>");
+				continue;
+			}
+
 			items.Append(library.Projects.Any(project => project.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
 				? $"\n    <PackageReference Include=\"{id}\" {Exactly}/>"
 				: $"\n    <PackageReference Update=\"{id}\" {Exactly}/>");
 		}
 
-		string[] folders = [..library.Packages.Append(ExportLibrary).Select(id => folderOf?.Invoke(id, library.Version)).OfType<string>().Distinct()];
+		string[] folders = [..library.Packages.Append(ExportLibrary).Select(id => folderOf?.Invoke(id, LibraryPackages.FirstOwnVersion(id) ?? library.Version)).OfType<string>().Distinct()];
 		var isMissing = library.Projects.Any(static project => IsReplaced(project.Id)) ? "true" : "false";
 		return
 			$"""

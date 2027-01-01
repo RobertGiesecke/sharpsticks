@@ -23,7 +23,6 @@ public sealed class RealHostPackages : IDisposable
 		"Shared", "InputSynthesis", "InputAbstractions", "OutputAbstractions", "Config", "Profiles", "Generators",
 		"InputSynthesis.Windows", "InputSynthesis.Linux", "LinuxNative", "LinuxInput", "LinuxOutput", "DirectInput", "VJoy",
 		"PlatformInput", "PlatformOutput", "PlatformDefaults", "Console", "Editor", "ScriptExport",
-		"Overlay.WireProtocol", "Overlay.WebSockets", "Overlay.Integration",
 	];
 
 	// A space and other characters that a user's folder can have.
@@ -68,7 +67,7 @@ public sealed class RealHostPackages : IDisposable
 		foreach (var name in _Projects)
 		{
 			var project = Path.Combine(RepositoryFolder.Path, "src", name, name + ".csproj");
-			if (name is "Console" or "Editor" or "ScriptExport" or "Overlay.Integration")
+			if (name is "Console" or "Editor" or "ScriptExport")
 			{
 				// Its global usings come from a file that a build writes, for the next one. A new checkout doesn't have it, and another one can have an old one.
 				await RunAsync(name, "msbuild", project, "-restore", "-t:GenerateBuildTransitiveProps", "-p:TargetFramework=net11.0", "-p:BuildProjectReferences=false",

@@ -95,15 +95,6 @@ var modifierBlendCurve = new BlendedAxisCurve
 BuildAndRunAsConsole(new()
 {
 	Name = "ItB minimal + scaled rotations",
-	RunEventFactory = f =>
-	[
-		f.ServeOverlay(new()
-		{
-			WebRoot = @"c:\tools\joystick-overlay",
-			WebRootPath = "joyviz.html",
-			Port = 8787,
-		}),
-	],
 	Routes =
 	[
 		RightStick.Axes.ThumbStickHorizontal.RouteToMouse(MouseDirection.X, sensitivity: 2000),

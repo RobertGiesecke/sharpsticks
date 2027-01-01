@@ -135,9 +135,9 @@ public sealed class ScriptImportTests : IDisposable
 	[Fact]
 	public async Task Targets_ReplaceTheLibraryOfTheScript()
 	{
-		foreach (var id in (string[])["sharpsticks.editor", "sharpsticks.overlay.integration", "sharpsticks.testing"])
+		foreach (var (id, version) in ((string, string)[])[("sharpsticks.editor", Version), ("sharpsticks.overlay.integration", "0.1.0-preview.4"), ("sharpsticks.testing", Version)])
 		{
-			Directory.CreateDirectory(Path.Combine(_Folder, "packages", id, Version));
+			Directory.CreateDirectory(Path.Combine(_Folder, "packages", id, version));
 		}
 
 		foreach (var project in (string[])["Console", "Editor", "Testing"])
@@ -160,10 +160,13 @@ public sealed class ScriptImportTests : IDisposable
 				"PackageReference Remove SharpSticks.Editor;SharpSticks.Console;SharpSticks.ScriptExport",
 				"PackageReference Include SharpSticks.ScriptExport",
 				"PackageReference Include SharpSticks.Testing",
+				// With central versions and without.
+				"PackageReference Update SharpSticks.Overlay.Integration",
 				"PackageReference Update SharpSticks.Overlay.Integration",
 			],
 			items.Order(Comparer<string>.Create(static (a, b) => (a.Split(' ')[0] == "ProjectReference" ? 0 : a.Contains("Remove") ? 1 : 2, a) .CompareTo((b.Split(' ')[0] == "ProjectReference" ? 0 : b.Contains("Remove") ? 1 : 2, b)))));
 		Assert.Contains($"[{Version}]", processes.Targets);
+		Assert.Contains("SharpSticks.Overlay.Integration\" Version=\"[0.1.0-preview.4]\"", processes.Targets);
 	}
 
 	[Fact]

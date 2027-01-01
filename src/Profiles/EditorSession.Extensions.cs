@@ -404,7 +404,7 @@ public sealed partial class EditorSession
 			reply.WriteStartArray("available");
 			var others = solutions.Where(static solution => !solution.IsOld).Select(static solution => solution.Id).Concat(local.Select(static package => package.Id))
 				// The library itself can be in the user's folder too, and is in every program anyway.
-				.Where(static name => !LibraryPackages.Has(name))
+				.Where(static name => !LibraryPackages.IsNoExtension(name))
 				.Distinct(ProfileIds.Comparer).Where(name => !entries.Any(entry => entry.Package.Is(name))).Order(ProfileIds.Comparer);
 			foreach (var name in others)
 			{

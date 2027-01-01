@@ -16,9 +16,10 @@ public sealed class LibraryPackagesTests
 
 	[Theory]
 	[InlineData("SharpSticks.Editor", true)]
-	[InlineData("sharpsticks.overlay.integration", true)]
+	[InlineData("sharpsticks.platforminput", true)]
+	[InlineData("SharpSticks.Overlay.Integration", false)]
 	[InlineData("SharpSticks.Virpil", false)]
-	[InlineData("SharpSticks.StarCitizen.Telemetry", false)]
+	[InlineData("SharpSticks.SC.Telemetry", false)]
 	[InlineData("Contoso.Editor", false)]
 	public void Has_GoesByTheWholeName(string id, bool isLibrary) => Assert.Equal(isLibrary, LibraryPackages.Has(id));
 }

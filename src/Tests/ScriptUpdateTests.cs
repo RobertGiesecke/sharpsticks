@@ -8,6 +8,8 @@ namespace SharpSticks.Tests;
 public sealed class ScriptUpdateTests : IDisposable
 {
 	private const string New = "0.1.0-debug20";
+	/// <summary>The first version of the overlay that isn't part of the library.</summary>
+	private const string Overlay = "0.1.0-preview.4";
 	private const string Code = "ConsoleExtensions.BuildAndRunAsConsole(new() { });";
 
 	private readonly string _Root = Directory.CreateTempSubdirectory("sharpsticks-tests-").FullName;
@@ -22,7 +24,8 @@ public sealed class ScriptUpdateTests : IDisposable
 		Directory.CreateDirectory(Path.GetDirectoryName(_Script)!);
 		_Updater = new(_Packages, New);
 		Install("0.1.0-preview.3", "console", "editor", "overlay.integration", "unknown");
-		Install(New, "console", "editor", "overlay.integration", "shared");
+		Install(New, "console", "editor", "shared");
+		Install(Overlay, "overlay.integration");
 	}
 
 	public void Dispose() => Directory.Delete(_Root, recursive: true);
@@ -66,9 +69,24 @@ public sealed class ScriptUpdateTests : IDisposable
 
 		Assert.Equal(string.Join(end, "#!/usr/bin/env dotnet", "// My setup", "//#:package SharpSticks.Editor@0.1.0-preview.3",
 			"#:package SharpSticks.Editor@[0.1.0-debug20]", "//#:package SharpSticks.Editor@0.1.0-debug05",
-			"//  #:package  sharpsticks.overlay.integration@0.1.0-preview.3 ", "#:package sharpsticks.overlay.integration@[0.1.0-debug20]", "#:package Other@1.0.0",
+			"//  #:package  sharpsticks.overlay.integration@0.1.0-preview.3 ", "#:package sharpsticks.overlay.integration@[0.1.0-preview.4]", "#:package Other@1.0.0",
 			"#:property Nullable=enable", "", Code, "var text = \"\"\"", "#:package SharpSticks.Editor@0.1.0-preview.3", "\"\"\";", ""), await Updated(old));
 		Assert.Equal([_Script], Directory.GetFiles(Path.GetDirectoryName(_Script)!));
+	}
+
+	/// <summary>It has left the library. Only one from before that doesn't fit anymore.</summary>
+	[Theory]
+	[InlineData("0.1.0-debug05", true)]
+	[InlineData("[0.1.0-preview.3]", true)]
+	[InlineData("0.1.0-preview.4", false)]
+	[InlineData("[0.1.0-preview.12]", false)]
+	[InlineData("1.0.0", false)]
+	[InlineData("*-*", false)]
+	public async Task TheOverlay_KeepsAVersionOfItsOwn(string version, bool isOld)
+	{
+		var line = $"#:package SharpSticks.Overlay.Integration@{version}";
+		Assert.Equal($"//#:package SharpSticks.Editor@1\n#:package SharpSticks.Editor@[{New}]\n" + (isOld ? $"//{line}\n#:package SharpSticks.Overlay.Integration@[{Overlay}]" : line) + "\n" + Code,
+			await Updated($"#:package SharpSticks.Editor@1\n{line}\n{Code}"));
 	}
 
 	[Fact]

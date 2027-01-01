@@ -1,8 +1,0 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
-    <ItemGroup>
-    <ProjectReference Include="..\OutputAbstractions\OutputAbstractions.csproj" />
-        <ProjectReference Include="..\Overlay.WebSockets\Overlay.WebSockets.csproj"/>
-        <ProjectReference Include="..\PlatformInput\PlatformInput.csproj"/>
-    </ItemGroup>
-
-</Project>
