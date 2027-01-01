@@ -127,7 +127,7 @@
 .ss .rule:has(.palette) > .rule-problem { order: 2; }
 .ss .rule.rule-else > .d { grid-column: 2 / 5; }
 .ss .rule#rule-always > .d { grid-column: 2 / -1; overflow-wrap: anywhere; }
-.ss .rule.never { opacity: .55; }
+.ss .rule.never > :not(.rule-problem) { opacity: .55; }
 .ss .rules-adds { display: flex; gap: 8px; }
 /* A rule that follows an axis: what it shows from one end to the other, with a mark where the axis is now. */
 .ss .along-strip { position: relative; display: block; height: 14px; flex: 1; min-width: 0; border: 1px solid var(--rest-line); border-radius: 3px; background-clip: padding-box; }
