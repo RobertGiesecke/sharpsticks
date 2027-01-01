@@ -89,8 +89,9 @@ public static class PickerCustom
 	/// What extensions offer by name and the profile doesn't have yet, for a question about an input. There can be a hundred of these, so
 	/// they only come up while somebody types.
 	/// </summary>
+	/// <param name="isDirect">The question is about a condition, which can read them without an entry in the profile.</param>
 	/// <inheritdoc cref="NewInputs"/>
-	public static ImmutableArray<PickerItem> NamedInputs(Workspace work, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<CustomSchema, PickerRefusal?>? refuse)
+	public static ImmutableArray<PickerItem> NamedInputs(Workspace work, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<CustomSchema, PickerRefusal?>? refuse, bool isDirect = false)
 	{
 		var takesAxis = accepts(new ComputedAxisSourceDto { Source = string.Empty });
 		var takesButton = accepts(new ComputedButtonSourceDto { Source = string.Empty });
@@ -98,8 +99,14 @@ public static class PickerCustom
 		[
 			..CustomOffer.Of(Schemas(work, CustomCategories.Source).Where(schema => schema.Output switch { CustomOutputs.Axis => takesAxis, CustomOutputs.Button => takesButton, _ => false }), work.Document)
 				.Where(offer => offer.Name is not null && ComputedInputs.IdOf(work.Document, offer) is null)
-				.Select(offer => InputItem(work, string.Empty, offer, done, refuse) with { Sub = offer.AboutInType, Group = "From extensions", OnlyFiltered = true, SaysGroup = false }),
+				.Select(offer => Directly(offer, InputItem(work, string.Empty, offer, done, refuse) with { Sub = offer.AboutInType, Group = "From extensions", OnlyFiltered = true, SaysGroup = false })),
 		];
+
+		PickerItem Directly(CustomOffer offer, PickerItem item) => !isDirect || DirectOffers.IdOf(work.Document, offer) is not { } id ? item : item with
+		{
+			// Those that the profile reads somewhere are listed like all its other inputs.
+			Direct = id, OnlyFiltered = ComputedInputs.Find(work.Document, id) is null, Choose = () => done(DirectOffers.Pick(work.Document, offer)!),
+		};
 	}
 
 	private static PickerItem InputItem(Workspace work, string name, CustomOffer offer, Func<Picked<object>, PickerPage?> done, Func<CustomSchema, PickerRefusal?>? refuse) => new()

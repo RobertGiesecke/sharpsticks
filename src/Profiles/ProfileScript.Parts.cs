@@ -444,10 +444,16 @@ public static partial class ProfileScript
 			var source = _Document.Computed?.GetValueOrDefault(id) ?? throw Unknown($"the source “{id}”");
 			var builtIn = BuiltInSources.Find(source.Type, source.Package)?.Schema;
 			var schema = builtIn ?? customTypes.Find(source.Type, source.Package)?.Schema;
+			// It has no place of its own in the profile, so the script has one only for several that read the same.
+			if (DirectSources.IsDirect(id) && DirectSources.Uses(_Document, id) < 2)
+			{
+				return Custom(source);
+			}
+
 			return Definition("source " + id.ToUpperInvariant(), $"the source “{id}”", "source", () =>
 				(Named(Inverted(builtIn is not null ? State(builtIn, source) : Custom(source), source),
 					// The name of a button or a program is that of the state that it only stands for, and nothing would find it again.
-					BuiltInSources.Underlying(source) is null ? source.Name : null), source.Name ?? id),
+					BuiltInSources.Underlying(source) is null ? source.Name : null), source.Name ?? DirectSources.EntryOf(schema, source.Settings)?.Name ?? DirectSources.NameOf(id, source)),
 				isState: schema?.Output == CustomOutputs.Button, ZoneOf(source));
 		}
 

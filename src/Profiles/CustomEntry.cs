@@ -154,7 +154,8 @@ public static class CustomEntries
 		public JsonNode? AxisSource(IAxisSource source) => throw Refuse();
 		public JsonNode? ButtonSource(IButtonSource source) => throw Refuse();
 		public JsonNode? ButtonTarget(ButtonTarget target) => throw Refuse();
-		public string InputDevice(int deviceId) => throw Refuse();
+		/// <summary>An entry has to leave a required device empty, and 0 is what an empty one is. The editor asks for it, or fills in each that will do.</summary>
+		public string? InputDevice(int deviceId) => deviceId == 0 ? null : throw Refuse();
 		public string InputDeviceByName(string productName) => throw Refuse();
 		public string OutputDevice(uint deviceId) => throw Refuse();
 		public string OutputDeviceById(string id) => throw Refuse();

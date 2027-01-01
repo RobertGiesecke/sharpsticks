@@ -30,6 +30,9 @@ public static class ComputedInputs
 		: States.Is(source) ? States.Name(document, source)
 		: CustomText.Name(source.Type);
 
+	/// <summary>The same for one that may also be read directly: then it is what its extension calls it.</summary>
+	public static string Name(Workspace work, string id, ComputedSourceDto source) => DirectSources.IsDirect(id) ? DirectOffers.NameOf(work.Document, work.Kinds, source).Name : Name(work.Document, source);
+
 	/// <summary>The group that the lists have it in: the states have one of their own.</summary>
 	public static string GroupOf(ProfileDocument document, string id) => States.Find(document, id) is null ? Group : States.Group;
 
@@ -39,10 +42,10 @@ public static class ComputedInputs
 	public static CustomSchema? Schema(CustomKinds? kinds, ComputedSourceDto? source) =>
 		source is not null && kinds?.Find(source.Type, source.Package) is { Schema: { Category: CustomCategories.Source } schema } ? schema : null;
 
-	/// <summary>Whether it goes from 0 to 1 and rests at 0. Assumed not to while its type isn't known.</summary>
 	/// <summary>Whether it is on or off, as a state is.</summary>
 	public static bool IsButton(CustomKinds? kinds, ComputedSourceDto? source) => Schema(kinds, source)?.Output == CustomOutputs.Button;
 
+	/// <summary>Whether it goes from 0 to 1 and rests at 0. Assumed not to while its type isn't known.</summary>
 	public static bool IsUncentered(ProfileDocument document, CustomKinds? kinds, string id) =>
 		Schema(kinds, Find(document, id)) is { Output: CustomOutputs.Axis, Centered: false };
 
@@ -91,7 +94,7 @@ public static class ComputedInputs
 
 	/// <summary>The one that is just what an extension offers by name. Null if the profile has none.</summary>
 	public static string? IdOf(ProfileDocument document, CustomOffer offer) => document.Computed?
-		.FirstOrDefault(entry => entry.Value.Inverted != true && offer.IsLike(document, entry.Value.Type, entry.Value.Package, entry.Value.Settings)).Key;
+		.FirstOrDefault(entry => entry.Value.Inverted != true && !DirectSources.IsDirect(entry.Key) && offer.IsLike(document, entry.Value.Type, entry.Value.Package, entry.Value.Settings)).Key;
 
 	/// <summary>The devices that its settings name, such as "Left stick". Two sticks can both have a "Zoom". Null for none.</summary>
 	public static string? DevicesOf(ProfileDocument document, CustomSchema? schema, ComputedSourceDto source)
@@ -133,7 +136,7 @@ public static class ComputedInputs
 	// Two of the same type must differ in the lists.
 	private static string Free(ProfileDocument document, CustomOffer offer)
 	{
-		var used = document.Computed?.Values.Select(source => Name(document, source)).ToHashSet(StringComparer.CurrentCultureIgnoreCase) ?? [];
+		var used = document.Computed?.Where(static entry => !DirectSources.IsDirect(entry.Key)).Select(entry => Name(document, entry.Value)).ToHashSet(StringComparer.CurrentCultureIgnoreCase) ?? [];
 		var name = offer.Text;
 		if (used.Contains(name) && offer.Device is { } device)
 		{

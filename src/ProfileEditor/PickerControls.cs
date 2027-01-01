@@ -66,8 +66,14 @@ public static class PickerControls
 	/// <param name="done">Gets the answer. Returns the next question or null.</param>
 	/// <param name="refuse">Says why an input can't be the answer. Null if it can.</param>
 	/// <param name="refuseNew">The same for an input that an extension offers and the profile doesn't have yet.</param>
-	public static PickerPage InputBut(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<object, PickerRefusal?> refuse, Func<CustomSchema, PickerRefusal?> refuseNew) =>
-		Input(work, title, accepts, done, asksName: false, refuse: refuse, refuseNew: refuseNew);
+	/// <param name="isDirect">See <see cref="InputOfCondition"/>.</param>
+	public static PickerPage InputBut(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<object, PickerRefusal?> refuse, Func<CustomSchema, PickerRefusal?> refuseNew, bool isDirect = false) =>
+		Input(work, title, accepts, done, asksName: false, refuse: refuse, refuseNew: refuseNew, isDirect: isDirect);
+
+	/// <summary>Asks for what a condition waits for or follows. What an extension offers is read there at once, and gets no entry of its own.</summary>
+	/// <inheritdoc cref="Input(Workspace, string, Func{object, bool}, Func{Picked{object}, PickerPage?})"/>
+	public static PickerPage InputOfCondition(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done) =>
+		Input(work, title, accepts, done, asksName: false, isDirect: true);
 
 	/// <summary>Asks for a control of one device, as a picture of it does.</summary>
 	/// <param name="work">The profile.</param>
@@ -90,10 +96,10 @@ public static class PickerControls
 
 	// With every direction of a hat: the diagonals have no row in the Inputs list until something uses them, and this is where they are chosen.
 	private static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool asksName, string device = "",
-		Func<object, PickerRefusal?>? refuse = null, Func<CustomSchema, PickerRefusal?>? refuseNew = null)
+		Func<object, PickerRefusal?>? refuse = null, Func<CustomSchema, PickerRefusal?>? refuseNew = null, bool isDirect = false)
 	{
 		var inputs = new KnownInputs(work, allDirections: true);
-		return Controls("input", title, Lines(inputs.Groups, accepts), done, PickerCustom.NamedInputs(work, accepts, done, refuseNew), typed => PickerCustom.NewInputs(work, typed, accepts, done, refuseNew),
+		return Controls("input", title, Lines(inputs.Groups, accepts), done, PickerCustom.NamedInputs(work, accepts, done, refuseNew, isDirect), typed => PickerCustom.NewInputs(work, typed, accepts, done, refuseNew),
 			(live, control) => inputs.Find(live, control, accepts), (list, heard) => Heard(work, list, heard, accepts, inputs), Hears(accepts, device), asksName,
 			refuse: refuse);
 	}

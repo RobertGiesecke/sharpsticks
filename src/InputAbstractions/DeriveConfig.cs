@@ -347,14 +347,23 @@ public readonly record struct InputDeviceRef(int DeviceId)
 		init;
 	}
 
-	/// <summary>The name of the product, for messages.</summary>
-	public string Name => Identity?.ProductName ?? $"Input device {DeviceId}";
+	/// <summary>What the user calls it, such as "Left stick", or else the name of the product. Two of the same product can have the same name then.</summary>
+	public string Name
+	{
+		get => field ?? Identity?.ProductName ?? $"Input device {DeviceId}";
+		init;
+	}
 
 	/// <summary>
 	/// The path by which the system opens this very device, also among several of its kind, or null while it isn't connected. See
 	/// <see cref="ConnectedInputDevices.FindPath(InputDeviceIdentity)"/>: it takes too long for a frame.
 	/// </summary>
 	public string? FindPath() => Identity is { } identity ? ConnectedInputDevices.FindPath(identity) : null;
+
+	/// <summary>What it is called doesn't count: another name doesn't make it another device.</summary>
+	public bool Equals(InputDeviceRef other) => DeviceId == other.DeviceId && Equals(Identity, other.Identity);
+
+	public override int GetHashCode() => DeviceId;
 
 	public static implicit operator InputDeviceRef(DeclaredInputDevice device) => new(device.DeviceId) { Identity = device.Identity };
 }

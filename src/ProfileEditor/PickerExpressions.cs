@@ -38,6 +38,11 @@ internal static class PickerExpressions
 			return static item => item.Text == CustomText;
 		}
 
+		if (ComputedInputs.IdIn(source) is { } id && DirectSources.IsDirect(id))
+		{
+			return item => item.Direct == id;
+		}
+
 		var end = new RouteText(document).SourceOf(source);
 		return item => item.Of is CardSubject.Control { End: var other } && (other.Group, other.Origin) == (end.Group, end.Origin);
 	}
@@ -49,9 +54,9 @@ internal static class PickerExpressions
 	/// <param name="done">Gets the expression, and what the profile needs for it first.</param>
 	public static PickerPage? Begin(Workspace work, string typed, bool isOfRoute, Func<ButtonSourceDto, Func<ProfileDocument, ProfileDocument>?, PickerPage?> done)
 	{
-		if (typed.Length > 0 && Formula.Parse(typed, FormulaScope.Of(work, null, null)) is { Problem: null, Tree: { } tree } && (!isOfRoute || Expressions.Inputs(tree).All(input => OutsideInputs.WhyNotInput(work, input) is null)))
+		if (typed.Length > 0 && Formula.Parse(typed, FormulaScope.Of(work, null, null)) is { Problem: null, Tree: { } tree } && (!isOfRoute || Expressions.Inputs(tree).All(input => WhyNotOfRoute(work, input) is null)))
 		{
-			return done(tree, null);
+			return done(tree, DirectOffers.Prepare(work, tree));
 		}
 
 		PickerPage? next = null;
@@ -72,7 +77,7 @@ internal static class PickerExpressions
 		{
 			done(picked.Value, picked.Prepare);
 			return next?.Invoke();
-		}, control => WhyNot(work, control) ?? (isOfRoute ? OutsideInputs.WhyNotInput(work, control) : null), schema => WhyNot(schema) ?? (isOfRoute && schema.ChoosesOnly ? OutsideInputs.WhyNotInput(schema) : null));
+		}, control => WhyNot(work, control) ?? (isOfRoute ? OutsideInputs.WhyNotInput(work, control) : null), schema => WhyNot(schema) ?? (isOfRoute && schema.ChoosesOnly ? OutsideInputs.WhyNotInput(schema) : null), isDirect: true);
 		var modes = PickerControls.Mode(work, title, picked =>
 		{
 			done(new LayerSourceDto { Layer = picked.Value }, picked.Prepare);
@@ -98,7 +103,7 @@ internal static class PickerExpressions
 		{
 			done((AxisSourceDto)picked.Value, picked.Prepare);
 			return null;
-		}, control => WhyNot(work, control), WhyNot);
+		}, control => WhyNot(work, control), WhyNot, isDirect: true);
 		return compare.Other is null ? axes : axes with
 		{
 			Items = axes.Items.Insert(0, new()
@@ -112,9 +117,13 @@ internal static class PickerExpressions
 		};
 	}
 
-	private static PickerRefusal? WhyNot(CustomSchema schema) => ProfileValidator.ReportsNumber(schema) ? _NoNumbers : null;
+	internal static PickerRefusal? WhyNot(CustomSchema schema) => ProfileValidator.ReportsNumber(schema) ? _NoNumbers : null;
 
 	public static PickerRefusal? WhyNot(Workspace work, object control) => control is ComputedAxisSourceDto axis && ComputedInputs.Schema(work.Kinds, ComputedInputs.Find(work.Document, axis.Source)) is { } schema ? WhyNot(schema) : null;
+
+	// One that is only offered isn't in the profile yet.
+	private static PickerRefusal? WhyNotOfRoute(Workspace work, object input) =>
+		ComputedInputs.IdIn(input) is { } id && DirectOffers.All(work).TryGetValue(id, out var offer) ? offer.Schema.ChoosesOnly ? OutsideInputs.WhyNotInput(offer.Schema) : null : OutsideInputs.WhyNotInput(work, input);
 
 	/// <summary>Whether it is the state itself or reads it, also through others. An expression with it would be true because it is true.</summary>
 	public static bool Reads(Workspace work, object control, string? self)

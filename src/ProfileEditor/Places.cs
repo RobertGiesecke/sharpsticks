@@ -158,6 +158,8 @@ public static class PlaceText
 				return ($"Steps of {ModeTree.Name(layers[index])}", Of(work, problem with { Ids = [layers[index].Id] }));
 			case "curves" when document.Curves?.GetValueOrDefault(name) is { } curve:
 				return ($"Shared modifier {SharedModifiers.Name(document, curve)}", OfCurve(work, name));
+			case ComputedInputs.Group when DirectSources.IsDirect(name) && ControlsModel.Uses(work, ComputedInputs.Group, ComputedInputs.Origin(name)) is [var reader, ..]:
+				return (reader.Text, reader.Place);
 			case ComputedInputs.Group when document.Computed?.GetValueOrDefault(name) is { } source:
 				return ($"{(States.Is(source) ? "State" : "Input")} {ComputedInputs.Name(document, source)}", Of(work, problem with { Ids = [name] }));
 			case ValueOutputEdits.Part when ValueOutputEdits.All(document) is var outputs && index >= 0 && index < outputs.Length:

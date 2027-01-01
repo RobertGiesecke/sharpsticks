@@ -127,7 +127,7 @@ public sealed class AxisRuleTests : IDisposable
 	[InlineData(AxisMode.Unsigned, true, "100", "50", "0")]
 	public void TheLowEnd_IsWhereTheAxisReadsTheLowest(AxisMode mode, bool invert, params string[] expected)
 	{
-		Build(Dial.ShowAlong(X with { Mode = mode, Invert = invert }, 0, 100));
+		Build(Dial.ShowAlong(X with { Mode = mode, Invert = invert }, new(), 100));
 		string[] shown = mode == AxisMode.Signed ? [..At(-1), ..At(0), ..At(1)] : [..At(0), ..At(0.5), ..At(1)];
 		Assert.Equal(expected, shown);
 	}

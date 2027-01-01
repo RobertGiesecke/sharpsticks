@@ -51,6 +51,10 @@ public sealed class FormulaScope
 	private readonly Dictionary<string, FormulaTerm> _ByLabel = new(StringComparer.OrdinalIgnoreCase);
 	private readonly Dictionary<object, FormulaTerm> _BySource = [];
 
+	// What extensions offer and the profile doesn't read yet. It only counts where nothing of the profile fits.
+	private Dictionary<object, FormulaTerm> _Offered = [];
+	private ILookup<string, FormulaTerm> _OfferedByPath = Array.Empty<FormulaTerm>().ToLookup(static _ => string.Empty);
+
 	/// <param name="terms">They get their labels here. An earlier one gets the shorter one.</param>
 	public FormulaScope(IEnumerable<FormulaTerm> terms)
 	{
@@ -95,7 +99,14 @@ public sealed class FormulaScope
 
 	public ImmutableArray<FormulaTerm> Terms => _Terms;
 
-	public FormulaTerm? Of(object source) => _BySource.GetValueOrDefault(source);
+	public FormulaTerm? Of(object source) => _BySource.GetValueOrDefault(source) ?? _Offered.GetValueOrDefault(source);
+
+	private FormulaScope WithOffers(IEnumerable<FormulaTerm> offers)
+	{
+		_Offered = offers.Where(offer => !_BySource.ContainsKey(offer.Source)).Select(static offer => offer with { Label = Clean($"{offer.Group}.{offer.Plain}") }).DistinctBy(static offer => offer.Source).ToDictionary(static offer => offer.Source);
+		_OfferedByPath = _Offered.Values.ToLookup(static offer => Key(offer.Label));
+		return this;
+	}
 
 	/// <summary>What a text means. Several if it isn't clear. Upper and lower case, spaces and signs don't count, unless that makes a difference.</summary>
 	public ImmutableArray<FormulaTerm> Find(string text)
@@ -113,6 +124,11 @@ public sealed class FormulaScope
 		}
 
 		ImmutableArray<FormulaTerm> found = [.._Terms.Where(term => term.Paths.Any(path => Key(path) == key))];
+		if (found.IsEmpty)
+		{
+			return [.._OfferedByPath[key]];
+		}
+
 		found = First(First(found, static term => !term.IsUnnamed), static term => term.Refusal is null);
 		// As in the labels.
 		return found.Length > 1 && found.Where(static term => term.Group == States.GroupName).ToImmutableArray() is [_] state ? state : found;
@@ -198,7 +214,19 @@ public sealed class FormulaScope
 			return Make(source, null);
 		}));
 		terms.AddRange(used.Select(source => Make(source, source is LayerSourceDto ? "This mode was deleted. Choose another one." : null)));
-		return new(terms.OrderByDescending(static term => term.Group == States.GroupName).ThenByDescending(static term => term.Group == PickerExpressions.ModesGroup));
+		return new FormulaScope(terms.OrderByDescending(static term => term.Group == States.GroupName).ThenByDescending(static term => term.Group == PickerExpressions.ModesGroup)).WithOffers(Offers());
+
+		IEnumerable<FormulaTerm> Offers() =>
+			from entry in DirectOffers.All(work)
+			// A state of the same is what the lists show.
+			where ComputedInputs.IdOf(work.Document, entry.Value) is null
+			let schema = entry.Value.Schema
+			let called = DirectOffers.NameOf(work.Document, work.Kinds, new() { Type = schema.Type, Package = schema.Package, Settings = entry.Value.NewValues(work.Document) })
+			select new FormulaTerm(called.Group, null, called.Name, DirectOffers.Reference(schema, entry.Key))
+			{
+				Range = schema.Output == CustomOutputs.Axis ? (schema.Centered == false ? 0.0 : -1.0, 1.0) : null,
+				Refusal = PickerExpressions.WhyNot(schema)?.Text,
+			};
 
 		static bool IsSame(Endpoint one, Endpoint other) => (one.Group, one.Origin) == (other.Group, other.Origin);
 
@@ -210,6 +238,12 @@ public sealed class FormulaScope
 			}
 
 			var end = text.SourceOf(source);
+			if (ComputedInputs.IdIn(source) is { } direct && DirectSources.IsDirect(direct))
+			{
+				DirectOffers.Remember(work, direct);
+				return new(end.Group, null, end.Name, source) { Range = source is AxisSourceDto read ? ExpressionText.Range(work, read) : null, Refusal = PickerExpressions.WhyNot(work, source)?.Text };
+			}
+
 			var (hardware, isNamed) = (end.Origin[end.DeviceLength..], end.IsNamed || ComputedInputs.IdIn(source) is not null);
 			return new(ComputedInputs.IdIn(source) is { } id && States.Find(work.Document, id) is not null ? States.GroupName : end.Group.Length > 0 ? end.Group : "Inputs", isNamed ? end.Name : null, ComputedInputs.IdIn(source) is not null ? null : isNamed ? hardware : end.Name, source)
 			{

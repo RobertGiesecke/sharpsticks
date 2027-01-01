@@ -562,6 +562,9 @@ public sealed record ChangeText(string Item, string Setting)
 	/// <param name="kinds">For the settings of custom types. Null if they aren't known.</param>
 	public static string Value(ProfileDocument document, ImmutableArray<string> path, string? json, string? other = null, int detail = 0, CustomKinds? kinds = null)
 	{
+		// What is read directly stands there with all its settings. As the source that it is, it has a name.
+		(json, other) = (json is null ? null : DirectSources.Lift(json), other is null ? null : DirectSources.Lift(other));
+
 		// A list without ids is one value, which the profile itself can say better than its JSON.
 		if (path is ["layers", var mode, "blocks"])
 		{

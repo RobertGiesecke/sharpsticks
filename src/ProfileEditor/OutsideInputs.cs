@@ -46,7 +46,7 @@ public static class OutsideInputs
 	/// <summary>The input that keeps this one from pressing anything. It has no name if it is this one itself.</summary>
 	private static (string? From, CustomSchema Schema)? Chooser(Workspace work, object? control) =>
 		Behind(work, control).FirstOrDefault(static found => found.Schema?.ChoosesOnly == true) is not { Id: { } id, Source: var source, Schema: { } schema } ? null
-		: (ProfileIds.Comparer.Equals(id, ComputedInputs.IdIn(control)) ? null : ComputedInputs.Name(work.Document, source), schema);
+		: (ProfileIds.Comparer.Equals(id, ComputedInputs.IdIn(control)) ? null : ComputedInputs.Name(work, id, source), schema);
 
 	/// <summary>The computed input and all that it reads, also through others.</summary>
 	private static IEnumerable<(string Id, ComputedSourceDto Source, CustomSchema? Schema, bool Reads)> Behind(Workspace work, object? control)

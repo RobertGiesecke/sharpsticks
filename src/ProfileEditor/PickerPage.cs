@@ -45,6 +45,9 @@ public sealed record PickerItem
 	/// <summary>The device and the control, if <see cref="Sub"/> leaves the control out. It finds the line too: "Keyboard, F9" is all of the F9 key.</summary>
 	public string? Origin { get; init; }
 
+	/// <summary>The id of what an extension offers, if this line makes a condition read that at once, see <see cref="DirectOffers"/>.</summary>
+	public string? Direct { get; init; }
+
 	/// <summary>Other names that find it, such as the device's word for a part of a group. Of them, only <see cref="Hardware"/> is shown.</summary>
 	public ImmutableArray<string> Words { get; init; } = [];
 

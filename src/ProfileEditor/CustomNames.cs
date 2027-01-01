@@ -36,6 +36,13 @@ internal static class CustomNames
 	/// <summary>See <see cref="ComputedInputs.DevicesOf"/>.</summary>
 	public static string? DevicesOf(ProfileDocument document, ComputedSourceDto source) => ComputedInputs.DevicesOf(document, Kinds.Find(source.Type, source.Package)?.Schema, source);
 
+	/// <summary>What an extension offers, at its place in a condition. It has the extension's name for it and never one of the user's.</summary>
+	public static Endpoint Direct(ProfileDocument document, ComputedSourceDto source)
+	{
+		var (name, group) = DirectOffers.NameOf(document, Kinds, source);
+		return new(name, group, $"{group}, {name}");
+	}
+
 	/// <summary>"Virpil shift: Left stick, Shift 3".</summary>
 	public static string OfOutput(ProfileDocument document, ICustomDto target) =>
 		Which(document, target) is { Length: > 0 } which ? $"{OfType(target)}: {which}" : OfType(target);

@@ -15,7 +15,7 @@ internal static class PickerModes
 		var isBegun = false;
 		var source = ModeTree.Controls(work.Document, id).FirstOrDefault(control => ProfileIds.Comparer.Equals(control.Id, controlId))?.Source;
 		var isCycle = ModeTree.Controls(work.Document, id).Any(control => control is CycleLayersDto && ProfileIds.Comparer.Equals(control.Id, controlId));
-		return PickerControls.Input(work, $"When is {ModeTree.Name(work.Layer)} active?", PickerControls.IsButton, picked =>
+		return PickerControls.InputOfCondition(work, $"When is {ModeTree.Name(work.Layer)} active?", PickerControls.IsButton, picked =>
 		{
 			work.Edit(document => ModeEdits.SetButton(picked.Apply(document), id, controlId, (ButtonSourceDto)picked.Value));
 			if (work.Condition is not null)

@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace SharpSticks.InputAbstractions;
 
 /// <summary>When a rule of an <see cref="OutputTarget{T}"/> holds: while a button or state is on, or while a layer is active.</summary>
@@ -149,6 +151,8 @@ public abstract record OutputTarget<T> : OutputTarget where T : struct
 	/// <param name="lowEnd">What it shows where the axis reads the lowest.</param>
 	/// <param name="highEnd">What it shows where the axis reads 1.</param>
 	/// <param name="onlyWhile">When it does. Without it, always. If it doesn't, the device decides again.</param>
+	// "new()" could be zones too.
+	[OverloadResolutionPriority(1)]
 	public OutputRules<T> ShowAlong(IAxisSource axis, T lowEnd, T highEnd, OutputCondition onlyWhile = default) =>
 		new() { Target = this, Rules = [new(axis, lowEnd, highEnd) { OnlyWhile = onlyWhile }] };
 

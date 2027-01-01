@@ -102,7 +102,7 @@ public static partial class ProfileValidator
 			? source.Name
 			: customTypes.Find(source, CustomCategories.Source)?.Schema.Label is { Length: > 0 } label && !BuiltInSources.All.Any(kind => kind.Schema.Type == source.Type)
 				? label
-				: id;
+				: DirectSources.NameOf(id, source);
 
 		/// <summary>
 		/// Looks at the JSON, because the settings of a custom type can have a source anywhere. A curve that is only named there

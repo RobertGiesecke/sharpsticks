@@ -60,7 +60,7 @@
 .ss .axis-details > .custom-form, .ss .axis-details > .custom-needs, .ss .axis-details > .note { padding: 0; margin: 0; }
 .ss .computed-refused, .ss .live-problem { margin: 0; }
 .ss .axis-details > .computed-invert { display: flex; gap: 6px; }
-.ss .computed-remove { align-self: flex-start; }
+.ss .computed-remove, .ss .computed-direct { align-self: flex-start; }
 /* The States tab. */
 .ss .state-adds { margin-left: auto; display: flex; gap: 4px; }
 /* Beside six tabs there is no room for them on a narrow page, so they get a line of their own. */

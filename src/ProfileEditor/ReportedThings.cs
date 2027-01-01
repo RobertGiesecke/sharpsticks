@@ -132,7 +132,7 @@ public static class ReportedThings
 	private static ControlGroup ToGroup(Workspace work, Listed listed, ImmutableArray<ControlGroup> inputs)
 	{
 		var added = Added(work, listed.Package);
-		var lines = inputs.FirstOrDefault(static group => group.Id == ComputedInputs.Group)?.Lines ?? [];
+		var lines = Lines(inputs);
 		return new(GroupOf(listed.Package), listed.Name, "everything it reports, with the values of now",
 			[..listed.Things.Select(thing => ToLine(thing, LinesOf(thing.Values, added, lines)))]);
 	}
@@ -147,7 +147,7 @@ public static class ReportedThings
 			Label = thing.Name,
 			End = Endpoint.Plain(thing.Name),
 			Thing = thing,
-			IsAdded = added.Count > 0,
+			IsAdded = added.Exists(static line => !IsDirect(line)),
 			// For the width of the column. What it is now changes all the time, and the list must not move with it.
 			ListName = Widest(thing),
 			Words = [thing.Group, ..thing.Values.Where(static value => !value.IsNumber).SelectMany(static value => (string[])[value.Name, value.Offer.Text])],
@@ -168,7 +168,13 @@ public static class ReportedThings
 	/// <param name="work">The profile.</param>
 	/// <param name="value">One of the values.</param>
 	public static List<ControlLine> LinesOf(Workspace work, ReportedValue value) => LinesOf([value], Added(work, value.Offer.Schema.Package!),
-		ControlsModel.Inputs(work).FirstOrDefault(static group => group.Id == ComputedInputs.Group)?.Lines ?? []);
+		Lines(ControlsModel.Inputs(work)));
+
+	private static ImmutableArray<ControlLine> Lines(ImmutableArray<ControlGroup> inputs) =>
+		inputs.FirstOrDefault(static group => group.Id == ComputedInputs.Group) is { } computed ? [..computed.Lines, ..computed.Direct] : [];
+
+	/// <summary>Whether a condition reads it, and no entry of the profile is for it.</summary>
+	public static bool IsDirect(ControlLine line) => DirectSources.IsDirect(ComputedInputs.IdIn(line.Control));
 
 	private static List<ControlLine> LinesOf(ImmutableArray<ReportedValue> values, List<(string Id, CustomOffer Offer)> added, ImmutableArray<ControlLine> lines) =>
 	[

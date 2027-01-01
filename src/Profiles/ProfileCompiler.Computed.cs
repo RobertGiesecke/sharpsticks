@@ -40,7 +40,7 @@ public static partial class ProfileCompiler
 				throw new ProfileException(new ProfileProblem
 				{
 					Severity = ProblemSeverity.Error, Code = "computed.cycle", Path = $"computed.{id}", Ids = [..circle],
-					Message = CircleText.Reads([..circle.Select(entry => _Document.Computed![entry].Name ?? entry)]),
+					Message = CircleText.Reads([..circle.Select(entry => DirectSources.NameOf(entry, _Document.Computed![entry]))]),
 				});
 			}
 

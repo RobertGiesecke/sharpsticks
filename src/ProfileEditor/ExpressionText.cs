@@ -76,7 +76,8 @@ public static class ExpressionText
 		}
 
 		var end = new RouteText(document).SourceOf(source);
-		return end.IsNamed && !IsTwice(document, end.Name, isState: false) || !end.IsNamed && States.AliasOf(source) is null ? Plain(end.Name) : Of(end.Group, end.Name);
+		return DirectSources.IsDirect(ComputedInputs.IdIn(source)) ? Of(end.Group, end.Name)
+			: end.IsNamed && !IsTwice(document, end.Name, isState: false) || !end.IsNamed && States.AliasOf(source) is null ? Plain(end.Name) : Of(end.Group, end.Name);
 
 		static string Of(string group, string name) => Plain($"{group}.{name}");
 

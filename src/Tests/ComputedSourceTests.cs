@@ -83,7 +83,11 @@ public sealed class ComputedSourceTests : IDisposable
 
 		[ConfigIgnore] public Counter? Calls { get; init; }
 
-		public void FillDevices(ICollection<int> deviceIds) => Axis.FillDevices(deviceIds);
+		public void FillDevices(ICollection<int> deviceIds)
+		{
+			Axis.FillDevices(deviceIds);
+			Curve?.FillDevices(deviceIds);
+		}
 
 		public IRuntimeAxisSource CreateRuntimeSource<TInputDevice>(IRuntimeContext<TInputDevice> context)
 			where TInputDevice : JoystickDevice => new Runtime(context.RegisterAxisSource(Axis), Factor, Calls);

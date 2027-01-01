@@ -10,7 +10,7 @@ internal static class PickerRules
 
 	/// <summary>Asks for the axis that a rule follows. The mouse is left out: it has no place where it stays.</summary>
 	public static PickerPage Along(Workspace work, string title, Action<AxisSourceDto, Func<ProfileDocument, ProfileDocument>?> done) =>
-		PickerControls.Input(work, title, static control => control is AxisSourceDto and not MouseAxisSourceDto, picked =>
+		PickerControls.InputOfCondition(work, title, static control => control is AxisSourceDto and not MouseAxisSourceDto, picked =>
 		{
 			done((AxisSourceDto)picked.Value, picked.Prepare);
 			return null;
@@ -22,7 +22,7 @@ internal static class PickerRules
 	/// <param name="done">Gets the answer, and what the profile needs for it first, such as a new input.</param>
 	public static PickerPage When(Workspace work, string title, OutputConditionDto? now, Action<OutputConditionDto, Func<ProfileDocument, ProfileDocument>?> done)
 	{
-		var inputs = PickerControls.Input(work, title, static control => control is ButtonSourceDto, picked => Done(new InputConditionDto { Source = (ButtonSourceDto)picked.Value }, picked.Prepare));
+		var inputs = PickerControls.InputOfCondition(work, title, static control => control is ButtonSourceDto, picked => Done(new InputConditionDto { Source = (ButtonSourceDto)picked.Value }, picked.Prepare));
 		var modes = PickerControls.Mode(work, title, picked => Done(new LayerConditionDto { Layer = picked.Value }, picked.Prepare));
 		return inputs with
 		{

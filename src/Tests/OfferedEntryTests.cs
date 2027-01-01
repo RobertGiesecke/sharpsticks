@@ -54,6 +54,24 @@ public sealed class OfferedEntryTests
 			where TInputDevice : JoystickDevice => throw new NotSupportedException();
 	}
 
+	/// <summary>Has a list, and a device that the settings hold by reference.</summary>
+	[DeriveConfig("test.partState")]
+	public sealed record PartState : IComputedButtonSource
+	{
+		[OfferedEntries]
+		public static IReadOnlyList<OfferedEntry<PartState>> Known { get; } = [new() { Name = "Shift", Settings = new() { Device = default, Number = 1 } }];
+
+		[InputDevice] public required InputDeviceRef Device { get; init; }
+		public required int Number { get; init; }
+
+		public void FillDevices(ICollection<int> deviceIds)
+		{
+		}
+
+		public IRuntimeButtonSource CreateRuntimeSource<TInputDevice>(IRuntimeContext<TInputDevice> context)
+			where TInputDevice : JoystickDevice => throw new NotSupportedException();
+	}
+
 	private static CustomSchema Described(CustomKind kind, List<Exception>? failures = null)
 	{
 		var buffer = new ArrayBufferWriter<byte>();
@@ -89,6 +107,9 @@ public sealed class OfferedEntryTests
 		], Lines(Described(Kind("test.shipState"))));
 		Assert.Equal(("Locked.", "Flight · Locked."), (offers[0].About, offers[0].AboutInGroup));
 	}
+
+	[Fact]
+	public void ADeviceByReference_IsLeftOutToo() => Assert.Equal(["""Part state/Shift {"number":1}""", "Set up yourself/Part state {}"], Lines(Described(Kind("test.partState"))));
 
 	/// <summary>With one device there is nothing to choose.</summary>
 	[Theory]

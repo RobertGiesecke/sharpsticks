@@ -12,23 +12,29 @@ public static class ProfileJson
 	public static ProfileDocument Parse(string json)
 	{
 		// Only a profile with a library can have removed something, and only that is written as null.
-		var removed = json.Contains("\"deviceFile\"", StringComparison.Ordinal) ? TakeRemoved(ref json) : null;
+		var canHaveRemoved = json.Contains("\"deviceFile\"", StringComparison.Ordinal);
+		var removed = canHaveRemoved || json.Contains($"\"{DirectSources.Kind}\"", StringComparison.Ordinal) ? Prepare(ref json, canHaveRemoved) : null;
 		var document = Read(json, ProfileJsonContext.Default.ProfileDocument, "profile");
 		return removed is null ? document : DeviceThings.WithRemoved(document, removed);
 	}
 
-	private static Dictionary<string, ImmutableSortedSet<string>>? TakeRemoved(ref string json)
+	/// <summary>Takes out what the types have no place for.</summary>
+	private static Dictionary<string, ImmutableSortedSet<string>>? Prepare(ref string json, bool canHaveRemoved)
 	{
 		try
 		{
-			if (JsonNode.Parse(json, documentOptions: new() { AllowDuplicateProperties = false }) is not JsonObject root
-			    || DeviceThings.TakeRemoved(root) is not { Count: > 0 } removed)
+			if (JsonNode.Parse(json, documentOptions: new() { AllowDuplicateProperties = false }) is not JsonObject root)
 			{
 				return null;
 			}
 
-			json = root.ToJsonString();
-			return removed;
+			var removed = canHaveRemoved ? DeviceThings.TakeRemoved(root) : null;
+			if (DirectSources.Lift(root) || removed is { Count: > 0 })
+			{
+				json = root.ToJsonString();
+			}
+
+			return removed is { Count: > 0 } ? removed : null;
 		}
 		catch (JsonException)
 		{
@@ -55,7 +61,7 @@ public static class ProfileJson
 	public static string Write(ProfileDocument document)
 	{
 		document = Stored(document);
-		return DeviceThings.HasRemoved(document)
+		return DeviceThings.HasRemoved(document) || DirectSources.IsIn(document)
 			? ToNode(document, null).ToJsonString(ProfileJsonContext.Default.Options)
 			: JsonSerializer.Serialize(document, ProfileJsonContext.Default.ProfileDocument);
 	}
@@ -83,6 +89,11 @@ public static class ProfileJson
 		if (DeviceThings.HasRemoved(document))
 		{
 			DeviceThings.PutRemoved(root, document.Devices!, removed);
+		}
+
+		if (DirectSources.IsIn(document) && DirectSources.Lower(root))
+		{
+			root["formatVersion"] = ProfileDocument.DirectSourceFormatVersion;
 		}
 
 		return root;

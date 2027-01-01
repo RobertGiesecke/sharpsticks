@@ -175,7 +175,7 @@ public static partial class ProfileCompiler
 
 		// Whether its controls are read is up to the type, see IFillDevices. A light of the device needs none of them.
 		InputDeviceRef ICustomValueSource.InputDevice(string alias) => deviceIds.TryGetValue(alias, out var id)
-			? new(id) { Identity = DeviceMatching.FindIdentity(profile.Devices[alias], DeviceMatching.CurrentPlatform) }
+			? new(id) { Identity = DeviceMatching.FindIdentity(profile.Devices[alias], DeviceMatching.CurrentPlatform), Name = profile.Devices[alias].Name! }
 			: throw NotAssigned(alias);
 		uint ICustomValueSource.OutputDevice(string id) => OutputId(id);
 

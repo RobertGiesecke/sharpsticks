@@ -139,7 +139,7 @@ public static class ProfileDiff
 		// The properties of one kind mean nothing to another one.
 		if (before is JsonObject oldObject && after is JsonObject newObject
 		    && JsonNode.DeepEquals(oldObject[ProfileJson.Discriminator], newObject[ProfileJson.Discriminator])
-		    && !HasNulls(oldObject) && !HasNulls(newObject))
+		    && !HasNulls(oldObject) && !HasNulls(newObject) && !DirectSources.IsOne(oldObject))
 		{
 			foreach (var name in Names(oldObject, newObject))
 			{

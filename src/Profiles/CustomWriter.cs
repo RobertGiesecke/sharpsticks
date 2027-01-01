@@ -14,7 +14,8 @@ internal interface ICustomValueTarget
 	/// <summary>A button, or the tree of an expression. Only the library's own state has one.</summary>
 	JsonNode? Expression(IButtonSource source) => null;
 	JsonNode? ButtonTarget(ButtonTarget target);
-	string InputDevice(int deviceId);
+	/// <returns>Null for none, which is only so where there is no profile.</returns>
+	string? InputDevice(int deviceId);
 	string InputDeviceByName(string productName);
 	string OutputDevice(uint deviceId);
 	string OutputDeviceById(string id);
@@ -105,7 +106,7 @@ public sealed class CustomWriter
 	public JsonNode? Option(string? name) => name is null ? throw new FormatException("The value has no name.") : Text(name);
 
 	public JsonNode? InputDevice(InputDeviceRef device) => InputDevice(device.DeviceId);
-	public JsonNode? InputDevice(int deviceId) => Text(_Target.InputDevice(deviceId));
+	public JsonNode? InputDevice(int deviceId) => _Target.InputDevice(deviceId) is { } alias ? Text(alias) : null;
 
 	public JsonNode? InputDeviceName(string? productName) =>
 		string.IsNullOrEmpty(productName) ? null : Text(_Target.InputDeviceByName(productName));

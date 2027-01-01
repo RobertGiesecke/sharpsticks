@@ -65,6 +65,16 @@
 	{
 		<p class="small bad computed-refused" id="computed-refused" role="alert">@Refusal(uses)</p>
 	}
+	@if (Work.Kinds.Find(source.Type, source.Package) is not null && source.Inverted != true && DirectSources.EntryOf(schema, source.Settings) is not null)
+	{
+		var whyNot = DirectOffers.WhyState(Work, Id);
+		<button class="b computed-direct" id="computed-direct" data-menu="computed-direct" data-action="Read it directly" disabled="@(whyNot is not null)"
+		        title="@(whyNot ?? "Removes this state. What uses it reads it directly then.")" @onclick="ReadDirectly">Read it directly</button>
+		@if (whyNot is not null)
+		{
+			<span class="d small" id="computed-direct-why">@whyNot</span>
+		}
+	}
 	<button class="b computed-remove" id="computed-remove" data-menu="computed-remove" data-action="Remove computed input" title="Remove this input from the profile." @onclick="() => Remove(uses.Count > 0)">Remove</button>
 </div>
 
@@ -111,6 +121,13 @@
 	{
 		var id = Id;
 		Work.Edit(document => ComputedInputs.Change(document, id, source => source with { Inverted = isInverted ? true : null }));
+	}
+
+	private async Task ReadDirectly()
+	{
+		var id = Id;
+		Work.Edit(document => DirectSources.Instead(document, id) ?? document);
+		await OnRemoved.InvokeAsync();
 	}
 
 	private async Task Remove(bool isUsed)

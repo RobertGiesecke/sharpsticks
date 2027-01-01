@@ -352,11 +352,11 @@ public sealed class RouteText(ProfileDocument document)
 	private Endpoint Computed(string id, object control) => States.Find(document, id) is { } state
 		? new(States.Name(document, state), States.GroupName, $"{States.GroupName}, {States.Label(document, id)}", IsNamed: true,
 			(changed, to) => States.Rename(changed, id, to)) { Control = control, IsAutomatic = state.Name is null or "" }
-		: ComputedInputs.Find(document, id) is { } source
-		? new(ComputedInputs.Name(document, source), ComputedInputs.GroupName,
+		: ComputedInputs.Find(document, id) is not { } source ? new("Missing input", ComputedInputs.GroupName, $"{ComputedInputs.GroupName}, missing")
+		: DirectSources.IsDirect(id) ? CustomNames.Direct(document, source) with { Control = control }
+		: new(ComputedInputs.Name(document, source), ComputedInputs.GroupName,
 			(CustomNames.DevicesOf(document, source) is { } devices ? $"{devices}, " : null) + (CustomNames.HasLabel(source) ? null : $"{ComputedInputs.GroupName}, ") + CustomNames.OfType(source), IsNamed: true,
-			(changed, to) => ComputedInputs.Change(changed, id, before => before.Name == Clean(to) ? before : before with { Name = Clean(to) })) { Control = control }
-		: new("Missing input", ComputedInputs.GroupName, $"{ComputedInputs.GroupName}, missing");
+			(changed, to) => ComputedInputs.Change(changed, id, before => before.Name == Clean(to) ? before : before with { Name = Clean(to) })) { Control = control };
 
 	public Endpoint Target(AxisTargetDto target)
 	{

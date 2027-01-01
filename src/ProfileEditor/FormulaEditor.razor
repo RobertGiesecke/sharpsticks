@@ -293,7 +293,7 @@ else if (_Formula.Problem is null)
 		if (_Formula.Tree is { } tree && !tree.Equals(_Known))
 		{
 			_Known = tree;
-			_ = OnChange.InvokeAsync(new(tree, null, EditKey));
+			_ = OnChange.InvokeAsync(new(tree, DirectOffers.Prepare(Work, tree), EditKey));
 		}
 	}
 
@@ -573,7 +573,8 @@ else if (_Formula.Problem is null)
 
 	private void Take(object input, Func<ProfileDocument, ProfileDocument>? prepare)
 	{
-		if (prepare is not null)
+		// What is read directly is only in the profile together with the formula.
+		if (prepare is not null && !DirectSources.IsDirect(ComputedInputs.IdIn(input)))
 		{
 			Work.Edit(prepare, EditKey);
 		}

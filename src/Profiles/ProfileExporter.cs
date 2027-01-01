@@ -166,7 +166,7 @@ public static partial class ProfileExporter
 			}
 
 			// Last, because everything above adds to them.
-			return new()
+			return ReadDirectly(new()
 			{
 				FormatVersion = ProfileDocument.CurrentFormatVersion,
 				Id = "p-" + Hash(source.Name + "|" + ScriptName),
@@ -189,7 +189,7 @@ public static partial class ProfileExporter
 				Routes = routes,
 				ValueOutputs = valueOutputs.Length > 0 ? valueOutputs : null,
 				ReadBack = readBack.Length > 0 ? readBack : null,
-			};
+			});
 		}
 
 		private ReadBackDto ToReadBack(ReadBackControl control) => control switch

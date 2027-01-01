@@ -114,6 +114,9 @@ public sealed record ControlGroup(string Id, string Name, string? Hint, Immutabl
 	/// </summary>
 	public ImmutableArray<ControlLine> Guests { get; init; } = [];
 
+	/// <summary>What conditions read of an extension without an entry here. Only the list of the extension says so.</summary>
+	public ImmutableArray<ControlLine> Direct { get; init; } = [];
+
 	/// <summary>Everything in the list.</summary>
 	public ImmutableArray<ControlLine> Listed => Guests.IsEmpty ? Lines : [..Lines, ..Guests];
 
@@ -147,7 +150,7 @@ public sealed record ControlUse(string Id, string Text, Place Place)
 /// <summary>Where the Inputs or Outputs list has a control.</summary>
 public sealed record ControlSpot(bool IsOutput, string Group, string Origin)
 {
-	public Place In(Workspace work) => new()
+	public Place In(Workspace work) => Group == ComputedInputs.Group && DirectSources.IsDirect(Origin) ? DirectOffers.PlaceOf(work, Origin) : new()
 	{
 		Profile = work.ProfileId, Mode = work.Layer.Id, Tab = IsOutput ? EditorTab.Outputs : EditorTab.Inputs, Group = Group, Origin = Origin,
 	};
@@ -868,10 +871,13 @@ public sealed class ControlsModel
 
 		// Somebody without code for one has no use for an empty group.
 		var computed = _Document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty;
-		var ofCode = computed.Where(static entry => !States.Is(entry.Value)).ToList();
+		var ofCode = computed.Where(static entry => !States.Is(entry.Value) && !DirectSources.IsDirect(entry.Key)).ToList();
 		if (ofCode.Count > 0 || PickerCustom.Schemas(_Work, CustomCategories.Source).Any())
 		{
-			groups.Add(new(ComputedInputs.Group, ComputedInputs.GroupName, "Inputs that code works out from other inputs", [..ofCode.Select(Computed)]));
+			groups.Add(new(ComputedInputs.Group, ComputedInputs.GroupName, "Inputs that code works out from other inputs", [..ofCode.Select(Computed)])
+			{
+				Direct = [..computed.Where(static entry => DirectSources.IsDirect(entry.Key)).Select(Computed)],
+			});
 		}
 
 		// Always there, because the States tab shows it. The Inputs tab has no button for it.

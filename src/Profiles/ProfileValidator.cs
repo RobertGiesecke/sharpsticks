@@ -136,7 +136,7 @@ public static partial class ProfileValidator
 				CheckId(id, $"curves.{id}");
 			}
 
-			foreach (var id in _Computed.Keys)
+			foreach (var id in _Computed.Keys.Where(static id => !DirectSources.IsDirect(id)))
 			{
 				CheckId(id, $"computed.{id}");
 			}

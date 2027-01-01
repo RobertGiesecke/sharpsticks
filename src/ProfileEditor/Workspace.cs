@@ -289,6 +289,9 @@ public sealed class Workspace
 		}
 	}
 
+	/// <summary>An expression that somebody is still writing. The profile gets it when it is complete.</summary>
+	public ButtonSourceDto? Draft { get; set; }
+
 	/// <summary>Counts what the user has changed here. Undo, and what comes from elsewhere, doesn't count.</summary>
 	public int Edits { get; private set; }
 
@@ -296,7 +299,7 @@ public sealed class Workspace
 	{
 		Edits++;
 		Undone = null;
-		next = ZoneLinks.Follow(Document, next, Kinds);
+		next = DirectSources.Tidy(ZoneLinks.Follow(Document, next, Kinds), Draft);
 		Notice = WorkNotice.Of(describe?.Invoke(Document, next), asks ? NoticeKind.Ask : NoticeKind.Done, canUndo);
 		if (key is null || key != _LastKey)
 		{

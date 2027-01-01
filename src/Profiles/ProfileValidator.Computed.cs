@@ -104,7 +104,7 @@ public static partial class ProfileValidator
 			if (OutputOf(source) is { } actual && actual != output)
 			{
 				Error("computed.output", $"{path}.source",
-					$"'{source.Name ?? id}' gives {Article(actual)}, and this needs {Article(output)}.");
+					$"'{DirectSources.NameOf(id, source)}' gives {Article(actual)}, and this needs {Article(output)}.");
 			}
 
 			static string Article(string output) => output == CustomOutputs.Axis ? "an axis" : $"a {output}";

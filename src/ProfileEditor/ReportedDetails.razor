@@ -11,13 +11,17 @@
 	{
 		var single = Thing.Values[0];
 		var added = ReportedThings.LinesOf(Work, single);
-		if (added.Count == 0)
+		foreach (var line in added.Where(ReportedThings.IsDirect))
 		{
-			<div class="reported-one"><span class="d">Not in this profile</span>@AddButton(single, true)</div>
+			<div class="reported-one" data-read="direct" @key="line.Origin"><span>Read by <ControlLink End="line.UseEnd" Text="@line.Use"/></span></div>
+		}
+		if (added.TrueForAll(ReportedThings.IsDirect))
+		{
+			<div class="reported-one"><span class="d">@(added.Count == 0 ? "Not in this profile" : "Not a state of its own")</span>@AddButton(single, true)</div>
 		}
 		else
 		{
-			@foreach (var line in added)
+			@foreach (var line in added.Where(static line => !ReportedThings.IsDirect(line)))
 			{
 				<div class="reported-one" @key="line.Origin"><span>In this profile as <ControlLink End="line.End" Class="q"/>@if (line.Uses.IsEmpty)
 					{
@@ -43,13 +47,13 @@
 						<ReportedMark Thing="Thing" Value="value"/>
 					}</span>
 				<span class="nm">@value.Name</span>
-				@if (lines.Count == 0)
+				@if (lines.TrueForAll(ReportedThings.IsDirect))
 				{
 					@AddButton(value, isFirst)
 				}
 				else
 				{
-					<span class="reported-links">@foreach (var line in lines)
+					<span class="reported-links">@foreach (var line in lines.Where(static line => !ReportedThings.IsDirect(line)))
 						{
 							<ControlLink @key="line.Origin" End="line.End" Class="q"/>
 						}</span>
@@ -66,7 +70,7 @@
 						}
 						else
 						{
-							<span class="d">Used by </span><ControlLink End="line.UseEnd" Text="@line.Use"/>
+							<span class="d">@(ReportedThings.IsDirect(line) ? "Read by " : "Used by ")</span><ControlLink End="line.UseEnd" Text="@line.Use"/>
 						}</span>
 				}
 			</div>

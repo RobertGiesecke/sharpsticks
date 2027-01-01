@@ -1,3 +1,4 @@
+@implements IDisposable
 @* An expression in a place that can have a button or a mode too. The profile only gets it when it is complete, and until then keeps what it has. *@
 <ExpressionPart Work="Work" Title="@Title" Tree="_Draft ?? Source ?? _Nothing" Id="@Id" Path="@Path" Begin="@Begin" OnChange="ChangeAsync"/>
 
@@ -7,6 +8,13 @@
 	// As far as somebody has come with it.
 	private ButtonSourceDto? _Draft;
 	private ButtonSourceDto? _Last;
+
+	private ButtonSourceDto? Draft
+	{
+		set => Work.Draft = _Draft = value;
+	}
+
+	public void Dispose() => Draft = null;
 
 	[Parameter] public string Title { get; set; } = "True when";
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
@@ -28,7 +36,7 @@
 	{
 		if (!Equals(_Last, Source))
 		{
-			(_Last, _Draft) = (Source, null);
+			(_Last, Draft) = (Source, null);
 		}
 	}
 
@@ -36,11 +44,11 @@
 	{
 		if (ExpressionTree.IsComplete(edit.Tree))
 		{
-			_Draft = null;
+			Draft = null;
 			return OnChange.InvokeAsync(edit);
 		}
 
-		_Draft = edit.Tree;
+		Draft = edit.Tree;
 		if (edit.Prepare is { } prepare)
 		{
 			Work.Edit(prepare, edit.Key);

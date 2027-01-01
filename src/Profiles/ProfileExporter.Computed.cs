@@ -53,6 +53,25 @@ public static partial class ProfileExporter
 			};
 		}
 
+		/// <summary>What an extension offers stands in the conditions themselves, unless it has a name or something else uses it too.</summary>
+		private ProfileDocument ReadDirectly(ProfileDocument document)
+		{
+			// Of each type only once: the list comes from the code of the extension.
+			var schemas = new Dictionary<CustomKind, CustomSchema>();
+			foreach (var (id, computed) in _Computed.ToArray())
+			{
+				if (computed is { Name: null, Inverted: not true } && BuiltInSources.Find(computed.Type, computed.Package) is null
+				    && source.CustomTypes?.Find(computed.Type, computed.Package) is { } kind && DirectSources.EntryOf(SchemaOf(kind), computed.Settings) is not null)
+				{
+					document = DirectSources.Instead(document, id) ?? document;
+				}
+			}
+
+			return document;
+
+			CustomSchema SchemaOf(CustomKind kind) => schemas.TryGetValue(kind, out var known) ? known : schemas[kind] = CustomEntries.Describe(kind, kind.Schema, static _ => { });
+		}
+
 		private string ReasonFor(object computed) => KindOf(computed, CustomCategories.Source) is null ? Unsupported : NotWritten;
 
 		private string? ComputedId(object computed)

@@ -57,6 +57,8 @@ public static class ProblemPlace
 				return OfCurve(work, id) is { } shown
 					? shown with { Stage = shown.Stage ?? StagePlace.In(document, document.Curves?.GetValueOrDefault(id), StagePlace.Names(Split(problem.Path).Skip(2)))?.Stage }
 					: null;
+			case ComputedInputs.Group when DirectSources.IsDirect(id):
+				return DirectOffers.ReaderOf(work, id!) ?? place with { Tab = EditorTab.Profile };
 			case ComputedInputs.Group when id is not null:
 				return place with { Tab = EditorTab.Inputs, Group = ComputedInputs.GroupOf(document, id), Origin = ComputedInputs.Origin(id) };
 			case ValueOutputEdits.Part when id is not null:
@@ -128,7 +130,7 @@ public static class ProblemPlace
 				AddRest(words, document, parts, 2);
 				break;
 			case ComputedInputs.Group when key is not null && ComputedInputs.Find(document, key) is { } computed:
-				words.Add($"{(States.Is(computed) ? "State" : "Computed input")} {ComputedInputs.Name(document, computed)}");
+				words.Add(DirectSources.IsDirect(key) ? CustomNames.Direct(document, computed).Full : $"{(States.Is(computed) ? "State" : "Computed input")} {ComputedInputs.Name(document, computed)}");
 				AddRest(words, document, parts, 2);
 				break;
 			case ValueOutputEdits.Part when root.Index is { } index && ValueOutputEdits.All(document) is var valued && index < valued.Length:

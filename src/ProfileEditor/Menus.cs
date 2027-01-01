@@ -139,6 +139,7 @@ public static class Menus
 			],
 			[
 				new("state-remove", "Remove state"),
+				new("computed-direct", "Read it directly"),
 				new("computed-remove", "Remove computed input"),
 			],
 		],
