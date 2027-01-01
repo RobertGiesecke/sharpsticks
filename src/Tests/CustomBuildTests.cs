@@ -10,6 +10,35 @@ public sealed class CustomBuildTests : CustomBuildTestBase
 {
 	// ---- The project ------------------------------------------------------------------------------
 
+	/// <summary>Each list of packages has a folder that only makes its next build faster.</summary>
+	[Fact]
+	public void WhatNothingWasBuiltInForAWhile_IsDeleted()
+	{
+		var works = Directory.CreateTempSubdirectory("sharpsticks works").FullName;
+		try
+		{
+			var now = DateTime.UtcNow;
+			foreach (var (name, days) in ((string, int)[])[("old", 9), ("new", 2), ("busy", 9)])
+			{
+				Directory.CreateDirectory(Path.Combine(works, name, "obj"));
+				File.WriteAllText(Path.Combine(works, name, "obj", "a"), "");
+				File.WriteAllText(Path.Combine(works, name, ".lock"), "");
+				File.SetLastWriteTimeUtc(Path.Combine(works, name, ".lock"), now.AddDays(-days));
+			}
+
+			using (new FileStream(Path.Combine(works, "busy", ".lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+			{
+				HostBuilder.DeleteUnused(works, now.AddDays(-7));
+				Assert.Equal(["busy", "new"], Directory.GetDirectories(works).Select(Path.GetFileName).Order());
+				Assert.True(File.Exists(Path.Combine(works, "busy", "obj", "a")));
+			}
+		}
+		finally
+		{
+			Directory.Delete(works, recursive: true);
+		}
+	}
+
 	[Fact]
 	public void TheProject_RefersOnlyToExactVersions()
 	{

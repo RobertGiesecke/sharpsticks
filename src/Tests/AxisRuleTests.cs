@@ -103,6 +103,20 @@ public sealed class AxisRuleTests : IDisposable
 	public void AValue_GoesInItsSteps(double low, double high, double at, double step, double origin, double expected) =>
 		Assert.Equal(expected, AxisSteps.Between(low, high, at, step, origin), 6);
 
+	/// <summary>A zone that doesn't fade has one value, so moving inside of it has nothing to say.</summary>
+	[Fact]
+	public void AZoneThatDoesNotFade_IsSetOnce()
+	{
+		Build(Dial.ShowAlong(X, [new(-1, 0, 5), new(0, 1, 6) { FadeTo = 8 }]));
+
+		Assert.Equal(["5"], At(-0.9));
+		Assert.Empty(At(-0.5));
+		Assert.Empty(At(-0.2));
+		Assert.Equal(["8"], At(1));
+		Assert.Equal(["5"], At(-0.5));
+		Assert.Empty(At(-0.6));
+	}
+
 	[Fact]
 	public void AValueOfAFew_TakesTheNearestOne()
 	{

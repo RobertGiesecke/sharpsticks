@@ -129,7 +129,8 @@ public abstract record OutputTarget
 }
 
 /// <typeparam name="T">
-/// A small struct or an enum. For something that is only on or off, a <see cref="ButtonTarget"/> can do more: routes, zones and
+/// A small record struct or an enum. What it shows is compared all the time, and a struct without an <c>Equals</c> of its own takes
+/// new memory for each comparison. For something that is only on or off, a <see cref="ButtonTarget"/> can do more: routes, zones and
 /// macros press it.
 /// </typeparam>
 public abstract record OutputTarget<T> : OutputTarget where T : struct
@@ -371,6 +372,11 @@ public sealed record OutputRules<T> : OutputRules where T : struct
 				low = zone.Value;
 				if (zone.FadeTo is not { } to)
 				{
+					if (!isNew)
+					{
+						return;
+					}
+
 					(_Along, _Zone, _At) = (rule, place.Zone, at);
 					SetTo(low);
 					return;

@@ -36,6 +36,9 @@ internal sealed partial class HostBuilder(HostProject project, string cache, str
 
 	private static readonly TimeSpan _LockTimeout = TimeSpan.FromMinutes(5);
 
+	/// <summary>How long a folder of builds stays without a build in it.</summary>
+	private static readonly TimeSpan _WorkLifetime = TimeSpan.FromDays(7);
+
 	public string FolderOf(string hash) => Path.Combine(cache, "programs", hash);
 
 	/// <param name="packages">What to build in.</param>
@@ -270,8 +273,15 @@ internal sealed partial class HostBuilder(HostProject project, string cache, str
 		{
 			var work = Path.Combine(cache, "work", name);
 			Directory.CreateDirectory(work);
-			await using var _ = await LockAsync(Path.Combine(work, ".lock"), cancellation).ConfigureAwait(false);
-			return await build(work).ConfigureAwait(false);
+			HostBuildResult built;
+			await using (var used = await LockAsync(Path.Combine(work, ".lock"), cancellation).ConfigureAwait(false))
+			{
+				File.SetLastWriteTimeUtc(used.SafeFileHandle, DateTime.UtcNow);
+				built = await build(work).ConfigureAwait(false);
+			}
+
+			DeleteUnused(Path.Combine(cache, "work"), DateTime.UtcNow - _WorkLifetime);
+			return built;
 		}
 		catch (ProfileException exception)
 		{
@@ -306,6 +316,8 @@ internal sealed partial class HostBuilder(HostProject project, string cache, str
 		{
 			try
 			{
+				// Another process can have deleted it as unused in between.
+				Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 				return new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 			}
 			catch (IOException) when (Stopwatch.GetElapsedTime(since) < _LockTimeout)
@@ -336,6 +348,47 @@ internal sealed partial class HostBuilder(HostProject project, string cache, str
 		}
 
 		Directory.Move(temporary, to);
+	}
+
+	/// <summary>
+	/// Deletes the folders that nothing was built in for a while. They only make the next build faster, and each list of packages has
+	/// one of its own, with more than 100 MB for a native program.
+	/// </summary>
+	internal static void DeleteUnused(string works, DateTime before)
+	{
+		foreach (var folder in new DirectoryInfo(works).EnumerateDirectories())
+		{
+			try
+			{
+				var key = new FileInfo(Path.Combine(folder.FullName, ".lock"));
+				if ((key.Exists ? key.LastWriteTimeUtc : folder.LastWriteTimeUtc) >= before)
+				{
+					continue;
+				}
+
+				// Fails while somebody builds in it.
+				using (new FileStream(key.FullName, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+				{
+					foreach (var inside in folder.EnumerateFileSystemInfos().Where(static inside => inside.Name != ".lock"))
+					{
+						if (inside is DirectoryInfo directory)
+						{
+							directory.Delete(recursive: true);
+						}
+						else
+						{
+							inside.Delete();
+						}
+					}
+				}
+
+				folder.Delete(recursive: true);
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+			{
+				// Next time.
+			}
+		}
 	}
 
 	private static void DeleteOld(string programs)
