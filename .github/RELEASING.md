@@ -11,8 +11,8 @@ create prereleases. Publishing an existing release also triggers the build.
 Reruns replace assets of the same name. Packages are also pushed to nuget.org;
 already-published versions are skipped. Authentication uses `NuGet/login@v1` and
 GitHub OIDC, with `id-token: write` on publishing jobs. No stored API key is needed.
-The NuGet username defaults to the package owner `RobertGiesecke`; set the repository
-variable `NUGET_USER` to override it. Create NuGet trusted publishing policies for
+The NuGet username defaults to `RobertGiesecke`, the account that created the trusted
+publishing policies; set the repository variable `NUGET_USER` to override it. Create NuGet trusted publishing policies for
 owner `SharpSticks`, repository `sharpsticks`, and workflow filenames
 `release-packages.yml` and `publish-nuget.yml` (no directory prefix). Leave the
 environment empty, use glob `SharpSticks.*`, and allow new packages and new versions.
