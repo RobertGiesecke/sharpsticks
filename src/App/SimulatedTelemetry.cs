@@ -511,7 +511,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		public void WriteOffers(LiveMessageWriter writer, LiveLayout layout, double seconds)
 		{
 			var said = Connections.Values.FirstOrDefault(static state => state.Text.Length > 0);
-			(string, bool)[] texts = [said.Text is { Length: > 0 } ? said : ("Not there at the moment.", false)];
+			(string, bool)[] texts = [said.Text is { Length: > 0 } ? said : ("Not there at the moment.", false), ("The device doesn’t answer.", false)];
+			var silent = layout.Offers.Select(static offers => offers.Device).Distinct().Count() > 2 ? layout.Offers[^1].Device : null;
 			writer.BeginOffers(layout);
 			foreach (var offers in layout.Offers)
 			{
@@ -521,9 +522,11 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				var hasGroups = entries.Any(entry => entry.Group != last);
 				foreach (var (index, entry) in entries.Index())
 				{
-					CustomEntry[] values = [..entries.Where(other => other.Subject == entry.Subject && !other.IsCombination && entry.Subject is not null)];
-					var turn = seconds / 3.0 + (entry.Subject ?? entry.Name).Length;
-					if (texts[0].Item1 == said.Text || hasGroups && entry.Group == last)
+					if (offers.Device is { } asked && asked == silent)
+					{
+						writer.AddOffer(OfferedState.NoData, 0.0, 2);
+					}
+					else if (texts[0].Item1 == said.Text || hasGroups && entry.Group == last)
 					{
 						writer.AddOffer(OfferedState.NoData, 0.0, 1);
 					}
@@ -533,14 +536,32 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					}
 					else
 					{
-						var isOn = values.Length <= 1 ? (int)turn % 2 == 0
-							: values[(int)turn % values.Length] is var current && (entry.IsCombination ? entry.ValueName?.Split(" or ").Contains(current.ValueName) == true : ReferenceEquals(current, entry));
-						writer.AddOffer(isOn ? OfferedState.On : OfferedState.Off, 0.0, 0);
+						writer.AddOffer(IsOn(entries, entry, seconds) ? OfferedState.On : OfferedState.Off, 0.0, 0);
 					}
 				}
 			}
 
 			writer.EndOffers(texts);
+		}
+
+		private static bool IsOn(ImmutableArray<CustomEntry> entries, CustomEntry entry, double seconds)
+		{
+			CustomEntry[] values = [..entries.Where(other => other.Subject == entry.Subject && !other.IsCombination && entry.Subject is not null)];
+			var turn = seconds / 3.0 + (entry.Subject ?? entry.Name).Length;
+			return values.Length <= 1 ? (int)turn % 2 == 0
+				: values[(int)turn % values.Length] is var current && (entry.IsCombination ? entry.ValueName?.Split(" or ").Contains(current.ValueName) == true : ReferenceEquals(current, entry));
+		}
+
+		/// <summary>The entry that a state of the profile is, so that it says the same as the list. The device isn't among the values of an entry.</summary>
+		private (ImmutableArray<CustomEntry> Entries, CustomEntry Entry)? OfferOf(ComputedSourceDto state)
+		{
+			if (_Kinds.Find(state.Type, state.Package)?.Schema is not { } schema || OfferedEntries.Of(schema) is not { IsDefaultOrEmpty: false } entries)
+			{
+				return null;
+			}
+
+			var device = OfferedEntries.DeviceOf(schema)?.Name;
+			return entries.FirstOrDefault(entry => entry.Values.All(value => value.Key == device || JsonNode.DeepEquals(value.Value, state.Settings[value.Key]))) is { } found ? (entries, found) : null;
 		}
 
 		/// <summary>The real source knows nothing of a route without any output.</summary>
@@ -1102,6 +1123,11 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			{
 				// As in a real profile: pulling a cable presses nothing, so what reads a lost device is off, inverted or not.
 				return LostDeviceOf(id, depth) is null && IsOn(state, control, seconds, depth) != (state.Inverted ?? false);
+			}
+
+			if (control.Computed is { } offered && _Document.Computed?.GetValueOrDefault(offered) is { } reported && OfferOf(reported) is var (entries, entry))
+			{
+				return IsOn(entries, entry, seconds) != (reported.Inverted ?? false);
 			}
 
 			if (_Steps.IsEmpty)

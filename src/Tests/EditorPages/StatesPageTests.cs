@@ -340,6 +340,7 @@ public sealed class StatesPageTests
 		await page.ClickAsync("#state-add");
 		await page.FillAsync("#picker-text", typed);
 		Assert.Equal(offered, page.One("#pick-list .pick-row.on .nm").Text);
+		Assert.False(page.Has("#picker-none"));
 		await page.PressAsync("Enter");
 		Assert.Contains(state, Assert.Single(Rows(page)), StringComparison.Ordinal);
 		Assert.True(page.Has("#state-details"));

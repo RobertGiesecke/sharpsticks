@@ -55,6 +55,9 @@ public sealed record ControlLine
 	/// <summary>Not an output that exists, but a type of an extension. A route to it gets a new one, with its own settings.</summary>
 	public bool IsNewOfType { get; init; }
 
+	/// <summary>It is one of the States tab.</summary>
+	public bool IsState { get; init; }
+
 	/// <summary>Not an input of the profile but what an extension reports, see <see cref="ReportedThings"/>. Its values can be added as inputs.</summary>
 	public ReportedThing? Thing { get; init; }
 
@@ -866,7 +869,7 @@ public sealed class ControlsModel
 		// Always there, because the States tab shows it. The Inputs tab has no button for it.
 		groups.Add(new(States.Group, States.GroupName, null, [..States.All(_Document).Select(State)])
 		{
-			Guests = [..ofCode.Where(entry => ComputedInputs.IsButton(_Work.Kinds, entry.Value)).Select(entry => Computed(entry) with { Label = "Extension", About = TypeOf(entry.Value) })],
+			Guests = [..ofCode.Where(entry => ComputedInputs.IsButton(_Work.Kinds, entry.Value)).Select(entry => Computed(entry) with { Label = "Extension", About = TypeOf(entry.Value), IsState = true })],
 		});
 		return groups.ToImmutable();
 	}
@@ -920,12 +923,16 @@ public sealed class ControlsModel
 	}
 
 	/// <summary>Null if it is called like that anyway.</summary>
-	private string? TypeOf(ComputedSourceDto source) =>
-		ComputedInputs.Schema(_Work.Kinds, source) is { } schema && CustomText.Name(schema) is var name && ComputedInputs.Name(_Document, source) != name ? name : null;
+	private string? TypeOf(ComputedSourceDto source)
+	{
+		var schema = ComputedInputs.Schema(_Work.Kinds, source);
+		var name = schema is not null && CustomText.Name(schema) is var type && ComputedInputs.Name(_Document, source) != type ? type : null;
+		return ComputedInputs.DevicesOf(_Document, schema, source) is { } devices ? name is null ? devices : $"{devices}, {name}" : name;
+	}
 
 	private ControlLine State(StateEntry entry) => Line(States.Group, new ComputedButtonSourceDto { Source = entry.Id }) with
 	{
-		Label = entry.Label,
+		Label = entry.Label, IsState = true,
 		About = entry.State.Name is { Length: > 0 } ? States.Describe(_Document, entry.State) : null,
 	};
 

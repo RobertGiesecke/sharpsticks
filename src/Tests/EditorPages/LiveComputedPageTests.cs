@@ -89,14 +89,14 @@ public sealed class LiveComputedPageTests
 
 		run.Move("left", Axis.Slider1, 0.5);
 		run.SetComputed("zone", true);
-		await page.UntilAsync(() => page.Has("#state-at") && page.Has("#state-now") && page.Text("#state-now") == "Now true");
+		await page.UntilAsync(() => page.Has("#state-at") && page.Has("#state-now") && page.Text("#state-now") == "Now yes");
 		var at = page.One("#state-at")["d"];
 		run.Move("left", Axis.Slider1, -0.8);
 		run.SetComputed("zone", false);
-		await page.UntilAsync(() => page.Text("#state-now") == "Now false" && page.One("#state-at")["d"] != at);
+		await page.UntilAsync(() => page.Text("#state-now") == "Now no" && page.One("#state-at")["d"] != at);
 
 		// The app still has the state from before: it goes on from 0.05 now, and the axis is at 0.1.
 		await page.EnterAsync("[id^=custom-computed-][id$=-settings-min]", "0.05");
-		await page.UntilAsync(() => page.Text("#state-now") == "Now true");
+		await page.UntilAsync(() => page.Text("#state-now") == "Now yes");
 	}
 }

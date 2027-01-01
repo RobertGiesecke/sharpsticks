@@ -5,7 +5,7 @@
 	@* A route can be shown without its control, after a link from elsewhere. *@
 	if (Work.Route is null)
 	{
-		<p class="d nothing-selected" id="no-control">@(!IsOutputs && _Place.Group == States.Group ? PickerCustom.CanAddState(Work) ? NoStateYet : NoState : !IsOutputs && ReportedThings.IsGroup(_Place.Group) ? NothingReported : IsOutputs && _Place.Group == ControlsModel.ExtensionsGroup ? NoOutput : NoControl)</p>
+		<p class="d nothing-selected" id="no-control">@(!IsOutputs && _Place.Group == States.Group ? NoState : !IsOutputs && ReportedThings.IsGroup(_Place.Group) ? NothingReported : IsOutputs && _Place.Group == ControlsModel.ExtensionsGroup ? NoOutput : NoControl)</p>
 	}
 	else
 	{
@@ -29,7 +29,7 @@
 }
 else if (isOfCode)
 {
-	<ComputedDetails @key="line.Origin" Work="Work" Line="line" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnRemoved="() => { _Place.Origin = null; }"/>
+	<ComputedDetails @key="line.Origin" Work="Work" Line="line" IsState="_Place.Group == States.Group" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnRemoved="() => { _Place.Origin = null; }"/>
 }
 else if (!IsOutputs && _Place.Group == States.Group)
 {
@@ -110,10 +110,7 @@ else
 	private const string NothingReported = "Nothing selected. Pick something from the list to see everything it can be, and to add it to the profile.";
 
 	public const string NoControl = "Nothing selected. Pick a control from the list, or press Listen and use one.";
-	public const string NoState = "No state selected. Pick one from the list, or add an axis zone, a program or a button.";
-
-	/// <summary>With an extension that has states.</summary>
-	private const string NoStateYet = "No state selected. Pick one from the list, or add an axis zone, a program, a button or one from an extension.";
+	public const string NoState = "No state selected. Pick one from the list, or add one.";
 
 	private ControlsPlace _Place = null!;
 

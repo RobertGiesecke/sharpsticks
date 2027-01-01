@@ -1,8 +1,8 @@
-@* What a state is now: true or false. Nothing without live values. *@
+@* What a state is now: yes or no. Nothing without live values. *@
 @inherits LivePart
 @if (_Now is { } now)
 {
-	<span id="state-now">Now <span class="@(now ? "live" : null)">@(now ? "true" : "false")</span></span>
+	<span id="state-now">Now <span class="@(now ? "live" : null)">@(now ? "yes" : "no")</span></span>
 }
 
 @code {

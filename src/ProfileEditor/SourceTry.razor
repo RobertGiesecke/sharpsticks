@@ -68,6 +68,9 @@
 	/// <summary>It gives the value of an axis. Otherwise it is a button.</summary>
 	[Parameter] public bool IsAxis { get; set; }
 
+	/// <summary>See <see cref="LiveComputed.IsState"/>.</summary>
+	[Parameter] public bool IsState { get; set; }
+
 	/// <summary>Whether a setting of its class can be an input. Before the settings are right, nothing else is known.</summary>
 	private bool CanRead => Work.Kinds.Find(Source.Type, Source.Package)?.Schema.Properties
 		.Any(static property => property.Value is CustomValueKinds.AxisSource or CustomValueKinds.ButtonSource or CustomValueKinds.Modifier) == true;
@@ -75,6 +78,7 @@
 	private string OutputText => _Output is not { } output ? "…"
 		: !double.IsFinite(output) ? "no number"
 		: IsAxis ? DetailsText.Live(output)
+		: IsState ? output != 0.0 ? "yes" : "no"
 		: output != 0.0 ? "pressed" : "released";
 
 	protected override void OnParametersSet()

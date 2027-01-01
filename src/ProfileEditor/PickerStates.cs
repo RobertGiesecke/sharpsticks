@@ -12,7 +12,7 @@ public static class PickerStates
 	/// <summary>Whether the control can have a state of its own.</summary>
 	public static bool CanHave(object? control) => control is not null && (IsAxis(control) || control is ButtonSourceDto);
 
-	private const string KindsGroup = "Kinds", FoundGroup = "Add at once";
+	private const string KindsGroup = "Kinds", FoundGroup = "Add at once", ProgramIs = "it runs, or it is in front";
 
 	/// <summary>
 	/// Asks what makes a new state true: first the kinds, and while somebody types or uses a control, also the state itself. Each kind then
@@ -34,13 +34,13 @@ public static class PickerStates
 		return new()
 		{
 			Title = "What makes it true?",
-			IsReturnedTo = true,
+			IsReturnedTo = true, Heading = KindsGroup,
 			Next = () => PickerCustom.FirstDevice(work, id),
 			Items =
 			[
 				Kind("Axis zone…", "an axis is inside a range", () => zone),
 				Kind("Button…", "switched by each press, or true while it is held", () => button),
-				Kind("Program…", "it runs, or it is in front", () => Program(work, commands, added)),
+				Kind("Program…", ProgramIs, () => Program(work, commands, added)),
 				..extensions.Select(extension => Kind($"{extension.Name}…", "what it reports", () => PickerCustom.AddState(work, added, extension.Package, go))),
 				..PickerCustom.CanCreate(work)
 					? new[] { Kind(PickerCustom.NewText(CustomCategories.Source), "worked out by your own C# code", () => PickerCustom.NewState(work)) with { IsNew = true } }
@@ -58,7 +58,7 @@ public static class PickerStates
 				..Programs(work, programs).Where(name => name.Contains(typed, StringComparison.OrdinalIgnoreCase)).Take(8)
 					.Concat(typed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? [typed] : [])
 					.Distinct(StringComparer.OrdinalIgnoreCase)
-					.Select(name => OfProgram(work, name, added) with { Text = $"Program {name}", IsNew = true }),
+					.Select(name => OfProgram(work, name, added) with { Text = $"Program {name}", Sub = ProgramIs, IsNew = true, IsTyped = true }),
 			],
 		};
 
@@ -66,12 +66,12 @@ public static class PickerStates
 
 		static PickerItem Kind(string name, string about, Func<PickerPage?> next) => new() { Text = name, Sub = about, Group = KindsGroup, Choose = next };
 
-		static PickerItem OfAxis(PickerItem item) => item with { Text = $"Zone on {item.Text}", Group = FoundGroup, OnlyFiltered = true, SaysGroup = false };
+		static PickerItem OfAxis(PickerItem item) => item with { Text = $"Zone on {item.Text}", Category = string.Empty, Group = FoundGroup, OnlyFiltered = true, SaysGroup = false };
 
 		// What another state or extension works out has its own line, or is in the list already.
 		static PickerItem? OfButton(PickerItem item) => item.Mark is not { } mark || mark.Line.Control is ComputedButtonSourceDto
 			? null
-			: item with { Text = $"{item.Text} as a state", Group = FoundGroup, OnlyFiltered = true, SaysGroup = false };
+			: item with { Text = $"{item.Text} as a state", Category = string.Empty, Group = FoundGroup, OnlyFiltered = true, SaysGroup = false };
 	}
 
 	/// <summary>Those of the profile first, then those that run or that other profiles name.</summary>
@@ -106,7 +106,7 @@ public static class PickerStates
 					.Select(program => OfProgram(work, program.Name, added) with { Sub = program.IsRunning ? "running" : "used before" })]);
 			},
 			Create = typed => StartText.Program(typed) is { Length: > 0 } name && !own.Contains(name, StringComparer.OrdinalIgnoreCase)
-				? [OfProgram(work, name, added) with { Text = $"Use {name}", IsNew = true }]
+				? [OfProgram(work, name, added) with { Text = $"Use {name}", IsNew = true, IsTyped = true }]
 				: [],
 		};
 	}

@@ -148,7 +148,7 @@ public static class PickerCustom
 
 	/// <summary>A new button of an extension, from the States tab.</summary>
 	/// <inheritdoc cref="AddInput"/>
-	public static PickerPage AddState(Workspace work, Action<string> added) => AddState(work, added, StateSchemas(work), []);
+	public static PickerPage AddState(Workspace work, Action<string> added) => AddState(work, added, StateSchemas(work), "Which state?", []);
 
 	/// <summary>The same for one extension, with a last line for everything that it reports.</summary>
 	/// <param name="work">The profile.</param>
@@ -156,10 +156,11 @@ public static class PickerCustom
 	/// <param name="package">The extension. Null for own code of the profile.</param>
 	/// <param name="go">Goes to that list.</param>
 	public static PickerPage AddState(Workspace work, Action<string> added, string? package, Action<Place> go) => AddState(work, added, StateSchemas(work, package),
+		package is null ? "Which state of your own code?" : $"Which state of {ReportedThings.NameOf(work.Kinds, package)}?",
 	[
 		..ReportedThings.Names(work).Where(entry => package is not null && ProfileIds.Comparer.Equals(entry.Package, package)).Select(entry => new PickerItem
 		{
-			Text = $"Show everything {entry.Name} reports now…", IsNew = true,
+			Text = $"Show everything {entry.Name} reports now…", IsNew = true, IsPinned = true,
 			Choose = () =>
 			{
 				go(ReportedThings.PlaceOf(work, entry.Group));
@@ -168,12 +169,12 @@ public static class PickerCustom
 		}),
 	]);
 
-	private static PickerPage AddState(Workspace work, Action<string> added, ImmutableArray<CustomSchema> schemas, ImmutableArray<PickerItem> others)
+	private static PickerPage AddState(Workspace work, Action<string> added, ImmutableArray<CustomSchema> schemas, string title, ImmutableArray<PickerItem> others)
 	{
 		string? id = null;
 		return new()
 		{
-			Title = "Which state?",
+			Title = title,
 			Items = [..StateItems(work, made => added(id = made), schemas).Select(static state => state.Item), ..others],
 			Next = () => FirstDevice(work, id),
 		};
@@ -188,7 +189,7 @@ public static class PickerCustom
 		work.Edit(picked.Apply);
 		added(ComputedInputs.IdIn(picked.Value)!);
 		return null;
-	}, isOfRoute: false)));
+	}, isOfRoute: false) with { Category = string.Empty }));
 
 	private static ImmutableArray<CustomSchema> StateSchemas(Workspace work, string? package) =>
 		[..StateSchemas(work).Where(schema => package is null ? schema.Package is null : schema.Package is { } own && ProfileIds.Comparer.Equals(own, package))];

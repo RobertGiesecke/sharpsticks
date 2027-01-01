@@ -65,32 +65,10 @@
 						{
 							<div class="d pick-head">@row.Heading</div>
 						}
-						<button type="button" class="row pick-row @(index == _Index ? "on" : null) @(row.Item.Refusal is null ? null : "refused")" id="@RowId(index)" role="option" tabindex="-1" aria-disabled="@(row.Item.Refusal is null ? null : "true")"
-						        aria-selected="@(index == _Index ? "true" : "false")" @onclick="() => Choose(row)">
-							@if (row.Item is { Hardware: { } hardware, IsPartInSub: false })
-							{
-								<span class="with-hw"><span class="nm">@ControlsFilter.Marked(row.Item.Text, row.TextHits)</span><span class="d small hw">@ControlsFilter.Marked(hardware, row.HardwareHits)</span></span>
-							}
-							else
-							{
-								<span class="nm @(row.Item.IsNew ? "pick-new" : null)">@ControlsFilter.Marked(row.Item.Text, row.TextHits)</span>
-							}
-							<span class="d nm small" title="@(row.Item.Refusal is { IsSentence: false } few ? few.Text : row.Item.Warning)">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)@if (row.Item is { Hardware: { } behind, IsPartInSub: true })
-								{
-									<span class="hw">@ControlsFilter.Marked(behind, row.HardwareHits)</span>
-								}@if (row.Item.Warning is { } warning)
-								{
-									<span class="bad pick-warn"> · @warning</span>
-								}@if (row.Item.Refusal is { IsSentence: false, Text: var refusal })
-								{
-									<span class="pick-warn"> · @refusal</span>
-								}</span>
-							<span class="d small right">@(index < _HeardRows ? Reaction(row.Item) : row.Item.Category)</span>
-							@if (row.Item.Refusal is { IsSentence: true, Text: var why })
-							{
-								<span class="small pick-why" style="height: @(row.Item.Refusal.Lines * 17)px">@why</span>
-							}
-						</button>
+						@if (!row.Item.IsPinned)
+						{
+							@Line(row, index)
+						}
 					}
 					@if (question.TakePackage is not null)
 					{
@@ -102,6 +80,10 @@
 						<p class="d pick-none" id="picker-search" role="status">@_SearchNote</p>
 					}
 				</LiveScreen>
+				@if (_Rows is [.., { Item.IsPinned: true } last])
+				{
+					<div class="pick-last @(question.HasMarks ? "with-marks" : null)">@Line(last, _Rows.Count - 1)</div>
+				}
 			</div>
 			@if (question.TakePackage is not null)
 			{
@@ -440,7 +422,7 @@
 		{
 			if (_Rows is [{ Heading: null } first, ..])
 			{
-				_Rows[0] = first with { Heading = "All" };
+				_Rows[0] = first with { Heading = _Page!.Heading };
 			}
 
 			_Rows.InsertRange(0, used);
@@ -825,6 +807,33 @@
 	// Chooses a file in the browser. It isn't an answer itself.
 	private static readonly PickerItem _ChooseFile = new() { Text = "Choose a file…", Sub = "a .nupkg file", IsNew = true, Choose = static () => null };
 
+	private RenderFragment Line(PickerRow row, int index) => @<button type="button" class="row pick-row @(index == _Index ? "on" : null) @(row.Item.Refusal is null ? null : "refused")" id="@RowId(index)" role="option" tabindex="-1" aria-disabled="@(row.Item.Refusal is null ? null : "true")"
+	        aria-selected="@(index == _Index ? "true" : "false")" @onclick="() => Choose(row)">
+		@if (row.Item is { Hardware: { } hardware, IsPartInSub: false })
+		{
+			<span class="with-hw"><span class="nm">@ControlsFilter.Marked(row.Item.Text, row.TextHits)</span><span class="d small hw">@ControlsFilter.Marked(hardware, row.HardwareHits)</span></span>
+		}
+		else
+		{
+			<span class="nm @(row.Item.IsNew ? "pick-new" : null)">@ControlsFilter.Marked(row.Item.Text, row.TextHits)</span>
+		}
+		<span class="d nm small" title="@(row.Item.Refusal is { IsSentence: false } few ? few.Text : row.Item.Warning)">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)@if (row.Item is { Hardware: { } behind, IsPartInSub: true })
+			{
+				<span class="hw">@ControlsFilter.Marked(behind, row.HardwareHits)</span>
+			}@if (row.Item.Warning is { } warning)
+			{
+				<span class="bad pick-warn"> · @warning</span>
+			}@if (row.Item.Refusal is { IsSentence: false, Text: var refusal })
+			{
+				<span class="pick-warn"> · @refusal</span>
+			}</span>
+		<span class="d small right">@(index < _HeardRows ? Reaction(row.Item) : row.Item.Category)</span>
+		@if (row.Item.Refusal is { IsSentence: true, Text: var why })
+		{
+			<span class="small pick-why" style="height: @(row.Item.Refusal.Lines * 17)px">@why</span>
+		}
+	</button>;
+
 	private RenderFragment? Said(PickerPage question) => question.Search is null && Note(question) is { Length: > 0 } note
 		? @<p class="@(_IsRefused ? "bad" : "d") pick-none" id="picker-none">@note</p>
 		: null;
@@ -836,7 +845,7 @@
 			return _Refusal ?? (_Rows.TrueForAll(static row => ReferenceEquals(row.Item, _ChooseFile)) ? page.Hint : null);
 		}
 
-		return _Rows.Any(static row => !row.Item.IsNew) ? null
+		return _Rows.Any(static row => !row.Item.IsNew || row.Item.IsTyped) ? null
 			: _Typed.Length > 0 ? $"No match for “{_Typed}” in this list."
 			: page.Hint.Length > 0 ? page.Hint
 			: "Nothing here yet.";

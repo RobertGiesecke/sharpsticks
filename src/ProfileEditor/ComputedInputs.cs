@@ -93,6 +93,15 @@ public static class ComputedInputs
 	public static string? IdOf(ProfileDocument document, CustomOffer offer) => document.Computed?
 		.FirstOrDefault(entry => entry.Value.Inverted != true && offer.IsLike(document, entry.Value.Type, entry.Value.Package, entry.Value.Settings)).Key;
 
+	/// <summary>The devices that its settings name, such as "Left stick". Two sticks can both have a "Zoom". Null for none.</summary>
+	public static string? DevicesOf(ProfileDocument document, CustomSchema? schema, ComputedSourceDto source)
+	{
+		var names = schema?.Properties.OrEmpty().Where(static setting => setting is { Value: CustomValueKinds.InputDevice, List: false })
+			.Select(setting => BuiltInSources.TextIn(source, setting.Name)).OfType<string>().Where(static alias => alias.Length > 0)
+			.Select(alias => document.Devices?.GetValueOrDefault(alias)?.Name ?? alias).ToArray();
+		return names is { Length: > 0 } ? string.Join(", ", names) : null;
+	}
+
 	/// <summary>A new one with what the offer sets. Its form then says what else it needs.</summary>
 	/// <param name="document">The profile.</param>
 	/// <param name="offer">Its type. One with a name that the profile has already is not made a second time.</param>

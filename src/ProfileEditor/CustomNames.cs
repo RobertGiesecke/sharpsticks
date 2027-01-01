@@ -33,6 +33,9 @@ internal static class CustomNames
 	/// <summary>Whether whoever wrote the type has given it a name for users.</summary>
 	public static bool HasLabel(ICustomDto custom) => Kinds.Find(custom.Type, custom.Package)?.Schema.Label is { Length: > 0 };
 
+	/// <summary>See <see cref="ComputedInputs.DevicesOf"/>.</summary>
+	public static string? DevicesOf(ProfileDocument document, ComputedSourceDto source) => ComputedInputs.DevicesOf(document, Kinds.Find(source.Type, source.Package)?.Schema, source);
+
 	/// <summary>"Virpil shift: Left stick, Shift 3".</summary>
 	public static string OfOutput(ProfileDocument document, ICustomDto target) =>
 		Which(document, target) is { Length: > 0 } which ? $"{OfType(target)}: {which}" : OfType(target);

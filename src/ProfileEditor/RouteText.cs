@@ -348,7 +348,8 @@ public sealed class RouteText(ProfileDocument document)
 		? new(States.Name(document, state), States.GroupName, $"{States.GroupName}, {States.Label(document, id)}", IsNamed: true,
 			(changed, to) => States.Rename(changed, id, to)) { Control = control }
 		: ComputedInputs.Find(document, id) is { } source
-		? new(ComputedInputs.Name(document, source), ComputedInputs.GroupName, CustomNames.HasLabel(source) ? CustomNames.OfType(source) : $"{ComputedInputs.GroupName}, {CustomNames.OfType(source)}", IsNamed: true,
+		? new(ComputedInputs.Name(document, source), ComputedInputs.GroupName,
+			(CustomNames.DevicesOf(document, source) is { } devices ? $"{devices}, " : null) + (CustomNames.HasLabel(source) ? null : $"{ComputedInputs.GroupName}, ") + CustomNames.OfType(source), IsNamed: true,
 			(changed, to) => ComputedInputs.Change(changed, id, before => before.Name == Clean(to) ? before : before with { Name = Clean(to) })) { Control = control }
 		: new("Missing input", ComputedInputs.GroupName, $"{ComputedInputs.GroupName}, missing");
 

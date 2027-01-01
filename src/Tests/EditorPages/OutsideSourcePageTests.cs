@@ -51,7 +51,7 @@ public sealed class OutsideSourcePageTests
 
 		await AddAsync(page, "your own code");
 		Assert.Equal(["Lamp", "Ship state"], page.All("#pick-list .pick-row").Select(static row => row.One(".nm").Text));
-		Assert.Contains("one from an extension", page.Text("#no-control"), StringComparison.Ordinal);
+		Assert.Contains("or add one", page.Text("#no-control"), StringComparison.Ordinal);
 		await page.AnswerAsync("Ship state");
 		Assert.Contains("Ship state", Assert.Single(Rows(page)), StringComparison.Ordinal);
 
@@ -192,7 +192,7 @@ public sealed class OutsideSourcePageTests
 		await using var closes = page;
 		await page.ClickAsync("main [data-control='GEAR']");
 		run.SetComputed("gear", true);
-		await page.UntilAsync(() => page.Has("#computed-now") && page.One("#computed-now").Parts == "Now | pressed");
+		await page.UntilAsync(() => page.Has("#computed-now") && page.One("#computed-now").Parts == "Now | yes");
 		Assert.False(page.Has(".live-problem"));
 		// It has no input that could be moved here.
 		Assert.False(page.Has("#source-try"));
@@ -214,7 +214,7 @@ public sealed class OutsideSourcePageTests
 		run.Say();
 		await page.UntilAsync(() => !page.Has(".live-problem"));
 		run.SetComputed("gear", false);
-		await page.UntilAsync(() => page.One("#computed-now").Parts == "Now | released");
+		await page.UntilAsync(() => page.One("#computed-now").Parts == "Now | no");
 		Assert.False(page.Has("#computed-now .live"));
 	}
 

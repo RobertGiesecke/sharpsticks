@@ -93,6 +93,12 @@ public sealed record PickerItem
 	/// <summary>Creates something. Stands at the end and is never filtered out.</summary>
 	public bool IsNew { get; init; }
 
+	/// <summary>What was typed is this, such as a program, so nobody is told that nothing matches.</summary>
+	public bool IsTyped { get; init; }
+
+	/// <summary>Leads somewhere else. It is last, and stays in view below the list while that scrolls.</summary>
+	public bool IsPinned { get; init; }
+
 	/// <summary>The input or output that the line stands for, for its mark. Null for anything else.</summary>
 	public MarkedControl? Mark { get; init; }
 
@@ -121,6 +127,9 @@ public sealed record PickerPage
 {
 	public required string Title { get; init; }
 	public ImmutableArray<PickerItem> Items { get; init; } = [];
+
+	/// <summary>The heading above its lines while there is another one above theirs, such as for the controls that were just used.</summary>
+	public string Heading { get; init; } = "All";
 
 	/// <summary>The lines that create something, from what the user typed.</summary>
 	public Func<string, ImmutableArray<PickerItem>>? Create { get; init; }

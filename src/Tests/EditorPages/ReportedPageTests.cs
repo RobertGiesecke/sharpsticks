@@ -153,12 +153,20 @@ public sealed class ReportedPageTests
 		await using var closes = page;
 		await page.ClickAsync("#tab-states");
 		await page.ClickAsync("#state-add");
+		await page.FillAsync("#picker-text", "maker…");
+		await page.PressAsync("Enter");
+		Assert.Equal("Which state of Maker?", page.Question());
+		// Below the list, so that it is in view however long that is.
+		Assert.StartsWith("Show everything Maker reports now", page.Text(".pick-last"), StringComparison.Ordinal);
+		await page.PressAsync("Escape");
 		await page.FillAsync("#picker-text", "zoom");
 		Assert.Equal(2, page.All("#pick-list .pick-row").Count(static row => row.One(".nm").Text == "Zoom" && row.Text.Contains("Maker", StringComparison.Ordinal)));
 		await page.PressAsync("Enter");
 
 		await page.UntilAsync(() => page.Host.Edited("maker").Computed?.Count == 1);
 		Assert.Equal(["left", "pedals"], page.All("select[id$=-settings-device] option").Select(static option => option["value"]).Where(static value => value is "left" or "right" or "pedals"));
+		Assert.Contains("Left stick, Maker state", page.One("main .row.ctl").Text, StringComparison.Ordinal);
+		Assert.Contains("Not used", page.One("main .row.ctl").Text, StringComparison.Ordinal);
 	}
 
 	/// <summary>One that needs a device isn't asked just because somebody looks.</summary>

@@ -31,7 +31,7 @@
 	<div class="axis-rest"><span class="d">Type</span><span class="nm computed-type" id="computed-type" title="@schema?.Description"><CardText Of="new CardSubject.Custom(source.Type, source.Package)">@(schema is null ? source.Type : $"{CustomText.Name(schema)}, {CustomText.Origin(schema)}")</CardText></span></div>
 	@if (schema is not null)
 	{
-		<LiveComputed Origin="@Line.Origin" IsAxis="isAxis" ReadsInputs="ComputedInputs.Read(Work.Kinds, source.Type, source.Package, source.Settings).Any()"/>
+		<LiveComputed Origin="@Line.Origin" IsAxis="isAxis" IsState="IsState" ReadsInputs="ComputedInputs.Read(Work.Kinds, source.Type, source.Package, source.Settings).Any()"/>
 	}
 	<LiveProblem Kind="SetupPartKind.Source" Part="@Id"/>
 	@if (CustomOffer.Describe(schema, source.Settings) is { Length: > 0 } description)
@@ -46,7 +46,7 @@
 	            Path="@ComputedInputs.Path(Id)" OnChange="Change"/>
 	@if (schema is not null)
 	{
-		<SourceTry @key="@($"try {Line.Origin}")" Work="Work" Id="@Id" Source="source" IsAxis="isAxis"/>
+		<SourceTry @key="@($"try {Line.Origin}")" Work="Work" Id="@Id" Source="source" IsAxis="isAxis" IsState="IsState"/>
 	}
 	@if (schema is not null && !isAxis)
 	{
@@ -79,6 +79,9 @@
 
 	/// <summary>The route below shows the name of its input, which is this one.</summary>
 	[Parameter] public bool IsNamedBelow { get; set; }
+
+	/// <summary>It is selected in the States tab.</summary>
+	[Parameter] public bool IsState { get; set; }
 
 	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
 	[Parameter] public EventCallback<Place> OnGo { get; set; }

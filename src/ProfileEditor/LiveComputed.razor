@@ -14,6 +14,9 @@
 
 	[Parameter] public bool IsAxis { get; set; }
 
+	/// <summary>It is among the states, so it is so or not.</summary>
+	[Parameter] public bool IsState { get; set; }
+
 	/// <summary>It reads other inputs. One that doesn't has its data from somewhere else.</summary>
 	[Parameter] public bool ReadsInputs { get; set; } = true;
 
@@ -25,9 +28,10 @@
 		var control = Values?.Controls.Of(FollowedKey);
 		// Without data from outside, nothing is broken: most of the time, the game just isn't running.
 		(_Text, _Css) = control?.IsUnavailable == true ? ReadsInputs ? ("Not available, because an input it reads isn’t.", "bad") : ("No data", null)
-			: control?.Value is not { } value ? (null, null)
+			// It was just added, so nobody has looked yet.
+			: control?.Value is not { } value ? (IsState && Values?.Source is not null ? "–" : null, null)
 			: IsAxis ? (DetailsText.Live(value), "m live")
-			: ShowsPress(value != 0.0) ? ("pressed", "live") : ("released", null);
+			: ShowsPress(value != 0.0) ? (IsState ? "yes" : "pressed", "live") : (IsState ? "no" : "released", null);
 		return (_Text, _Css) != before;
 	}
 }
