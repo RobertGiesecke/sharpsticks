@@ -5,14 +5,13 @@ namespace SharpSticks.Tests;
 public class NameCutsTests
 {
 	[Theory]
-	[InlineData("ThumbStickHorizontal", "ThumbStickVertical", 80, "…Horizontal", "…Vertical")]
-	[InlineData("ThumbStickHorizontal", "ThumbStickVertical", 110, "…StickHorizontal", "…StickVertical")]
-	[InlineData("Thumb horizontal", "Thumb vertical", 85, "…horizontal", "…vertical")]
 	[InlineData("weapon_group_one", "weapon_group_two", 50, "…one", "…two")]
 	[InlineData("SwitchToWeaponGroup3", "SwitchToWeaponGroup4", 70, "…Group3", "…Group4")]
 	[InlineData("SwitchToWeaponGroup3", "SwitchToWeaponGroup4", 50, "…3", "…4")]
 	[InlineData("SwitchToWeaponGroup3", "SwitchToWeaponGroup4", 200, "SwitchToWeaponGroup3", "SwitchToWeaponGroup4")]
 	[InlineData("CounterMeasureHatEast", "CounterMeasureHatEnd", 50, "…East", "…End")]
+	[InlineData("CounterMeasureHatHorizontal", "CounterMeasureHatVertical", 80, "…Horizontal", "…HatVertical")]
+	[InlineData("Mouse X", "Mouse Y", 41, "…X", "…Y")]
 	[InlineData("MainHUDLeft", "MainHUDRight", 75, "…HUDLeft", "…HUDRight")]
 	public void The_end_stays_from_a_word_on(string one, string other, double room, string shownOne, string shownOther)
 	{
@@ -24,12 +23,25 @@ public class NameCutsTests
 	[Fact]
 	public void Where_no_word_tells_a_name_apart_as_many_letters_as_fit_do()
 	{
-		var cuts = Of("GimbalHorizontalFine", "GimbalVerticalFine", "GimbalHorizontal", "GimbalVertical");
+		var cuts = Of("counterweights", "counterweighty");
 
-		Assert.Equal("…HorizontalFine", Shown(cuts, "GimbalHorizontalFine", 115));
-		Assert.Equal("…izontalFine", Shown(cuts, "GimbalHorizontalFine", 78));
-		Assert.Equal("…VerticalFine", Shown(cuts, "GimbalVerticalFine", 100));
-		Assert.Equal("…erticalFine", Shown(cuts, "GimbalVerticalFine", 78));
+		Assert.Matches("^…[a-z]*ghts$", Shown(cuts, "counterweights", 60));
+		Assert.Matches("^…[a-z]*ghty$", Shown(cuts, "counterweighty", 60));
+	}
+
+	/// <summary>"Thumb horiz…" says more than "…horizontal".</summary>
+	[Theory]
+	[InlineData("Thumb horizontal", "Thumb vertical")]
+	[InlineData("ThumbStickHorizontal", "ThumbStickVertical")]
+	[InlineData("GimbalHorizontalFine", "GimbalVerticalFine")]
+	[InlineData("Hold to talk to the others", "Hold for landing")]
+	[InlineData("Thumb", "Thumb vertical")]
+	public void A_name_is_cut_at_its_end_if_that_tells_it_apart_in_about_the_same_room(string one, string other)
+	{
+		var cuts = Of(one, other);
+
+		Assert.Null(cuts[one]);
+		Assert.Null(cuts[other]);
 	}
 
 	[Fact]
@@ -42,20 +54,19 @@ public class NameCutsTests
 	}
 
 	[Fact]
-	public void The_beginning_stays_while_the_word_that_differs_is_whole()
+	public void The_beginning_stays_while_two_letters_of_what_differs_are_seen()
 	{
-		var cuts = Of("Hold to talk to the others", "Hold for landing", "Hold for gimbals");
+		var cuts = Of("Wheel press harder", "Wheel press longer");
+		var tells = cuts["Wheel press harder"]!.Tells;
 
-		Assert.Equal("Hold to talk to th…", Shown(cuts, "Hold to talk to the others", TextWidth.Of("Hold to talk to th") + Dots + 1.0));
-		Assert.Equal("Hold to…", Shown(cuts, "Hold to talk to the others", cuts["Hold to talk to the others"]!.Tells));
-		Assert.Equal("…landing", Shown(cuts, "Hold for landing", 70));
+		Assert.Equal("Wheel press ha…", Shown(cuts, "Wheel press harder", tells));
+		Assert.Equal("…press harder", Shown(cuts, "Wheel press harder", tells - 1));
 	}
 
 	/// <summary>Not only a digit, and nothing that another name shows too.</summary>
 	[Theory]
 	[InlineData("SwitchToWeaponGroup1", "SwitchToWeaponGroup2", "…Group1")]
-	[InlineData("Hold to talk to the others", "Hold for landing", "…others")]
-	[InlineData("ThumbStickHorizontal", "ThumbStickVertical", "…Horizontal")]
+	[InlineData("Wheel press harder", "Wheel press longer", "…harder")]
 	[InlineData("Button 71", "Button 72", "Button 71")]
 	public void The_shortest_form_still_tells_which_one_it_is(string name, string other, string shown)
 	{
@@ -76,10 +87,10 @@ public class NameCutsTests
 	[Fact]
 	public void Only_names_that_would_look_the_same_change()
 	{
-		var cuts = Of("ThumbStickHorizontal", "ThumbStickVertical", "Trigger", "LeftToeBrake", "RightToeBrake", "ZoomIn", "");
+		var cuts = Of("WeaponGroupNext", "WeaponGroupLast", "Trigger", "LeftToeBrake", "RightToeBrake", "ZoomIn", "");
 
-		Assert.NotNull(cuts["ThumbStickHorizontal"]);
-		Assert.NotNull(cuts["ThumbStickVertical"]);
+		Assert.NotNull(cuts["WeaponGroupNext"]);
+		Assert.NotNull(cuts["WeaponGroupLast"]);
 		Assert.All(["Trigger", "LeftToeBrake", "RightToeBrake", "ZoomIn", ""], name => Assert.Null(cuts[name]));
 	}
 
@@ -101,7 +112,7 @@ public class NameCutsTests
 	public void The_same_names_give_equal_cuts()
 	{
 		// Otherwise every row would be drawn again whenever the profile changes.
-		string[] names = ["CounterMeasureHatHorizontal", "CounterMeasureHatVertical"];
+		string[] names = ["CounterMeasureHatEast", "CounterMeasureHatEnd"];
 
 		Assert.Equal(Of(names)[names[0]], Of(names)[names[0]]);
 		Assert.NotEqual(Of(names)[names[0]], Of(names)[names[1]]);

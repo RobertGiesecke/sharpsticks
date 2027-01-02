@@ -38,9 +38,9 @@ public sealed class DevicesPageTests
 		public Task<DeviceList> ReadAsync() => List is { } list ? Task.FromResult(list) : Task.FromException<DeviceList>(new IOException("Nonsense"));
 	}
 
-	private static async Task<EditorPage> OpenAsync(Source? source = null)
+	private static async Task<EditorPage> OpenAsync(Source? source = null, ProfileDocument? profile = null)
 	{
-		var host = new EditorHost(Flight);
+		var host = new EditorHost(profile ?? Flight);
 		host.Services = host.Services with { Devices = source ?? new() };
 		var page = await EditorPage.OpenAsync(host);
 		await page.ClickAsync("#tab-devices");
@@ -62,12 +62,14 @@ public sealed class DevicesPageTests
 	}
 
 	[Fact]
-	public async Task NamesOfAxesThatBeginTheSame_LeaveThatOut()
+	public async Task NamesOfAxesThatOnlyTheirEndTellsApart_LeaveTheBeginningOut()
 	{
-		await using var page = await OpenAsync();
+		var right = Flight.Devices!["right"];
+		var axes = right.Axes!.SetItem("rx", new() { Name = "Thumb stick one" }).SetItem("ry", new() { Name = "Thumb stick two" });
+		await using var page = await OpenAsync(profile: Flight with { Devices = Flight.Devices.SetItem("right", right with { Axes = axes }) });
 		await SelectAsync(page, Right);
 
-		Assert.Equal(["Thumb horizontal", "Thumb vertical"], page.All(".dv-axis .cut").Select(static cut => cut.Text));
+		Assert.Equal(["Thumb stick one", "Thumb stick two"], page.All(".dv-axis .cut").Select(static cut => cut.Text));
 	}
 
 	[Fact]
