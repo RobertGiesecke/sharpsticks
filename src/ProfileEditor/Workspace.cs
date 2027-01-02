@@ -289,6 +289,25 @@ public sealed class Workspace
 		}
 	}
 
+	private object? _LastAxis;
+	private object? _LastButton;
+
+	/// <summary>The output that was chosen last since the profile was opened. Null if none was.</summary>
+	internal object? LastOutput(bool isAxis) => isAxis ? _LastAxis : _LastButton;
+
+	/// <summary>Remembers for <see cref="LastOutput"/> that the user has chosen an output.</summary>
+	internal void Chose(object output)
+	{
+		if (output is AxisTargetDto)
+		{
+			_LastAxis = output;
+		}
+		else if (output is OutputButtonTargetDto)
+		{
+			_LastButton = output;
+		}
+	}
+
 	/// <summary>An expression that somebody is still writing. The profile gets it when it is complete.</summary>
 	public ButtonSourceDto? Draft { get; set; }
 

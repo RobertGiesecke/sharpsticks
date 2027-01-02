@@ -812,7 +812,7 @@
 		{
 			<span class="nm @(row.Item.IsNew ? "pick-new" : null)">@ControlsFilter.Marked(row.Item.Text, row.TextHits)</span>
 		}
-		<span class="d nm small" title="@(row.Item.Refusal is { IsSentence: false } few ? few.Text : row.Item.Warning)">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)@if (row.Item is { Hardware: { } behind, IsPartInSub: true })
+		<span class="d nm small" title="@(row.Item.Refusal is { IsSentence: false } few ? few.Text : row.Item.Warning ?? (row.Item.Reason is { } whole ? $"{row.Item.Sub}, {whole}" : null))">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)@(row.Item.Reason is { } reason ? $", {reason}" : null)@if (row.Item is { Hardware: { } behind, IsPartInSub: true })
 			{
 				<span class="hw">@ControlsFilter.Marked(behind, row.HardwareHits)</span>
 			}@if (row.Item.Warning is { } warning)
@@ -820,7 +820,7 @@
 				<span class="bad pick-warn"> · @warning</span>
 			}@if (row.Item.Refusal is { IsSentence: false, Text: var refusal })
 			{
-				<span class="pick-warn"> · @refusal</span>
+				<span class="pick-warn">@(row.Item.Sub.Length > 0 ? " · " : null)@refusal</span>
 			}</span>
 		<span class="d small right">@(IsHeard(index) ? Reaction(row.Item) : row.Item.Category)</span>
 		@if (row.Item.Refusal is { IsSentence: true, Text: var why })

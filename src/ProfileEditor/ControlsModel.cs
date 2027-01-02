@@ -1322,6 +1322,20 @@ public sealed class ControlsModel
 		}
 	}
 
+	/// <summary>The output axes or buttons of all routes, those of the route that was added last first.</summary>
+	internal static IEnumerable<object> OutputsFromLast(Workspace work, bool areAxes) =>
+		work.Document.Routes.OrEmpty().Reverse().SelectMany(route => (IEnumerable<object?>)(route switch
+		{
+			ButtonRouteDto button => [button.Target],
+			AxisRouteDto axis => [axis.Target],
+			ZonesRouteDto zones => zones.Zones.OrEmpty().Reverse().Select(static zone => zone.Target),
+			MacroRouteDto macro => macro.OnPress.OrEmpty().Concat(macro.OnRelease.OrEmpty()).Reverse().OfType<PressDto>().Select(static press => new OutputButtonTargetDto { Output = press.Output, Button = press.Button }),
+			MergedAxisRouteDto merged => [merged.Target],
+			FineAxisRouteDto fine => [fine.Fine, fine.Coarse],
+			AbsoluteRelativeRouteDto relative => [relative.Decrease, relative.Increase],
+			_ => [],
+		})).OfType<object>().Where(target => areAxes ? target is AxisTargetDto : target is OutputButtonTargetDto);
+
 	private IEnumerable<ControlId> Targets(RouteDto route)
 	{
 		IEnumerable<ControlId?> ids = route switch

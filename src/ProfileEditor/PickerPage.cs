@@ -64,6 +64,9 @@ public sealed record PickerItem
 	/// <summary>The id of what an extension offers, if this line makes a condition read that at once, see <see cref="DirectOffers"/>.</summary>
 	public string? Direct { get; init; }
 
+	/// <summary>Why the line is offered, behind <see cref="Sub"/>. Nobody looks for that, so it finds nothing.</summary>
+	public string? Reason { get; init; }
+
 	/// <summary>Other names that find it, such as the device's word for a part of a group. Of them, only <see cref="Hardware"/> is shown.</summary>
 	public ImmutableArray<string> Words { get; init; } = [];
 
@@ -278,7 +281,7 @@ public static class PickerSearch
 		if (first < rows.Count && rows[first].Item.IsAside)
 		{
 			// Who types the name of one that is in use means it.
-			var best = Enumerable.Range(used, rows.Count - used).Where(index => rows[index].Item is { IsAside: false, IsNew: false } item && (filter.Length > 0 || !item.IsTaken))
+			var best = Enumerable.Range(used, rows.Count - used).Where(index => rows[index].Item is { IsAside: false, IsNew: false, Refusal: null } item && (filter.Length > 0 || !item.IsTaken))
 				.OrderBy(index => filter.Length == 0 ? 0 : Looseness(rows[index].Item)).Append(first).First();
 			first = filter.Length == 0 || Looseness(rows[best].Item) <= Looseness(rows[first].Item) ? best : first;
 		}

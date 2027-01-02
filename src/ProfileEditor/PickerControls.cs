@@ -257,7 +257,11 @@ public static class PickerControls
 		var ofExtensions = accepts(new CustomButtonTargetDto { Type = string.Empty, Values = [] })
 			? PickerCustom.Items(work, CustomCategories.Output, offer => done(new(PickerCustom.NewOutput(work.Document, offer))))
 			: [];
-		return Controls(work, "output", title, [..Lines(ControlsModel.Outputs(work), accepts).Where(static entry => !entry.Line.IsNewOfType)], done, [..others, ..ofExtensions], warn: warn);
+		return Controls(work, "output", title, [..Lines(ControlsModel.Outputs(work), accepts).Where(static entry => !entry.Line.IsNewOfType)], picked =>
+		{
+			work.Chose(picked.Value);
+			return done(picked);
+		}, [..others, ..ofExtensions], warn: warn);
 	}
 
 	/// <summary>Asks for a mode. A new one is a child of the mode being edited.</summary>
@@ -383,16 +387,18 @@ public static class PickerControls
 	{
 		var known = lines.Where(static entry => IsKnown(entry.Line)).ToLookup(entry => makesAxes && entry.Line.Number is not null);
 		var free = lines.Where(static entry => !IsKnown(entry.Line)).ToImmutableArray();
+		var next = what == "output" ? NextFree(work, lines, static (line, done) => done(new(line.Control!)), done, warn) : [];
 		return new()
 		{
 			Title = title,
 			Items =
 			[
+				..next,
 				..known[false].Select(Known),
 				// Below all that is an axis already.
 				..known[true].Select(Known).Select(item => item with { Group = AxisFrom, KeepsHeading = true }),
 				..others,
-				..free.Select(Unused),
+				..free.Where(entry => !IsIn(next, entry.Line)).Select(Unused),
 			],
 			Listen = find is null ? null : (live, control) => find(live, control) is not { Line: { } line, Group: var group } ? null
 				: (IsKnown(line) ? Known((group, line)) : Unused((group, line))) with { Live = (group.Id, line) },
@@ -402,7 +408,7 @@ public static class PickerControls
 			Hears = hears.IsDefault ? [] : hears,
 			Create = typed =>
 			[
-				..free.IsEmpty ? [] : new[] { new PickerItem { Text = $"New {what}{Quoted(typed)}", IsNew = true, Choose = () => New(what, typed, free, done, find, hear, hears) } },
+				..free.IsEmpty ? [] : new[] { new PickerItem { Text = $"New {what}{Quoted(typed)}", IsNew = true, Choose = () => New(work, what, typed, lines, done, find, hear, hears) } },
 				..create?.Invoke(typed) ?? [],
 			],
 		};
@@ -468,6 +474,36 @@ public static class PickerControls
 		};
 	}
 
+	/// <summary>The lines of <see cref="PickerFree"/>. Where an axis can be chosen, buttons are only there for who types.</summary>
+	private static ImmutableArray<PickerItem> NextFree(Workspace work, ImmutableArray<(ControlGroup Group, ControlLine Line)> lines,
+		Func<ControlLine, Func<Picked<object>, PickerPage?>, PickerPage?> choose, Func<Picked<object>, PickerPage?> done, Func<object, string?>? warn, bool isForBoth = false)
+	{
+		var axes = PickerFree.Of(work, lines, areAxes: true);
+		// What Enter takes is the first line.
+		PickerItem[] all = [..axes.Select(Item), ..PickerFree.Of(work, lines, areAxes: false).Select(Item).Select(item => item with { OnlyFiltered = axes.Length > 0 && !isForBoth })];
+		return [..all.OrderBy(static item => item.Refusal is not null)];
+
+		PickerItem Item(FreeOutput free)
+		{
+			if (free.Line is not { } line)
+			{
+				return new()
+				{
+					Text = $"No free {(free.IsAxis ? "axis" : "button")} left on {free.Group.Name}", Group = PickerFree.Heading, KeepsHeading = true,
+					Refusal = new("everything is used or has a name"), Choose = static () => null,
+				};
+			}
+
+			return new()
+			{
+				Text = line.Label, Sub = free.Group.Name, Reason = free.Reason, Words = line.Words, Hardware = line.Hardware, Category = Category(line), Group = PickerFree.Heading, KeepsHeading = true,
+				Warning = warn?.Invoke(line.Control!), Mark = MarkOf((free.Group, line)), Of = line.End, Choose = () => choose(line, done),
+			};
+		}
+	}
+
+	private static bool IsIn(ImmutableArray<PickerItem> items, ControlLine line) => items.Any(item => item.Mark is { Line: var its } && ReferenceEquals(its, line));
+
 	/// <summary>Gives a name to a control that has none and isn't used yet.</summary>
 	/// <param name="work">The profile.</param>
 	/// <param name="isOutput">Otherwise an input.</param>
@@ -476,9 +512,9 @@ public static class PickerControls
 	public static PickerPage NewControl(Workspace work, bool isOutput, string name, Action<string, string> done)
 	{
 		var inputs = isOutput ? null : new KnownInputs(work, allDirections: false);
-		var free = Lines(inputs?.Groups ?? ControlsModel.Outputs(work), static _ => true).Where(static entry => !IsKnown(entry.Line)).ToImmutableArray();
-		return New(isOutput ? "output" : "input", name, free, picked =>
+		return New(work, isOutput ? "output" : "input", name, Lines(inputs?.Groups ?? ControlsModel.Outputs(work), static _ => true), picked =>
 		{
+			work.Chose(picked.Value);
 			if (picked.Prepare is not null)
 			{
 				work.Edit(picked.Apply);
@@ -493,18 +529,19 @@ public static class PickerControls
 
 			return null;
 		}, inputs is null ? null : (live, control) => inputs.Find(live, control, static _ => true),
-			inputs is null ? null : (list, heard) => Heard(work, list, heard, static _ => true, inputs), isOutput ? default : Hears(static _ => true));
+			inputs is null ? null : (list, heard) => Heard(work, list, heard, static _ => true, inputs), isOutput ? default : Hears(static _ => true), isForBoth: true);
 	}
 
 	/// <summary>Asks which control gets the name the user typed, or asks for the name afterwards.</summary>
-	private static PickerPage New(string what, string name, ImmutableArray<(ControlGroup Group, ControlLine Line)> free, Func<Picked<object>, PickerPage?> done, Finder? find,
-		Hearer? hear = null, ImmutableArray<string> hears = default)
+	private static PickerPage New(Workspace work, string what, string name, ImmutableArray<(ControlGroup Group, ControlLine Line)> lines, Func<Picked<object>, PickerPage?> done, Finder? find,
+		Hearer? hear = null, ImmutableArray<string> hears = default, bool isForBoth = false)
 	{
 		var subject = name.Length > 0 ? $"“{name}”" : $"the new {what}";
+		var next = what == "output" ? NextFree(work, lines, (line, then) => Choose(line, string.Empty, then), done, null, isForBoth) : [];
 		return new()
 		{
 			Title = what == "input" ? $"Which control is {subject}? Type to search" : $"Where should {subject} go?",
-			Items = [..free.Select(entry => Item(entry))],
+			Items = [..next, ..lines.Where(entry => !IsKnown(entry.Line) && !IsIn(next, entry.Line)).Select(entry => Item(entry) with { Group = next.IsEmpty ? string.Empty : Free })],
 
 			// One that is used already isn't in this list, because it would get another name.
 			Listen = find is null ? null : (live, control) => find(live, control) is { Line: { } line, Group: var group } && !IsKnown(line)
@@ -527,10 +564,12 @@ public static class PickerControls
 			IsTaken = IsTaken(entry.Line),
 			Mark = MarkOf(entry),
 			Of = entry.Line.End,
-			Choose = () => entry.Line.End.Rename is not { } rename ? (then ?? done)(new(entry.Line.Control!))
-				: name.Length > 0 ? (then ?? done)(new(entry.Line.Control!, document => rename(document, name)))
-				: Name(entry.Group.Name, entry.Line, rename, then ?? done),
+			Choose = () => Choose(entry.Line, entry.Group.Name, then ?? done),
 		};
+
+		PickerPage? Choose(ControlLine line, string device, Func<Picked<object>, PickerPage?> then) => line.End.Rename is not { } rename ? then(new(line.Control!))
+			: name.Length > 0 ? then(new(line.Control!, document => rename(document, name)))
+			: Name(device, line, rename, then);
 	}
 
 	private static PickerPage Name(string device, ControlLine line, Func<ProfileDocument, string?, ProfileDocument> rename, Func<Picked<object>, PickerPage?> done) => new()
