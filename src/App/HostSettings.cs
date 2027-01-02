@@ -30,6 +30,12 @@ internal sealed record HostSettings
 	/// <summary>Whether nuget.org is asked for newer versions of the extensions that are from there, see <see cref="PackageNews"/>.</summary>
 	public bool LooksForNewer { get; init; } = true;
 
+	/// <summary>Whether the editor says which extensions there are for the devices and games of a profile.</summary>
+	public bool SuggestsExtensions { get; init; } = true;
+
+	/// <summary>The ids of the packages that the user doesn't want to be suggested.</summary>
+	public string[] NotSuggested { get; init; } = [];
+
 	/// <summary>Whether the start of the app and the editor say that the .NET SDK isn't there. What needs it says so anyway.</summary>
 	public bool SaysSdkIsMissing { get; init; } = true;
 
@@ -48,6 +54,7 @@ internal sealed record HostSettings
 	{
 		KeptApplied = Math.Max(1, KeptApplied), KeptAutomatic = Math.Max(1, KeptAutomatic), KeptPrograms = Math.Max(1, KeptPrograms),
 		PackageFolders = [..(PackageFolders ?? []).Where(Path.IsPathFullyQualified)],
+		NotSuggested = [..(NotSuggested ?? []).Where(static package => package is not null && PackageVersion.IsId(package)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)],
 	};
 }
 

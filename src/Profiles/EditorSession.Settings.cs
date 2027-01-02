@@ -33,6 +33,12 @@ public sealed record EditorSettings
 	/// <summary>The app asks nuget.org by itself for newer versions of the extensions that are from there.</summary>
 	public bool LooksForNewer { get; init; }
 
+	/// <summary>The editor says which extensions there are for the devices and games of a profile.</summary>
+	public bool SuggestsExtensions { get; init; } = true;
+
+	/// <summary>The packages that the user doesn't want to be suggested.</summary>
+	public ImmutableArray<string> NotSuggested { get; init; } = [];
+
 	/// <summary>The app starts when the user logs in. Null where the app can't say or set it, as in a run for the editor alone.</summary>
 	public bool? StartsAtLogin { get; init; }
 
@@ -65,6 +71,21 @@ public interface IEditorSettings
 	/// <param name="isOn">See <see cref="EditorSettings.LooksForNewer"/>.</param>
 	/// <exception cref="ProfileException">It can't be stored.</exception>
 	void LookForNewer(bool isOn);
+
+	/// <summary>See <see cref="EditorSettings.SuggestsExtensions"/>. Asked often, so it is known without reading all of them.</summary>
+	bool SuggestsExtensions { get; }
+
+	/// <summary>See <see cref="EditorSettings.NotSuggested"/>. The same.</summary>
+	ImmutableArray<string> NotSuggested { get; }
+
+	/// <param name="isOn">See <see cref="EditorSettings.SuggestsExtensions"/>.</param>
+	/// <exception cref="ProfileException">It can't be stored.</exception>
+	void SuggestExtensions(bool isOn);
+
+	/// <param name="package">The id of a package.</param>
+	/// <param name="isWanted">Whether it may be suggested.</param>
+	/// <exception cref="ProfileException">It can't be stored.</exception>
+	void Suggest(string package, bool isWanted);
 
 	/// <summary>The same as the entry in the menu of the app's icon.</summary>
 	/// <exception cref="ProfileException">The system doesn't take it, or the app has no such setting here.</exception>
@@ -123,6 +144,16 @@ public sealed partial class EditorSession
 				// Whoever asks for the list again has it look, if it is time.
 				TellExtensions();
 				break;
+			case "settings.suggest":
+				settings.SuggestExtensions(root.TryGetProperty("on", out var suggests) && suggests.ValueKind is JsonValueKind.True or JsonValueKind.False
+					? suggests.GetBoolean()
+					: throw Refused("request.invalid", "This request needs on, true or false."));
+				TellExtensions();
+				break;
+			case "settings.suggestAgain":
+				settings.Suggest(PackageId(root), true);
+				TellExtensions();
+				break;
 			case "settings.login":
 				settings.StartAtLogin(root.TryGetProperty("on", out var atLogin) && atLogin.ValueKind is JsonValueKind.True or JsonValueKind.False
 					? atLogin.GetBoolean()
@@ -158,6 +189,14 @@ public sealed partial class EditorSession
 			json.WriteString("ownFolder", now.OwnFolder);
 			json.WriteBoolean("sound", now.PlaysSound);
 			json.WriteBoolean("newer", now.LooksForNewer);
+			json.WriteBoolean("suggests", now.SuggestsExtensions);
+			json.WriteStartArray("notSuggested");
+			foreach (var package in now.NotSuggested)
+			{
+				json.WriteStringValue(package);
+			}
+
+			json.WriteEndArray();
 			json.WriteBoolean("linux", Services.IsLinux);
 			if (now.StartsAtLogin is { } startsAtLogin)
 			{

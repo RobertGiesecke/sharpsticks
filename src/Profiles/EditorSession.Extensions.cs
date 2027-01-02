@@ -45,6 +45,7 @@ public sealed partial class EditorSession
 			"extensions.look" => LookForNewer(custom, packages, root, id),
 			"extensions.update" => UpdateExtension(custom, builds, packages, root, id),
 			"extensions.tell" => TellNewer(root, id),
+			"extensions.dontSuggest" => DontSuggest(root, id),
 			_ => null,
 		};
 	}
@@ -63,7 +64,7 @@ public sealed partial class EditorSession
 		var (packageId, text) = (Text(root, "package"), Text(root, "text") ?? string.Empty);
 		return Later(id, async cancellation =>
 		{
-			var found = packageId is null ? await feed.SearchAsync(text, cancellation).ConfigureAwait(false)
+			var found = packageId is null ? await SearchAsync(feed, text, cancellation).ConfigureAwait(false)
 				: await feed.FindAsync(packageId, cancellation).ConfigureAwait(false) is { } one ? [one]
 				: [];
 			foreach (var package in found)
@@ -76,19 +77,7 @@ public sealed partial class EditorSession
 				json.WriteStartArray("found");
 				foreach (var package in found)
 				{
-					json.WriteStartObject();
-					json.WriteString("package", package.Id);
-					json.WriteString("version", package.Versions[0]);
-					json.WriteString("by", package.By);
-					json.WriteString("about", package.About);
-					json.WriteStartArray("versions");
-					foreach (var known in package.Versions)
-					{
-						json.WriteStringValue(known);
-					}
-
-					json.WriteEndArray();
-					json.WriteEndObject();
+					WriteFound(json, package);
 				}
 
 				json.WriteEndArray();
@@ -332,6 +321,7 @@ public sealed partial class EditorSession
 			..entries.Select(static entry => entry.Package).Where(package => !package.Follow && SolutionOf(custom, package.Id) is null && packages.ScriptOf(package.Id) is null
 				&& packages.IsFromFeed(package.Id, package.Version)).Select(static package => package.Id),
 		]);
+		Services.Catalog?.LookSoon();
 		return Reply(id, reply =>
 		{
 			reply.WriteString("profile", profileId);
@@ -414,9 +404,12 @@ public sealed partial class EditorSession
 				LocalPackage[] versions = [..local.Where(package => ProfileIds.Comparer.Equals(package.Id, name))];
 				var newest = versions.FirstOrDefault()?.Version;
 				reply.WriteString("origin", solution is not null ? "source" : "file");
-				var about = solution is not null || newest is null ? null : packages.AboutOf(name, newest);
-				reply.WriteString("by", about?.By);
-				reply.WriteString("about", about?.About);
+				var about = newest is null ? null : packages.AboutOf(name, newest);
+				reply.WriteString("by", solution is not null ? null : about?.By);
+				reply.WriteString("about", solution is not null ? null : about?.About);
+				reply.WriteString("title", about?.Title);
+				reply.WriteBoolean("tooNew", solution is null && IsTooNew(packages, about));
+				WriteTags(reply, about?.Tags ?? []);
 				reply.WriteBoolean("allowed", solution is not null ? solution.IsTrusted : packages.IsAllowed(name, newest!));
 				WriteOffers(reply, newest is null ? null : packages.OffersOf(name, newest), newest is not null);
 				WriteScript(reply, solution is null ? packages.ScriptOf(name) : solution.Script);
@@ -437,6 +430,7 @@ public sealed partial class EditorSession
 			}
 
 			reply.WriteEndArray();
+			WriteSuggestions(reply, packages);
 			reply.WriteString("suggested", custom.Suggest(NameOf(profileId)));
 			WritePrograms(reply, custom.Programs());
 		});
@@ -615,6 +609,7 @@ public sealed partial class EditorSession
 			ChangePackages(profileId, branch ?? BranchShown(profileId), all => With(all, package));
 		}
 
+		WantsAgain(package.Id);
 		TellExtensions();
 	}
 
@@ -1014,7 +1009,18 @@ public sealed partial class EditorSession
 		{
 			var version = await packages.PackAsync(packageId, cancellation).ConfigureAwait(false);
 			TellExtensions();
-			return ReplyVersion(id, new() { Id = packageId, Version = version });
+			return Reply(id, json =>
+			{
+				json.WriteString("package", packageId);
+				json.WriteString("version", version);
+				json.WriteStartArray("missingTags");
+				foreach (var tag in MissingTags(packages, packageId, version))
+				{
+					json.WriteStringValue(tag);
+				}
+
+				json.WriteEndArray();
+			});
 		});
 	}
 

@@ -212,7 +212,9 @@ public sealed class PackageNews(IPackageFeed feed) : IDisposable
 
 	private static bool IsSame(PackageLook? one, PackageLook other) => one is not null && Text(one) == Text(other);
 
-	private static string Text(PackageLook look) => JsonSerializer.Serialize(look with { At = default, HasFailed = false }, PackageNewsJsonContext.Default.PackageLook);
+	private static string Text(PackageLook look) =>
+		// The number of downloads is another one each day.
+		JsonSerializer.Serialize(look with { At = default, HasFailed = false, Package = look.Package is { } package ? package with { Downloads = 0 } : null }, PackageNewsJsonContext.Default.PackageLook);
 
 	/// <summary>An editor can be open for days. Under the gate.</summary>
 	private void WaitForNext()

@@ -10,8 +10,8 @@ namespace SharpSticks.App;
 /// <code>
 /// "extensions": {
 ///   "sources": [ { "package": "", "version": "1.0.0", "folder": "", "agreed": false, "old": true, "profile": "" } ],
-///   "packages": [ { "package": "", "version": "", "at": "", "agreed": true, "offers": [], "by": "", "about": "", "notes": "", "needs": "" } ],
-///   "online": [ { "package": "", "versions": [ "" ], "by": "", "about": "", "tagged": true, "agreed": false, "notes": "", "needs": "" } ],
+///   "packages": [ { "package": "", "version": "", "at": "", "agreed": true, "offers": [], "by": "", "about": "", "title": "", "tags": [ "" ], "notes": "", "needs": "" } ],
+///   "online": [ { "package": "", "versions": [ "" ], "by": "", "about": "", "title": "", "tags": [ "" ], "tagged": true, "verified": false, "downloads": 0, "agreed": false, "notes": "", "needs": "" } ],
 ///   "offline": false,
 ///   "library": "1.0.0",
 ///   "global": [ { "package": "", "version": "", "follow": true } ],
@@ -137,7 +137,8 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 			..Items("online").Select(static item => (new FoundPackage
 			{
 				Id = Required(item, "package"), Versions = [..item.GetProperty("versions").EnumerateArray().Select(static version => version.GetString()!)],
-				By = Optional(item, "by") ?? string.Empty, About = Optional(item, "about") ?? string.Empty,
+				By = Optional(item, "by") ?? string.Empty, About = Optional(item, "about") ?? string.Empty, Title = Optional(item, "title") ?? string.Empty, Tags = Tags(item),
+				IsVerified = Is(item, "verified", false), Downloads = item.TryGetProperty("downloads", out var downloads) ? downloads.GetInt64() : 0,
 			}, Is(item, "tagged", true))),
 		];
 
@@ -167,7 +168,11 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 		static PackageAbout About(JsonElement item) => new()
 		{
 			By = Optional(item, "by") ?? string.Empty, About = Optional(item, "about") ?? string.Empty, Notes = Optional(item, "notes") ?? string.Empty, Needs = Optional(item, "needs"),
+			Title = Optional(item, "title") ?? string.Empty, Tags = Tags(item),
 		};
+
+		static ImmutableArray<string> Tags(JsonElement item) =>
+			item.TryGetProperty("tags", out var tags) ? ExtensionTags.Of(tags.EnumerateArray().Select(static tag => tag.GetString()!)) : [];
 
 		static string Required(JsonElement item, string name) => item.GetProperty(name).GetString()!;
 		static string? Optional(JsonElement item, string name) => item.TryGetProperty(name, out var value) ? value.GetString() : null;
@@ -400,8 +405,17 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 	public bool IsNewer(string version, string than) => PackageVersion.Comparer.Compare(version, than) > 0;
 	public bool IsDebug(string version) => PackageVersion.NumberOf(version) is not null;
 
-	public Task<ImmutableArray<FoundPackage>> SearchAsync(string text, CancellationToken cancellation) => OnlineAsync(online => online.HasTag
-		&& text.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word => $"{online.Package.Id} {online.Package.About}".Contains(word, StringComparison.OrdinalIgnoreCase)), cancellation, withPreviews: false);
+	/// <summary>The texts that nuget.org was asked for, for tests.</summary>
+	internal System.Collections.Concurrent.ConcurrentQueue<string> Searched { get; } = new();
+
+	public async Task<ImmutableArray<FoundPackage>> SearchAsync(string text, CancellationToken cancellation)
+	{
+		Searched.Enqueue(text);
+		return [..(await OnlineAsync(online => Fits(online, text), cancellation, withPreviews: true).ConfigureAwait(false)).Select(NuGetFeed.Useful).OfType<FoundPackage>()];
+	}
+
+	private static bool Fits((FoundPackage Package, bool HasTag) online, string text) => online.HasTag
+		&& text.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word => $"{online.Package.Id} {online.Package.About}".Contains(word, StringComparison.OrdinalIgnoreCase));
 
 	public async Task<FoundPackage?> FindAsync(string id, CancellationToken cancellation) =>
 		(await OnlineAsync(online => IsSame(online.Package.Id, id), cancellation, withPreviews: false).ConfigureAwait(false)).FirstOrDefault();

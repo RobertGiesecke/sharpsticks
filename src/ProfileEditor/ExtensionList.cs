@@ -95,6 +95,15 @@ public sealed record Extension
 	/// <summary>Why <see cref="Offers"/> is empty. Null if that is simply all of them.</summary>
 	public string? OffersText { get; init; }
 
+	/// <summary>A name for people. Empty if it has only its id. Only for one that isn't in use.</summary>
+	public string Title { get; init; } = string.Empty;
+
+	/// <summary>What it says it is for. Only for one that isn't in use.</summary>
+	public PackageFit Fit { get; init; } = PackageFit.Nothing;
+
+	/// <summary>It needs a newer SharpSticks. Only for one that isn't in use.</summary>
+	public bool IsTooNew { get; init; }
+
 	/// <summary>It is only on this PC: neither this profile nor all profiles have it.</summary>
 	public bool IsOther { get; init; }
 
@@ -167,6 +176,17 @@ public sealed record FoundExtension
 	public string By { get; init; } = string.Empty;
 
 	public string About { get; init; } = string.Empty;
+
+	/// <summary>A name for people. Empty if it has only its id.</summary>
+	public string Title { get; init; } = string.Empty;
+
+	/// <summary>What it says it is for.</summary>
+	public PackageFit Fit { get; init; } = PackageFit.Nothing;
+
+	/// <summary>See <see cref="FoundPackage.IsVerified"/>.</summary>
+	public bool IsVerified { get; init; }
+
+	public long Downloads { get; init; }
 }
 
 /// <summary>A .nupkg file that the app can find.</summary>
@@ -235,6 +255,9 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 
 	public ImmutableArray<OldCode> Old { get; private set; } = [];
 
+	/// <summary>What could be added for the devices and games of the profile.</summary>
+	public ExtensionSuggestions Suggestions { get; private set; } = ExtensionSuggestions.None;
+
 	/// <summary>An id that is free.</summary>
 	public string Suggested { get; private set; } = string.Empty;
 
@@ -276,6 +299,7 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 				..reply.GetProperty("migrate").EnumerateArray().Select(static entry =>
 					new OldCode(entry.GetProperty("folder").GetString()!, entry.GetProperty("package").GetString()!, entry.GetProperty("scope").GetString() == "global")),
 			];
+			Suggestions = ExtensionSuggestions.Read(reply, Others, Rows.Value);
 			Suggested = reply.GetProperty("suggested").GetString()!;
 			IsUnavailable = false;
 		}
@@ -350,6 +374,9 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 			About = CustomCode.Text(row, "about"),
 			Script = ReadScript(row),
 			NeedsPermission = !row.GetProperty("allowed").GetBoolean(),
+			Title = CustomCode.Text(row, "title") ?? string.Empty,
+			Fit = ReadFit(row),
+			IsTooNew = row.TryGetProperty("tooNew", out var tooNew) && tooNew.GetBoolean(),
 			Versions = versions,
 			Offers = ReadOffers(row),
 			OffersText = ReadOffersText(row),
@@ -386,12 +413,12 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 
 	/// <summary>The extensions on nuget.org that fit the text.</summary>
 	/// <exception cref="HostException">nuget.org can't be reached.</exception>
-	public async Task<ImmutableArray<FoundExtension>> SearchAsync(string text) => ReadFound(await host.AskAsync("extensions.search", json => json.WriteString("text", text)));
+	public async Task<ImmutableArray<FoundExtension>> SearchAsync(string text) => ReadFound((await host.AskAsync("extensions.search", json => json.WriteString("text", text))).GetProperty("found"));
 
 	/// <summary>One package on nuget.org. Null if there is none.</summary>
 	/// <exception cref="HostException">nuget.org can't be reached.</exception>
 	public async Task<FoundExtension?> FindOnlineAsync(string id) =>
-		ReadFound(await host.AskAsync("extensions.search", json => json.WriteString("package", id))) is [var found, ..] ? found : null;
+		ReadFound((await host.AskAsync("extensions.search", json => json.WriteString("package", id))).GetProperty("found")) is [var found, ..] ? found : null;
 
 	/// <summary>Asks nuget.org for a newer version. The list says then what there is.</summary>
 	public async Task LookForUpdateAsync(Extension row)
@@ -426,12 +453,36 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 		json.WriteString("version", row.Available);
 	})).GetProperty("first").GetBoolean();
 
-	private static ImmutableArray<FoundExtension> ReadFound(JsonElement reply) =>
+	/// <summary>The same for an extension that fits a device. Its version doesn't matter: it is said once.</summary>
+	internal async Task<bool> TellSuggestedAsync(string id) => (await host.AskAsync("extensions.tell", json =>
+	{
+		json.WriteString("package", id);
+		json.WriteString("version", "suggested");
+	})).GetProperty("first").GetBoolean();
+
+	/// <summary>The app never suggests this one again on this PC.</summary>
+	internal async Task DontSuggestAsync(string id)
+	{
+		if (await DoAsync(id, "Changing…", "extensions.dontSuggest"))
+		{
+			work.Say($"{id} isn’t suggested any more. The settings of SharpSticks have it under “Not suggested”.");
+		}
+		else if (Failure is { } failure)
+		{
+			work.Say(failure.Text, NoticeKind.Bad);
+		}
+	}
+
+	private static PackageFit ReadFit(JsonElement row) => row.TryGetProperty("tags", out var tags) ? PackageFit.Of([..tags.EnumerateArray().Select(static tag => tag.GetString()!)]) : PackageFit.Nothing;
+
+	internal static ImmutableArray<FoundExtension> ReadFound(JsonElement all) =>
 	[
-		..reply.GetProperty("found").EnumerateArray().Select(static found => new FoundExtension
+		..all.EnumerateArray().Select(static found => new FoundExtension
 		{
 			Id = found.GetProperty("package").GetString()!, By = CustomCode.Text(found, "by") ?? string.Empty, About = CustomCode.Text(found, "about") ?? string.Empty,
 			Versions = [..found.GetProperty("versions").EnumerateArray().Select(static version => version.GetString()!)],
+			Title = CustomCode.Text(found, "title") ?? string.Empty, Fit = ReadFit(found),
+			IsVerified = found.TryGetProperty("verified", out var verified) && verified.GetBoolean(), Downloads = found.TryGetProperty("downloads", out var downloads) ? downloads.GetInt64() : 0,
 		}),
 	];
 
@@ -602,9 +653,19 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 
 	public async Task PackAsync(Extension row)
 	{
-		if (await DoAsync(row.Id, "Packing a release…", "extensions.pack"))
+		if (await AskAsync(row.Id, "Packing a release…", "extensions.pack") is { } reply)
 		{
-			work.Say($"{row.Id} {row.ReleaseVersion} is packed. Choose it under “Version” to use it.");
+			ImmutableArray<string> missing = reply.TryGetProperty("missingTags", out var tags) ? [..tags.EnumerateArray().Select(static tag => tag.GetString()!)] : [];
+			var packed = $"{row.Id} {row.ReleaseVersion} is packed. Choose it under “Version” to use it.";
+			if (missing.IsEmpty)
+			{
+				work.Say(packed);
+			}
+			else
+			{
+				// It stays until it is read: a package keeps its tags, so this is only good for the next version.
+				work.Say($"{packed} Nobody will find it by its device yet: add {string.Join(" and ", missing)} to PackageTags in its project.", NoticeKind.Bad);
+			}
 		}
 	}
 

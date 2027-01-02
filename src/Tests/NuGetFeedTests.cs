@@ -25,7 +25,38 @@ public sealed class NuGetFeedTests
 		// What the user types can't become a command of the search.
 		Assert.Contains($"q={Uri.EscapeDataString($"tags:{NuGetFeed.Tag} soft owner me")}&", service.Asked[^1]);
 		Assert.StartsWith("https://search.example/query?", service.Asked[^1]);
-		Assert.Contains("prerelease=false", service.Asked[^1]);
+		// What has nothing but previews is found too.
+		Assert.Contains("prerelease=true", service.Asked[^1]);
+	}
+
+	[Fact]
+	public async Task WhatAPackageSaysItIsFor_IsRead()
+	{
+		using var service = new Service($$"""
+			{ "data": [ {{Package("SharpSticks.Box", "1.0.0 1.1.0-beta.1", $"\"{NuGetFeed.Tag}\", \"Joystick\", \"sharpsticks-Vendor-3344\"", """ "title": "Box\nof buttons", "verified": true, "totalDownloads": 1234 """)}},
+				{{Package("SharpSticks.Else", "1.0.0-beta.1 1.0.0-debug.7", more: """ "title": "SharpSticks.Else", "totalDownloads": "many" """)}}, {{Package("Acme.Debug", "1.0.0-debug.7")}} ] }
+			""".Replace("\"version\": \"1.0.0\", \"versions\": [{ \"version\": \"1.0.0-beta.1\"", "\"version\": \"1.0.0-beta.1\", \"versions\": [{ \"version\": \"1.0.0-beta.1\"", StringComparison.Ordinal)
+				.Replace("\"version\": \"1.0.0\", \"versions\": [{ \"version\": \"1.0.0-debug.7\"", "\"version\": \"1.0.0-debug.7\", \"versions\": [{ \"version\": \"1.0.0-debug.7\"", StringComparison.Ordinal));
+		using var feed = new NuGetFeed(service);
+
+		var found = await feed.SearchAsync(string.Empty, TestContext.Current.CancellationToken);
+
+		Assert.Equal(["SharpSticks.Box 1.0.0", "SharpSticks.Else 1.0.0-beta.1"], found.Select(static package => $"{package.Id} {string.Join(' ', package.Versions)}"));
+		Assert.Equal(("Box of buttons", true, 1234L), (found[0].Title, found[0].IsVerified, found[0].Downloads));
+		Assert.Equal([NuGetFeed.Tag, "sharpsticks-vendor-3344"], found[0].Tags);
+		// Its id again is no title.
+		Assert.Equal((string.Empty, false, 0L), (found[1].Title, found[1].IsVerified, found[1].Downloads));
+	}
+
+	[Fact]
+	public async Task TheWholeList_ComesInSeveralAnswers()
+	{
+		using var service = new Service(static address => int.Parse(System.Text.RegularExpressions.Regex.Match(address, @"skip=(\d+)").Groups[1].Value) is var skip
+			? $$"""{ "data": [ {{string.Join(", ", Enumerable.Range(skip, Math.Min(100, 130 - skip)).Select(static number => Package($"Acme.Number{number}", "1.0.0")))}} ] }""" : string.Empty);
+		using var feed = new NuGetFeed(service);
+
+		Assert.Equal(130, (await feed.SearchAsync(string.Empty, TestContext.Current.CancellationToken)).Length);
+		Assert.Equal(2, service.Asked.Count(static address => address.Contains("query", StringComparison.Ordinal)));
 	}
 
 	[Fact]
@@ -141,8 +172,12 @@ public sealed class NuGetFeedTests
 		private static HttpResponseMessage Answer(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };
 	}
 
-	private sealed class Service(string answer, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
+	private sealed class Service(Func<string, string> answer, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
 	{
+		public Service(string answer, HttpStatusCode status = HttpStatusCode.OK) : this(_ => answer, status)
+		{
+		}
+
 		public List<string> Asked { get; } = [];
 
 		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -151,7 +186,7 @@ public sealed class NuGetFeedTests
 			Asked.Add(address);
 			return Task.FromResult(address.EndsWith("/index.json", StringComparison.Ordinal)
 				? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Index) }
-				: new HttpResponseMessage(status) { Content = new StringContent(answer) });
+				: new HttpResponseMessage(status) { Content = new StringContent(answer(address)) });
 		}
 	}
 }

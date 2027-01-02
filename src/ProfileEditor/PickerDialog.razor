@@ -30,6 +30,10 @@
 				{
 					<p class="d small pick-listen" id="picker-note">@about</p>
 				}
+				@if (!question.Filters.IsEmpty)
+				{
+					<PickerFilters Filters="question.Filters" Counts="_Counts" Chosen="_Filter" OnChoose="Only"/>
+				}
 				@if (_IsListening)
 				{
 					<p class="d small pick-listen" id="picker-listen" role="status" title="@(question.Hears.Contains("key") ? HearsKeys : null)">
@@ -80,9 +84,9 @@
 						@* Below the line that chooses a file, which stays the first one. *@
 						@Said(question)
 					}
-					@if (_SearchNote is not null)
+					@if ((_SearchNote ?? NoneOfKind) is { } searched)
 					{
-						<p class="d pick-none" id="picker-search" role="status">@_SearchNote</p>
+						<p class="d pick-none" id="picker-search" role="status">@searched</p>
 					}
 				</LiveScreen>
 				@if (_Rows is [.., { Item.IsPinned: true } last])
@@ -138,6 +142,12 @@
 	private string? _SearchNote;
 	private int _Searches;
 
+	// Which of the filters is chosen, and how many lines each of them has.
+	private int _Filter;
+	private int[] _Counts = [];
+	private PickerFilter? Filter => _Page is { Filters.IsEmpty: false } page ? page.Filters[_Filter] : null;
+	private string? NoneOfKind => Filter is { Kind: not null } filter && _Rows.TrueForAll(static row => row.Item.IsNew) ? filter.Nothing : null;
+
 	// The highlight was moved since the last letter.
 	private bool _HasMoved;
 
@@ -188,6 +198,7 @@
 	{
 		StopListening();
 		_Page = page;
+		_Filter = 0;
 		_View = new();
 		_Focus = true;
 		(_IsTouched, _IsPointed) = (false, false);
@@ -434,19 +445,38 @@
 		StateHasChanged();
 	}
 
+	/// <summary>Leaves only the lines of one of the filters.</summary>
+	private void Only(int filter)
+	{
+		_Filter = filter;
+		_IsTouched = true;
+		Find();
+		_Index = First();
+		_Reveal = true;
+		Peek();
+	}
+
 	private void Find()
 	{
-		_Rows = _Refusal is null ? PickerSearch.Rows(_Page!, _Typed) : [];
+		var (page, more) = (_Page!, _Found);
+		if (Filter is { } filter)
+		{
+			PickerItem[] all = [..PickerSearch.Rows(page with { Create = null }, _Typed).Select(static row => row.Item), ..more];
+			_Counts = [..page.Filters.Select(one => all.Count(one.Has))];
+			(page, more) = (page with { Items = [..page.Items.Where(filter.Has)] }, [..more.Where(filter.Has)]);
+		}
+
+		_Rows = _Refusal is null ? PickerSearch.Rows(page, _Typed) : [];
 		if (_Page!.TakePackage is not null && _Typed.Trim().Length == 0)
 		{
 			_Rows.Insert(0, new(_ChooseFile, [], [], null));
 		}
 
-		if (!_Found.IsEmpty)
+		if (!more.IsEmpty)
 		{
 			// They fit already, also where the text is only in something that isn't shown.
 			var end = _Rows.FindIndex(static row => row.Item.IsNew) is >= 0 and var first ? first : _Rows.Count;
-			_Rows.InsertRange(end, _Found.Select((item, index) => new PickerRow(item, [], [], index == 0 ? _Page!.SearchName : null)));
+			_Rows.InsertRange(end, more.Select((item, index) => new PickerRow(item, [], [], index == 0 ? _Page!.SearchName : null)));
 		}
 
 		if (_Page!.Above is not null && Formula.IsWritten(_Typed))
@@ -722,6 +752,9 @@
 				break;
 			case "Enter" when _Page?.Check is not null:
 				_ChoosesSoon = true;
+				break;
+			case "Tab" when _Page is { Filters: { IsEmpty: false } filters }:
+				Only((_Filter + (args.ShiftKey ? filters.Length - 1 : 1)) % filters.Length);
 				break;
 			case "Enter" or "ArrowDown" or "ArrowUp" or "Tab":
 				break;

@@ -85,6 +85,9 @@ public sealed record EditorServices
 	/// <summary>Knows newer versions of those that are used. Without it, only those in the folders on this PC are found.</summary>
 	public PackageNews? News { get; init; }
 
+	/// <summary>Knows all extensions on nuget.org, to find those that fit this PC. Without it, only those on this PC are suggested.</summary>
+	public PackageCatalog? Catalog { get; init; }
+
 	/// <summary>
 	/// The folder of a package that the app has itself, by id and version, for scripts that need it. Null for any other
 	/// package: nuget.org has that one.

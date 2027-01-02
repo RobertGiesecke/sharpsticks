@@ -11,14 +11,15 @@ namespace SharpSticks.App;
 internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFeed, IDisposable
 {
 	/// <summary>What a package has in its tags to be found here. The projects that the app creates have it.</summary>
-	// The only place with this text. Everything else, the README and the tests included, takes it from here.
-	// The name is confirmed and stays as it is: a package that was published with it would not be found under another one.
-	public const string Tag = "sharpsticks-extension";
+	public const string Tag = ExtensionTags.Extension;
 
 	private const string Index = "https://api.nuget.org/v3/index.json";
 	private const string SearchService = "SearchQueryService";
 	private const string VersionsService = "PackageBaseAddress";
-	private const int MaxFound = 30;
+	/// <summary>In one answer. The whole list takes several.</summary>
+	private const int MaxFound = 100;
+
+	private const int MaxAnswers = 30;
 	private const int MaxVersions = 50;
 
 	/// <summary>Of a single package. Its releases must not be lost behind many previews.</summary>
@@ -33,12 +34,36 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 
 	public async Task<ImmutableArray<FoundPackage>> SearchAsync(string text, CancellationToken cancellation)
 	{
-		var found = await AskAsync($"tags:{Tag} {Plain(text)}".TrimEnd(), MaxFound, cancellation).ConfigureAwait(false);
-		return [..found.Where(static package => package.HasTag).Select(static package => package.Package)];
+		// With previews, because many extensions have nothing else yet. They only count where there is no release.
+		var all = new Dictionary<string, FoundPackage>(StringComparer.OrdinalIgnoreCase);
+		for (var answer = 0; answer < MaxAnswers; answer++)
+		{
+			var (found, count) = await AskAsync($"tags:{Tag} {Plain(text)}".TrimEnd(), MaxFound, cancellation, withPreviews: true, skip: answer * MaxFound).ConfigureAwait(false);
+			foreach (var package in found.Where(static package => package.Tags.Contains(Tag)).Select(Useful).OfType<FoundPackage>())
+			{
+				all.TryAdd(package.Id, package);
+			}
+
+			if (count < MaxFound)
+			{
+				break;
+			}
+		}
+
+		return [..all.Values];
+	}
+
+	/// <summary>With its releases, or with its previews if there are none. Never with a debug version.</summary>
+	/// <returns>Null if nothing is left.</returns>
+	internal static FoundPackage? Useful(FoundPackage package)
+	{
+		ImmutableArray<string> versions = [..package.Versions.Where(static version => PackageVersion.NumberOf(version) is null)];
+		ImmutableArray<string> releases = [..versions.Where(static version => !PackageLook.IsPreview(version))];
+		return versions.IsEmpty ? null : package with { Versions = [..(releases.IsEmpty ? versions : releases).Take(MaxVersions)] };
 	}
 
 	public async Task<FoundPackage?> FindAsync(string id, CancellationToken cancellation) => !PackageVersion.IsId(id) ? null
-		: (await AskAsync($"packageid:{id}", 1, cancellation).ConfigureAwait(false)).Select(static found => found.Package)
+		: (await AskAsync($"packageid:{id}", 1, cancellation).ConfigureAwait(false)).Found
 			.FirstOrDefault(package => string.Equals(package.Id, id, StringComparison.OrdinalIgnoreCase));
 
 	// The search, because the list that a build uses also has the versions that their maker has withdrawn.
@@ -49,7 +74,7 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 			return null;
 		}
 
-		var found = (await AskAsync($"packageid:{id}", 1, cancellation, withPreviews: true).ConfigureAwait(false)).Select(static found => found.Package)
+		var found = (await AskAsync($"packageid:{id}", 1, cancellation, withPreviews: true).ConfigureAwait(false)).Found
 			.FirstOrDefault(package => string.Equals(package.Id, id, StringComparison.OrdinalIgnoreCase));
 		ImmutableArray<string> versions = [..found?.Versions.Where(static version => PackageVersion.NumberOf(version) is null) ?? []];
 		return found is null || versions.IsEmpty ? null : found with { Versions = versions };
@@ -118,22 +143,25 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 	/// <summary>Without what the search would take for one of its commands, such as "owner:".</summary>
 	private static string Plain(string text) => string.Join(' ', text.Replace(':', ' ').Replace('"', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries));
 
-	private async Task<List<(FoundPackage Package, bool HasTag)>> AskAsync(string query, int take, CancellationToken cancellation, bool withPreviews = false)
+	/// <returns>What could be read, and how many the answer had.</returns>
+	private async Task<(List<FoundPackage> Found, int Count)> AskAsync(string query, int take, CancellationToken cancellation, bool withPreviews = false, int skip = 0)
 	{
 		try
 		{
 			var search = _Search ??= await FindServiceAsync(SearchService, cancellation).ConfigureAwait(false);
-			using var answer = await GetAsync($"{search}?q={Uri.EscapeDataString(query)}&take={take}&prerelease={(withPreviews ? "true" : "false")}&semVerLevel=2.0.0", cancellation).ConfigureAwait(false);
-			var found = new List<(FoundPackage, bool)>();
+			using var answer = await GetAsync($"{search}?q={Uri.EscapeDataString(query)}&skip={skip}&take={take}&prerelease={(withPreviews ? "true" : "false")}&semVerLevel=2.0.0", cancellation).ConfigureAwait(false);
+			var found = new List<FoundPackage>();
+			var count = 0;
 			foreach (var item in answer.RootElement.GetProperty("data").EnumerateArray())
 			{
+				count++;
 				if (Read(item, withPreviews ? MaxVersionsOfOne : MaxVersions) is { } package)
 				{
-					found.Add((package, Texts(item, "tags").Contains(Tag, StringComparer.OrdinalIgnoreCase)));
+					found.Add(package);
 				}
 			}
 
-			return found;
+			return (found, count);
 		}
 		catch (Exception exception) when (IsUnavailable(exception, cancellation))
 		{
@@ -206,6 +234,10 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 			Versions = known,
 			By = PackageText.Short(string.Join(", ", Texts(item, "owners")), MaxText),
 			About = PackageText.Short(Text(item, "description") ?? string.Empty, MaxText),
+			Title = PackageText.Title(Text(item, "title"), id),
+			Tags = ExtensionTags.Of(Texts(item, "tags")),
+			IsVerified = item.TryGetProperty("verified", out var verified) && verified.ValueKind == JsonValueKind.True,
+			Downloads = item.TryGetProperty("totalDownloads", out var downloads) && downloads.ValueKind == JsonValueKind.Number && downloads.TryGetInt64(out var number) ? Math.Max(0, number) : 0,
 		};
 	}
 
@@ -224,6 +256,11 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 /// <summary>Texts that strangers have written into a package.</summary>
 internal static class PackageText
 {
+	private const int MaxTitle = 100;
+
+	/// <summary>Empty for one that only repeats the id, as it does without a title of its own.</summary>
+	public static string Title(string? title, string id) => Short(title ?? string.Empty, MaxTitle) is var plain && !string.Equals(plain, id, StringComparison.OrdinalIgnoreCase) ? plain : string.Empty;
+
 	/// <summary>On one line, without anything that could change how the text around it looks.</summary>
 	public static string Short(string text, int length)
 	{

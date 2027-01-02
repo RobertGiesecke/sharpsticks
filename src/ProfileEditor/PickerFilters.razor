@@ -1,0 +1,19 @@
+@* The buttons above the list of a question that leave only some of its lines, each with how many those are. Tab goes from one to the next: the focus stays in the text. *@
+<div class="pick-filters" id="picker-filters" role="radiogroup" aria-label="What to list" @onmousedown:preventDefault="true">
+	@for (var number = 0; number < Filters.Length; number++)
+	{
+		var index = number;
+		<button type="button" class="b @(index == Chosen ? "on" : null)" id="@($"picker-filter-{index}")" role="radio" aria-checked="@(index == Chosen ? "true" : "false")" tabindex="-1" title="@($"{Filters[index].Tip} (Tab)")"
+		        @onclick="() => OnChoose.InvokeAsync(index)">@Filters[index].Name <span class="m">@Counts.ElementAtOrDefault(index)</span></button>
+	}
+</div>
+
+@code {
+	[Parameter, EditorRequired] public ImmutableArray<PickerFilter> Filters { get; set; }
+	[Parameter, EditorRequired] public IReadOnlyList<int> Counts { get; set; } = [];
+
+	/// <summary>Which of them is chosen.</summary>
+	[Parameter] public int Chosen { get; set; }
+
+	[Parameter] public EventCallback<int> OnChoose { get; set; }
+}

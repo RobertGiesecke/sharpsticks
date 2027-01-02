@@ -52,6 +52,7 @@ internal static partial class Program
 		using var simulatedBuilds = SimulatedBuilds.FromEnvironment(custom);
 		using var feed = new NuGetFeed();
 		using var news = simulatedBuilds is null ? PackageNewsFile.Open(feed, store.Settings) : new(simulatedBuilds) { IsOn = () => store.Settings.Current.LooksForNewer };
+		using var list = simulatedBuilds is null ? PackageNewsFile.OpenCatalog(feed, store.Settings) : new(simulatedBuilds) { IsOn = () => store.Settings.Current.LooksForNewer };
 		using var simulatedListener = SimulatedListener.FromEnvironment();
 		using var listener = simulatedListener is null && listDevices ? ListenProcess.Of(Environment.ProcessPath!) : null;
 		store.GlobalsOf = simulatedBuilds is null ? builds.GlobalsOf : simulatedBuilds.GlobalsOf;
@@ -87,6 +88,7 @@ internal static partial class Program
 			Builds = simulatedBuilds is null ? builds : simulatedBuilds,
 			Feed = simulatedBuilds is null ? feed : simulatedBuilds,
 			News = news,
+			Catalog = list,
 			VersionPrograms = simulatedBuilds is null ? new VersionPrograms(builds, store, CodePrograms.Show) : simulatedBuilds.ProgramsOf(store),
 			// This run is not the one that would start at login. A file can stand in for it, to look at the page.
 			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, StartAtLoginFile.FromEnvironment()),

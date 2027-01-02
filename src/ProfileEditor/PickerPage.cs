@@ -115,6 +115,9 @@ public sealed record PickerItem
 	/// <summary><see cref="Group"/> says what choosing it does, so its heading is there even if it is the only one.</summary>
 	public bool KeepsHeading { get; init; }
 
+	/// <summary>Which of <see cref="PickerPage.Filters"/> list it, by their <see cref="PickerFilter.Kind"/>.</summary>
+	public ImmutableArray<string> Kinds { get; init; } = [];
+
 	/// <summary>Creates something. Stands at the end and is never filtered out.</summary>
 	public bool IsNew { get; init; }
 
@@ -235,6 +238,9 @@ public sealed record PickerPage
 	/// <summary>Where <see cref="Search"/> looks, as the heading of its lines.</summary>
 	public string SearchName { get; init; } = string.Empty;
 
+	/// <summary>Buttons above the list that leave only some of its lines. The first one is for all of them, and is chosen at first.</summary>
+	public ImmutableArray<PickerFilter> Filters { get; init; } = [];
+
 	/// <summary>
 	/// What comes after it is only asked in more detail: Escape there, or Backspace while nothing is typed, comes back to this question
 	/// with what was typed in it.
@@ -243,6 +249,16 @@ public sealed record PickerPage
 
 	/// <summary>Whether there is a column for the marks. It is there for the whole question, so that nothing moves to the side.</summary>
 	public bool HasMarks => Listen is not null || Hear is not null || Items.Any(static item => item.Mark is not null);
+}
+
+/// <summary>One of <see cref="PickerPage.Filters"/>.</summary>
+/// <param name="Name">What the button says.</param>
+/// <param name="Kind">One of <see cref="PickerItem.Kinds"/>. Null: everything.</param>
+/// <param name="Nothing">What is said if there is none.</param>
+/// <param name="Tip">What the button does.</param>
+public sealed record PickerFilter(string Name, string? Kind, string Nothing, string Tip)
+{
+	public bool Has(PickerItem item) => Kind is null || item.Kinds.Contains(Kind);
 }
 
 /// <summary>What <see cref="PickerPage.Search"/> has found.</summary>

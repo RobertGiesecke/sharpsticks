@@ -54,7 +54,7 @@ internal sealed class EditorHost : IDisposable
 		Store.KeepPlace(new(profiles[0].Id, $"profile={profiles[0].Id}"));
 		Pictures = new(Folder);
 		Packages = new(Path.Combine(_Home, "sent"));
-		Services = new() { Custom = _Builds?.Code, Builds = _Builds, Feed = _Builds, News = _Builds is null ? null : new(_Builds) { IsOn = () => Store.Settings.Current.LooksForNewer, Clock = Clock }, PackageFolder = _Builds is null ? null : _Builds.FolderOf, ShowFolder = ShownFolders.Add, ShowFile = ShownFiles.Add, PictureSize = Pictures.SizeOf, SentPackages = Packages };
+		Services = new() { Custom = _Builds?.Code, Builds = _Builds, Feed = _Builds, News = _Builds is null ? null : new(_Builds) { IsOn = () => Store.Settings.Current.LooksForNewer, Clock = Clock }, Catalog = _Builds is null ? null : new(_Builds) { IsOn = () => Store.Settings.Current.LooksForNewer, Clock = Clock }, PackageFolder = _Builds is null ? null : _Builds.FolderOf, ShowFolder = ShownFolders.Add, ShowFile = ShownFiles.Add, PictureSize = Pictures.SizeOf, SentPackages = Packages };
 	}
 
 	/// <summary>The pictures of the devices, as the app keeps them.</summary>
@@ -275,7 +275,7 @@ internal sealed class EditorHost : IDisposable
 	public void Restart(string? build = null)
 	{
 		var old = Services;
-		Services = new() { Build = build ?? old.Build, Custom = old.Custom, Builds = old.Builds, Feed = old.Feed, News = old.News, Devices = old.Devices, Status = old.Status };
+		Services = new() { Build = build ?? old.Build, Custom = old.Custom, Builds = old.Builds, Feed = old.Feed, News = old.News, Catalog = old.Catalog, Devices = old.Devices, Status = old.Status };
 		Lose();
 	}
 

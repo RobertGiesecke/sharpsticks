@@ -20,6 +20,8 @@ internal static class PackageDescription
 		{
 			By = PackageText.Short(Text("authors") ?? string.Empty, MaxText),
 			About = PackageText.Short(Text("description") ?? string.Empty, MaxText),
+			Title = PackageText.Title(Text("title"), Text("id") ?? string.Empty),
+			Tags = ExtensionTags.Of([Text("tags") ?? string.Empty]),
 			Notes = PackageText.Lines(Text("releaseNotes") ?? string.Empty, MaxNotes),
 			// All of ours have the same version, so the highest one counts.
 			Needs = metadata?.Descendants().Where(static element => element.Name.LocalName == "dependency" && LibraryPackages.Has((string?)element.Attribute("id") ?? string.Empty))

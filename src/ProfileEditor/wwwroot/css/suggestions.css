@@ -1,0 +1,9 @@
+/* Extensions that fit a device or a program, and the filters of "Add extension". */
+.ss .suggests { display: flex; flex-direction: column; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); flex: none; }
+.ss .dv-details > .suggests, .ss .pf-settings .suggests { padding: 0; border-bottom: 0; }
+.ss .suggest { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.ss .suggest-text { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.ss .suggest-do { display: flex; align-items: center; gap: 6px; flex: none; }
+.ss .suggest-more { align-self: flex-start; margin-left: -4px; }
+.ss .pick-filters { display: flex; gap: 4px; padding-top: 6px; }
+.ss .settings-hidden { display: flex; gap: 8px; align-items: center; min-height: 24px; }

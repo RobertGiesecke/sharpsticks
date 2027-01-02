@@ -173,6 +173,12 @@ public sealed partial class EditorSession
 			OnClose(() => news.Changed -= PushExtensions);
 		}
 
+		if (Services.Catalog is { } catalog)
+		{
+			catalog.Changed += PushExtensions;
+			OnClose(() => catalog.Changed -= PushExtensions);
+		}
+
 		OnClose(() =>
 		{
 			builds.Changed -= PushBuild;

@@ -4,7 +4,7 @@ using SharpSticks.Profiles;
 namespace SharpSticks.ProfileEditor;
 
 /// <summary>The questions before an extension is created or added. The id always comes first.</summary>
-public static class ExtensionPages
+public static partial class ExtensionPages
 {
 	private const string WhatItMay = $"The code of an extension {WhatCodeMay}";
 	private const string WhatCodeMay = "can do everything you can do on this PC, and already runs while it is built.";
@@ -15,19 +15,7 @@ public static class ExtensionPages
 	private const string NuGet = "nuget.org";
 
 	/// <summary>Everything that can be added to the profile.</summary>
-	public static PickerPage Add(Workspace work) => new()
-	{
-		Title = "Search nuget.org and this PC, or type a path to a .cs or .nupkg file",
-		Items = [..work.Code!.Extensions.Others.Select(package => OnThisPc(work, package))],
-		SearchName = NuGet,
-		// A path says much about this PC, so it isn't sent anywhere.
-		Search = async typed => IsPath(typed) ? new([]) : await SearchAsync(work, list => list.SearchAsync(typed), typed.Length == 0 ? "No other extensions are on nuget.org." : "Nothing on nuget.org fits."),
-		Create = typed => IsPath(typed) ? FromFile(work, typed) :
-		[
-			new() { Text = NewText(typed), Sub = "code of your own", IsNew = true, Choose = () => New(work, typed) },
-			new() { Text = "From a file…", Sub = "a script or a .nupkg file on this PC", IsNew = true, Choose = () => File(work) },
-		],
-	};
+	public static PickerPage Add(Workspace work) => Add(work, "For this profile", FitsProfile(work));
 
 	/// <summary>For a type that nobody here has: the extensions that have it, or could have it.</summary>
 	/// <param name="work">The profile.</param>
@@ -58,14 +46,14 @@ public static class ExtensionPages
 
 	private static bool Has(Extension package, string type) => package.Offers.Any(offer => offer.Type == type);
 
-	private static PickerItem OnThisPc(Workspace work, Extension package) => new()
+	private static PickerItem OnThisPc(Workspace work, Extension package) => Described(work, new()
 	{
 		Text = package.Id,
 		Sub = package.VersionText,
 		Category = package.HasSource ? "Your code" : "This PC",
 		Group = "On this PC",
 		Choose = () => Scope(work, package.Id, isGlobal => AddAndShowAsync(work, package.Id, work.Code!.Extensions.AddAsync(package.Id, isGlobal)), WhereFrom(package)),
-	};
+	}, package.Fit, package.Title, package.By);
 
 	/// <summary>
 	/// The one question before an extension goes over to a newer version. It is also the one before the code of that version runs, so
@@ -129,17 +117,11 @@ public static class ExtensionPages
 
 		return new(
 		[
-			..found.Select(package => new PickerItem
-			{
-				Text = package.Id,
-				Sub = package.About,
-				Category = list.Rows.OrEmpty().Any(row => ProfileIds.Comparer.Equals(row.Id, package.Id)) ? "added" : package.Versions[0],
-				Choose = () => ChooseOnline(work, package),
-			}),
+			..found.Select(ExtensionFits.Of).Select(package => Online(work, package, () => ChooseOnline(work, package)) is var item && list.Rows.OrEmpty().Any(row => ProfileIds.Comparer.Equals(row.Id, package.Id)) ? item with { Category = "added" } : item),
 		], found.IsEmpty ? nothing : null);
 	}
 
-	private static PickerPage? ChooseOnline(Workspace work, FoundExtension package)
+	private static PickerPage? ChooseOnline(Workspace work, SuggestedPackage package)
 	{
 		var list = work.Code!.Extensions;
 		if (list.Rows.OrEmpty().Any(row => ProfileIds.Comparer.Equals(row.Id, package.Id)))
@@ -148,8 +130,8 @@ public static class ExtensionPages
 			return null;
 		}
 
-		return Scope(work, package.Id, isGlobal => AddAndShowAsync(work, package.Id, list.AddAsync(package.Id, isGlobal, package.Versions[0])),
-			$"{package.Id} {package.Versions[0]} is from {(package.By.Length > 0 ? $"{package.By} on nuget.org" : "nuget.org")}. Only add it if you trust them.");
+		return Scope(work, package.Id, isGlobal => AddAndShowAsync(work, package.Id, list.AddAsync(package.Id, isGlobal, package.Version)),
+			MadeText(package));
 	}
 
 	private static bool IsPath(string typed) => typed.AsSpan().ContainsAny('\\', '/', ':');

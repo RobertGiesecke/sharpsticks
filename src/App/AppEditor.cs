@@ -33,6 +33,7 @@ internal sealed class AppEditor : IProfileNews, IDisposable
 		(_Store, _Supervisor, _Automation) = (store, supervisor, automation);
 		var feed = Own(new NuGetFeed());
 		var news = Own(PackageNewsFile.Open(feed, store.Settings));
+		var list = Own(PackageNewsFile.OpenCatalog(feed, store.Settings));
 		var outputs = Own(new RunningOutputs(supervisor));
 		var simulatedListener = Own(SimulatedListener.FromEnvironment());
 		var listener = Own(ListenProcess.Of(Environment.ProcessPath!));
@@ -61,6 +62,7 @@ internal sealed class AppEditor : IProfileNews, IDisposable
 			Builds = builds,
 			Feed = feed,
 			News = news,
+			Catalog = list,
 			VersionPrograms = new VersionPrograms(builds, store, CodePrograms.Show),
 			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, login),
 			Pc = PcSetup.OnThisPc(store.Settings, automation.Look),
