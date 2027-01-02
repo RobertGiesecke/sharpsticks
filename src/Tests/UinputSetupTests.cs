@@ -292,6 +292,28 @@ public sealed class UinputSetupTests
 	[InlineData(null, "run")]
 	[InlineData(null, "--no-editor", "x")]
 	public void AnUnknownCommand_IsNamed(string? expected, params string[] arguments) => Assert.Equal(expected, CommandNames.SayUnknown(arguments));
+
+	[Theory]
+	[InlineData(true, true, "SUDO_UID=1000")]
+	[InlineData(true, true, "SUDO_UID=1000", "--no-editor")]
+	[InlineData(true, true, "SUDO_UID=1000", "run", "a.json")]
+	[InlineData(true, true, "SUDO_UID=1000", "editor")]
+	[InlineData(true, true, "SUDO_UID=1000", "custom", "--id", "a.b")]
+	// It needs root.
+	[InlineData(false, true, "SUDO_UID=1000", "setup", "--yes")]
+	[InlineData(false, true, "SUDO_UID=1000", "check", "a.json")]
+	// Logged in as root.
+	[InlineData(false, true, "HOME=/root")]
+	[InlineData(false, true, "SUDO_UID=0")]
+	// A terminal that somebody has opened with "sudo -u".
+	[InlineData(false, false, "SUDO_UID=1000")]
+	public void TheApp_DoesNotStartWithSudo(bool isRefused, bool isRoot, string variable, params string[] arguments)
+	{
+		var (name, value) = (variable.Split('=')[0], variable.Split('=')[1]);
+		Assert.Equal(isRefused ? "Start SharpSticks without sudo. Only setup needs it." : null,
+			CommandNames.WhyNotAsRoot(arguments, isRoot, asked => asked == name ? value : null));
+	}
+
 	[Fact]
 	public void WithAWindow_ItIsOneShortScript()
 	{

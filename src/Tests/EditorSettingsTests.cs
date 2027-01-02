@@ -218,7 +218,7 @@ public sealed class EditorSettingsTests : IDisposable
 			"key.get" => """{ "newAtStart": false }""",
 			"key.new" => """{ "newAtStart": false, "key": "new" }""",
 			"key.atStart" => """{ "newAtStart": true }""",
-			_ => """{ "applied": 1, "automatic": 2, "ownFolder": "own", "sound": true, "newer": true, "codeCommand": "", "codeProgram": { "id": "own", "name": "", "path": "" }, "codePrograms": [ { "id": "rider", "name": "Rider", "path": "r" } ], "folders": [ { "path": "a", "packages": 3 }, { "path": "b" } ] }""",
+			_ => """{ "linux": false, "applied": 1, "automatic": 2, "ownFolder": "own", "sound": true, "newer": true, "codeCommand": "", "codeProgram": { "id": "own", "name": "", "path": "" }, "codePrograms": [ { "id": "rider", "name": "Rider", "path": "r" } ], "folders": [ { "path": "a", "packages": 3 }, { "path": "b" } ] }""",
 		}).RootElement));
 		await settings.NeedProgramsAsync();
 		await settings.LoadAsync();

@@ -11,6 +11,12 @@ internal static class Program
 
 	private static async Task<int> Main(string[] args)
 	{
+		if (OperatingSystem.IsLinux() && CommandNames.WhyNotAsRoot(args, Environment.IsPrivilegedProcess, Environment.GetEnvironmentVariable) is { } notAsRoot)
+		{
+			Console.Error.WriteLine(notAsRoot);
+			return Failure;
+		}
+
 		if (TrayOptions.FromArguments(args) is { } trayOptions)
 		{
 			// Without the console of a terminal, which would end the app when it is closed.
