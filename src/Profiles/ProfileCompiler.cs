@@ -51,6 +51,12 @@ public sealed record CompiledProfile
 
 	/// <summary>The output axes that are smoothed.</summary>
 	public ImmutableArray<SmoothedAxisOutput> SmoothedOutputs { get; init; } = [];
+
+	/// <summary>Settings that are set once for the whole profile, one of each type. Those of a mode are in its <see cref="Layer"/>.</summary>
+	public ImmutableArray<SharedSettings> Defaults { get; init; } = [];
+
+	/// <summary>What the user has set for all profiles. Null if nobody has asked for it, see <see cref="LoadedProfile.DefaultsOfThisPc"/>.</summary>
+	public SettingsOfThisPc? DefaultsOfThisPc { get; init; }
 }
 
 /// <summary>A library route and the profile route it was made from. A route with zones gives one per zone.</summary>
@@ -185,7 +191,6 @@ public static partial class ProfileCompiler
 		{
 			CheckAtStart();
 			CheckModesMore();
-			CheckSharedSettings();
 			var layers = _Document.Layers.OrEmpty();
 			var main = layers.First(static layer => ProfileIds.IsMain(layer.Id));
 			var compiled = new CompiledProfile
@@ -205,6 +210,8 @@ public static partial class ProfileCompiler
 				Outputs = [.._Document.ValueOutputs.OrEmpty().Where(static output => !output.Rules.OrEmpty().IsEmpty).Select(ToOutput)],
 				UsedDevices = [],
 				SynthesizesInput = SynthesizesInput(),
+				Defaults = ToDefaults(_Document.Defaults),
+				DefaultsOfThisPc = ToDefaultsOfThisPc(),
 			};
 			ImmutableSortedSet<string> usedDevices = [.._UsedDevices];
 			var unusedStates = UnusedStates();
@@ -281,7 +288,7 @@ public static partial class ProfileCompiler
 				or PressHatDto or ReleaseHatDto or UnsupportedActionDto) && !IsMacroStep(action);
 
 		// The id is the layer's name at runtime. The display name can change or repeat.
-		private Layer ToLayer(LayerDto layer) => layer.TakesOverNothing == true ? TakingOverNothing(ToPlainLayer(layer)) : ToPlainLayer(layer);
+		private Layer ToLayer(LayerDto layer) => WithDefaults(layer.TakesOverNothing == true ? TakingOverNothing(ToPlainLayer(layer)) : ToPlainLayer(layer), layer);
 
 		private Layer ToPlainLayer(LayerDto layer) => new(layer.Id, layer.Base ?? LayerDto.MainId)
 		{
@@ -375,7 +382,8 @@ public static partial class ProfileCompiler
 				IncludeMax = zone.IncludeMax ?? route.IncludeMax,
 				Inverted = zone.Inverted ?? route.Inverted,
 				Mode = zone.Mode ?? route.Mode,
-				PulseDuration = Duration(zone.PulseMs) ?? route.PulseDuration,
+				PulseDuration = Duration(zone.PulseMs),
+				Settings = Chosen<ZoneSettings>(zone.Settings),
 			};
 			return zone.From is { } from ? WithEntry(route, from) : route;
 		}

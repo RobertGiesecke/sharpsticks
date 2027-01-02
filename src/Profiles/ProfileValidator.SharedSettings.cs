@@ -41,12 +41,20 @@ public static partial class ProfileValidator
 			}
 		}
 
-		//TODO: check the values against the description of the type, as CheckCustom does, but nothing is required. Unknown types too.
 		private void CheckShared(SharedSettingsDto shared, string path)
 		{
 			if (string.IsNullOrWhiteSpace(shared.Type))
 			{
 				Error("defaults.type", $"{path}.type", "Nothing says what these settings are for.");
+			}
+			else if (customTypes.Find(shared) is { } kind)
+			{
+				CheckValues(kind.Schema, shared.Values ?? [], $"{path}.values");
+			}
+			else
+			{
+				// Then nothing that follows them is there either, so the profile does the same without them.
+				Warning("defaults.unknown", path, $"These defaults are for '{shared.Type}'{(shared.Package is { } package ? FromPackage(package) : ".")} Nothing here uses them, so they don't count.");
 			}
 
 			if (shared.Package is { } id && !_Document.Packages.OrEmpty().Any(package => package.Is(id)))

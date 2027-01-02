@@ -52,6 +52,7 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 			    "second": { "deviceId": 2, "buttonCount": 8, "axes": ["x", "y"] },
 			    "vjoy": { "deviceId": 1, "buttonCount": 16, "axes": ["x", "y", "z", "rx"] }
 			  },
+			  "namedSettings": { "taps": { "type": "tapTimes" }, "zones": { "type": "zoneSettings", "values": { "margin": 0.1 } }, "macros": { "type": "macroTimes" } },
 			  "curves": {}, "computed": {}, "layers": [{ "id": "main" }], "layerControls": [], "routes": [], "readBack": []
 			}
 			""")!.AsObject();
@@ -59,7 +60,6 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 		{
 			root["outputs"]!["vjoy"]!["hatCount"] = 1;
 			root["outputs"]!["second"]!["hatCount"] = 1;
-			root["namedSettings"] = JsonNode.Parse("""{ "taps": { "type": "tapTimes" }, "zones": { "type": "zoneSettings" }, "macros": { "type": "macroTimes" } }""");
 		}
 
 		var document = ProfileJson.Parse(root.ToJsonString());
@@ -272,6 +272,7 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 			CustomValueKinds.OutputDevice => One(["vjoy", "second"]),
 			CustomValueKinds.Layer => One(_Layers),
 			CustomValueKinds.Process => "game.exe",
+			CustomValueKinds.SharedSettings => setting.SharedSettings switch { SharedSettingTypes.Taps => "taps", SharedSettingTypes.Zones => "zones", _ => "macros" },
 			CustomValueKinds.Modifier => Object(typeof(ModifierDto), level + 1, often, accepted: setting.Accepts),
 			CustomValueKinds.MacroAction => Object(typeof(MacroActionDto), level + 1, often, accepted: setting.Accepts),
 			CustomValueKinds.AxisSource => Object(typeof(AxisSourceDto), level + 1, often, accepted: setting.Accepts),

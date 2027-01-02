@@ -19,7 +19,7 @@ internal static class NamelessProfile
 			Outputs = profile.Document.Outputs?.ToImmutableSortedDictionary(static output => output.Key, static output => output.Value with { AxisNames = null, ButtonNames = null, HatNames = null }, profile.Document.Outputs.KeyComparer),
 		}, null);
 		RemoveNames(root);
-		return root.ToJsonString();
+		return root.ToJsonString() + (profile.DefaultsOfThisPc is { } defaults ? DefaultsFile.ToJson(defaults) : string.Empty);
 	}
 
 	private static DeviceDto OfDevice(DeviceDto device) => new()

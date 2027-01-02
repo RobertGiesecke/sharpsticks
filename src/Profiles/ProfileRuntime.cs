@@ -547,7 +547,7 @@ public static class ProfileRuntime
 		IOutputRuntimeContext<TInputDevice, TOutputDevice> runtime;
 		try
 		{
-			runtime = RuntimeBuilder.Build(Options());
+			runtime = RuntimeBuilder.Build(WithDefaults(Options()));
 		}
 		catch when (kept is not null)
 		{
@@ -631,6 +631,10 @@ public static class ProfileRuntime
 			PauseWhen = options?.Pause,
 			PauseDelay = TimeSpan.Zero,
 		};
+
+		// The levels of a profile without any are only made if they can change while it runs.
+		RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> WithDefaults(RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> options) =>
+			isTunable || !compiled.Defaults.IsEmpty || compiled.DefaultsOfThisPc is not null ? options with { Defaults = compiled.Defaults, DefaultsOfThisPc = compiled.DefaultsOfThisPc } : options;
 
 		static HashSet<int> DevicesOf(IButtonSource source)
 		{

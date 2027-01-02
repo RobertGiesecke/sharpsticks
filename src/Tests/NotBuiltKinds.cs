@@ -19,8 +19,6 @@ internal static class NotBuiltKinds
 		"MacroActionDto.startProgram", "MacroActionDto.startProfile", "MacroActionDto.stopProfile", "ButtonTargetDto.mouseMove",
 		// Modes and the start.
 		"MacroActionDto.previousLayer", "LayerControlDto.previous", "LayerDto.takesOverNothing",
-		// Settings that are set once.
-		"LayerDto.defaults", "ZoneDto.settings",
 	};
 
 	/// <summary>Settings that the comparison of versions shows with the word of the file, until their fields have words in SettingFields.</summary>

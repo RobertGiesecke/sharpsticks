@@ -29,7 +29,7 @@ internal static class HostMain
 		ConnectedInputDevices.Source = TInputDevice.Factory;
 
 		// Whoever starts a program with a profile in it wants that one, whatever the file says by now.
-		static LoadedProfile Load(string path) => OwnProfile() ?? LoadedProfile.Load(path);
+		static LoadedProfile Load(string path) => OwnProfile() ?? LoadedProfile.Load(path).WithThisPc();
 
 		CustomKinds LoadKinds() => InPackages(customTypes(), File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, ExtensionList)));
 
@@ -61,7 +61,7 @@ internal static class HostMain
 				return RunnerLoop.Run(() => ProfileRuntime.Build<TInputDevice, TOutputDevice>(Load(path), LoadKinds()), new ConsoleRunnerHost());
 			// The kinds are loaded where an exception still becomes a message for the user.
 			case ["run", var path, RunnerCommand.SupervisedOption, RunnerCommand.WatchOption]:
-				return RunnerLoop.Run(() => ProfileRuntime.Watch<TInputDevice>(LoadedProfile.Load(path), LoadKinds()),
+				return RunnerLoop.Run(() => ProfileRuntime.Watch<TInputDevice>(LoadedProfile.Load(path).WithThisPc(), LoadKinds()),
 					SupervisedRunnerHost.OnConsole());
 			case ["run", var path, RunnerCommand.SupervisedOption, .. var options] when RunSteering.FromOptions(options) is { } steering:
 				var host = SupervisedRunnerHost.OnConsole(steering);
@@ -72,7 +72,7 @@ internal static class HostMain
 					() =>
 					{
 						// What comes after the start is a newer state, and only the file has that.
-						var profile = isStart ? Load(path) : LoadedProfile.Load(path);
+						var profile = isStart ? Load(path) : LoadedProfile.Load(path).WithThisPc();
 						isStart = false;
 						return ProfileRuntime.Build<TInputDevice, TOutputDevice>(profile, outputs ??= ProfileRuntime.KeepOutputs<TOutputDevice>(), LoadKinds(),
 							new() { EnableLiveTuning = host.WantsTuning, KeepOutputValues = host.Handover is not null }, host.Options);
@@ -111,7 +111,7 @@ internal static class HostMain
 		}
 
 		using var reader = new StreamReader(stream);
-		return LoadedProfile.FromDocument(ProfileJson.Parse(reader.ReadToEnd()));
+		return LoadedProfile.FromDocument(ProfileJson.Parse(reader.ReadToEnd())).WithThisPc();
 	}
 
 	/// <summary>

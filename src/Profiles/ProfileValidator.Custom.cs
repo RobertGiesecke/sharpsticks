@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 
 namespace SharpSticks.Profiles;
@@ -64,30 +65,35 @@ public static partial class ProfileValidator
 				_WithCode.Add((custom, path));
 			}
 
-			var values = CustomValueJson.ToElement(custom.Values);
+			CheckValues(kind.Schema, custom.Values, $"{path}.{custom.ValuesName}");
+		}
+
+		private void CheckValues(CustomSchema schema, JsonObject stored, string path)
+		{
+			var values = CustomValueJson.ToElement(stored);
 			foreach (var value in values.EnumerateObject())
 			{
-				if (kind.Schema.Find(value.Name) is null)
+				if (schema.Find(value.Name) is null)
 				{
 					// Leaving it out would do something else than the file says.
-					Error("value.unknown", $"{path}.{custom.ValuesName}.{value.Name}", $"'{custom.Type}' has no setting '{value.Name}'.");
+					Error("value.unknown", $"{path}.{value.Name}", $"'{schema.Type}' has no setting '{value.Name}'.");
 				}
 			}
 
-			foreach (var setting in kind.Schema.Properties.OrEmpty())
+			foreach (var setting in schema.Properties.OrEmpty())
 			{
-				var settingPath = $"{path}.{custom.ValuesName}.{setting.Name}";
+				var settingPath = $"{path}.{setting.Name}";
 				if (setting.Value == CustomValueKinds.Connection)
 				{
-					CheckConnection(kind.Schema, setting, values.TryGetProperty(setting.Name, out var name) ? name : default, settingPath);
+					CheckConnection(schema, setting, values.TryGetProperty(setting.Name, out var name) ? name : default, settingPath);
 				}
 				else if (values.TryGetProperty(setting.Name, out var value))
 				{
-					CheckSetting(kind.Schema, setting, value, values, settingPath);
+					CheckSetting(schema, setting, value, values, settingPath);
 				}
 				else if (setting.Required)
 				{
-					Error("value.missing", settingPath, $"'{custom.Type}' needs a value for '{setting.Name}'.");
+					Error("value.missing", settingPath, $"'{schema.Type}' needs a value for '{setting.Name}'.");
 				}
 			}
 		}
@@ -226,10 +232,9 @@ public static partial class ProfileValidator
 
 					break;
 				case CustomValueKinds.SharedSettings:
-					if (TextOf(value, path) is { } settings && _Document.NamedSettings?.ContainsKey(settings) != true)
+					if (TextOf(value, path) is { } settings && customTypes.FindSharedSettings(schema, setting)?.Schema is { } shared)
 					{
-						//TODO: also whether they are for the type that this setting takes, once its description says which one that is.
-						Error("settings.unknown", path, $"There are no settings '{settings}' in this profile.");
+						CheckNamed(settings, shared.Type, path, shared.Package);
 					}
 
 					break;

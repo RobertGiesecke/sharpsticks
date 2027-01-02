@@ -32,6 +32,9 @@ public abstract record SharedSettings
 	/// <summary><see cref="SharedSettings{T}.Over"/> for whoever doesn't know the type.</summary>
 	internal abstract SharedSettings OverAny(SharedSettings? below);
 
+	/// <summary>What <see cref="Layer.Defaults{T}(T)"/> keeps of them.</summary>
+	internal abstract LayerSettings ForLayer();
+
 	/// <summary>
 	/// What the user has set for all profiles in the settings of the app. A script only follows that if it asks for it:
 	/// <c>DefaultsOfThisPc = SharedSettings.ReadThisPc()</c>.
@@ -66,6 +69,8 @@ public abstract record SharedSettings<T> : SharedSettings where T : SharedSettin
 		(T)this with { Name = name, Id = id, EvenIfUsual = evenIfUsual };
 
 	internal sealed override SharedSettings OverAny(SharedSettings? below) => Over(below as T ?? SharedSettingForms.Usual<T>());
+
+	internal sealed override LayerSettings ForLayer() => new GivenLayerSettings<T>((T)this);
 }
 
 /// <summary>

@@ -239,6 +239,15 @@ public sealed class CustomKinds : IReadOnlyCollection<CustomKind>, ICustomTypes
 	internal CustomKind? FindConnection(CustomSchema schema, CustomSettingSchema setting) => setting.Connection is not { } type ? null
 		: Find(type, schema.Package) ?? this.FirstOrDefault(kind => kind.Schema.Type == type && kind.Schema.Category == CustomCategories.Connection);
 
+	/// <summary>The type of the shared settings that a setting takes: of the same package, or of the library.</summary>
+	internal CustomKind? FindSharedSettings(CustomSchema schema, CustomSettingSchema setting) => setting.SharedSettings is not { } type ? null
+		: new[] { Find(type, schema.Package), Find(type), this.FirstOrDefault(kind => kind.Schema.Type == type && IsShared(kind)) }.FirstOrDefault(IsShared);
+
+	private static bool IsShared([NotNullWhen(true)] CustomKind? kind) => kind?.Schema.Category == CustomCategories.SharedSettings;
+
+	/// <summary>The type of stored settings. Null if it is from an extension that isn't here.</summary>
+	internal CustomKind? Find(SharedSettingsDto shared) => Find(shared.Type, shared.Package) is { } kind && IsShared(kind) ? kind : null;
+
 	/// <summary>Those whose code is here.</summary>
 	internal CustomKinds Runnable =>
 		this.All(static kind => kind.Create is not null) ? this : Create([..this.Where(static kind => kind.Create is not null)]);

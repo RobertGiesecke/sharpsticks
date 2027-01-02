@@ -38,7 +38,7 @@ public sealed class Layer
 	/// <inheritdoc cref="Defaults{T}(T)"/>
 	public Layer Defaults<T>(Func<T, T> change) where T : SharedSettings<T>, new() => Add(new ChangedLayerSettings<T>(change ?? throw new ArgumentNullException(nameof(change))));
 
-	private Layer Add(LayerSettings settings)
+	internal Layer Add(LayerSettings settings)
 	{
 		if (Name.Equals(Main.Name, StringComparison.OrdinalIgnoreCase))
 		{

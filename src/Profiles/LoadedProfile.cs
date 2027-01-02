@@ -20,6 +20,9 @@ public sealed record LoadedProfile
 	/// <summary>The connections it can use. Null: those of this PC. They are only read when something in the profile has one.</summary>
 	public StoredConnections? Connections { get; init; }
 
+	/// <summary>What the user has set for all profiles. Null: nobody has asked, and only what the profile itself says counts. See <see cref="DefaultsFile.WithThisPc"/>.</summary>
+	public StoredDefaults? DefaultsOfThisPc { get; init; }
+
 	public string Name => string.IsNullOrWhiteSpace(Document.Name) ? Document.Id : Document.Name;
 
 	/// <param name="path">The profile's file.</param>
