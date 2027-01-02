@@ -41,6 +41,5 @@
 /* What this mode sets for all its routes. The pane is narrow, so the name is above its number. */
 .ss .mode-defaults > .custom-form { grid-template-columns: minmax(0, 1fr); padding: 2px 0 0; }
 .ss .mode-defaults .custom-setting > .nm { padding: 0; }
-.ss .mode-default-add { align-self: flex-start; padding: 0; text-align: left; white-space: normal; }
 .ss .mode-ghost { position: fixed; padding: 3px 8px; background: var(--sel); border: 1px solid var(--ac); border-radius: 3px; pointer-events: none; z-index: 6; white-space: nowrap; }
 .ss .mode-ghost.refused { background: var(--bg); border-color: var(--line); color: var(--dim); }

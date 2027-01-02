@@ -38,6 +38,9 @@ public sealed record WaitForReleaseDto : MacroActionDto
 public sealed record WaitHeldDto : MacroActionDto
 {
 	internal const string Kind = "waitHeld";
+
+	/// <summary>The id of named settings of the type <see cref="SharedSettingTypes.Macros"/>.</summary>
+	public string? Settings { get; init; }
 }
 
 /// <summary>Moves an axis of an output. A route of the same axis takes over again when its input moves.</summary>

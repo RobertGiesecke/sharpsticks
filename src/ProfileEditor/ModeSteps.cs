@@ -77,9 +77,9 @@ public static class ModeSteps
 		return count;
 	}
 
-	/// <summary>Press, a short wait, and release of the same output are one step.</summary>
+	/// <summary>Press, a short wait, and release of the same output are one step. A wait with settings of its own stays visible.</summary>
 	internal static bool IsTap(ImmutableArray<MacroActionDto> list, int index) => index + 2 < list.Length
-		&& list[index + 1] is WaitHeldDto or WaitDto { DurationMs: <= LongestTapMs }
+		&& list[index + 1] is WaitHeldDto { Settings: null } or WaitDto { DurationMs: <= LongestTapMs }
 		&& Pair(list[index]) is var (press, release)
 		&& Equals(list[index], press)
 		&& Equals(list[index + 2], release);

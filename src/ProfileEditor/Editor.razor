@@ -582,7 +582,7 @@ else
 		_Notices = new(Clock);
 		_TypedNumber = new(Clock);
 		_Pointer = new(Js);
-		_Cards = new(Js, _Pointer, Clock, () => _Work, GoToCardAsync) { Branch = () => ShowsRunning ? null : _Work!.Branch, ShowDefaults = ShowDefaultsAsync };
+		_Cards = new(Js, _Pointer, Clock, () => _Work, GoToCardAsync) { Branch = () => ShowsRunning ? null : _Work!.Branch, ShowDefaults = ShowDefaultsAsync, OpenMenu = OpenMenuAsync };
 		_OnDrag = ProfilePicker.WhenDragged(() => _Picker);
 		_BranchCommands = NewBranchCommands();
 		_Start = NewStartCommands();

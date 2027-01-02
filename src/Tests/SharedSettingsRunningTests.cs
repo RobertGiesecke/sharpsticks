@@ -31,8 +31,8 @@ public sealed class SharedSettingsRunningTests : IDisposable
 
 	/// <summary>A zone that lets go a little outside, which is the margin that it follows.</summary>
 	private static string Zone(string more = "", string root = "") => Document(
-		$$""" "computed": { "s": { "type": "axisZone", "settings": { "axis": { "kind": "axis", "device": "stick", "axis": "x" }, "min": 0.2, "max": 0.5{{more}} } } }, "namedSettings": { "wide": { "type": "zoneSettings", "values": { "margin": 0.05 } } }{{root}} """,
-		Press(1, "s"), """{ "id": "combat", "defaults": [{ "type": "zoneSettings", "values": { "margin": 0.04 } }] }""", """{ "kind": "hold", "id": "h", "layer": "combat", "source": { "kind": "button", "device": "stick", "button": 8 } }""");
+		$$""" "computed": { "s": { "type": "axisZone", "settings": { "axis": { "kind": "axis", "device": "stick", "axis": "x" }, "min": 0.2, "max": 0.5{{more}} } } }, "namedSettings": { "wide": { "type": "zoneSettings", "values": { "margin": 0.025 } } }{{root}} """,
+		Press(1, "s"), """{ "id": "combat", "defaults": [{ "type": "zoneSettings", "values": { "margin": 0.02 } }] }""", """{ "kind": "hold", "id": "h", "layer": "combat", "source": { "kind": "button", "device": "stick", "button": 8 } }""");
 
 	[Theory]
 	[InlineData("settings:profile:zoneSettings", "", false)]
@@ -44,7 +44,8 @@ public sealed class SharedSettingsRunningTests : IDisposable
 		using var profile = ProfileRuntime.Build(Load(Zone(more)), _Fakes.InputDeviceFactory, _Fakes.OutputDeviceFactory, settings: new() { EnableLiveTuning = true });
 		_Stick.SetButtonState(8, isInCombat);
 		Assert.True(IsOnAfter(profile, 0.4));
-		Assert.True(profile.TryTune(id, Values("margin", 0.15)));
+		// A part of the travel: 0.15 on this axis.
+		Assert.True(profile.TryTune(id, Values("margin", 0.075)));
 
 		// It went in with the other margin.
 		Assert.False(IsOnAfter(profile, 0.6));

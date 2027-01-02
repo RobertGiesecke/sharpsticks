@@ -37,7 +37,7 @@ public static partial class ProfileExporter
 		{
 			Id = id, Layer = layer, Source = Source(steps.Source),
 			More = options.More is { } more ? Target(more) : null, Less = options.Less is { } less ? Target(less) : null,
-			Every = Unless(options.Every, new AxisStepsOptions().Every), Margin = options.Margin, PulseMs = options.PulseDuration?.TotalMilliseconds, Settings = ChosenSettings(options.Settings),
+			Every = Unless(options.Every, new AxisStepsOptions().Every), Margin = options.Margin ?? KeptMargin(steps.Source, options.Settings, layer), PulseMs = options.PulseDuration?.TotalMilliseconds, Settings = ChosenSettings(options.Settings),
 		};
 
 		private static ZoneDto WithEntry(ZoneDto zone, AxisZoneRoute route) => zone with { From = route.Entry.ToComesFrom() };

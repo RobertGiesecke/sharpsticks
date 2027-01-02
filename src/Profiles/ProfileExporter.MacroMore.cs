@@ -29,8 +29,8 @@ public static partial class ProfileExporter
 		/// <returns>Null for everything else.</returns>
 		private MacroActionDto? ToMacroStep(IMacroAction action) => action switch
 		{
-			Macros.HoldAction { HeldMs: null, Follows: null } => new WaitHeldDto(),
-			Macros.HoldAction hold => new WaitDto { DurationMs = hold.HeldMs ?? hold.Follows!.HeldMs },
+			Macros.HoldAction { HeldMs: null } hold => new WaitHeldDto { Settings = ChosenSettings(hold.Follows) },
+			Macros.HoldAction hold => new WaitDto { DurationMs = hold.HeldMs!.Value },
 			Macros.NextPressAction next => new WaitForPressDto { StartOverAfterMs = next.StartOverAfter?.TotalMilliseconds },
 			Macros.ReleaseWaitAction => new WaitForReleaseDto(),
 			Macros.MoveAxisAction move when Target(move.Axis) is var target => new MoveAxisDto

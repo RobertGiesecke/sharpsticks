@@ -13,7 +13,7 @@
 }
 @{
 	var stored = CustomValueJson.ToElement(Values);
-	var advanced = schema.Properties.OrEmpty().Where(static setting => IsAdvanced(setting) && !setting.ShownWithoutRule).ToImmutableArray();
+	var advanced = InOrder(schema.Properties.OrEmpty().Where(static setting => IsAdvanced(setting) && !setting.ShownWithoutRule)).ToImmutableArray();
 	// An enum is a list of names already.
 	var offered = schema.Entries.IsDefaultOrEmpty ? [] : CustomOffer.SettingsOf(schema);
 	var chosen = offered.IsEmpty ? null : CustomOffer.Find(schema, Values);
@@ -30,7 +30,7 @@
 		<ChoiceGrid Id="@($"{CustomText.FieldId(Path)}-grid")" Work="Work" Of="schema" Place="@CustomPreview.OfType" Grid="grid" Settings="schema.Properties.OrEmpty()" Preview="@schema.Preview" Previews="schema.Previews" Values="Values" Path="@ValuesPath" Name="@CustomText.Name(schema)"
 		            ReadOnly="ReadOnly" LeavesOutUsual="true" OnChange="edit => OnChange((JsonObject)edit.Value!, edit with { Value = null })"/>
 	}
-	@foreach (var setting in schema.Properties.OrEmpty().Where(static setting => !IsAdvanced(setting) && !setting.ShownWithoutRule))
+	@foreach (var setting in InOrder(schema.Properties.OrEmpty().Where(static setting => !IsAdvanced(setting) && !setting.ShownWithoutRule)))
 	{
 		@if (offered is [var first, ..] && setting.Name == first)
 		{
@@ -133,7 +133,7 @@
 			<div class="custom-setting" data-setting="@setting.Name" @key="setting.Name">
 				<label class="d nm" for="@CustomText.FieldId(path)" title="@(setting.Description is { Length: > 0 } about ? $"{label}. {about}" : label)">@label</label>
 				<div class="custom-control">
-					<NamedSettingsSelect Work="Work" Type="times" Id="@CustomText.FieldId(path)" Label="@label" Tip="@(setting.Description ?? "Values with a name that count here instead of those of the profile.")" Named="@Named(stored, setting.Name)" ReadOnly="ReadOnly"
+					<NamedSettingsSelect Work="Work" Type="times" Id="@CustomText.FieldId(path)" Label="@label" Tip="@(setting.Description ?? "Values with a name that count here instead of the defaults.")" Named="@Named(stored, setting.Name)" ReadOnly="ReadOnly"
 					                     Own="() => OwnOf(schema, setting)" OnChoose="id => ChooseNamed(setting, id)" OnNew="(id, add) => ChooseNew(schema, setting, id, add)"/>
 					@Messages(path, schema)
 				</div>
@@ -203,10 +203,26 @@
 		</div>
 	</text>;
 
+	/// <summary>As the type has them, but the choice of named settings is always above the values that it decides about.</summary>
+	private static List<CustomSettingSchema> InOrder(IEnumerable<CustomSettingSchema> settings)
+	{
+		List<CustomSettingSchema> all = [..settings];
+		foreach (var times in all.Where(static setting => setting.Value == CustomValueKinds.SharedSettings).ToList())
+		{
+			if (all.FindIndex(own => own.SettingsFrom == times.Name) is >= 0 and var first && first < all.IndexOf(times))
+			{
+				all.Remove(times);
+				all.Insert(first, times);
+			}
+		}
+
+		return all;
+	}
+
 	/// <summary>The value that a setting stands in place of. Null if it is one of its own.</summary>
 	private SharedValue? Shared(CustomSchema schema, CustomSettingSchema setting, JsonElement stored, string path) =>
 		setting is { InPlaceOf: { } name, SettingsFrom: { } from } && schema.Find(from) is { } times
-			? SharedValue.Of(Work.Kinds.FindSharedSettings(schema, times)?.Schema, name) is { } found ? found with { Named = Named(stored, from), Mode = SharedSettingLevels.ModeOf(Work, path), Own = Values[setting.Name] } : null
+			? SharedValue.Of(Work.Kinds.FindSharedSettings(schema, times)?.Schema, name) is { } found ? found with { Label = SharedSettingLevels.Label(setting), Named = Named(stored, from), Mode = SharedSettingLevels.ModeOf(Work, path), Own = Values[setting.Name] } : null
 			: null;
 
 	private static string? Named(JsonElement stored, string setting) => stored.TryGetProperty(setting, out var id) && id.ValueKind == JsonValueKind.String ? id.GetString() : null;

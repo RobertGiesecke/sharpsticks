@@ -17,6 +17,8 @@
 .ss .shared-note > .q { padding: 0 2px; min-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss .shared-note > .q:first-child { color: var(--dim); }
 .ss .shared-note > .q:first-child:is(:hover, :focus-visible) { color: var(--ac); }
+/* Where it leads to a place with the value, it looks like the other links. */
+.ss .shared-note:not([data-from=Usual], [data-from=here]) > .q:first-child { color: var(--ac); }
 .ss .named-pick > select, .ss .custom-pick > input.f { flex: 1; min-width: 0; }
 .ss .custom-pick.new-named > .b { flex: none; }
 .ss .custom-word { width: 88px; flex: none; }

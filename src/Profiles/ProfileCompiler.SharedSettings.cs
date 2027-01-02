@@ -54,7 +54,7 @@ public static partial class ProfileCompiler
 		{
 			if (profile.DefaultsOfThisPc is not { } stored)
 			{
-				return null;
+				return SharedMargins.DifferInCode(_Document, profile.Devices, customTypes) ? SharedSettings.AsInProfiles : null;
 			}
 
 			var all = ImmutableArray.CreateBuilder<SharedSettings>();

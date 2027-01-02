@@ -12,16 +12,25 @@
 	</label>
 	@if (Route.Repeat is { } repeat)
 	{
+		if (repeat.Settings is not null || SharedSettingLevels.NamedOf(Work.Document, _Macros).Length > 0)
+		{
+			<div class="macro-named">
+				<label class="d" for="macro-settings">@SettingFields.NamedSettings</label>
+				<NamedSettingsSelect Work="Work" Type="_Macros" Id="macro-settings" Label="Settings for the repeats" Tip="Values with a name that count for the repeats of this macro instead of the defaults." Named="@repeat.Settings" ReadOnly="ReadOnly"
+				                     Own="() => repeat.PauseMs is { } own ? new() { [PauseSetting] = own } : []" OnChoose="id => Change(repeat with { Settings = id }, null)" OnNew="(id, add) => Change(repeat with { Settings = id, PauseMs = null }, null, add)"/>
+			</div>
+		}
+
 		@if (repeat.How == MacroRepeatKind.Times)
 		{
 			<DetailsNumber Id="macro-times" Label="@SettingFields.Times.Label" Tip="How often the steps run in all." Value="repeat.Times" Min="2" Max="100000" Step="1" ReadOnly="ReadOnly"
 			               OnChange="value => Change(repeat with { Times = value is { } times ? (int)Math.Round(times) : repeat.Times }, nameof(repeat.Times))" OnDone="Work.EndStep"/>
 		}
-		<DetailsNumber Id="macro-pause" Label="@SettingFields.RepeatPause.Label" Tip="From the last step to the first one. Leave it empty for the pause that is set once for all macros." Value="repeat.PauseMs" Usual="MacroTimesThatApply.PauseMs(Work, Route)" Min="0" Max="86400000" Step="10" ReadOnly="ReadOnly"
-		               OnChange="value => Change(repeat with { PauseMs = value }, nameof(repeat.PauseMs))" OnDone="Work.EndStep"/>
+		<FollowingNumber Work="Work" Of="Pause(repeat)" Value="repeat.PauseMs" Id="macro-pause" Class="macro-follow" Label="@SettingFields.RepeatPause.Label" Tip="From the last step to the first one. Leave it empty for the pause that is set once for all macros, in gray." Min="0" Max="86400000" Step="10" ReadOnly="ReadOnly"
+		                 OnChange="(value, prepare) => Change(repeat with { PauseMs = value }, nameof(repeat.PauseMs), prepare)"/>
 	}
 	<label class="check" title="While this macro runs, no other one begins. Presses that come in the meantime are done afterwards.">
-		<input type="checkbox" id="macro-others-wait" data-action="@(Route.OthersWait == true ? "Let other macros run at the same time" : SettingFields.OthersWait.Label)" disabled="@ReadOnly" checked="@(Route.OthersWait == true)" @onchange="@(args => OnChange(route => route with { OthersWait = args.Value is true ? true : null }, null))"/>
+		<input type="checkbox" id="macro-others-wait" data-action="@(Route.OthersWait == true ? "Let other macros run at the same time" : SettingFields.OthersWait.Label)" disabled="@ReadOnly" checked="@(Route.OthersWait == true)" @onchange="@(args => OnChange(route => route with { OthersWait = args.Value is true ? true : null }, null, null))"/>
 		<span>@SettingFields.OthersWait.Label</span>
 	</label>
 </div>
@@ -31,14 +40,22 @@
 	[Parameter, EditorRequired] public MacroRouteDto Route { get; set; } = null!;
 	[Parameter] public bool ReadOnly { get; set; }
 
-	/// <summary>Gets the change, and what was changed if more of it can follow.</summary>
-	[Parameter, EditorRequired] public Action<Func<MacroRouteDto, MacroRouteDto>, string?> OnChange { get; set; } = null!;
+	/// <summary>Gets the change, what was changed if more of it can follow, and what has to change in the profile in the same step.</summary>
+	[Parameter, EditorRequired] public Action<Func<MacroRouteDto, MacroRouteDto>, string?, Func<ProfileDocument, ProfileDocument>?> OnChange { get; set; } = null!;
+
+	private const string PauseSetting = "pauseMs";
+	private static readonly CustomSchema _Macros = BuiltInSharedSettings.Find(SharedSettingTypes.Macros)!.Schema;
+
+	/// <summary>In the mode that is shown.</summary>
+	private SharedValue Pause(MacroRepeatDto repeat) => SharedValue.Of(SharedSettingTypes.Macros, PauseSetting) with { Mode = Work.Layer.Id, Named = repeat.Settings, Label = PauseLabel };
+
+	private const string PauseLabel = "Pause between";
 
 	private void SetHow(string? value)
 	{
 		MacroRepeatKind? how = Enum.TryParse<MacroRepeatKind>(value, out var chosen) ? chosen : null;
-		OnChange(route => MacroRepeats.With(route, how), null);
+		OnChange(route => MacroRepeats.With(route, how), null, null);
 	}
 
-	private void Change(MacroRepeatDto repeat, string setting) => OnChange(route => route with { Repeat = repeat }, setting);
+	private void Change(MacroRepeatDto repeat, string? setting, Func<ProfileDocument, ProfileDocument>? prepare = null) => OnChange(route => route with { Repeat = repeat }, setting, prepare);
 }

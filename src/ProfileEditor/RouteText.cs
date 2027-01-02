@@ -154,6 +154,10 @@ public sealed class RouteText(ProfileDocument document)
 	// A shared device file that can't be read leaves the document without devices, and so without their names.
 	private readonly bool _OwnDevices = document.Devices is not null;
 
+	/// <summary>The name of settings that are set once under a name.</summary>
+	/// <param name="id">As the place has it that uses them.</param>
+	internal string Settings(string id) => SharedSettingLevels.NameOf(document, id);
+
 	// What the zones press has its own place in the list.
 	private string? Zones(ZonesRouteDto route) => !route.SendsNothing() ? null : ZoneLinks.Count(document, route) switch
 	{

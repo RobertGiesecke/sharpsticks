@@ -2,7 +2,11 @@
 .ss .press-when { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; min-width: 0; }
 /* As wide as what is chosen, so that the time fits beside it. */
 .ss .press-when > select { flex: 0 1 auto; width: auto; min-width: 0; max-width: 100%; field-sizing: content; }
-.ss .press-time { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+.ss .press-time { display: inline-flex; flex-wrap: wrap; gap: 0 4px; align-items: center; min-width: 0; max-width: 100%; white-space: nowrap; }
+/* It decides about the times after it, so it has the line above them. */
+.ss .press-named { flex: 1 1 100%; display: flex; gap: 4px 8px; align-items: center; min-width: 0; }
+.ss .press-named > .custom-pick { flex: 1 1 0; min-width: 0; }
+.ss .term-say:has(> .press-time) { flex-wrap: wrap; }
 .ss .press-time > .f { width: 58px; }
 .ss .press-while { display: inline-flex; gap: 4px; align-items: center; min-width: 0; max-width: 100%; }
 .ss .press-while > .b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

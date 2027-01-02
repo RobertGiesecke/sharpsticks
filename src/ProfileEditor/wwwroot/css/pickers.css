@@ -47,11 +47,18 @@
 .ss aside .macro-again { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 12px 0; }
 .ss aside .macro-again select { flex: 1 1 auto; width: auto; min-width: 0; }
 /* How often the steps run, and the settings of a step in lines of their own below it. */
-.ss aside .macro-repeat { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 8px; padding: 8px 12px 0; }
+.ss aside .macro-repeat { display: flex; flex-wrap: wrap; align-items: start; gap: 6px 8px; padding: 8px 12px 0; }
 .ss aside .macro-repeat > label:first-child { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .ss aside .macro-repeat > label:first-child select { flex: 1 1 auto; width: auto; min-width: 0; }
 .ss aside .macro-repeat > label:not(.check, :first-child) { flex: 1 1 100px; min-width: 0; }
 .ss aside .macro-repeat > .check { flex: 1 1 100%; }
+.ss aside .macro-named { flex: 1 1 100%; display: flex; gap: 8px; align-items: center; min-width: 0; }
+.ss aside .macro-named > .custom-pick { flex: 1; min-width: 0; }
+/* A number that follows others, with where it is from below it. */
+.ss aside :is(.macro-follow, .steps-follow) { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.ss aside :is(.macro-follow, .steps-follow) > label { width: 100%; min-width: 0; }
+.ss aside .macro-follow { flex: 1 1 100px; }
+.ss aside #steps-settings { align-items: start; }
 .ss aside .mouse-move { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ss .step-fields { grid-column: 3 / -1; display: flex; flex-wrap: wrap; align-items: end; gap: 4px 8px; padding-bottom: 4px; }
 .ss .step-fields:empty { display: none; }

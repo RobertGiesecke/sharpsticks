@@ -97,6 +97,11 @@ public static partial class ProfileExporter
 				return null;
 			}
 
+			if (computed is AxisZoneState { Margin: null } zone && KeptMargin(zone.Axis, zone.Settings) is { } margin)
+			{
+				settings[BuiltInSources.Settings.Margin] = margin;
+			}
+
 			var id = UniqueId(Slug(kind.Schema.Type, "computed"), _Ids);
 			_ComputedIds.Add(computed, id);
 			_Computed.Add(id, new()

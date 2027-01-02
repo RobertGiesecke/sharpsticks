@@ -50,6 +50,10 @@ public static partial class ProfileScript
 			{
 				yield return ["// What the app has for all profiles on this PC. Without this line, the script does the same on every PC.", "DefaultsOfThisPc = SharedSettings.ReadThisPc()"];
 			}
+			else if (SharedMargins.DifferInCode(_Document, profile.Devices, customTypes))
+			{
+				yield return ["// As in the profile, the margin of a zone is 1 % of the travel. Without this line it is 0.02, also for an axis from 0 to 1.", "DefaultsOfThisPc = SharedSettings.AsInProfiles"];
+			}
 		}
 	}
 }

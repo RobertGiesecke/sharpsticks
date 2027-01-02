@@ -38,7 +38,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			if (Settings is { Current: var current })
 			{
-				(Margin, ValueMargin) = (Math.Max(current.Margin, 0.0), Math.Max(current.ValueMargin, 0.0));
+				(Margin, ValueMargin) = (current.SetMarginOn(Lowest), Math.Max(current.ValueMargin, 0.0));
 				Upper?.TakeMargins();
 			}
 		}

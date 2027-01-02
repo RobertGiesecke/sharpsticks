@@ -148,7 +148,7 @@ RightStick.Buttons.Trigger.PressedWhile(!shift).RouteTo(VJoyDevice1.Buttons.Fire
 `TapTimes`, `ZoneSettings` and `MacroTimes` can also count for everything, or for a layer. What a route says itself counts first, then the layer and those it is based on, then `Defaults`:
 
 ```csharp
-Defaults = [new TapTimes { LongestMs = 250 }, new ZoneSettings { Margin = 0.03 }],  // in the options, next to Routes
+Defaults = [new TapTimes { LongestMs = 250 }, new ZoneSettings { Margin = 0.015 }],  // in the options, next to Routes; a margin is a part of the whole travel
 ```
 
 `combat.Defaults<TapTimes>(times => times with { LongestMs = 180 })` changes only that one value while the layer is active. With `DefaultsOfThisPc = SharedSettings.ReadThisPc()`, what you have set for all profiles in the tray app counts below all of it. A press that has begun keeps its times when the layer changes.

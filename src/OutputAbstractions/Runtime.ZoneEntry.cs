@@ -10,18 +10,19 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	{
 		private readonly double _MostBelow = ZoneSide.MostMargin(zone.Min - AxisArithmetic.Lowest(zone.Axis));
 		private readonly double _MostAbove = ZoneSide.MostMargin(1.0 - zone.Max);
+		private readonly double _Lowest = AxisArithmetic.Lowest(zone.Axis);
 		private ZoneSide _Side;
 		private bool _IsOn;
 
 		/// <summary>Kept from when the axis comes in until it is out.</summary>
-		private double _Margin = zone.Margin ?? settings.Current.Margin;
+		private double _Margin = zone.Margin ?? settings.Current.MarginOn(AxisArithmetic.Lowest(zone.Axis));
 
 		public bool IsPressed(InputFrame frame)
 		{
 			var value = frame.GetAxisValue(axis);
 			if (!_IsOn)
 			{
-				_Margin = zone.Margin ?? settings.Current.Margin;
+				_Margin = zone.Margin ?? settings.Current.MarginOn(_Lowest);
 			}
 
 			var (below, above) = (Math.Min(_Margin, _MostBelow), Math.Min(_Margin, _MostAbove));
@@ -68,9 +69,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var value = _Frame.GetAxisValue(route.SourceSlot);
 		if (value < route.Min || (route.IncludeMax ? value > route.Max : value >= route.Max))
 		{
-			var margin = route.Settings.Current.Margin;
+			var lowest = AxisArithmetic.Lowest(route.Source);
+			var margin = route.Settings.Current.SetMarginOn(lowest);
 			route.Side.Leave(value, route.Min, route.Max,
-				Math.Min(margin, ZoneSide.MostMargin(route.Min - AxisArithmetic.Lowest(route.Source))), Math.Min(margin, ZoneSide.MostMargin(1.0 - route.Max)));
+				Math.Min(margin, ZoneSide.MostMargin(route.Min - lowest)), Math.Min(margin, ZoneSide.MostMargin(1.0 - route.Max)));
 		}
 	}
 

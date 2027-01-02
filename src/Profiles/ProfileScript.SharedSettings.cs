@@ -90,7 +90,7 @@ public static partial class ProfileScript
 				yield return Setting("EvenIfUsual", $"[{string.Join(", ", usual.Select(setting => $"nameof({type}.{setting.PropertyCode ?? ScriptNames.Pascal(setting.Name, "Setting")})"))}]");
 			}
 
-			static bool IsUsual(CustomSettingSchema setting, JsonObject? values) => setting.DefaultJson is { } usual && values?[setting.Name] is { } value
+			bool IsUsual(CustomSettingSchema setting, JsonObject? values) => setting.DefaultJson is { } usual && BuiltInSharedSettings.IsUsualInCode(schema, setting) && values?[setting.Name] is { } value
 				&& JsonNode.DeepEquals(JsonNode.Parse(usual), value);
 		}
 	}

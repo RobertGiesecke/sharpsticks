@@ -15,15 +15,9 @@
 			<option value="@way.Key" title="@way.Tip" data-action="@(way.How is null ? null : $"When {What} counts: {way.Name}")">@way.Name</option>
 		}
 	</select>
-	@if (press is not null && PressSourceDto.HasTime(press.How))
+	@if (press is not null)
 	{
-		<span class="press-time"><span class="d">@PressWays.TimeWord(press.How)</span><DetailsNumber @key="@($"{press.How} ms")" Id="@PressWays.TimeId(Id)" IsBare="true" Label="@($"{PressWays.TimeWord(press.How)}, milliseconds")" Action="@($"Edit the time of {What}")" Tip="@PressWays.TimeTip(press.How)" Value="press.Ms" Usual="PressWays.UsualMs(press.How)" Min="1" Step="10" ReadOnly="ReadOnly"
-		                                                                                    OnChange="@(ms => Set(press with { Ms = ms }, "ms"))" OnDone="Work.EndStep"/><span class="d">ms</span></span>
-		@if (PressSourceDto.HasPulse(press.How) && (!IsSmall || press.PulseMs is not null))
-		{
-			<span class="press-time"><span class="d">pulse</span><DetailsNumber @key="@($"{press.How} pulse")" Id="@PressWays.PulseId(Id)" IsBare="true" Label="Pulse, milliseconds" Action="@($"Edit the pulse of {What}")" Tip="@PressWays.PulseTip" Value="press.PulseMs" Usual="PressWays.UsualPulseMs" Min="1" Step="10" ReadOnly="ReadOnly"
-			                                                                       OnChange="@(ms => Set(press with { PulseMs = ms }, "pulse"))" OnDone="Work.EndStep"/><span class="d">ms</span></span>
-		}
+		<PressTimes Work="Work" Press="press" Id="@Id" Mode="@(Mode ?? Work.Layer.Id)" What="@What" IsSmall="IsSmall" ReadOnly="ReadOnly" OnChange="@((changed, typed, prepare) => _ = Set(changed, typed, prepare))"/>
 	}
 	@if (press is { How: PressHow.PressedWhile })
 	{
@@ -88,6 +82,9 @@
 
 	/// <summary>See <see cref="PressWays.Ways"/>.</summary>
 	[Parameter] public bool IsEachPress { get; set; }
+
+	/// <summary>The mode in which the button is pressed, which can have times of its own. Null: the one that is shown.</summary>
+	[Parameter] public string? Mode { get; set; }
 
 	[Parameter] public string? Class { get; set; }
 	[Parameter] public bool ReadOnly { get; set; }

@@ -84,7 +84,7 @@ internal static class OutputZones
 		}
 
 		static double Width((double From, double To) zone) => zone.To - zone.From;
-		double Beside(double edge, double gap, double zone) => Math.Min(along is IAxisSource ? settings.Margin : ComparedState.MarginAt(edge, isWhole, settings.ValueMargin), (gap > 0.0 ? gap : zone) / 2.0);
+		double Beside(double edge, double gap, double zone) => Math.Min(along is IAxisSource ? settings.SetMarginOn(lowest) : ComparedState.MarginAt(edge, isWhole, settings.ValueMargin), (gap > 0.0 ? gap : zone) / 2.0);
 	}
 }
 

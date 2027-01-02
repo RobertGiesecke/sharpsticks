@@ -14,6 +14,10 @@ public abstract class SettingsOfThisPc
 
 	internal static SettingsOfThisPc Of(ImmutableArray<SharedSettings> settings) => new Given(settings);
 
+	/// <summary>What counts where nobody says anything. Whoever follows this PC does the same as a profile.</summary>
+	internal static T Usual<T>() where T : SharedSettings<T>, new() =>
+		SharedSettingForms.Usual<T>() is var usual && usual is ZoneSettings zones ? (T)(object)(zones with { IsAsInProfiles = true }) : usual;
+
 	private sealed class Given(ImmutableArray<SharedSettings> settings) : SettingsOfThisPc
 	{
 		internal override T? Find<T>() where T : class => settings.OfType<T>().FirstOrDefault();

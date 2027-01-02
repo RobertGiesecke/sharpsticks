@@ -1,4 +1,4 @@
-@* Which named settings a place uses, such as "Quick" for its taps. New ones start with what is set at the place. *@
+@* Which named settings a place uses, such as "Quick" for its taps. New ones start with the chosen ones and what is set at the place. *@
 @using System.Text.Json.Nodes
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
@@ -11,14 +11,14 @@
 	<div class="custom-pick new-named">
 		<input id="@($"{Id}-name")" class="f" aria-label="@($"Name for these {SharedSettingLevels.Lower(CustomText.Name(Type))}")" title="What these are called. Every place in the profile can then use them." placeholder="A name, such as Quick" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
 		       @bind="_Name" @bind:event="oninput" @onkeydown="OnKey" @onkeydown:stopPropagation="true"/>
-		<button type="button" class="b" id="@($"{Id}-save")" title="Use these values under this name. (Enter)" disabled="@(_Name.Trim().Length == 0)" data-why="it needs a name" @onclick="Save">Save</button>
+		<button type="button" class="b" id="@($"{Id}-save")" title="Use these values under this name. (Enter)" disabled="@(_Name.Trim().Length == 0)" data-why="it needs a name" @onclick="Save">Add</button>
 		<button type="button" class="q" id="@($"{Id}-cancel")" title="Leave it as it is. (Esc)" @onclick="Cancel">Cancel</button>
 	</div>
 }
 else
 {
 	<div class="custom-pick named-pick">
-		<select id="@Id" class="f @(isMissing ? "missing" : null)" aria-label="@Label" title="@Tip" disabled="@ReadOnly" aria-invalid="@(isMissing ? "true" : null)" @bind:get="@(Named ?? Follow)" @bind:set="Choose">
+		<select id="@Id" class="f @(isMissing ? "missing" : null)" aria-label="@Label" data-action="@(IsQuiet ? "" : null)" title="@Tip" disabled="@ReadOnly" aria-invalid="@(isMissing ? "true" : null)" @bind:get="@(Named ?? Follow)" @bind:set="Choose">
 			<option value="@Follow">@FollowText</option>
 			@if (isMissing)
 			{
@@ -30,12 +30,12 @@ else
 			}
 			@if (!ReadOnly)
 			{
-				<option value="@New" data-action="@($"New named settings for {SharedSettingLevels.Lower(CustomText.Name(Type))}…")">New…</option>
+				<option value="@New" data-action="@(IsQuiet ? "" : $"New named settings for {SharedSettingLevels.Lower(CustomText.Name(Type))}…")">New…</option>
 			}
 		</select>
 		@if (Named is { } chosen && !isMissing)
 		{
-			<button type="button" class="q" id="@($"{Id}-go")" data-action="@($"Go to the settings {SharedSettingLevels.NameOf(Work.Document, chosen)}")" title="@($"Go to “{SharedSettingLevels.NameOf(Work.Document, chosen)}”, to change it for all that use it.")" @onclick="() => Cards!.GoAsync(SharedSettingCards.StepTo(Work, DefaultsAt.Named(chosen), Type))">Edit</button>
+			<button type="button" class="q" id="@($"{Id}-go")" data-action="@(IsQuiet ? "" : $"Go to the settings {SharedSettingLevels.NameOf(Work.Document, chosen)}")" title="@($"Go to “{SharedSettingLevels.NameOf(Work.Document, chosen)}”, to change it for all that use it.")" @onclick="() => Cards!.GoAsync(SharedSettingCards.StepTo(Work, DefaultsAt.Named(chosen), Type))">Edit</button>
 		}
 	</div>
 }
@@ -60,9 +60,12 @@ else
 	[Parameter] public string? Named { get; set; }
 
 	/// <summary>What it is without any.</summary>
-	[Parameter] public string FollowText { get; set; } = "As the profile has it";
+	[Parameter] public string FollowText { get; set; } = "The defaults";
 
-	/// <summary>What is set at the place itself, by the names of the type. New ones start with it.</summary>
+	/// <summary>The search leaves it out, see <see cref="SharedValueNote.IsQuiet"/>.</summary>
+	[Parameter] public bool IsQuiet { get; set; }
+
+	/// <summary>What is set at the place itself, by the names of the type. New ones have it in place of the values of the chosen ones.</summary>
 	[Parameter] public Func<JsonObject>? Own { get; set; }
 
 	[Parameter] public bool ReadOnly { get; set; }
@@ -103,10 +106,17 @@ else
 	private void Save()
 	{
 		var name = _Name!.Trim();
-		var (id, type, own) = (SharedSettingLevels.NewNamedId(Work.Document, name), Type, Own?.Invoke());
+		var (id, type) = (SharedSettingLevels.NewNamedId(Work.Document, name), Type);
+		// What counts here stays the same.
+		var values = (Named is { } chosen && Work.Document.NamedSettings?.GetValueOrDefault(chosen) is { } before && before.IsFor(type.Type, type.Package) ? before.Values?.DeepClone().AsObject() : null) ?? [];
+		foreach (var (setting, value) in Own?.Invoke() ?? [])
+		{
+			values[setting] = value?.DeepClone();
+		}
+
 		(_Name, _Focus) = (null, true);
 		Work.EndStep();
-		OnNew(id, document => SharedSettingLevels.AddNamed(document, id, type, name, own));
+		OnNew(id, document => SharedSettingLevels.AddNamed(document, id, type, name, values));
 		Work.EndStep();
 	}
 

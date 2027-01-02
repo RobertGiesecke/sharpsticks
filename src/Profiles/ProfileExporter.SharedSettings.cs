@@ -73,20 +73,52 @@ public static partial class ProfileExporter
 			};
 		}
 
-		/// <summary>A layer can work its values out from those below it. A profile has the result, and only where that is another one.</summary>
-		private DefaultSettingsDto? Changed(Layer layer, LayerSettings settings)
+		/// <summary>The layers that count for one, which comes last. Only those that it is based on: what another one works out can go wrong.</summary>
+		private SettingsInput LevelsOf(Layer? layer)
 		{
-			// Only those that it is based on: what another one works out can go wrong.
 			var path = new List<Layer>();
-			for (var at = layer; at is not null && !path.Contains(at); at = at.BaseLayer is { } parent ? source.Layers.FirstOrDefault(other => ProfileIds.Comparer.Equals(other.Name, parent.LayerName)) : null)
+			for (var at = layer; at is not null && !ProfileIds.IsMain(at.Name) && !path.Contains(at); at = at.BaseLayer is { } parent ? source.Layers.FirstOrDefault(other => ProfileIds.Comparer.Equals(other.Name, parent.LayerName)) : null)
 			{
 				path.Insert(0, at);
 			}
 
 			path.Insert(0, Layer.Main);
+			return new() { Defaults = source.Defaults.OrEmpty(), ThisPc = source.DefaultsOfThisPc, Layers = [..path], Ancestries = [..path.Select(static (_, index) => Enumerable.Range(0, index + 1).ToImmutableArray())] };
+		}
+
+		/// <summary>
+		/// The margin that has to be written at a zone or at steps, so that they stay as they are: where nobody sets one, a script has 0.02 and a profile 1 % of
+		/// the travel, which is less for an axis from 0 to 1.
+		/// </summary>
+		/// <param name="axis">What they are on.</param>
+		/// <param name="chosen">The named settings that they follow.</param>
+		/// <param name="layer">The id of the layer that they count in. The main one for a state, which counts in all of them.</param>
+		/// <returns>Null if nothing has to be written.</returns>
+		private double? KeptMargin(IAxisSource axis, ZoneSettings? chosen, string layer = LayerDto.MainId)
+		{
+			if (AxisArithmetic.Lowest(axis) < 0.0)
+			{
+				return null;
+			}
+
 			try
 			{
-				var all = settings.AllOf(new() { Defaults = source.Defaults.OrEmpty(), ThisPc = source.DefaultsOfThisPc, Layers = [..path], Ancestries = [..path.Select(static (_, index) => Enumerable.Range(0, index + 1).ToImmutableArray())] });
+				var now = new SettingsLevels(LevelsOf(source.Layers.FirstOrDefault(other => ProfileIds.Comparer.Equals(LayerId(other), layer)))).For(chosen)[^1];
+				return now is { Margin: null, IsAsInProfiles: false } ? AxisZoneState.DefaultMargin : null;
+			}
+			catch (Exception)
+			{
+				// What a layer changes is the user's code and can throw anything. That it couldn't be read is said where the layer is.
+				return AxisZoneState.DefaultMargin;
+			}
+		}
+
+		/// <summary>A layer can work its values out from those below it. A profile has the result, and only where that is another one.</summary>
+		private DefaultSettingsDto? Changed(Layer layer, LayerSettings settings)
+		{
+			try
+			{
+				var all = settings.AllOf(LevelsOf(layer));
 				if (Stored(all[^1], isWhole: true) is { } own && Stored(all[^2], isWhole: true) is { } below)
 				{
 					foreach (var (name, value) in below.Values)
@@ -122,7 +154,7 @@ public static partial class ProfileExporter
 
 			foreach (var setting in kind.Schema.Properties.OrEmpty())
 			{
-				if (!values.ContainsKey(setting.Name) && setting.DefaultJson is { } usual && (isWhole || settings.Says(SharedSettingUses.CodeOf(setting))))
+				if (!values.ContainsKey(setting.Name) && setting.DefaultJson is { } usual && BuiltInSharedSettings.IsUsualInCode(kind.Schema, setting) && (isWhole || settings.Says(SharedSettingUses.CodeOf(setting))))
 				{
 					values[setting.Name] = JsonNode.Parse(usual);
 				}

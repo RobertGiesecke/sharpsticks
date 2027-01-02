@@ -133,7 +133,7 @@ public sealed record ComparedState : IButtonSource
 	/// <param name="sign">How it is compared.</param>
 	/// <param name="other">What it is compared with.</param>
 	/// <param name="lowest">See <see cref="AxisArithmetic.Lowest"/>.</param>
-	/// <param name="margin">The most that it is, see <see cref="ZoneSettings.Margin"/>.</param>
+	/// <param name="margin">The most that it is, in the unit of the axis.</param>
 	public static double MarginAt(CompareSign sign, double other, double lowest, double margin = Margin) =>
 		Math.Min(margin, Math.Max(0.0, sign is CompareSign.Less or CompareSign.LessOrEqual ? 1.0 - other : other - lowest) / 2.0);
 

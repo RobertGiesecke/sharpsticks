@@ -1,31 +1,31 @@
-@* Beside a field that has no value of its own, and so shows the one that counts: where that is from, as a link to it. Beside one that has its own: the way back. *@
+@* Beside a field that has no value of its own, and so shows the one that counts: where that is from, as a link to it. Beside one that has its own: the menu with what else can be done with it, and the way back. *@
 @* The card of it lists every level. What the right click and the search offer are buttons too, which only they show. *@
 @{
 	var (document, counting) = (Work.Document, SharedSettingLevels.Counting(Work, Of));
-	var from = $"{SharedSettingLevels.Text(document, Of.Setting, counting.Value)}{(counting.Level == SettingLevel.Usual ? " as usual" : $", {SharedSettingLevels.Origin(document, counting)}")}";
-	var name = SharedSettingLevels.Lower(SharedSettingLevels.Label(Of.Setting));
+	var from = $"{SharedSettingLevels.TextHere(document, Of, counting.Value)}{(counting.Level == SettingLevel.Usual ? " as usual" : $", {SharedSettingLevels.Origin(document, counting)}")}";
 	var isOwn = Of.Own is not null;
+	var name = $"{SharedSettingLevels.Lower(SharedSettingLevels.Label(Of.Setting))}{(What is null ? null : $" of {What}")}";
 }
 <span class="shared-note" data-from="@(isOwn ? "here" : counting.Level.ToString())">
-	<button type="button" class="q small" id="@($"{Id}-from")" data-action="@($"Show where the {name} is from")" @attributes="@(Cards?.On($"{Id}-from", new CardSubject.Shared(Of), CardOn.Button))" @onclick="() => GoAsync(isOwn && Of.At is { } at ? at : counting.At)">@(isOwn ? OwnText : SharedSettingLevels.Origin(document, counting))</button>
+	<button type="button" class="q small" id="@($"{Id}-from")" aria-haspopup="@(isOwn && !ReadOnly ? "menu" : null)" data-action="@(isOwn || IsQuiet ? "" : $"Show where the {name} is from")" @attributes="@(Cards?.On($"{Id}-from", new CardSubject.Shared(Of), CardOn.Button))" @onclick="() => isOwn ? OpenMenuAsync() : GoAsync(counting.At)">@(isOwn ? OwnText : SharedSettingLevels.Origin(document, counting))</button>
 	@if (isOwn && !ReadOnly)
 	{
-		<button type="button" class="q" id="@($"{Id}-back")" data-menu="setting-back" data-menu-part="@from" data-action="@($"Go back to {name} {from}")" aria-label="@($"Go back to {from}")" title="@($"Go back to {from}.")" @onclick="() => OnClear(null)">×</button>
+		<button type="button" class="q" id="@($"{Id}-back")" data-menu="setting-back" data-menu-part="@from" data-action="@(IsQuiet ? "" : $"Go back to {name} {from}")" aria-label="@($"Go back to {from}")" title="@($"Go back to {from}.")" @onclick="() => OnClear(null)">×</button>
 	}
 	@if (!ReadOnly && Of.At is not { Level: SettingLevel.Named })
 	{
 		<span class="card-hidden">
 			@if (MovesToMode)
 			{
-				<button type="button" tabindex="-1" id="@($"{Id}-to-mode")" data-menu="setting-mode" data-action="@(isOwn ? $"Use this {name} for the whole mode {ModeTree.Name(Work.Layers, Of.Mode!)}" : "")" data-why="@Nothing" disabled="@(!isOwn)" @onclick="() => MoveAsync(DefaultsAt.Mode(Of.Mode))">Use for the whole mode @ModeTree.Name(Work.Layers, Of.Mode!)</button>
+				<button type="button" tabindex="-1" id="@($"{Id}-to-mode")" data-menu="setting-mode" data-action="@(isOwn && !IsQuiet ? $"Use this {name} for the whole mode {ModeTree.Name(Work.Layers, Of.Mode!)}" : "")" data-why="@Nothing" disabled="@(!isOwn)" @onclick="() => MoveAsync(DefaultsAt.Mode(Of.Mode))">Use for the whole mode @ModeTree.Name(Work.Layers, Of.Mode!)</button>
 			}
 			@if (Of.At is null or { Level: SettingLevel.Mode })
 			{
-				<button type="button" tabindex="-1" id="@($"{Id}-to-profile")" data-menu="setting-profile" data-action="@(isOwn ? $"Use this {name} for the whole profile" : "")" data-why="@Nothing" disabled="@(!isOwn)" @onclick="() => MoveAsync(DefaultsAt.Profile)">Use for the whole profile</button>
+				<button type="button" tabindex="-1" id="@($"{Id}-to-profile")" data-menu="setting-profile" data-action="@(isOwn && !IsQuiet ? $"Use this {name} for the whole profile" : "")" data-why="@Nothing" disabled="@(!isOwn)" @onclick="() => MoveAsync(DefaultsAt.Profile)">Use for the whole profile</button>
 			}
 			@if (Of.At is not { Level: SettingLevel.ThisPc } && Work.DefaultsProblem is null)
 			{
-				<button type="button" tabindex="-1" id="@($"{Id}-to-pc")" data-menu="setting-pc" data-action="@(isOwn ? $"Use this {name} for all profiles" : "")" data-why="@Nothing" disabled="@(!isOwn)" @onclick="() => MoveAsync(DefaultsAt.ThisPc)">Use for all profiles</button>
+				<button type="button" tabindex="-1" id="@($"{Id}-to-pc")" data-menu="setting-pc" data-action="@(isOwn && !IsQuiet ? $"Use this {name} for all profiles" : "")" data-why="@Nothing" disabled="@(!isOwn)" @onclick="() => MoveAsync(DefaultsAt.ThisPc)">Use for all profiles</button>
 			}
 		</span>
 	}
@@ -44,6 +44,12 @@
 
 	[Parameter] public bool ReadOnly { get; set; }
 
+	/// <summary>What the value is of, where the page has the same setting more than once: "the input".</summary>
+	[Parameter] public string? What { get; set; }
+
+	/// <summary>The search leaves it out, as it does the whole row that this is in.</summary>
+	[Parameter] public bool IsQuiet { get; set; }
+
 	/// <summary>Takes the value away here, so that the one that counts otherwise does. What it gets has to change in the profile in the same step, or is null.</summary>
 	[Parameter, EditorRequired] public Action<Func<ProfileDocument, ProfileDocument>?> OnClear { get; set; } = null!;
 
@@ -55,7 +61,7 @@
 		null => "only here",
 		{ Level: SettingLevel.Mode } => "for this mode",
 		{ Level: SettingLevel.Profile } => "for this profile",
-		{ Level: SettingLevel.Named } => "in these",
+		{ Level: SettingLevel.Named, Id: { } id } => $"in {SharedSettingLevels.NameOf(Work.Document, id)}",
 		_ => "for all profiles",
 	};
 
@@ -65,6 +71,8 @@
 	private bool MovesToMode => Of.At is null && Of.Mode is { } mode && !ProfileIds.IsMain(mode);
 
 	private Task GoAsync(DefaultsAt at) => Cards?.GoAsync(SharedSettingCards.StepTo(Work, at, Of.Type)) ?? Task.CompletedTask;
+
+	private Task OpenMenuAsync() => ReadOnly ? Task.CompletedTask : Cards?.OpenMenu?.Invoke(MenuId(Id), $"{Id}-from") ?? Task.CompletedTask;
 
 	/// <summary>The value goes there, and here it follows. Where something nearer would count then, it stays here too, so that nothing changes at this place.</summary>
 	private async Task MoveAsync(DefaultsAt at)
@@ -92,6 +100,12 @@
 		if (counts)
 		{
 			OnClear(prepare);
+			if (at.Level == SettingLevel.ThisPc)
+			{
+				// Undo is only for the profile, and here the value seems to be back then.
+				var work = Work;
+				work.SayWhenUndone(() => SharedSettingLevels.Stored(work, DefaultsAt.ThisPc, of.Type)?.Values?[of.Setting.Name] is { } now ? $"The value for all profiles is still {SharedSettingLevels.Text(work.Document, of.Setting, now)}." : null);
+			}
 		}
 		else
 		{

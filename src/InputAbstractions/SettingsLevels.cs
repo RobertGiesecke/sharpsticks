@@ -114,7 +114,8 @@ internal sealed class SettingsLevels : SettingsSource
 			return (T[])made;
 		}
 
-		var setup = _Input.ThisPc?.Find<T>() is { } stored ? stored.Over(SharedSettingForms.Usual<T>()) : SharedSettingForms.Usual<T>();
+		var setup = _Input.ThisPc is null ? SharedSettingForms.Usual<T>() : SettingsOfThisPc.Usual<T>();
+		setup = _Input.ThisPc?.Find<T>() is { } stored ? stored.Over(setup) : setup;
 		setup = _Input.Defaults.IsDefault ? setup : _Input.Defaults.OfType<T>().FirstOrDefault()?.Over(setup) ?? setup;
 		var levels = new T[_Input.Layers.Length];
 		// The bases first.

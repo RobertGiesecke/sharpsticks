@@ -62,11 +62,14 @@ public sealed class MacroProfileTests : IDisposable
 	[InlineData("untilPressedAgain")]
 	public void TheOtherWaysToRepeat_ComeBackToo(string how)
 	{
-		var json = Json(Macro("""{ "kind": "waitHeld" }""", $$""", "repeat": { "how": "{{how}}", "settings": "slow" }""")).Replace("\"curves\"", """ "namedSettings": { "slow": { "type": "macroTimes", "name": "Slow", "values": { "pauseMs": 900 } } }, "curves" """);
-		Through(json, out var route);
+		var json = Json(Macro("""{ "kind": "waitHeld", "settings": "slow" }, { "kind": "waitHeld" }""", $$""", "repeat": { "how": "{{how}}", "settings": "slow" }""")).Replace("\"curves\"", """ "namedSettings": { "slow": { "type": "macroTimes", "name": "Slow", "values": { "pauseMs": 900, "heldMs": 70 } } }, "curves" """);
+		var steps = Through(json, out var route);
 		Assert.Equal(how, route.Repeat!.How.ToString(), ignoreCase: true);
 		Assert.NotNull(route.Repeat.Settings);
 		Assert.Null(route.Repeat.PauseMs);
+		// A step can hold its key for as long as named settings say.
+		Assert.Equal([route.Repeat.Settings, null], steps.OfType<WaitHeldDto>().Select(static wait => wait.Settings));
+		Assert.Equal(["slow", "slow", null], SharedSettingUses.Of(Load(json).Document, CustomKinds.Empty).Select(static use => use.Named).OrderDescending());
 	}
 
 	[Theory]
@@ -77,6 +80,13 @@ public sealed class MacroProfileTests : IDisposable
 		var json = Json(Macro("", $$""", "onRelease": [{ "kind": "{{kind}}" }]"""));
 		var problem = Assert.Single(ProfileValidator.Validate(Load(json)), found => found.Code == code);
 		Assert.Equal("routes[0].onRelease[0]", problem.Path);
+	}
+
+	[Fact]
+	public void AStepThatHolds_NeedsSettingsOfMacros()
+	{
+		var json = Json(Macro("""{ "kind": "waitHeld", "settings": "nobodys" }"""));
+		Assert.Contains(ProfileValidator.Validate(Load(json)), static problem => problem is { Code: "settings.unknown", Path: "routes[0].onPress[0].settings" });
 	}
 
 	private ProfileRuntime<FakeJoystickDevice, FakeOutputDevice> Build(string press, IProgramPermissions permissions, Action? stop = null, Action<string>? startProfile = null) => ProfileRuntime.Build(Load(Json(Macro(press))), _Fakes.InputDeviceFactory,

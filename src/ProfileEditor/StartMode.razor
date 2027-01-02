@@ -46,7 +46,7 @@
 	}
 	@if (paused is not null && PressWays.IsUsual(paused))
 	{
-		<PressWhen Work="Work" Id="@PausedWhenId" Source="paused" What="the button that pauses the profile" IsSmall="true" Path="pausedWhile" OnChange="edit => Work.Edit(now => edit.Apply(now) with { PausedWhile = edit.Source }, edit.Key)"/>
+		<PressWhen Work="Work" Id="@PausedWhenId" Source="paused" What="the button that pauses the profile" Mode="@LayerDto.MainId" IsSmall="true" Path="pausedWhile" OnChange="edit => Work.Edit(now => edit.Apply(now) with { PausedWhile = edit.Source }, edit.Key)"/>
 	}
 </div>
 @* An open expression has them in the details. *@

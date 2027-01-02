@@ -7,6 +7,7 @@ namespace SharpSticks.InputAbstractions;
 /// <remarks>While the axis is unavailable, the button is too, inverted or not.</remarks>
 public sealed record AxisZoneState : IButtonSource
 {
+	/// <summary>The <see cref="Margin"/> where nobody has set one.</summary>
 	public const double DefaultMargin = 0.02;
 
 	/// <summary>The edges are positions in the range that this source reads.</summary>
@@ -19,8 +20,8 @@ public sealed record AxisZoneState : IButtonSource
 	public required double Max { get; init; }
 
 	/// <summary>
-	/// How far outside the axis has to be before the button lets go, so that it doesn't flicker at an edge. At most half the way to the end of the axis.
-	/// Null: that of the <see cref="Settings"/>.
+	/// How far outside the axis has to be before the button lets go, so that it doesn't flicker at an edge. In the unit of <see cref="Min"/> and
+	/// <see cref="Max"/>, and at most half the way to the end of the axis. Null: that of the <see cref="Settings"/>, which is a part of the whole travel.
 	/// </summary>
 	[InPlaceOf(nameof(Settings), nameof(ZoneSettings.Margin))]
 	public double? Margin { get; init; }

@@ -114,6 +114,7 @@ public static class EditedValue
 			"steps-every" => ["routes", route.Id, "every"],
 			"steps-margin" => ["routes", route.Id, "margin"],
 			"steps-pulse" => ["routes", route.Id, "pulseMs"],
+			"steps-named" => ["routes", route.Id, "settings"],
 			"p-offset" => ["routes", route.Id, "offset"],
 			"p-sensitivity" => ["routes", route.Id, "sensitivity"],
 			// The steps of a list have no ids either.

@@ -169,6 +169,7 @@ public sealed class ChangedPartsTests
 		var (before, after) = (Of(held, "40"), Of($"{held}, {held}", "40"));
 		Assert.Equal(["On press: + wait the usual time (40 ms)"], Lines(Changed(before, after)));
 		Assert.Equal([("+ wait the usual time", false), (" (40 ms)", true), ("", false)], MacroStepNames.Pieces("+ wait the usual time (40 ms)"));
+		Assert.Equal([("wait the time of “Slow”", false), (" (90 ms)", true), ("", false)], MacroStepNames.Pieces("wait the time of “Slow” (90 ms)"));
 
 		var macro = (MacroRouteDto)after.Routes!.Value.Single(static route => route.Id == "extra") with { Name = "Mine" };
 		var work = new Workspace("parts", 1, after with { Routes = [macro] });

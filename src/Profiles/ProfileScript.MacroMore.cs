@@ -29,8 +29,8 @@ public static partial class ProfileScript
 		{
 			switch (action)
 			{
-				case WaitHeldDto:
-					return "WaitWhileHolding()";
+				case WaitHeldDto held:
+					return Call("WaitWhileHolding", ChosenSettings(held.Settings));
 				case WaitForPressDto wait:
 					return Call("WaitForNextPress", wait.StartOverAfterMs is { } late ? ScriptNames.Duration(late) : null);
 				case WaitForReleaseDto:

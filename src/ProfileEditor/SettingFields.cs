@@ -149,7 +149,7 @@ public static class SettingFields
 
 	public static readonly TextField Repeat = new("Run the steps", "Once");
 	public static readonly NumberField Times = new("Times", null) { Empty = "not set" };
-	public static readonly NumberField RepeatPause = new("Pause between, ms", null) { Empty = "as for all macros" };
+	public static readonly NumberField RepeatPause = new("Pause between, ms", null) { Empty = Follows };
 	public static readonly FlagField OthersWait = new("Other macros wait until this one is done", false);
 	public static readonly NumberField StartOverAfter = new("Start over after, ms", null) { Empty = "never" };
 	public static readonly NumberField MoveTo = new("To", null);
@@ -169,9 +169,9 @@ public static class SettingFields
 
 	public static readonly NumberField From = new("From", null);
 	public static readonly NumberField To = new("To", null);
-	public static readonly NumberField Margin = new("Margin", AxisZoneState.DefaultMargin);
+	public static readonly NumberField Margin = new("Margin", null) { Empty = Follows };
 	public static readonly ItemField<ZoneDto> ButtonIs = new("Button is", static (_, zone) => ZoneHow.Text(zone));
-	public static readonly NumberField Tap = new("Tap, ms", new ZoneSettings().PulseMs);
+	public static readonly NumberField Tap = new("Tap, ms", null) { Empty = Follows };
 	public static readonly FlagField ListAsState = new("List as a state", true);
 	public static readonly FlagField UpperEdge = new("Includes upper edge", true);
 	public const string ZoneName = "Name";
@@ -180,15 +180,18 @@ public static class SettingFields
 	public static readonly PointsField AxisPoints = new("Points");
 	public static readonly SmoothingField AxisSmoothing = new(SmoothingFields.Name);
 	public static readonly OptionField ButtonHow = new(PressWays.Label, [(StateSetting.Toggle, PressWays.Of(PressHow.Toggled).Name), (StateSetting.Held, PressWays.Of(null).Name)]);
-	public static readonly NumberField PressTime = new("Time, ms", null) { Empty = "the usual" };
-	public static readonly NumberField PressPulse = new("Pulse, ms", null) { Empty = "the usual" };
+	public static readonly NumberField PressTime = new("Time, ms", null) { Empty = Follows };
+	public static readonly NumberField PressPulse = new("Pulse, ms", null) { Empty = Follows };
 
 	/// <summary>Which named settings a place uses.</summary>
 	public const string NamedSettings = "Settings";
 
+	/// <summary>In place of a value that a place doesn't have itself, because it follows those that are set once.</summary>
+	internal const string Follows = "the default";
+
 	/// <summary>What the page calls the named settings of a place.</summary>
 	/// <param name="id">As the place has it.</param>
-	internal static string NamedOf(ProfileDocument document, string? id) => id is null ? "as the profile has it" : SharedSettingLevels.NameOf(document, id);
+	internal static string NamedOf(ProfileDocument document, string? id) => id is null ? "the defaults" : SharedSettingLevels.NameOf(document, id);
 
 	// ---- Modes -----------------------------------------------------------------------------------
 
@@ -267,7 +270,8 @@ public static class SettingFields
 		Add<MacroRepeatDto>(nameof(MacroRepeatDto.How), new ItemField<MacroRepeatDto>(Repeat.Label, static (_, repeat) => MacroRepeats.Text(repeat.How)));
 		Add<MacroRepeatDto>(nameof(MacroRepeatDto.Times), Times);
 		Add<MacroRepeatDto>(nameof(MacroRepeatDto.PauseMs), RepeatPause);
-		Add<MacroRepeatDto>(nameof(MacroRepeatDto.Settings), new ItemField<MacroRepeatDto>("Times from", static (document, repeat) => repeat.Settings is not { } id ? "all macros" : document.NamedSettings?.GetValueOrDefault(id)?.Name ?? id));
+		Add<MacroRepeatDto>(nameof(MacroRepeatDto.Settings), new ItemField<MacroRepeatDto>(NamedSettings, static (document, repeat) => NamedOf(document, repeat.Settings)));
+		Add<WaitHeldDto>(nameof(WaitHeldDto.Settings), new ItemField<WaitHeldDto>(NamedSettings, static (document, held) => NamedOf(document, held.Settings)));
 		Add<WaitForPressDto>(nameof(WaitForPressDto.StartOverAfterMs), StartOverAfter);
 		Add<MoveAxisDto>(nameof(MoveAxisDto.Output), new ItemField<MoveAxisDto>("Axis", static (document, move) => Name(document, new AxisTargetDto { Output = move.Output, Axis = move.Axis })));
 		Add<MoveAxisDto>(nameof(MoveAxisDto.Axis), new ItemField<MoveAxisDto>("Axis", static (document, move) => Name(document, new AxisTargetDto { Output = move.Output, Axis = move.Axis })));
@@ -288,7 +292,7 @@ public static class SettingFields
 
 		Add<PressSourceDto>(nameof(PressSourceDto.Ms), PressTime);
 		Add<PressSourceDto>(nameof(PressSourceDto.PulseMs), PressPulse);
-		Add<PressSourceDto>(nameof(PressSourceDto.Settings), new ItemField<PressSourceDto>("Times", static (document, press) => press.Settings is { } id ? PressWays.NameOf(document, id) : "the usual"));
+		Add<PressSourceDto>(nameof(PressSourceDto.Settings), new ItemField<PressSourceDto>(NamedSettings, static (document, press) => NamedOf(document, press.Settings)));
 
 		Add<AxisRouteDto>(nameof(AxisRouteDto.Source), new ItemField<AxisRouteDto>("Input", static (document, route) => Name(document, route.Source)));
 		Add<AxisRouteDto>(nameof(AxisRouteDto.Target), new ItemField<AxisRouteDto>("Output", static (document, route) => Name(document, route.Target)));
@@ -474,6 +478,7 @@ public static class SettingFields
 		Add<StepsRouteDto>(nameof(StepsRouteDto.Every), StepsFields.Every);
 		Add<StepsRouteDto>(nameof(StepsRouteDto.Margin), StepsFields.MarginOfTravel);
 		Add<StepsRouteDto>(nameof(StepsRouteDto.PulseMs), StepsFields.Pulse);
+		Add<StepsRouteDto>(nameof(StepsRouteDto.Settings), new ItemField<StepsRouteDto>(NamedSettings, static (document, steps) => NamedOf(document, steps.Settings)));
 		Add<StepsRouteDto>(nameof(StepsRouteDto.More), StepsFields.More);
 		Add<StepsRouteDto>(nameof(StepsRouteDto.Less), StepsFields.Less);
 

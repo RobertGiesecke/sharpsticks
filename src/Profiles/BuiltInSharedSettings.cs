@@ -8,6 +8,9 @@ namespace SharpSticks.Profiles;
 /// </summary>
 public static class BuiltInSharedSettings
 {
+	/// <summary>The margin of an axis, in <see cref="SharedSettingTypes.Zones"/>. A record without one doesn't have the usual value of a profile, but none.</summary>
+	public const string Margin = "margin";
+
 	private static readonly TapTimes _Taps = new();
 	private static readonly ZoneSettings _Zones = new();
 	private static readonly MacroTimes _Macros = new();
@@ -34,17 +37,21 @@ public static class BuiltInSharedSettings
 
 	private static readonly CustomKind _ZoneKind = Kind<ZoneSettings>(SharedSettingTypes.Zones, "Zones", "What all zones of axes and values have in common.",
 		[
-			Share("margin", "Margin of an axis", _Zones.Margin, "How far outside of its zone an axis has to be before the zone lets go, so that it doesn't flicker at an edge."),
+			Share(Margin, "Margin of an axis", ZoneSettings.UsualShare, "How far outside of its zone an axis has to be before the zone lets go, so that it doesn't flicker at an edge. A part of the whole travel."),
 			Share("valueMargin", "Margin of a value", _Zones.ValueMargin, "The same for a value, as a share of the number at the edge. Whole numbers need none."),
 			Time("pulseMs", "Pulse", _Zones.PulseMs, "How long a zone presses if it only presses once when the axis comes in."),
 		],
 		static values => new()
 		{
-			Margin = Number(values, "margin", _Zones.Margin), ValueMargin = Number(values, "valueMargin", _Zones.ValueMargin), PulseMs = Number(values, "pulseMs", _Zones.PulseMs),
+			Margin = values.TryGet(Margin, out var margin) ? margin.Number() : null, ValueMargin = Number(values, "valueMargin", _Zones.ValueMargin), PulseMs = Number(values, "pulseMs", _Zones.PulseMs),
 		},
 		static (zones, values) =>
 		{
-			values.Set("margin", values.Number(zones.Margin));
+			if (zones.Margin is { } margin)
+			{
+				values.Set(Margin, values.Number(margin));
+			}
+
 			values.Set("valueMargin", values.Number(zones.ValueMargin));
 			values.Set("pulseMs", values.Number(zones.PulseMs));
 		});
@@ -65,6 +72,9 @@ public static class BuiltInSharedSettings
 
 	/// <returns>Null if it is not one of them.</returns>
 	public static CustomKind? Find(string type, string? package = null) => package is not null ? null : All.FirstOrDefault(kind => kind.Schema.Type == type);
+
+	/// <summary>Whether a record in C# has the usual value of a setting when nobody sets it. Otherwise it tells the two apart by itself.</summary>
+	internal static bool IsUsualInCode(CustomSchema schema, CustomSettingSchema setting) => setting.Name != Margin || !ReferenceEquals(schema, _ZoneKind.Schema);
 
 	internal static CustomKind? Find(Type type) => All.FirstOrDefault(kind => kind.RuntimeType == type);
 

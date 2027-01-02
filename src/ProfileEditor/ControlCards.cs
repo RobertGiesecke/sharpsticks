@@ -103,6 +103,9 @@ public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, TimeProvid
 	/// <summary>Goes to settings that are set once and opens them.</summary>
 	public Func<Place, DefaultsStep, Task>? ShowDefaults { get; init; }
 
+	/// <summary>Opens the menu that a right click on an element would. Gets the id of what has the menu, and that of what was clicked in it.</summary>
+	public Func<string, string, Task>? OpenMenu { get; init; }
+
 	/// <summary>The address of a place, so that the browser can open it in another tab or copy it.</summary>
 	public string? Href(Place? place)
 	{

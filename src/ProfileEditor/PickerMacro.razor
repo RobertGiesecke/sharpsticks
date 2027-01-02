@@ -7,7 +7,7 @@
 	// Beside those of the outputs, so that a name is cut alike whatever other steps there are.
 	var cuts = new NameCuts(Work.Document.Outputs?.Values.SelectMany(static output => (output.ButtonNames?.Values ?? []).Concat((output.HatNames?.Values ?? []).SelectMany(static hat => hat.Directions?.Values ?? []).Select(static way => way.Name).OfType<string>())) ?? [], TextWidth.Plain);
 }
-<MacroRepeatFields Work="Work" Route="Route" ReadOnly="ReadOnly" OnChange="@((change, setting) => Edit((_, macro) => change(macro), key: setting is null ? null : $"macro.{setting}:{Route.Id}"))"/>
+<MacroRepeatFields Work="Work" Route="Route" ReadOnly="ReadOnly" OnChange="@((change, setting, prepare) => Edit((_, macro) => change(macro), prepare, key: setting is null ? null : $"macro.{setting}:{Route.Id}"))"/>
 @if (MacroAgain.CanMatter(Route))
 {
 	<label class="macro-again" title="What happens when the input is pressed again before the steps are through.">

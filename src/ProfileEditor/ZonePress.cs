@@ -19,7 +19,7 @@ public sealed class ZonePress
 	private long? _ShownAt;
 
 	/// <summary>What counts for a zone that says nothing itself.</summary>
-	private static double UsualOf(ZoneDto zone, Workspace? work) => work is null ? SettingFields.Tap.Usual!.Value
+	private static double UsualOf(ZoneDto zone, Workspace? work) => work is null ? new ZoneSettings().PulseMs
 		: SharedSettingLevels.Number(work, SharedValue.Of(SharedSettingTypes.Zones, "pulseMs") with { Mode = work.Layer.Id, Named = zone.Settings });
 
 	/// <param name="route">The route of the zone.</param>

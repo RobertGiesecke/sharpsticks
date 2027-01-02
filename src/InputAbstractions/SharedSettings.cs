@@ -42,6 +42,12 @@ public abstract record SharedSettings
 	/// <param name="path">Another file than that of the app.</param>
 	/// <exception cref="InvalidOperationException">The file is there, but can't be read.</exception>
 	public static SettingsOfThisPc ReadThisPc(string? path = null) => SettingsFile.Read(path);
+
+	/// <summary>
+	/// What counts in a profile of the app in which nobody has set anything. The only difference is the margin of zones and steps, which is 1 % of the travel
+	/// there: 0.01 for an axis that is read from 0 to 1, instead of 0.02. <see cref="ReadThisPc"/> has it too.
+	/// </summary>
+	public static SettingsOfThisPc AsInProfiles { get; } = SettingsOfThisPc.Of([]);
 }
 
 /// <summary>

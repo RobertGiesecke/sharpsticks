@@ -41,6 +41,9 @@ public sealed class Workspace
 
 		/// <summary>The step was one of all profiles, which only the app can take back: two device libraries became one. See <see cref="JoinStep.Number"/>.</summary>
 		public int? Join { get; init; }
+
+		/// <summary>What has to be said when it is taken back, because the change did something that stays.</summary>
+		public Func<string?>? Stays { get; init; }
 	}
 
 	private readonly List<UndoStep> _Undo = [];
@@ -325,6 +328,16 @@ public sealed class Workspace
 		}
 	}
 
+	/// <summary>The last change also did something that undo can't take back.</summary>
+	/// <param name="what">The sentence about it, as it is when the change is undone. Null if it isn't so anymore.</param>
+	internal void SayWhenUndone(Func<string?> what)
+	{
+		if (_Undo.Count > 0)
+		{
+			_Undo[^1] = _Undo[^1] with { Stays = what };
+		}
+	}
+
 	/// <summary>An expression that somebody is still writing. The profile gets it when it is complete.</summary>
 	public ButtonSourceDto? Draft { get; set; }
 
@@ -457,7 +470,7 @@ public sealed class Workspace
 		}
 
 		var next = Reach(step, out var left);
-		to.Add(new(Document, step.IsForeign) { Library = next.Followed?.Library });
+		to.Add(new(Document, step.IsForeign) { Library = next.Followed?.Library, Stays = step.Stays });
 		var selected = OverrideEdits.Find(this, RouteId ?? string.Empty);
 		Step = Step is null ? null : CustomSteps.Follow(Document, next, Step);
 		Condition = Condition is null ? null : ConditionPlace.Follow(Document, next, Condition);
@@ -465,7 +478,7 @@ public sealed class Workspace
 		from.RemoveAt(from.Count - 1);
 		_LastKey = null;
 		Undone = new() { Before = to[^1].Document, After = next, IsRedo = ReferenceEquals(from, _Redo), IsForeign = step.IsForeign };
-		Notice = WorkNotice.Of(left, NoticeKind.Ask);
+		Notice = WorkNotice.Of(left, NoticeKind.Ask) ?? (ReferenceEquals(from, _Undo) ? WorkNotice.Of(step.Stays?.Invoke()) : null);
 		Check();
 		if (selected is not null)
 		{

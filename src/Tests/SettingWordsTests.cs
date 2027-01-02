@@ -130,10 +130,10 @@ public sealed class SettingWordsTests
 		var faults = ProfileSettings.All.Where(static setting => !IsInComparison(setting)).Select(static setting => (setting.Name, Text: Faults(setting).FirstOrDefault())).Where(static setting => setting.Text is not null)
 			.DistinctBy(static setting => setting.Name).ToList();
 
-		var unknown = string.Join("\n", faults.Where(static setting => !_WithoutWords.ContainsKey(setting.Name) && !NotBuiltKinds.WithoutWords.Contains(setting.Name)).Select(static setting => $"{setting.Name}: {setting.Text}"));
+		var unknown = string.Join("\n", faults.Where(static setting => !_WithoutWords.ContainsKey(setting.Name)).Select(static setting => $"{setting.Name}: {setting.Text}"));
 		Assert.True(unknown.Length == 0, unknown);
 		// One that has words now doesn't belong on the list anymore.
-		Assert.Equal([], _WithoutWords.Keys.Concat(NotBuiltKinds.WithoutWords).Except(faults.Select(static setting => setting.Name)));
+		Assert.Equal([], _WithoutWords.Keys.Except(faults.Select(static setting => setting.Name)));
 	}
 
 	[Fact]

@@ -147,7 +147,7 @@ public sealed class ZoneEntryTests : AxisFeaturesFixture
 	[Fact]
 	public void TheMarginAndThePulse_CanComeFromNamedSettings()
 	{
-		var wide = new ZoneSettings { Name = "Wide", Margin = 0.1, PulseMs = 20 };
+		var wide = new ZoneSettings { Name = "Wide", Margin = 0.05, PulseMs = 20 };
 		var axis = Stick.BindAxis(Axis.X);
 		using var runtime = Build(
 			(axis.InZone(0.2, 0.6) with { Settings = wide }).RouteTo(Output.BindButton(1)),

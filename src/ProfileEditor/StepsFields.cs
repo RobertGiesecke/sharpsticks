@@ -13,12 +13,11 @@ public static class StepsFields
 	private static readonly AxisStepsOptions _Usual = new();
 
 	public static readonly ItemField<StepsRouteDto> Every = new("Every", static (_, steps) => AxisModifierFields.Percent(EveryOf(steps)));
-	public static readonly NumberField Margin = new("Margin", new ZoneSettings().Margin);
 
-	/// <summary>The margin in percent of the travel, like <see cref="Every"/>.</summary>
-	public static readonly ItemField<StepsRouteDto> MarginOfTravel = new(Margin.Label, static (document, steps) => AxisModifierFields.Percent((steps.Margin ?? Margin.Usual!.Value) / TravelOf(RouteReading.Source(document, steps, null))));
+	/// <summary>In percent of the travel, like <see cref="Every"/>.</summary>
+	public static readonly ItemField<StepsRouteDto> MarginOfTravel = new("Margin", static (document, steps) => steps.Margin is { } margin ? AxisModifierFields.Percent(margin / TravelOf(RouteReading.Source(document, steps, null))) : SettingFields.Follows);
 
-	public static readonly NumberField Pulse = new("Press for, ms", new ZoneSettings().PulseMs);
+	public static readonly NumberField Pulse = new("Press for, ms", null) { Empty = SettingFields.Follows };
 	public static readonly ItemField<StepsRouteDto> More = new(MoreLabel, static (document, steps) => Name(document, steps.More));
 	public static readonly ItemField<StepsRouteDto> Less = new(LessLabel, static (document, steps) => Name(document, steps.Less));
 
@@ -40,6 +39,7 @@ public static class StepsFields
 		"every" => "steps-every",
 		"margin" => "steps-margin",
 		"pulseMs" => "steps-pulse",
+		"settings" => "steps-named",
 		StepsRouteDto.MorePath => "steps-more",
 		StepsRouteDto.LessPath => "steps-less",
 		_ => null,

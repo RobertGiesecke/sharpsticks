@@ -51,6 +51,9 @@ internal static class SharedSettingUses
 				case MacroRouteDto { Repeat: { } repeat }:
 					Add(SharedSettingTypes.Macros, repeat.Settings, repeat.PauseMs is null ? [] : ["pauseMs"]);
 					break;
+				case WaitHeldDto held:
+					Add(SharedSettingTypes.Macros, held.Settings, []);
+					break;
 				case ICustomDto custom:
 					AddCustom(customTypes.Find(custom.Type, custom.Package)?.Schema, custom.Values);
 					break;
@@ -74,6 +77,9 @@ internal static class SharedSettingUses
 					break;
 				case "compare" or "range":
 					Add(SharedSettingTypes.Zones, null, []);
+					break;
+				case WaitHeldDto.Kind:
+					Add(SharedSettingTypes.Macros, Text(json["settings"]), []);
 					break;
 				default:
 					if (Text(json["type"]) is { } type && json["values"] is JsonObject values)

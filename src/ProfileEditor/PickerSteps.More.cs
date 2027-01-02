@@ -15,6 +15,11 @@ public static partial class PickerSteps
 	private static IEnumerable<PickerItem> Waits(Workspace work, StepsPlace place, Action<Picked<ModeStep>> done)
 	{
 		yield return Now("Wait the usual time", $"as set in Defaults, now {MacroStepNames.UsualTime(work.Document, work.DefaultsOfThisPc, work.Layer.Id)}", ["as long as a key is held"], new WaitHeldDto(), done);
+		foreach (var (id, _) in SharedSettingLevels.NamedOf(work.Document, BuiltInSharedSettings.Find(SharedSettingTypes.Macros)!.Schema))
+		{
+			yield return Now($"Wait the time of “{SharedSettingLevels.NameOf(work.Document, id)}”", MacroStepNames.UsualTime(work.Document, work.DefaultsOfThisPc, work.Layer.Id, id), ["as long as a key is held"], new WaitHeldDto { Settings = id }, done);
+		}
+
 		if (place == StepsPlace.MacroPress)
 		{
 			yield return Now(NextPress, "the steps after it run with the next press", ["chain", "sequence", "one after the other"], new WaitForPressDto(), done);

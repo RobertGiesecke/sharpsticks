@@ -144,7 +144,7 @@ public static class ProblemField
 			case "target" when rest.Count > 1 && rest[1].Name is "direction" or "speed" && route is ButtonRouteDto { Target: MouseMoveTargetDto }:
 				return $"p-{rest[1].Name}";
 			case "repeat":
-				return rest.Count < 2 ? "macro-times" : rest[1].Name switch { "times" => "macro-times", "pauseMs" => "macro-pause", _ => "macro-repeat" };
+				return rest.Count < 2 ? "macro-times" : rest[1].Name switch { "times" => "macro-times", "pauseMs" => "macro-pause", "settings" => "macro-settings", _ => "macro-repeat" };
 			case "othersWait":
 				return "macro-others-wait";
 			case "target" or "coarse" or "increase":

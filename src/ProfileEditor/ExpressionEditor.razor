@@ -218,10 +218,10 @@
 						}
 					}
 				</select>
-				@if (listed is { } press && PressSourceDto.HasTime(press.How))
+				@if (listed is { } press)
 				{
-					<span class="press-time"><span class="d small">@PressWays.TimeWord(press.How)</span><DetailsNumber @key="press.How" Id="@PressWays.TimeId($"{RowId(path)}-is")" IsBare="true" Label="@($"The time of {name}, milliseconds")" Action="" Tip="@PressWays.TimeTip(press.How)" Value="press.Ms" Usual="PressWays.UsualMs(press.How)" Min="1" Step="10"
-					                                                                                     OnChange="@(ms => Change(path, found => found is PressSourceDto known ? known with { Ms = ms } : found, $"{Id}.{RowId(path)}.ms"))" OnDone="Work.EndStep"/><span class="d small">ms</span></span>
+					@* The search leaves out the rows of an expression. *@
+					<PressTimes Work="Work" Press="press" Id="@($"{RowId(path)}-is")" Mode="@Work.Layer.Id" What="@name" IsSmall="true" IsQuiet="true" OnChange="(changed, typed, prepare) => SetTimes(path, changed, typed, prepare)"/>
 				}
 			}
 		</span>
@@ -269,6 +269,13 @@
 		Send(ExpressionTree.Insert(_Top, group.AsSpan(), int.MaxValue, part));
 
 	private void Change(ImmutableArray<int> path, Func<ButtonSourceDto, ButtonSourceDto> change, string? key = null) => Send(ExpressionTree.Change(_Top, path.AsSpan(), change), key);
+
+	private void SetTimes(ImmutableArray<int> path, PressSourceDto press, string? typed, Func<ProfileDocument, ProfileDocument>? prepare)
+	{
+		_Prepare = prepare;
+		Change(path, found => found is PressSourceDto ? press : found, typed is null ? null : $"{Id}.{RowId(path)}.{typed}");
+		_Prepare = null;
+	}
 
 	private void SetNumber(ImmutableArray<int> path, double? number) => Change(path, found => found is CompareSourceDto known ? known with { Number = number } : found, $"{Id}.{RowId(path)}");
 
@@ -405,6 +412,14 @@
 	/// <summary>What counts for all zones in the mode that is shown: an expression has no margin of its own.</summary>
 	private double OfZones(string setting) => SharedSettingLevels.Number(Work, SharedValue.Of(SharedSettingTypes.Zones, setting) with { Mode = Work.Layer.Id });
 
+	/// <summary>How far an axis has to go back, as the library has it: a fixed distance until somebody sets a margin, and then that part of its travel.</summary>
+	private double MarginOn(AxisSourceDto axis)
+	{
+		var of = SharedValue.Of(SharedSettingTypes.Zones, BuiltInSharedSettings.Margin) with { Mode = Work.Layer.Id };
+		var (low, high) = ExpressionText.Range(Work, axis);
+		return SharedSettingLevels.Counting(Work, of).Level == SettingLevel.Usual ? AxisZoneState.DefaultMargin : (of with { Travel = high - low }).Here(OfZones(BuiltInSharedSettings.Margin));
+	}
+
 	private string? BackAt(CompareSourceDto compare)
 	{
 		var isAbove = compare.Sign is CompareSign.Greater or CompareSign.GreaterOrEqual;
@@ -417,7 +432,7 @@
 				: null;
 		}
 
-		var margin = compare.Number is { } with ? ComparedState.MarginAt(compare.Sign, with, ExpressionText.Range(Work, compare.Value).Low, OfZones("margin")) : OfZones("margin");
+		var margin = compare.Number is { } with ? ComparedState.MarginAt(compare.Sign, with, ExpressionText.Range(Work, compare.Value).Low, MarginOn(compare.Value)) : MarginOn(compare.Value);
 		return compare.Number is { } number
 			// At an end of the axis there is no room for one.
 			? margin <= 0.0 ? null : $"It changes back {(isAbove ? "below" : "above")} {ExpressionText.Number(Math.Round(isAbove ? number - margin : number + margin, 6))}, so that it doesn’t flicker."

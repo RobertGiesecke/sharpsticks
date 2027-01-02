@@ -266,13 +266,14 @@ public sealed class SharedSettingsTests : IDisposable
 		Assert.True(Step(900));
 	}
 
+	/// <summary>The shared margins are a part of the travel, which is 2 here.</summary>
 	[Fact]
 	public void AZone_KeepsItsMarginUntilTheAxisIsOut()
 	{
-		var combat = new Layer("combat").Defaults(new ZoneSettings { Margin = 0.3 });
+		var combat = new Layer("combat").Defaults(new ZoneSettings { Margin = 0.15 });
 		Build(new()
 		{
-			Name = "test", ConnectedDevices = _Fakes.InputDevices, Layers = [combat], Defaults = [new ZoneSettings { Margin = 0.1 }],
+			Name = "test", ConnectedDevices = _Fakes.InputDevices, Layers = [combat], Defaults = [new ZoneSettings { Margin = 0.05 }],
 			Routes =
 			[
 				X.InZone(0, 0.2).RouteTo(_Output.BindButton(1)), X.InZone(0, 0.2, margin: 0.05).RouteTo(_Output.BindButton(2)),

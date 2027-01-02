@@ -130,14 +130,14 @@ public static class PressWays
 
 	public static string TimeTip(PressHow how) => how switch
 	{
-		PressHow.Tapped => "How long a tap may last at most. Empty is the usual time.",
-		PressHow.HeldFor => "How long it has to be held. Empty is the usual time.",
-		PressHow.PressedTwice => "How soon the second press has to follow. Empty is the usual time.",
-		PressHow.PressedOnce => "How long it waits for a second press. Empty is the usual time.",
-		_ => "A press that is let go within this time is a tap, and leaves it on. Empty is the usual time.",
+		PressHow.Tapped => "How long a tap may last at most. Empty is what counts for all taps, in gray.",
+		PressHow.HeldFor => "How long it has to be held. Empty is what counts for all taps, in gray.",
+		PressHow.PressedTwice => "How soon the second press has to follow. Empty is what counts for all taps, in gray.",
+		PressHow.PressedOnce => "How long it waits for a second press. Empty is what counts for all taps, in gray.",
+		_ => "A press that is let go within this time is a tap, and leaves it on. Empty is what counts for all taps, in gray.",
 	};
 
-	public const string PulseTip = "How long it is on then. A game can miss one that is too short. Empty is the usual time.";
+	public const string PulseTip = "How long it is on then. A game can miss one that is too short. Empty is what counts for all taps, in gray.";
 
 	/// <summary>What a route with such an input does to its output.</summary>
 	public static string OfOutput(PressHow? how) => how switch
@@ -152,26 +152,13 @@ public static class PressWays
 		_ => "The output is pressed as long as the input is.",
 	};
 
-	/// <summary>The time that counts without an own one.</summary>
-	//TODO: that of the mode, the profile or this PC, as soon as the page knows them.
-	public static double? UsualMs(PressHow how) => how switch
-	{
-		PressHow.Tapped => PressState.TimeOf(PressKind.Tapped, _Usual),
-		PressHow.HeldFor => PressState.TimeOf(PressKind.HeldFor, _Usual),
-		PressHow.PressedTwice => PressState.TimeOf(PressKind.PressedTwice, _Usual),
-		PressHow.PressedOnce => PressState.TimeOf(PressKind.PressedOnce, _Usual),
-		PressHow.ToggledOrHeld => PressState.TimeOf(PressKind.ToggledOrHeld, _Usual),
-		_ => null,
-	};
-
-	public static double UsualPulseMs => _Usual.PulseMs;
-
-	private static readonly TapTimes _Usual = new();
-
 	/// <summary>The id of the field for the time, by that of the list.</summary>
 	public static string TimeId(string list) => $"{list}-ms";
 
 	public static string PulseId(string list) => $"{list}-pulse";
+
+	/// <summary>The list with the named settings.</summary>
+	public static string SettingsId(string list) => $"{list}-settings";
 
 	/// <summary>The button that shows what has to be true at the press.</summary>
 	public static string WhileId(string list) => $"{list}-while";
@@ -181,7 +168,8 @@ public static class PressWays
 	/// <param name="path">What the path of a problem has behind the button, or more of it.</param>
 	public static string? FieldOf(string list, IEnumerable<string> path) => path.ToArray() is var names && names.Contains("while") ? WhileId(list) : names.LastOrDefault() switch
 	{
-		"how" or "settings" => list,
+		"how" => list,
+		"settings" => SettingsId(list),
 		"ms" => TimeId(list),
 		"pulseMs" => PulseId(list),
 		_ => null,

@@ -132,7 +132,7 @@ public sealed record StepsRouteDto : NamelessRouteDto
 	/// <summary>How long a step is, as a part of the whole travel. Not set: 0.05, so every 5 %.</summary>
 	public double? Every { get; init; }
 
-	/// <summary>How far past the middle between two steps the axis has to go, in the unit of <see cref="ZoneSettings.Margin"/>. Not set: what the shared settings say.</summary>
+	/// <summary>How far past the middle between two steps the axis has to go, in the unit of the axis. Not set: what the shared settings say.</summary>
 	public double? Margin { get; init; }
 
 	/// <summary>How long each press is. Not set: what the shared settings say.</summary>

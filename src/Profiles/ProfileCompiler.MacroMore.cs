@@ -29,7 +29,7 @@ public static partial class ProfileCompiler
 		/// <param name="mode">The mode whose step it is, for a <see cref="SayDto"/> without a text. Null in a macro.</param>
 		private IMacroAction ToMacroStep(MacroActionDto action, LayerDto? mode) => action switch
 		{
-			WaitHeldDto => Macros.WaitWhileHolding(),
+			WaitHeldDto held => Macros.WaitWhileHolding(Chosen<MacroTimes>(held.Settings)),
 			WaitForPressDto wait => Macros.WaitForNextPress(Duration(wait.StartOverAfterMs)),
 			WaitForReleaseDto => Macros.WaitForRelease(),
 			MoveAxisDto move => Target(new AxisTargetDto { Output = move.Output, Axis = move.Axis }).MoveTo(move.To, Duration(move.OverMs) ?? TimeSpan.Zero),

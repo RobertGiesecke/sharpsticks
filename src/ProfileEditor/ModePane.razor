@@ -118,7 +118,7 @@
 						var when = ProblemField.ModeWhen(controls.IndexOf(control));
 						var path = $"layerControls[{document.LayerControls.OrEmpty().IndexOf(control)}]";
 						<FieldProblems Work="Work" Path="@path" Where="problem => !IsOfWhen(problem, when)"/>
-						<PressWhen Work="Work" Id="@when" Source="control.Source" What="@($"{source.Name} for the mode")" IsSmall="true" IsEachPress="control is CycleLayersDto" Path="@($"{path}.source")"
+						<PressWhen Work="Work" Id="@when" Source="control.Source" What="@($"{source.Name} for the mode")" Mode="@ModeTree.ParentId(mode)" IsSmall="true" IsEachPress="control is CycleLayersDto" Path="@($"{path}.source")"
 						           OnChange="edit => Work.Edit(now => ModeEdits.SetButton(edit.Apply(now), mode.Id, control.Id, edit.Source), edit.Key)"/>
 						<FieldProblems Work="Work" Path="@path" Where="problem => IsOfWhen(problem, when)"/>
 					}
@@ -152,7 +152,7 @@
 					<FieldProblems Work="Work" Path="@path" Where="problem => !IsOfWhen(problem, when)"/>
 					@if (PressWays.IsUsual(back.Source))
 					{
-						<PressWhen Work="Work" Id="@when" Source="back.Source" What="@($"{source.Name} for going back")" IsSmall="true" IsEachPress="true" Path="@($"{path}.source")"
+						<PressWhen Work="Work" Id="@when" Source="back.Source" What="@($"{source.Name} for going back")" Mode="@LayerDto.MainId" IsSmall="true" IsEachPress="true" Path="@($"{path}.source")"
 						           OnChange="edit => Work.Edit(now => ModeBacks.SetButton(edit.Apply(now), back.Id, edit.Source), edit.Key)"/>
 					}
 					<FieldProblems Work="Work" Path="@path" Where="problem => IsOfWhen(problem, when)"/>

@@ -5,6 +5,10 @@
 @if (At.Level == SettingLevel.Mode)
 {
 	var set = Work.Layer.Defaults.OrEmpty();
+	<div class="mode-list-title">
+		<span class="d" title="Values that count in this mode wherever nothing else is set.">Defaults</span>
+		<PickerButton Id="mode-default-add" Class="q" Action="@($"Change a default for mode {ModeTree.Name(Work.Layer)}…")" Label="Add a default for this mode" Title="Give this mode a value of its own, which counts in it wherever nothing else is set." Page="Ask">Add…</PickerButton>
+	</div>
 	@foreach (var type in SharedSettingLevels.Ordered(set.Select(stored => SharedSettingLevels.TypeOf(Work, stored))))
 	{
 		var id = At.ElementId(type);
@@ -12,10 +16,6 @@
 			<span class="d" id="@id" tabindex="-1">@CustomText.Name(type)</span>
 			<DefaultsFields Work="Work" At="At" Type="type" OnlySet="true"/>
 		</div>
-	}
-	@if (!SharedSettingLevels.InUse(Work).IsEmpty)
-	{
-		<PickerButton Id="mode-default-add" Class="q mode-default-add" Action="@($"Change a default for mode {ModeTree.Name(Work.Layer)}…")" Title="A value that counts in this mode wherever nothing else is set." Page="Ask">Change a default for this mode…</PickerButton>
 	}
 }
 else

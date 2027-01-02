@@ -83,7 +83,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 			if (Zones is { } zones)
 			{
-				Margin = zones.Current.Margin;
+				Margin = zones.Current.MarginOn(Minimum);
 			}
 
 			return true;
@@ -109,7 +109,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		/// <summary>The slots that all have to be available.</summary>
 		public int[] AxisInputs, ButtonInputs;
 
-		/// <summary>The lowest value of an axis.</summary>
+		/// <summary>The lowest value of an axis, or of the one that a zone is on.</summary>
 		public double Minimum;
 
 		/// <summary>What the extension has made, for what it can do beyond its value.</summary>
@@ -312,12 +312,13 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		var input = RegisterInputs(zone, () => AddAxisSource(zone.Axis)).Index;
 		var zones = zone.Margin is null ? Follow(zone.Settings) : null;
+		var lowest = AxisArithmetic.Lowest(zone.Axis);
 		return AddComputed(new()
 		{
 			Kind = ComputedKind.Zone, Slot = _ButtonSourceRegistry!.Count, Input = input, IsInverted = zone.Inverted,
-			Low = zone.Min, High = zone.Max, Zones = zones, Margin = zone.Margin ?? zones!.Current.Margin,
+			Low = zone.Min, High = zone.Max, Minimum = lowest, Zones = zones, Margin = zone.Margin ?? zones!.Current.MarginOn(lowest),
 			// An axis that can't get past the margin would stay in the zone.
-			MostBelow = ZoneSide.MostMargin(zone.Min - AxisArithmetic.Lowest(zone.Axis)), MostAbove = ZoneSide.MostMargin(1.0 - zone.Max),
+			MostBelow = ZoneSide.MostMargin(zone.Min - lowest), MostAbove = ZoneSide.MostMargin(1.0 - zone.Max),
 			AxisInputs = [], ButtonInputs = [],
 		}, zone);
 	}

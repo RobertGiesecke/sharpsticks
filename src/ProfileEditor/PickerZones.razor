@@ -10,6 +10,15 @@
 	var zone = Route.Zones[index];
 	var taps = ZoneHow.IsTap(zone);
 	<div class="zone pick-zone @(taps ? "taps" : null) @(Chosen.Contains(zone.Id) ? "sel" : null)" data-zone="@zone.Id" data-about="@($"Zone {index + 1}, {Text.Zone(zone)}")" @key="zone.Id">
+		@if (zone.Settings is not null || taps && isOpen)
+		{
+			<div class="zone-follows">
+				<label for="@($"zone-{index}-settings")" class="d">@SettingFields.NamedSettings</label>
+				<NamedSettingsSelect Work="Work" Type="_ZoneSettings" Id="@($"zone-{index}-settings")" Label="@SettingFields.NamedSettings" Tip="Values with a name that count for this zone instead of the defaults." Named="@zone.Settings" ReadOnly="ReadOnly"
+				                     Own="() => zone.PulseMs is { } own ? new() { [PulseSetting] = own } : []" OnChoose="id => Edit(zone.Id, current => current with { Settings = id })"
+				                     OnNew="(id, add) => Change(zones => [..zones.Select(other => other.Id == zone.Id ? other with { Settings = id, PulseMs = null } : other)], add)"/>
+			</div>
+		}
 		<DetailsNumber Id="@($"zone-{index}-from")" Action="Edit where the zone starts" Label="@SettingFields.From.Label" Tip="Where the zone starts on the axis." Value="zone.Min" Step="0.01" Min="ZoneStrip.Of(Source).Lowest" Max="zone.Max" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 		               OnChange="value => Edit(zone.Id, current => current with { Min = value!.Value }, nameof(zone.Min))"/>
 		<DetailsNumber Id="@($"zone-{index}-to")" Action="Edit where the zone ends" Label="@SettingFields.To.Label" Tip="Where the zone ends on the axis." Value="zone.Max" Step="0.01" Min="zone.Min" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
@@ -24,14 +33,8 @@
 			</select></label>
 		@if (taps)
 		{
-			<div class="zone-tap" id="@SharedValueNote.MenuId($"zone-{index}-tap")" data-menu-of="@(zone.Target is not null ? "setting" : null)">
-			<DetailsNumber Id="@($"zone-{index}-tap")" Action="Edit how long the zone taps" Label="@SettingFields.Tap.Label" Tip="How long the output is pressed, in milliseconds. Empty is what counts for all zones." Value="zone.PulseMs" Usual="SharedSettingLevels.Number(Work, TapOf(zone))" Step="10" ReadOnly="@(ReadOnly || zone.Target is null)" OnDone="Work.EndStep"
-			               OnChange="value => SetTap(zone.Id, value)"/>
-			@if (zone.Target is not null)
-			{
-				<SharedValueNote Work="Work" Of="TapOf(zone)" Id="@($"zone-{index}-tap")" ReadOnly="ReadOnly" OnClear="prepare => Change(zones => [..zones.Select(other => other.Id == zone.Id ? other with { PulseMs = null } : other)], prepare)"/>
-			}
-			</div>
+			<FollowingNumber Work="Work" Of="TapOf(zone)" Value="zone.PulseMs" Id="@($"zone-{index}-tap")" Class="zone-tap" HasNote="zone.Target is not null" What="@(Route.Zones.Length > 1 ? $"zone {index + 1}" : null)" Action="Edit how long the zone taps" Label="@SettingFields.Tap.Label" Tip="How long the output is pressed, in milliseconds. Empty is what counts for all zones." Step="10" ReadOnly="@(ReadOnly || zone.Target is null)"
+			                 OnChange="(value, prepare) => SetTap(zone.Id, value, prepare)"/>
 		}
 		<div class="pick-zone-out">
 			<PickerButton Id="@($"zone-{index}-output")" Action="Change output of the zone…" Class="@(zone.Target is null ? "b pick-what d" : "b pick-what")" Disabled="ReadOnly" Title="@(zone.Target is null ? "This zone presses nothing. Click to choose an output." : "Where the button goes. Click to choose another output.")" Of="zone.Target is { } sent ? Text.Target(sent) : null"
@@ -50,15 +53,6 @@
 				<LiveZoneState RouteId="@Route.Id" Route="Route" Zone="zone" Source="Source" Simulated="Value"/>
 			}
 		</div>
-		@if (zone.Settings is not null || taps && isOpen)
-		{
-			<div class="zone-follows">
-				<label for="@($"zone-{index}-settings")" class="d">@SettingFields.NamedSettings</label>
-				<NamedSettingsSelect Work="Work" Type="_ZoneSettings" Id="@($"zone-{index}-settings")" Label="@SettingFields.NamedSettings" Tip="Values with a name that count for this zone instead of those of the profile." Named="@zone.Settings" ReadOnly="ReadOnly"
-				                     Own="() => zone.PulseMs is { } own ? new() { [PulseSetting] = own } : []" OnChoose="id => Edit(zone.Id, current => current with { Settings = id })"
-				                     OnNew="(id, add) => Change(zones => [..zones.Select(other => other.Id == zone.Id ? other with { Settings = id, PulseMs = null } : other)], add)"/>
-			</div>
-		}
 		@if (zone.Target is ScrollTargetDto wheel)
 		{
 			<div class="step-notches zone-notches"><ScrollNotches Id="@($"zone-{index}-notches")" Amount="wheel.Amount" Unit="wheel.Unit" ReadOnly="ReadOnly" OnDone="Work.EndStep"
@@ -161,7 +155,7 @@
 	private static readonly CustomSchema _ZoneSettings = BuiltInSharedSettings.Find(SharedSettingTypes.Zones)!.Schema;
 
 	/// <summary>How long a tap is, in the mode that is shown.</summary>
-	private SharedValue TapOf(ZoneDto zone) => SharedValue.Of(SharedSettingTypes.Zones, PulseSetting) with { Mode = Work.Layer.Id, Named = zone.Settings, Own = zone.PulseMs is { } own ? System.Text.Json.Nodes.JsonValue.Create(own) : null };
+	private SharedValue TapOf(ZoneDto zone) => SharedValue.Of(SharedSettingTypes.Zones, PulseSetting) with { Mode = Work.Layer.Id, Named = zone.Settings, Label = "Tap" };
 
 	// The library's state of a zone has no setting for it.
 	private const string StateEdge = "The state of this zone still includes it.";
@@ -225,12 +219,12 @@
 
 	private static string EditName(int index) => $"Edit the name of zone {index + 1}";
 
-	private void SetTap(string zoneId, double? milliseconds)
+	private void SetTap(string zoneId, double? milliseconds, Func<ProfileDocument, ProfileDocument>? prepare)
 	{
 		// "0" can be the start of "0.5", and is no time to press something.
 		if (milliseconds is not <= 0.0)
 		{
-			Edit(zoneId, zone => zone with { PulseMs = milliseconds }, nameof(ZoneDto.PulseMs));
+			Change(zones => [..zones.Select(zone => zone.Id == zoneId ? zone with { PulseMs = milliseconds } : zone)], prepare, $"zone.{nameof(ZoneDto.PulseMs)}:{zoneId}");
 		}
 	}
 

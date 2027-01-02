@@ -41,7 +41,7 @@ public sealed class SharedSettingsScriptTests
 		Assert.Contains(""".Defaults<TapTimes>(settings => settings with { LongestMs = 180 })""", text);
 		Assert.Contains("new ZoneSettings { Name = \"Long one\", ", text);
 		var (id, named) = Assert.Single(made.NamedSettings!);
-		Assert.Equal(("Long one", "zoneSettings", """{"pulseMs":200,"margin":0.02}"""), (named.Name, named.Type, named.Values!.ToJsonString()));
+		Assert.Equal(("Long one", "zoneSettings", """{"margin":0.02,"pulseMs":200}"""), (named.Name, named.Type, named.Values!.ToJsonString()));
 		Assert.Equal($$"""tapTimes  {"longestMs":250,"pulseMs":50}; zoneSettings {{id}} """, Text(made.Defaults));
 		Assert.Equal("""tapTimes  {"longestMs":180}""", Text(made.Layers!.Value[1].Defaults));
 		// The usual value, which is what the mode has anyway: the function can't say more than that.

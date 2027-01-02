@@ -105,6 +105,23 @@ public sealed record SharedValue
 	/// <summary>The place is itself one where settings are set once. Only what is below it can count then.</summary>
 	public DefaultsAt? At { get; init; }
 
+	/// <summary>What the page calls the field. Null: as the setting is called.</summary>
+	public string? Label { get; init; }
+
+	/// <summary>How far the axis of the place goes in all, if the value is a part of that. The place has it in the unit of the axis.</summary>
+	public double? Travel { get; init; }
+
+	/// <summary>The same where the place has it in percent of the travel.</summary>
+	public bool IsPercent { get; init; }
+
+	private double? Unit => IsPercent ? 100.0 : Travel;
+
+	/// <summary>With a number that is set at the place, in the unit that it has there. Null if it follows.</summary>
+	public SharedValue WithOwn(double? number) => this with { Own = number is { } own ? JsonValue.Create(Unit is { } unit ? Math.Round(own / unit, 6) : own) : null };
+
+	/// <summary>A number of the settings in the unit of the place.</summary>
+	public double Here(double number) => Unit is { } unit ? Math.Round(number * unit, 6) : number;
+
 	/// <summary>Null if the type isn't there, or has no such setting.</summary>
 	/// <param name="type">The type.</param>
 	/// <param name="setting">The name of the setting in the file.</param>
@@ -218,8 +235,20 @@ public static class SharedSettingLevels
 	/// <summary>What the user calls named settings.</summary>
 	public static string NameOf(ProfileDocument document, string id) => document.NamedSettings?.GetValueOrDefault(id)?.Name is { Length: > 0 } name ? name : id;
 
-	/// <summary>"250 ms".</summary>
-	public static string Text(ProfileDocument document, CustomSettingSchema setting, JsonNode? value) => value is null ? "usual" : CustomText.Text(document, setting, CustomValueJson.ToElement(value));
+	/// <summary>"250 ms", or "1 %".</summary>
+	public static string Text(ProfileDocument document, CustomSettingSchema setting, JsonNode? value) => value is null ? "usual"
+		// Its field is in percent too.
+		: setting.Value == CustomValueKinds.Ratio && Number(value) is { } share ? $"{DetailsText.Number(Math.Round(share * 100.0, 4))} %"
+		: CustomText.Text(document, setting, CustomValueJson.ToElement(value));
+
+	/// <summary>The same for a place, which can have another unit: "1 % of the travel, here 0.02".</summary>
+	public static string Text(ProfileDocument document, SharedValue of, JsonNode? value) =>
+		of.IsPercent && Number(value) is not null ? $"{Text(document, of.Setting, value)} of the travel"
+		: of.Travel is not null && Number(value) is not null ? $"{Text(document, of.Setting, value)} of the travel, here {TextHere(document, of, value)}" : Text(document, of.Setting, value);
+
+	/// <summary>Only as the field of the place has it: "0.02".</summary>
+	public static string TextHere(ProfileDocument document, SharedValue of, JsonNode? value) =>
+		of.Travel is not null && Number(value) is { } share ? DetailsText.Number(of.Here(share)) : Text(document, of.Setting, value);
 
 	/// <summary>"Longest tap", without the unit.</summary>
 	public static string Label(CustomSettingSchema setting) => setting.Label is { Length: > 0 } label ? label : CustomText.Words(setting.Value == CustomValueKinds.Duration && setting.Name.EndsWith("Ms", StringComparison.Ordinal) ? setting.Name[..^2] : setting.Name);

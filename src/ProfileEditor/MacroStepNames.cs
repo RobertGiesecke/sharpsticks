@@ -12,6 +12,7 @@ internal static partial class MacroStepNames
 	/// <summary>Null for every other step.</summary>
 	public static (string Action, string What)? Of(MacroActionDto action, RouteText text) => action switch
 	{
+		WaitHeldDto { Settings: { } settings } => ("Wait", $"the time of “{text.Settings(settings)}”"),
 		WaitHeldDto => ("Wait", "the usual time"),
 		WaitForPressDto => ("Wait", "for the next press"),
 		WaitForReleaseDto => ("Wait", "until it is let go"),
@@ -29,9 +30,10 @@ internal static partial class MacroStepNames
 	/// <param name="document">The profile, or a version of it.</param>
 	/// <param name="ofThisPc">What is set for all profiles.</param>
 	/// <param name="mode">Null for the main mode.</param>
-	public static string UsualTime(ProfileDocument document, StoredDefaults? ofThisPc, string? mode)
+	/// <param name="named">The id of the named settings that the wait has.</param>
+	public static string UsualTime(ProfileDocument document, StoredDefaults? ofThisPc, string? mode, string? named = null)
 	{
-		var counting = SharedSettingLevels.Of(document, ofThisPc, SharedValue.Of(SharedSettingTypes.Macros, "heldMs") with { Mode = mode })[0];
+		var counting = SharedSettingLevels.Of(document, ofThisPc, SharedValue.Of(SharedSettingTypes.Macros, "heldMs") with { Mode = mode, Named = named })[0];
 		return string.Create(CultureInfo.InvariantCulture, $"{SharedSettingLevels.Number(counting.Value) ?? 0.0:0.##} ms");
 	}
 
@@ -49,20 +51,14 @@ internal static partial class MacroStepNames
 		yield return (said[at..], false);
 	}
 
-	[GeneratedRegex(@"(?<=\bwait the usual time) \([\d.]+ ms\)")]
+	[GeneratedRegex(@"(?<=\bwait the (?:usual time|time of “[^”]*”)) \([\d.]+ ms\)")]
 	private static partial Regex UsualTimes();
 
 	/// <summary>The steps of a mode, or of a macro in it, with <see cref="ModeStep.Time"/>.</summary>
 	/// <inheritdoc cref="UsualTime"/>
 	public static ImmutableArray<ModeStep> WithTimes(ImmutableArray<ModeStep> steps, ProfileDocument document, StoredDefaults? ofThisPc, string? mode)
 	{
-		if (!steps.Any(static step => step.Actions[0] is WaitHeldDto))
-		{
-			return steps;
-		}
-
-		var time = UsualTime(document, ofThisPc, mode);
-		return [..steps.Select(step => step.Actions[0] is WaitHeldDto ? step with { Time = time } : step)];
+		return [..steps.Select(step => step.Actions[0] is WaitHeldDto wait ? step with { Time = UsualTime(document, ofThisPc, mode, wait.Settings) } : step)];
 	}
 
 	/// <summary>The name of a program without its folder. The page runs in a browser, where a path of Windows is only a text.</summary>

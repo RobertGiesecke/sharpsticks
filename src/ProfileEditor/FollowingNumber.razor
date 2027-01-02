@@ -1,0 +1,62 @@
+@* A number that follows settings which are set once. Without one of its own it has the one that counts in gray, and beside it is where that is from. *@
+@{
+	var of = Of.WithOwn(Value);
+}
+<span class="@Class" id="@(HasNote ? SharedValueNote.MenuId(Id) : null)" data-menu-of="@(HasNote ? "setting" : null)">
+	@if (Word is not null)
+	{
+		<span class="d">@Word</span>
+	}
+	<DetailsNumber Id="@Id" IsBare="Word is not null" Label="@Label" Action="@Action" Tip="@Tip" Value="Value" Usual="of.Here(SharedSettingLevels.Number(Work, of))" KeepsUsual="true" Step="Step" Min="Min" Max="Max" ReadOnly="ReadOnly"
+	               OnChange="value => OnChange(value, null)" OnDone="Work.EndStep"/>
+	@if (Unit is not null)
+	{
+		<span class="d">@Unit</span>
+	}
+	@if (HasNote)
+	{
+		<SharedValueNote Work="Work" Of="of" Id="@Id" What="@What" IsQuiet="IsQuiet" ReadOnly="ReadOnly" OnClear="prepare => OnChange(null, prepare)"/>
+	}
+</span>
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The setting that it follows. What is set here is <see cref="Value"/>.</summary>
+	[Parameter, EditorRequired] public SharedValue Of { get; set; } = null!;
+
+	/// <summary>What is set here, as the profile has it. Null if it follows.</summary>
+	[Parameter, EditorRequired] public double? Value { get; set; }
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public string Label { get; set; } = null!;
+
+	/// <summary>Stands before the field, in place of a label above it: "within".</summary>
+	[Parameter] public string? Word { get; set; }
+
+	/// <summary>Stands behind the field.</summary>
+	[Parameter] public string? Unit { get; set; }
+
+	[Parameter] public string? Class { get; set; }
+
+	/// <summary>See <see cref="DetailsNumber.Action"/>.</summary>
+	[Parameter] public string? Action { get; set; }
+
+	[Parameter] public string? Tip { get; set; }
+	[Parameter] public double? Step { get; set; }
+	[Parameter] public double? Min { get; set; }
+	[Parameter] public double? Max { get; set; }
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>False where the number has no meaning now.</summary>
+	[Parameter] public bool HasNote { get; set; } = true;
+
+	/// <summary>See <see cref="SharedValueNote.What"/>.</summary>
+	[Parameter] public string? What { get; set; }
+
+	/// <summary>See <see cref="SharedValueNote.IsQuiet"/>.</summary>
+	[Parameter] public bool IsQuiet { get; set; }
+
+	/// <summary>Gets the number, or null to follow again, and what has to change in the profile in the same step.</summary>
+	[Parameter, EditorRequired] public Action<double?, Func<ProfileDocument, ProfileDocument>?> OnChange { get; set; } = null!;
+}

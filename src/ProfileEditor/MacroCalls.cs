@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
-using System.Text.Json.Nodes;
-using SharpSticks.InputAbstractions;
+
 using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
@@ -35,7 +34,7 @@ public sealed class MacroCalls
 	{
 		(Host, _Work) = (host, work);
 		work.Changed += Follow;
-		host.On("defaults.changed", TakeDefaults);
+
 	}
 
 	public HostConnection Host { get; }
@@ -49,8 +48,6 @@ public sealed class MacroCalls
 	/// <summary>The app has said what there is. Until then nobody can say that something is missing.</summary>
 	public bool IsKnown { get; private set; }
 
-	/// <summary>What counts for all profiles of this PC.</summary>
-	public ImmutableArray<DefaultSettingsDto> DefaultsOfThisPc { get; private set; } = [];
 
 	/// <summary>The programs that the profile starts, as it is now, each once.</summary>
 	public ImmutableArray<ProgramPermission> Commands { get; private set; } = [];
@@ -89,10 +86,6 @@ public sealed class MacroCalls
 			_Work.Redraw();
 		}
 
-		if (await AskAsync("defaults.get") is { } defaults)
-		{
-			TakeDefaults(defaults);
-		}
 
 		Follow();
 	}
@@ -184,19 +177,6 @@ public sealed class MacroCalls
 		}
 	}
 
-	private void TakeDefaults(JsonElement message)
-	{
-		try
-		{
-			DefaultsOfThisPc = DefaultsFile.Parse(message.GetProperty("defaults").GetRawText()).Defaults.OrEmpty();
-			_Work.Redraw();
-		}
-		catch (JsonException)
-		{
-			// From a later version. The usual values are shown then.
-		}
-	}
-
 	private static void Write(Utf8JsonWriter json, ProgramPermission command)
 	{
 		json.WriteString("program", command.Program);
@@ -207,38 +187,4 @@ public sealed class MacroCalls
 	private static ImmutableArray<string> Texts(JsonElement reply, string name) => [..reply.GetProperty(name).EnumerateArray().Select(static text => text.GetString()!)];
 
 	private static bool IsClosed(Exception exception) => exception is System.Net.WebSockets.WebSocketException or OperationCanceledException or ObjectDisposedException or InvalidOperationException;
-}
-
-/// <summary>The times of a macro that says nothing itself: those of its named settings, its mode, the profile or this PC.</summary>
-internal static class MacroTimesThatApply
-{
-	/// <summary>How long a macro waits before it starts again.</summary>
-	public static double PauseMs(Workspace work, MacroRouteDto route)
-	{
-		var document = work.Document;
-		return Of(Named(document, route.Repeat?.Settings)) ?? OfMode(document, route.Layer) ?? Of(document, document.Defaults) ?? Of(document, work.Calls?.DefaultsOfThisPc) ?? new MacroTimes().PauseMs;
-	}
-
-	private static double? OfMode(ProfileDocument document, string? layer)
-	{
-		// A profile with modes in a circle can't run, but it can be open here.
-		var layers = document.Layers.OrEmpty();
-		for (var left = layers.Length; layer is not null && left >= 0 && ModeTree.Find(layers, layer) is { } mode; left--)
-		{
-			if (Of(document, mode.Defaults) is { } pause)
-			{
-				return pause;
-			}
-
-			layer = ModeTree.ParentId(mode);
-		}
-
-		return null;
-	}
-
-	private static double? Of(ProfileDocument document, ImmutableArray<DefaultSettingsDto>? defaults) =>
-		defaults.OrEmpty().FirstOrDefault(static one => one.IsFor(SharedSettingTypes.Macros, null)) is { } macros ? Of(macros.Values) ?? Of(Named(document, macros.Named)) : null;
-
-	private static JsonObject? Named(ProfileDocument document, string? id) => id is null ? null : document.NamedSettings?.GetValueOrDefault(id)?.Values;
-	private static double? Of(JsonObject? values) => values?["pauseMs"] is JsonValue value && value.TryGetValue<double>(out var pause) ? pause : null;
 }

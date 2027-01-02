@@ -24,6 +24,7 @@ public sealed class SharedSettingsPageTests : IDisposable
 	internal const string Extensions = """ "packages": [{ "package": "Demo.Taps", "version": "1.0.0" }] """;
 
 	private const string Within = ".custom-setting[data-setting=within] input[type=number]";
+	private const string WithinLabel = ".custom-setting[data-setting=within] label";
 	private const string WithinNote = ".custom-setting[data-setting=within] .shared-note";
 	private const string Times = ".custom-setting[data-setting=times] select";
 	private const string ProfileLine = "#custom-defaults-profile-tapTimes";
@@ -154,7 +155,7 @@ public sealed class SharedSettingsPageTests : IDisposable
 	public async Task TheRightClick_MovesTheValueToTheProfile_InOneStep()
 	{
 		await using var page = await OpenStateAsync(Profile("\"within\": 220, \"pulse\": 70"));
-		Assert.Equal(["Use for the whole profile", "Use for all profiles", "/ Go back to 300 ms as usual"], await page.MenuAsync(Within));
+		Assert.Equal(["Use for the whole profile", "Use for all profiles", "/ Go back to 300 ms as usual"], await page.MenuAsync(WithinLabel));
 
 		await page.ChooseInMenuAsync("Use for the whole profile");
 		await page.UntilAsync(() => (Own(page)?.ToString(), OfProfile(page)) == (null, 220.0));
@@ -166,11 +167,43 @@ public sealed class SharedSettingsPageTests : IDisposable
 		await page.UntilAsync(() => (Own(page)?.ToString(), OfProfile(page)) == ("220", null));
 	}
 
+	/// <summary>In the field itself the browser has the better menu, with Paste in it.</summary>
+	[Fact]
+	public async Task TheMenu_IsThatOfTheLabelAndTheOrigin_AndOpensWithAClickOnOnlyHere()
+	{
+		await using var page = await OpenStateAsync(Profile("\"within\": 220"));
+		Assert.Empty(await page.MenuAsync(Within));
+		string[] entries = ["Use for the whole profile", "Use for all profiles", "/ Go back to 300 ms as usual"];
+		Assert.Equal(entries, await page.MenuAsync($"{WithinNote} > button"));
+		await page.PressAsync("Escape");
+
+		await page.ClickAsync($"{WithinNote} > button");
+		await page.UntilAsync(() => page.Menu.Length == 3);
+		Assert.Equal(entries, page.Menu);
+		await page.ChooseInMenuAsync("Use for the whole profile");
+		await page.UntilAsync(() => (Own(page)?.ToString(), OfProfile(page)) == (null, 220.0));
+	}
+
+	/// <summary>What counts for all profiles isn't in this one, so undo can't take it back.</summary>
+	[Fact]
+	public async Task AfterUndo_ItSaysThatTheValueForAllProfilesIsStillThere()
+	{
+		await using var page = await OpenStateAsync(Profile("\"within\": 220"));
+		await page.MenuAsync(WithinLabel);
+		await page.ChooseInMenuAsync("Use for all profiles");
+		await page.UntilAsync(() => Shown(page) == ("220", "from all profiles"));
+		Assert.DoesNotContain("is still", page.Text("#frame"), StringComparison.Ordinal);
+
+		await page.ClickAsync("#undo");
+		await page.UntilAsync(() => Own(page)?.ToString() == "220");
+		await page.UntilAsync(() => page.Text("#frame").Contains("The value for all profiles is still 220 ms.", StringComparison.Ordinal));
+	}
+
 	[Fact]
 	public async Task InAMode_ItCanGoToTheMode()
 	{
 		await using var page = await OpenStateAsync(Profile("\"within\": 220", $"{Layers()}, \"defaults\": {Taps(250)}"), "gimbals");
-		Assert.Equal(["Use for the whole mode Gimbals", "Use for the whole profile", "Use for all profiles", "/ Go back to 250 ms, from this profile"], await page.MenuAsync(Within));
+		Assert.Equal(["Use for the whole mode Gimbals", "Use for the whole profile", "Use for all profiles", "/ Go back to 250 ms, from this profile"], await page.MenuAsync(WithinLabel));
 		await page.ChooseInMenuAsync("Use for the whole mode Gimbals");
 		await page.UntilAsync(() => (Own(page)?.ToString(), OfMode(page, "gimbals"), OfProfile(page)) == (null, 220.0, 250.0));
 		Assert.Equal(("220", "from Gimbals"), Shown(page));
@@ -181,7 +214,7 @@ public sealed class SharedSettingsPageTests : IDisposable
 	public async Task WhereSomethingNearerCounts_TheValueAlsoStaysHere()
 	{
 		await using var page = await OpenStateAsync(Profile("\"within\": 220", Layers(Taps(180))), "gimbals");
-		await page.MenuAsync(Within);
+		await page.MenuAsync(WithinLabel);
 		await page.ChooseInMenuAsync("Use for the whole profile");
 		await page.UntilAsync(() => (Own(page)?.ToString(), OfProfile(page)) == ("220", 220.0));
 		Assert.Contains("It also stays here", page.Text("#frame"), StringComparison.Ordinal);
@@ -191,7 +224,7 @@ public sealed class SharedSettingsPageTests : IDisposable
 	public async Task ItCanGoToAllProfiles()
 	{
 		await using var page = await OpenStateAsync(Profile("\"within\": 220"));
-		await page.MenuAsync(Within);
+		await page.MenuAsync(WithinLabel);
 		await page.ChooseInMenuAsync("Use for all profiles");
 		await page.UntilAsync(() => Shown(page) == ("220", "from all profiles"));
 		await page.UntilAsync(() => (OfThisPc, Own(page)?.ToString()) == (220.0, null));
@@ -201,7 +234,7 @@ public sealed class SharedSettingsPageTests : IDisposable
 	public async Task WithoutAnOwnValue_NothingCanBeMoved()
 	{
 		await using var page = await OpenStateAsync(Profile());
-		Assert.All(await page.MenuAsync(Within), static entry => Assert.Contains("it has no value of its own here", entry, StringComparison.OrdinalIgnoreCase));
+		Assert.All(await page.MenuAsync(WithinLabel), static entry => Assert.Contains("it has no value of its own here", entry, StringComparison.OrdinalIgnoreCase));
 	}
 
 	[Fact]
@@ -220,12 +253,12 @@ public sealed class SharedSettingsPageTests : IDisposable
 	public async Task NamedOnes_CountBeforeTheMode_AndAreChosenByTheirName()
 	{
 		await using var page = await OpenStateAsync(Profile(parts: $"{Quick}, {Layers(Taps(180))}"), "gimbals");
-		Assert.Equal(["As the profile has it", "Quick", "New…"], page.All($"{Times} option").Select(static option => option.Text));
+		Assert.Equal(["The defaults", "Quick", "New…"], page.All($"{Times} option").Select(static option => option.Text));
 		await page.ChooseAsync(Times, "Quick");
 		await page.UntilAsync(() => Own(page, "times")?.GetValue<string>() == "quick");
 		Assert.Equal(("120", "from Quick"), Shown(page));
 
-		await page.ChooseAsync(Times, "As the profile has it");
+		await page.ChooseAsync(Times, "The defaults");
 		await page.UntilAsync(() => Own(page, "times") is null);
 		Assert.Equal(("180", "from Gimbals"), Shown(page));
 	}
@@ -248,6 +281,28 @@ public sealed class SharedSettingsPageTests : IDisposable
 		await page.ClickAsync("#undo");
 		await page.UntilAsync(() => page.Host.Edited("taps").NamedSettings is null);
 		await page.UntilAsync(() => Own(page)?.ToString() == "220");
+	}
+
+	[Fact]
+	public async Task NewOnes_BeginWithTheChosenOnes()
+	{
+		await using var page = await OpenStateAsync(Profile("\"times\": \"quick\", \"pulse\": 70", Quick));
+		await page.ChooseAsync(Times, "New…");
+		await page.UntilAsync(() => page.FocusedId?.EndsWith("-name", StringComparison.Ordinal) == true);
+		Assert.Equal("Add", page.Text(".new-named .b"));
+		await page.TypeAsync("Quicker");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => page.Host.Edited("taps").NamedSettings!.Count == 2);
+		var made = page.Host.Edited("taps").NamedSettings!.Single(static named => named.Key != "quick").Value.Values!;
+		Assert.Equal((120.0, 70.0), (Longest_(made), made["pulseMs"]!.GetValue<double>()));
+	}
+
+	/// <summary>The extension has it below its times.</summary>
+	[Fact]
+	public async Task TheChoice_IsAboveTheValuesThatItDecidesAbout()
+	{
+		await using var page = await OpenStateAsync(Profile());
+		Assert.Equal(["times", "within", "pulse"], page.All(".custom-form .custom-setting").Select(static setting => setting["data-setting"]!));
 	}
 
 	[Fact]
@@ -330,6 +385,11 @@ public sealed class SharedSettingsPageTests : IDisposable
 		Assert.False(page.Has("#mode-default-add"));
 		await page.ClickAsync("[data-mode=gimbals]");
 		Assert.False(page.Has(".mode-defaults"));
+		Assert.Equal("Add…", page.Text("#mode-default-add"));
+		await page.PressAsync("Ctrl+k");
+		await page.TypeAsync("change a default for mode gim");
+		Found(page, "Change a default for mode Gimbals");
+		await page.PressAsync("Escape");
 
 		await page.ClickAsync("#mode-default-add");
 		var rows = page.All("#pick-list .pick-row");
@@ -397,6 +457,9 @@ public sealed class SharedSettingsPageTests : IDisposable
 			Assert.True(at > last, $"{part} in {page.Card}");
 			last = at;
 		}
+
+		// The field has another name than what it stands in place of.
+		Assert.Contains("Within, in place of Longest tap", page.Card, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -444,7 +507,7 @@ public sealed class SharedSettingsPageTests : IDisposable
 		Assert.Equal(("80", "from this profile"), (page.One("#zone-1-tap")["placeholder"], page.Text("#zone-1-tap-from")));
 		Assert.Equal(("120", "only here"), (page.One("#zone-0-tap").Value, page.Text("#zone-0-tap-from")));
 
-		await page.MenuAsync("#zone-0-tap");
+		await page.MenuAsync("#zone-0-tap-from");
 		await page.ChooseInMenuAsync("Use for the whole mode Gimbals");
 		await page.UntilAsync(() => page.Host.Edited("zones").Layers!.Value.Single(static layer => layer.Id == "gimbals").Defaults is not null);
 		var zones = page.Host.Edited("zones");

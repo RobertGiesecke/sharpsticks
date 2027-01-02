@@ -33,6 +33,7 @@ public static class SharedSettingForms
 			Margin = Pick(over, nameof(ZoneSettings.Margin), over.Margin, below.Margin, usual.Margin),
 			ValueMargin = Pick(over, nameof(ZoneSettings.ValueMargin), over.ValueMargin, below.ValueMargin, usual.ValueMargin),
 			PulseMs = Pick(over, nameof(ZoneSettings.PulseMs), over.PulseMs, below.PulseMs, usual.PulseMs),
+			IsAsInProfiles = over.IsAsInProfiles || below.IsAsInProfiles,
 		}, static (values, usual) => usual with
 		{
 			Margin = values.Number("margin", nameof(ZoneSettings.Margin)) ?? usual.Margin,

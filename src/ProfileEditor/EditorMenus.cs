@@ -11,8 +11,6 @@ public partial class Editor
 	/// <summary>The browser has the better menu for these: to paste, to correct a word, to copy what is selected.</summary>
 	private const string KeepsBrowserMenu = "input:not([type=checkbox], [type=radio], [type=range]), textarea, select, [contenteditable], [role=dialog], [role=dialog] *";
 
-	/// <summary>The number in such a field is what its menu is about, and more than what the browser offers for it.</summary>
-	private const string HasMenuOfSetting = "[data-menu-of=setting] :is(input[type=number], select)";
 
 	/// <param name="Id">Another one is another menu, also at the same place.</param>
 	private sealed record OpenMenu(int Id, string Kind, ImmutableArray<MenuEntry> Entries, double X, double Y)
@@ -79,7 +77,7 @@ public partial class Editor
 			return;
 		}
 
-		if (target.Invoke<bool>("matches", KeepsBrowserMenu) && !target.Invoke<bool>("matches", HasMenuOfSetting) || IsSelectedText(browser, target))
+		if (target.Invoke<bool>("matches", KeepsBrowserMenu) || IsSelectedText(browser, target))
 		{
 			return;
 		}
@@ -135,19 +133,39 @@ public partial class Editor
 			}
 
 			await Task.Yield();
-			var within = Menus.HasOwnControls(kind) ? row.GetValue<string>("id") : null;
-			var entries = MenuEntries(kind, within);
-			if (entries.IsEmpty)
-			{
-				return;
-			}
-
-			KeepFocus();
-			_Menu = new(++_Menus, kind, entries, x, y) { Within = within };
-			_MenuVersions = VersionsView.Of(_Work);
-			_MenuVersions.Changed += OnMenuVersions;
-			StateHasChanged();
+			ShowMenu(kind, Menus.HasOwnControls(kind) ? row.GetValue<string>("id") : null, x, y);
 		}
+	}
+
+	/// <summary>The same menu with a plain click, below what was clicked.</summary>
+	/// <param name="owner">The id of what has the menu.</param>
+	/// <param name="anchor">The id of what was clicked.</param>
+	private async Task OpenMenuAsync(string owner, string anchor)
+	{
+		if (_Work is null || ModeDom.Box(Js, anchor) is not { } box)
+		{
+			return;
+		}
+
+		_Cards.Close();
+		_Tips?.Hide();
+		await Task.Yield();
+		ShowMenu("setting", owner, box.Left, box.Bottom);
+	}
+
+	private void ShowMenu(string kind, string? within, double x, double y)
+	{
+		var entries = MenuEntries(kind, within);
+		if (entries.IsEmpty)
+		{
+			return;
+		}
+
+		KeepFocus();
+		_Menu = new(++_Menus, kind, entries, x, y) { Within = within };
+		_MenuVersions = VersionsView.Of(_Work!);
+		_MenuVersions.Changed += OnMenuVersions;
+		StateHasChanged();
 	}
 
 	private ImmutableArray<MenuEntry> MenuEntries(string kind, string? within = null)

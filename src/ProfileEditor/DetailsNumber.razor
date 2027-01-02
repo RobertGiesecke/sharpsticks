@@ -42,6 +42,9 @@
 	/// <summary>Shown in an empty field. A field that has this can be emptied.</summary>
 	[Parameter] public double? Usual { get; set; }
 
+	/// <summary><see cref="Usual"/> can change, because it is set elsewhere. A typed number stays then, also if it is the same.</summary>
+	[Parameter] public bool KeepsUsual { get; set; }
+
 	/// <summary>It can be emptied also without <see cref="Usual"/>, because no number means that there is none.</summary>
 	[Parameter] public bool CanBeEmpty { get; set; }
 
@@ -120,7 +123,7 @@
 
 	private async Task SendAsync(double value)
 	{
-		if (value != Current)
+		if (value != (KeepsUsual ? Value : Current))
 		{
 			_Sent = value;
 			await OnChange.InvokeAsync(value);

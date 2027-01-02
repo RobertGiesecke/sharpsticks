@@ -1,0 +1,66 @@
+@* The times of a press, which follow those that are set once, and below which name it takes them from. *@
+@using System.Text.Json.Nodes
+@using SharpSticks.InputAbstractions
+@if (SharedSettingUses.PressValue(Press.How) is not { } time)
+{
+	return;
+}
+@if (Press.Settings is not null || SharedSettingLevels.NamedOf(Work.Document, _Taps).Length > 0)
+{
+	<span class="press-named"><label class="d" for="@PressWays.SettingsId(Id)">@SettingFields.NamedSettings</label>
+		<NamedSettingsSelect Work="Work" Type="_Taps" Id="@PressWays.SettingsId(Id)" Label="@($"Settings for the times of {What}")" Tip="Values with a name that count here instead of the defaults." Named="@Press.Settings" IsQuiet="IsQuiet" ReadOnly="ReadOnly"
+		                     Own="() => Own(time)" OnChoose="id => OnChange(Press with { Settings = id }, null, null)" OnNew="(id, add) => OnChange(Press with { Settings = id, Ms = null, PulseMs = null }, null, add)"/></span>
+}
+<FollowingNumber @key="@($"{Press.How} ms")" Work="Work" Of="Of(time)" Value="Press.Ms" Id="@PressWays.TimeId(Id)" Class="press-time" Word="@PressWays.TimeWord(Press.How)" Unit="ms" What="@What" IsQuiet="IsQuiet" Label="@($"{PressWays.TimeWord(Press.How)}, milliseconds")"
+                 Action="@(IsQuiet ? "" : $"Edit the time of {What}")" Tip="@PressWays.TimeTip(Press.How)" Min="1" Step="10" ReadOnly="ReadOnly" OnChange="@((ms, prepare) => OnChange(Press with { Ms = ms }, "ms", prepare))"/>
+@if (PressSourceDto.HasPulse(Press.How) && (!IsSmall || Press.PulseMs is not null))
+{
+	<FollowingNumber @key="@($"{Press.How} pulse")" Work="Work" Of="Of(Pulse)" Value="Press.PulseMs" Id="@PressWays.PulseId(Id)" Class="press-time" Word="pulse" Unit="ms" What="@What" IsQuiet="IsQuiet" Label="Pulse, milliseconds"
+	                 Action="@(IsQuiet ? "" : $"Edit the pulse of {What}")" Tip="@PressWays.PulseTip" Min="1" Step="10" ReadOnly="ReadOnly" OnChange="@((ms, prepare) => OnChange(Press with { PulseMs = ms }, "pulse", prepare))"/>
+}
+
+@code {
+	private const string Pulse = "pulseMs";
+	private static readonly CustomSchema _Taps = BuiltInSharedSettings.Find(SharedSettingTypes.Taps)!.Schema;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public PressSourceDto Press { get; set; } = null!;
+
+	/// <summary>The id of the list with the ways. Those of the fields begin with it.</summary>
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <summary>The mode whose values count there.</summary>
+	[Parameter, EditorRequired] public string Mode { get; set; } = null!;
+
+	/// <summary>Which button it is: "the input".</summary>
+	[Parameter, EditorRequired] public string What { get; set; } = null!;
+
+	/// <summary>There is little room: the pulse is only there if it has a time of its own.</summary>
+	[Parameter] public bool IsSmall { get; set; }
+
+	/// <summary>See <see cref="SharedValueNote.IsQuiet"/>.</summary>
+	[Parameter] public bool IsQuiet { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Gets the changed press, which time was typed or null for a choice, and what has to change in the profile in the same step.</summary>
+	[Parameter, EditorRequired] public Action<PressSourceDto, string?, Func<ProfileDocument, ProfileDocument>?> OnChange { get; set; } = null!;
+
+	private SharedValue Of(string setting) => SharedValue.Of(SharedSettingTypes.Taps, setting) with { Mode = Mode, Named = Press.Settings };
+
+	private JsonObject Own(string time)
+	{
+		var own = new JsonObject();
+		if (Press.Ms is { } ms)
+		{
+			own[time] = ms;
+		}
+
+		if (Press.PulseMs is { } pulse)
+		{
+			own[Pulse] = pulse;
+		}
+
+		return own;
+	}
+}

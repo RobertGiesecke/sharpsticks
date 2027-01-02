@@ -14,7 +14,7 @@ public sealed record AxisStepsOptions
 
 	/// <summary>
 	/// How far past the middle between two steps the axis has to go, so that a trembling hand presses nothing. Counted as
-	/// <see cref="AxisZoneState.Margin"/>, and never more than two fifths of a step. Null: that of the <see cref="Settings"/>.
+	/// <see cref="AxisZoneState.Margin"/>, in the unit of the axis, and never more than two fifths of a step. Null: that of the <see cref="Settings"/>.
 	/// </summary>
 	[AdvancedSetting, InPlaceOf(nameof(Settings), nameof(ZoneSettings.Margin))]
 	public double? Margin { get; init; }
@@ -131,7 +131,7 @@ internal sealed record StepPresses : IComputedValueSource
 		{
 			var at = (frame.GetAxisValue(_Axis) - _Lowest) * _PerUnit;
 			// Half a step is the middle between two.
-			var edge = 0.5 + Math.Min((steps.Margin ?? _Settings.Current.Margin) * _PerUnit, 0.4);
+			var edge = 0.5 + Math.Min((steps.Margin ?? _Settings.Current.MarginOn(_Lowest)) * _PerUnit, 0.4);
 			if (!_HasPlace)
 			{
 				_Place = Math.Round(at);

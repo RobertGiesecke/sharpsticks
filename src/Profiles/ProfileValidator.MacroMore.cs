@@ -36,6 +36,9 @@ public static partial class ProfileValidator
 		{
 			switch (action)
 			{
+				case WaitHeldDto held:
+					CheckNamed(held.Settings, SharedSettingTypes.Macros, $"{path}.settings");
+					break;
 				case WaitForPressDto wait:
 					// Nothing else has a button that could be pressed again. A step in the settings of another one has no parts either.
 					if (!IsInPressOfMacro(path))

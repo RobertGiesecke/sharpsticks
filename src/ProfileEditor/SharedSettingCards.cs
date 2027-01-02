@@ -67,7 +67,7 @@ internal static class SharedSettingCards
 		Add("Usual", levels[^1], null);
 		return new()
 		{
-			Name = SharedSettingLevels.Label(of.Setting),
+			Name = of.Label is { } field && field != SharedSettingLevels.Label(of.Setting) ? $"{field}, in place of {SharedSettingLevels.Label(of.Setting)}" : SharedSettingLevels.Label(of.Setting),
 			About = of.Setting.Description,
 			Lines = [..lines, ..Elsewhere(work, of)],
 			HasLongLabels = true,
@@ -83,7 +83,7 @@ internal static class SharedSettingCards
 
 		void Add(string label, SettingLevelValue? level, DefaultsAt? at)
 		{
-			var text = level is null ? Nothing : SharedSettingLevels.Text(document, of.Setting, level.Value);
+			var text = level is null ? Nothing : SharedSettingLevels.Text(document, of, level.Value);
 			if (level?.NamedId is { } id && level.Level != SettingLevel.Named)
 			{
 				text += $", from {SharedSettingLevels.NameOf(document, id)}";
@@ -106,7 +106,7 @@ internal static class SharedSettingCards
 			.Select(layer => (Layer: layer, Value: layer.Defaults.OrEmpty().FirstOrDefault(one => one.IsFor(of.Type.Type, of.Type.Package))?.Values?[of.Setting.Name])).Where(static other => other.Value is not null).ToList();
 		foreach (var (layer, value) in others.Take(ShownModes))
 		{
-			yield return new($"In {ModeTree.Name(layer)}", SharedSettingLevels.Text(work.Document, of.Setting, value)) { Tone = "d", Go = StepTo(work, DefaultsAt.Mode(layer.Id), of.Type) };
+			yield return new($"In {ModeTree.Name(layer)}", SharedSettingLevels.Text(work.Document, of, value)) { Tone = "d", Go = StepTo(work, DefaultsAt.Mode(layer.Id), of.Type) };
 		}
 
 		if (others.Count > ShownModes)
