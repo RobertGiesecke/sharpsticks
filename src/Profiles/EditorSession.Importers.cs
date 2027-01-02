@@ -139,7 +139,7 @@ public sealed partial class EditorSession
 					json.WriteStartObject();
 					json.WriteString("package", package.Id);
 					json.WriteString("version", package.Versions[0]);
-					json.WriteString("by", package.By);
+					json.WriteString("by", package.Maker);
 					json.WriteString("about", package.About);
 					json.WriteString("here", known[package.Id].FirstOrDefault());
 					json.WriteEndObject();

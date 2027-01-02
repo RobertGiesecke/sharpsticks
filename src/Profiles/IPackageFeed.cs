@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace SharpSticks.Profiles;
 
 /// <summary>
@@ -43,13 +45,21 @@ public interface IPackageFeed
 /// <summary>A package on nuget.org.</summary>
 public sealed record FoundPackage
 {
+	private const string OurAccount = "SharpSticks";
+
+	//TODO: take RobertGiesecke out once nuget.org keeps "SharpSticks." for us. Until then, packages of ours can be uploaded by either.
+	private const string OurOtherAccount = "RobertGiesecke";
+
 	public required string Id { get; init; }
 
 	/// <summary>The newest first. There is at least one. Previews are only among them if somebody has asked for them.</summary>
 	public required ImmutableArray<string> Versions { get; init; }
 
-	/// <summary>The accounts on nuget.org that it belongs to. Anybody can write any author into a package, but not these.</summary>
+	/// <summary>The accounts on nuget.org that it belongs to, as a text to show. Anybody can write any author into a package, but not these.</summary>
 	public string By { get; init; } = string.Empty;
+
+	/// <summary>The same accounts one by one, each with its whole name. Empty if nuget.org doesn't say it.</summary>
+	public ImmutableArray<string> Owners { get; init; } = [];
 
 	/// <summary>What it says about itself.</summary>
 	public string About { get; init; } = string.Empty;
@@ -67,10 +77,18 @@ public sealed record FoundPackage
 	public long Downloads { get; init; }
 
 	/// <summary>
-	/// It is from SharpSticks itself. Anybody could have taken an id that begins like ours before it was kept for us, so that alone
-	/// doesn't count.
+	/// It is from SharpSticks itself. Anybody can take an id that begins like ours before it is kept for us, so that alone doesn't
+	/// count: until then, it must belong to our accounts and to nobody else.
 	/// </summary>
-	public static bool IsOurs(string id, bool isVerified) => isVerified && id.StartsWith("SharpSticks.", StringComparison.OrdinalIgnoreCase);
+	[JsonIgnore]
+	public bool IsOurs => Id.StartsWith("SharpSticks.", StringComparison.OrdinalIgnoreCase)
+		&& (IsVerified || !Owners.IsDefaultOrEmpty && Owners.All(static owner => Is(owner, OurAccount) || Is(owner, OurOtherAccount)));
+
+	/// <summary>Who has made it, for the user: one name for what is ours, otherwise <see cref="By"/>.</summary>
+	[JsonIgnore]
+	public string Maker => !IsOurs ? By : IsVerified || Owners.Any(static owner => Is(owner, OurAccount)) ? OurAccount : OurOtherAccount;
+
+	private static bool Is(string owner, string account) => string.Equals(owner, account, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>What a package says about itself. Strangers have written it.</summary>

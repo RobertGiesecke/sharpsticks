@@ -48,6 +48,35 @@ public sealed class NuGetFeedTests
 		Assert.Equal((string.Empty, false, 0L), (found[1].Title, found[1].IsVerified, found[1].Downloads));
 	}
 
+	/// <summary>Until nuget.org keeps the beginning of our ids for us, the accounts decide, and all of them have to be ours.</summary>
+	[Theory]
+	[InlineData("""["RobertGiesecke"]""", true, "RobertGiesecke")]
+	[InlineData("""["SharpSticks"]""", true, "SharpSticks")]
+	[InlineData("""["robertgiesecke", "SHARPSTICKS"]""", true, "SharpSticks")]
+	[InlineData("\"RobertGiesecke\"", true, "RobertGiesecke")]
+	[InlineData("""["RobertGiesecke", "SharpSticks", "acme"]""", false, "RobertGiesecke, SharpSticks, acme")]
+	[InlineData("""["RobertGiesecke", 5]""", false, "RobertGiesecke")]
+	[InlineData("""["acme"]""", false, "acme")]
+	[InlineData("[]", false, "")]
+	[InlineData("null", false, "")]
+	[InlineData(null, false, "")]
+	[InlineData("""["SharpSticksFan"]""", false, "SharpSticksFan")]
+	[InlineData("""["RobertGiesecke "]""", false, "RobertGiesecke")]
+	[InlineData("""["RobertGiesecke, SharpSticks"]""", false, "RobertGiesecke, SharpSticks")]
+	[InlineData("""["RobertGiesecke"]""", false, "RobertGiesecke", "SharpSticksy.Box")]
+	[InlineData("""["SharpSticks"]""", false, "SharpSticks", "Acme.SharpSticks.Box")]
+	[InlineData("""["acme"]""", true, "SharpSticks", "SharpSticks.Box", true)]
+	[InlineData("""["acme"]""", false, "acme", "Acme.Box", true)]
+	public async Task WhetherAPackageIsOurs_IsDecidedByItsAccounts(string? owners, bool isOurs, string maker, string id = "SharpSticks.Box", bool isVerified = false)
+	{
+		using var service = new Service($$"""{ "data": [ {{Package(id, "1.0.0", more: $"{(owners is null ? null : $"\"owners\": {owners}, ")}\"verified\": {(isVerified ? "true" : "false")}")}} ] }""");
+		using var feed = new NuGetFeed(service);
+
+		var found = Assert.Single(await feed.SearchAsync(string.Empty, TestContext.Current.CancellationToken));
+
+		Assert.Equal((isOurs, maker), (found.IsOurs, found.Maker));
+	}
+
 	[Fact]
 	public async Task TheWholeList_ComesInSeveralAnswers()
 	{

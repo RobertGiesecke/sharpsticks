@@ -277,7 +277,7 @@ public sealed class PackageCatalog(IPackageFeed feed) : IDisposable
 				{
 					Packages = record.Packages is { } packages
 						? [..packages.OrEmpty().Where(static package => package is { Id: not null, Versions.IsDefaultOrEmpty: false })
-							.Select(static package => package with { Tags = package.Tags.OrEmpty(), By = package.By ?? string.Empty, About = package.About ?? string.Empty, Title = package.Title ?? string.Empty })]
+							.Select(static package => package with { Tags = package.Tags.OrEmpty(), Owners = package.Owners.OrEmpty(), By = package.By ?? string.Empty, About = package.About ?? string.Empty, Title = package.Title ?? string.Empty })]
 						: null,
 				};
 			}

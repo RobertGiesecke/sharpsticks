@@ -9,6 +9,9 @@ public static partial class ExtensionPages
 	private const string WhatItMay = $"The code of an extension {WhatCodeMay}";
 	private const string WhatCodeMay = "can do everything you can do on this PC, and already runs while it is built.";
 
+	/// <summary>The same for one that SharpSticks has made itself.</summary>
+	private const string WhatOursMay = $"Its code {WhatCodeMay}";
+
 	/// <summary>After a sentence that names the extension.</summary>
 	private const string WhatThisMay = $"Its code {WhatCodeMay} SharpSticks hasn’t checked it.";
 
@@ -70,7 +73,7 @@ public static partial class ExtensionPages
 			// Who only presses Enter has not read that it is from somewhere else now.
 			StartsOnCancel = other is not null,
 			// "Its code" is about the new one, so that comes last.
-			Note = $"{other}{maker} {WhatThisMay}",
+			Note = $"{other}{maker} {(update.IsOurs ? WhatOursMay : WhatThisMay)}",
 			Items =
 			[
 				new()
@@ -128,8 +131,7 @@ public static partial class ExtensionPages
 			return null;
 		}
 
-		return Scope(work, package.Id, isGlobal => AddAndShowAsync(work, package.Id, list.AddAsync(package.Id, isGlobal, package.Version)),
-			MadeText(package));
+		return Scope(work, package.Id, isGlobal => AddAndShowAsync(work, package.Id, list.AddAsync(package.Id, isGlobal, package.Version))) with { Note = FromText(package) };
 	}
 
 	private static bool IsPath(string typed) => typed.AsSpan().ContainsAny('\\', '/', ':');

@@ -20,14 +20,14 @@ public sealed record SuggestedPackage
 	public string About { get; init; } = string.Empty;
 	public string Title { get; init; } = string.Empty;
 	public PackageFit Fit { get; init; } = PackageFit.Nothing;
-	public bool IsVerified { get; init; }
+
 	public long Downloads { get; init; }
 
 	/// <summary>There is no release of it yet.</summary>
 	public bool IsPreview => Version is { } version && PackageLook.IsPreview(version);
 
-	/// <summary>SharpSticks itself has made it. A file can call itself anything.</summary>
-	public bool IsOurs => !IsLocal && FoundPackage.IsOurs(Id, IsVerified);
+	/// <summary>SharpSticks itself has made it, see <see cref="FoundPackage.IsOurs"/>. Never true for a file, which can call itself anything.</summary>
+	public bool IsOurs { get => field && !IsLocal; init; }
 
 	/// <summary>Those for a device, the best one first.</summary>
 	public static ImmutableArray<SuggestedPackage> ForDevice(IEnumerable<SuggestedPackage> all, int vendor, int product) =>

@@ -17,6 +17,7 @@ public abstract class ExtensionsPageTestBase
 		],
 		"online": [
 			{ "package": "Contoso.Levers", "versions": ["3.1.0"], "by": "contoso", "about": "Levers that remember." },
+			{ "package": "SharpSticks.Ours", "versions": ["1.0.0"], "owners": ["RobertGiesecke", "SharpSticks"] }, { "package": "SharpSticks.Theirs", "versions": ["1.0.0"], "owners": ["acme"] },
 			{ "package": "Plain.Library", "versions": ["9.0.0"], "by": "someone", "about": "Has no tag.", "tagged": false }
 		]
 		""";

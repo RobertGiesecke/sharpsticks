@@ -281,6 +281,24 @@ public sealed class SuggestedExtensionPageTests
 		Assert.Contains("for sometrucks, 1 device", Line(page, "Else.Lamps"), StringComparison.Ordinal);
 	}
 
+	/// <summary>A file can have any id and name any maker. Nobody has checked that.</summary>
+	[Theory]
+	[InlineData(""" "online": [ { "package": "SharpSticks.Left", "versions": [ "1.0.0" ], "owners": [ "RobertGiesecke" ], "tags": [ "sharpsticks-vendor-0001" ] } ] """, "made by RobertGiesecke, nuget.org", false)]
+	[InlineData(""" "online": [ { "package": "SharpSticks.Left", "versions": [ "1.0.0" ], "owners": [ "RobertGiesecke", "acme" ], "tags": [ "sharpsticks-vendor-0001" ] } ] """, "made by RobertGiesecke, acme, nuget.org", true)]
+	[InlineData(""" "packages": [ { "package": "SharpSticks.Left", "version": "1.0.0", "by": "RobertGiesecke", "tags": [ "sharpsticks-vendor-0001" ] } ] """, "made by RobertGiesecke, a file on this PC", true)]
+	public async Task OnlyOneOfOurAccounts_NeedsNoWarning(string extensions, string source, bool warns)
+	{
+		await using var page = await OpenAsync(extensions: extensions);
+		await ShowAsync(page, "Left stick");
+		await page.UntilAsync(() => Shown(page) is ["SharpSticks.Left"]);
+		Assert.Contains(source, page.Text(Row), StringComparison.Ordinal);
+
+		await page.ClickAsync("[data-do=profile]");
+		await page.UntilAsync(() => page.Has("#picker-note"));
+		Assert.Contains("everything you can do", page.Text("#picker-note"), StringComparison.Ordinal);
+		Assert.Equal(warns, page.Text("#picker-note").Contains("SharpSticks hasn’t checked it", StringComparison.Ordinal));
+	}
+
 	/// <summary>Code of the user is known to them.</summary>
 	[Fact]
 	public async Task OwnCode_IsAddedWithoutAQuestion()

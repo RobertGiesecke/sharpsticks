@@ -13,7 +13,8 @@ public sealed partial class EditorSession
 	/// <param name="Version">The version.</param>
 	/// <param name="Origin"><see cref="FromFile"/> or <see cref="FromFeed"/>.</param>
 	/// <param name="About">What it says about itself.</param>
-	private sealed record NewerVersion(string Version, string Origin, PackageAbout About);
+	/// <param name="IsOurs">See <see cref="FoundPackage.IsOurs"/>. Never for a file.</param>
+	private sealed record NewerVersion(string Version, string Origin, PackageAbout About, bool IsOurs = false);
 
 	private PackageNews News() => Services.News ?? throw Refused("feed.unavailable", "Extensions on nuget.org can’t be searched from here.");
 
@@ -57,7 +58,7 @@ public sealed partial class EditorSession
 
 		var look = Services.News!.Of(package.Id)!;
 		// Anybody can write any author into a package. The accounts are checked.
-		return new(online, FromFeed, (look.About.GetValueOrDefault(online) ?? new()) with { By = look.Package!.By });
+		return new(online, FromFeed, (look.About.GetValueOrDefault(online) ?? new()) with { By = look.Package!.Maker }, look.Package.IsOurs);
 
 		bool IsNewer(string version) => packages.IsNewer(version, package.Version) && Fits(packages, version, package.Version);
 	}
@@ -90,6 +91,7 @@ public sealed partial class EditorSession
 		json.WriteString("version", newer.Version);
 		json.WriteString("origin", newer.Origin);
 		json.WriteString("by", newer.About.By);
+		json.WriteBoolean("ours", newer.IsOurs);
 		json.WriteString("notes", newer.About.Notes);
 		json.WriteBoolean("tooNew", IsTooNew(packages, newer.About));
 		json.WriteEndObject();

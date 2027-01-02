@@ -49,10 +49,10 @@ public sealed partial class EditorSession
 		json.WriteStartObject();
 		json.WriteString("package", package.Id);
 		json.WriteString("version", package.Versions[0]);
-		json.WriteString("by", package.By);
+		json.WriteString("by", package.Maker);
 		json.WriteString("about", package.About);
 		json.WriteString("title", package.Title);
-		json.WriteBoolean("verified", package.IsVerified);
+		json.WriteBoolean("ours", package.IsOurs);
 		json.WriteNumber("downloads", package.Downloads);
 		WriteTags(json, package.Tags);
 		json.WriteStartArray("versions");

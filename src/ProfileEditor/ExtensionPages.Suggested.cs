@@ -77,7 +77,7 @@ public static partial class ExtensionPages
 			Sub = string.Join(" · ", new[] { isFor.Length > 0 ? $"for {isFor}" : null, state, package.Title, package.About }.Where(static part => !string.IsNullOrEmpty(part))),
 			Category = version,
 			Kinds = [..fit.IsForGames ? [ForGames] : Array.Empty<string>(), ..fit.IsForDevices ? [ForDevices] : Array.Empty<string>()],
-			Words = [..words, ..fit.Games.Select(static game => $"{game}.exe"), ..fit.Games.Select(static game => game.Replace('-', ' ')), ..ExtensionFits.MakerOf(package) is { Length: > 0 } maker ? [maker] : Array.Empty<string>()],
+			Words = [..words, ..fit.Games.Select(static game => $"{game}.exe"), ..fit.Games.Select(static game => game.Replace('-', ' ')), ..package.By.Length > 0 ? [package.By] : Array.Empty<string>()],
 			Of = new CardSubject.Found(package, version, isFor),
 			Choose = choose,
 		};
@@ -118,7 +118,7 @@ public static partial class ExtensionPages
 
 	/// <summary>Who has made it, where it is from, and what its code may do.</summary>
 	private static string FromText(SuggestedPackage package) => package.IsLocal ? $"{FileText($"{package.Id} {package.Version}", package.By)} {WhatThisMay}"
-		: package.IsOurs ? $"{package.Id} {package.Version} is made by SharpSticks, from nuget.org. Its code {WhatCodeMay}"
+		: package.IsOurs ? $"{package.Id} {package.Version} is made by {package.By}, from nuget.org. {WhatOursMay}"
 		: $"{MadeText(package)} {WhatThisMay}";
 
 	private static string MadeText(SuggestedPackage package) =>

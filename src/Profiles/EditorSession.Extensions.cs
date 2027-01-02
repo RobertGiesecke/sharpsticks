@@ -355,7 +355,7 @@ public sealed partial class EditorSession
 				reply.WriteString("newest", source?.Newest ?? versions.FirstOrDefault()?.Version);
 				reply.WriteString("origin", origin);
 				reply.WriteBoolean("debug", packages.IsDebug(package.Version));
-				reply.WriteString("by", origin == FromFile ? packages.AboutOf(package.Id, loaded)?.By : online?.By);
+				reply.WriteString("by", origin == FromFile ? packages.AboutOf(package.Id, loaded)?.By : online?.Maker);
 				reply.WriteString("about", online?.About);
 				WriteNewer(reply, packages, isRestored ? null : NewerOf(custom, packages, versions, package));
 				reply.WriteStartArray("online");

@@ -240,6 +240,7 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 			Id = id,
 			Versions = known,
 			By = PackageText.Short(string.Join(", ", Texts(item, "owners")), MaxText),
+			Owners = Owners(item),
 			About = PackageText.Short(Text(item, "description") ?? string.Empty, MaxText),
 			Title = PackageText.Title(Text(item, "title"), id),
 			Tags = ExtensionTags.Of(Texts(item, "tags")),
@@ -250,6 +251,10 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 
 	private static string? Text(JsonElement item, string name) =>
 		item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+	/// <summary>None at all if there is anything among them that can't be read, because it could be another account.</summary>
+	private static ImmutableArray<string> Owners(JsonElement item) =>
+		item.TryGetProperty("owners", out var owners) && owners.ValueKind == JsonValueKind.Array && owners.EnumerateArray().Any(static owner => owner.ValueKind != JsonValueKind.String) ? [] : [..Texts(item, "owners")];
 
 	/// <summary>The service may give one text or a list of them.</summary>
 	private static IEnumerable<string> Texts(JsonElement item, string name) => !item.TryGetProperty(name, out var value) ? []

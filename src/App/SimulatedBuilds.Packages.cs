@@ -11,7 +11,7 @@ namespace SharpSticks.App;
 /// "extensions": {
 ///   "sources": [ { "package": "", "version": "1.0.0", "folder": "", "agreed": false, "old": true, "profile": "" } ],
 ///   "packages": [ { "package": "", "version": "", "at": "", "agreed": true, "offers": [], "by": "", "about": "", "title": "", "tags": [ "" ], "notes": "", "needs": "" } ],
-///   "online": [ { "package": "", "versions": [ "" ], "by": "", "about": "", "title": "", "tags": [ "" ], "tagged": true, "verified": false, "downloads": 0, "agreed": false, "notes": "", "needs": "" } ],
+///   "online": [ { "package": "", "versions": [ "" ], "by": "", "about": "", "title": "", "tags": [ "" ], "tagged": true, "owners": [ "" ], "verified": false, "downloads": 0, "agreed": false, "notes": "", "needs": "" } ],
 ///   "offline": false,
 ///   "library": "1.0.0",
 ///   "global": [ { "package": "", "version": "", "follow": true } ],
@@ -149,8 +149,8 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 			..Items("online").Select(static item => (new FoundPackage
 			{
 				Id = Required(item, "package"), Versions = [..item.GetProperty("versions").EnumerateArray().Select(static version => version.GetString()!)],
-				By = Optional(item, "by") ?? string.Empty, About = Optional(item, "about") ?? string.Empty, Title = Optional(item, "title") ?? string.Empty, Tags = Tags(item),
-				IsVerified = Is(item, "verified", false), Downloads = item.TryGetProperty("downloads", out var downloads) ? downloads.GetInt64() : 0,
+				By = Optional(item, "by") ?? string.Join(", ", Owners(item)), About = Optional(item, "about") ?? string.Empty, Title = Optional(item, "title") ?? string.Empty, Tags = Tags(item),
+				Owners = Owners(item), IsVerified = Is(item, "verified", false), Downloads = item.TryGetProperty("downloads", out var downloads) ? downloads.GetInt64() : 0,
 			}, Is(item, "tagged", true))),
 		];
 
@@ -182,6 +182,8 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 			By = Optional(item, "by") ?? string.Empty, About = Optional(item, "about") ?? string.Empty, Notes = Optional(item, "notes") ?? string.Empty, Needs = Optional(item, "needs"),
 			Title = Optional(item, "title") ?? string.Empty, Tags = Tags(item),
 		};
+
+		static ImmutableArray<string> Owners(JsonElement item) => item.TryGetProperty("owners", out var owners) ? [..owners.EnumerateArray().Select(static owner => owner.GetString()!)] : [];
 
 		static ImmutableArray<string> Tags(JsonElement item) =>
 			item.TryGetProperty("tags", out var tags) ? ExtensionTags.Of(tags.EnumerateArray().Select(static tag => tag.GetString()!)) : [];

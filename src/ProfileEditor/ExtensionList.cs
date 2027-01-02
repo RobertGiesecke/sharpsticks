@@ -23,6 +23,9 @@ public sealed record ExtensionUpdate(string Version, bool IsRemote)
 	/// <summary>As <see cref="Extension.By"/>. Empty if nobody says it.</summary>
 	public string By { get; init; } = string.Empty;
 
+	/// <summary>See <see cref="FoundPackage.IsOurs"/>.</summary>
+	public bool IsOurs { get; init; }
+
 	/// <summary>What is new in it, in several lines. Its maker has written them. Empty if there are none.</summary>
 	public string Notes { get; init; } = string.Empty;
 
@@ -186,8 +189,8 @@ public sealed record FoundExtension
 	/// <summary>What it says it is for.</summary>
 	public PackageFit Fit { get; init; } = PackageFit.Nothing;
 
-	/// <summary>See <see cref="FoundPackage.IsVerified"/>.</summary>
-	public bool IsVerified { get; init; }
+	/// <summary>See <see cref="FoundPackage.IsOurs"/>.</summary>
+	public bool IsOurs { get; init; }
 
 	public long Downloads { get; init; }
 }
@@ -352,7 +355,7 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 			About = CustomCode.Text(row, "about"),
 			Update = row.TryGetProperty("update", out var update) ? new(update.GetProperty("version").GetString()!, update.GetProperty("origin").GetString() == "nuget")
 			{
-				By = update.GetProperty("by").GetString()!, Notes = update.GetProperty("notes").GetString()!, IsTooNew = update.GetProperty("tooNew").GetBoolean(),
+				By = update.GetProperty("by").GetString()!, IsOurs = update.TryGetProperty("ours", out var ours) && ours.GetBoolean(), Notes = update.GetProperty("notes").GetString()!, IsTooNew = update.GetProperty("tooNew").GetBoolean(),
 			} : null,
 			Online = [..row.GetProperty("online").EnumerateArray().Select(static version => version.GetString()!)],
 			TooNew = [..row.GetProperty("tooNew").EnumerateArray().Select(static version => version.GetString()!)],
@@ -493,7 +496,7 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 			Id = found.GetProperty("package").GetString()!, By = CustomCode.Text(found, "by") ?? string.Empty, About = CustomCode.Text(found, "about") ?? string.Empty,
 			Versions = [..found.GetProperty("versions").EnumerateArray().Select(static version => version.GetString()!)],
 			Title = CustomCode.Text(found, "title") ?? string.Empty, Fit = ReadFit(found),
-			IsVerified = found.TryGetProperty("verified", out var verified) && verified.GetBoolean(), Downloads = found.TryGetProperty("downloads", out var downloads) ? downloads.GetInt64() : 0,
+			IsOurs = found.TryGetProperty("ours", out var ours) && ours.GetBoolean(), Downloads = found.TryGetProperty("downloads", out var downloads) ? downloads.GetInt64() : 0,
 		}),
 	];
 

@@ -67,7 +67,7 @@ internal static class ExtensionFits
 
 	public static SuggestedPackage Of(FoundExtension package) => new()
 	{
-		Id = package.Id, Version = package.Versions[0], By = package.By, About = package.About, Title = package.Title, Fit = package.Fit, IsVerified = package.IsVerified, Downloads = package.Downloads,
+		Id = package.Id, Version = package.Versions[0], By = package.By, About = package.About, Title = package.Title, Fit = package.Fit, IsOurs = package.IsOurs, Downloads = package.Downloads,
 	};
 
 	public static (int Vendor, int Product)? IdsOf(Guid? product) => product is { } guid && ProductGuidEncoder.TryDecode(guid, out var vendor, out var number) ? (vendor, number) : null;
@@ -114,11 +114,9 @@ internal static class ExtensionFits
 		return fit => devices.Any(device => fit.ForDevice(device.Vendor, device.Product) != DeviceFit.None) || programs.Any(fit.IsForProgram);
 	}
 
-	/// <summary>Who has made it. Empty if nobody says so.</summary>
-	public static string MakerOf(SuggestedPackage package) => package.IsOurs ? "SharpSticks" : package.By;
 
 	/// <summary>Who has made it and where it is from, such as "made by acme, nuget.org".</summary>
 	public static string Source(SuggestedPackage package) => package.IsOwnCode ? "your own code"
 		: package.IsLocal ? package.By.Length > 0 ? $"made by {package.By}, a file on this PC" : "a file on this PC"
-		: $"{(MakerOf(package) is { Length: > 0 } maker ? $"made by {maker}, " : null)}nuget.org{(package.IsPreview ? ", preview" : null)}";
+		: $"{(package.By.Length > 0 ? $"made by {package.By}, " : null)}nuget.org{(package.IsPreview ? ", preview" : null)}";
 }

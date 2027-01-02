@@ -27,6 +27,18 @@ public sealed class AddExtensionPageTests : ExtensionsPageTestBase
 		await page.UntilAsync(() => Version(page, "Contoso.Levers") == "3.1.0" && Row(page, "Contoso.Levers").Contains("nuget.org", StringComparison.Ordinal));
 	}
 
+	[Theory]
+	[InlineData("SharpSticks.Ours", "SharpSticks.Ours 1.0.0 is made by SharpSticks, from nuget.org. Its code can do everything you can do on this PC, and already runs while it is built.")]
+	[InlineData("SharpSticks.Theirs", "SharpSticks.Theirs 1.0.0 is made by acme, from nuget.org. Only add it if you trust them. Its code can do everything you can do on this PC, and already runs while it is built. SharpSticks hasn’t checked it.")]
+	public async Task OneThatIsOurs_IsAddedWithoutAWarning(string id, string note)
+	{
+		await using var page = await OpenAsync();
+		await ShowAsync(page, id);
+		await page.UntilAsync(() => Names(page).Contains(id));
+		await page.ClickAsync(page.All("#pick-list .pick-row").Single(row => row.One(".nm").Text == id));
+		Assert.Equal(note, page.Text("#picker-note"));
+	}
+
 	/// <summary>A path says something about the user, so it is never searched for.</summary>
 	[Fact]
 	public async Task APackageFile_IsAddedByItsPath_WhichIsNotSentToNuGetOrg()

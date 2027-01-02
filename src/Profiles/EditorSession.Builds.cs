@@ -221,7 +221,7 @@ public sealed partial class EditorSession
 			json.WriteString("id", package.Id);
 			json.WriteString("version", package.Version);
 			json.WriteString("origin", isCode ? "source" : isHere ? "file" : "nuget");
-			json.WriteString("by", isHere ? Services.Builds!.Packages!.AboutOf(package.Id, package.Version)?.By : isCode ? null : _Found.GetValueOrDefault(package.Id)?.By);
+			json.WriteString("by", isHere ? Services.Builds!.Packages!.AboutOf(package.Id, package.Version)?.By : isCode ? null : _Found.GetValueOrDefault(package.Id)?.Maker);
 			json.WriteEndObject();
 		}
 

@@ -84,7 +84,7 @@ public sealed class ExtensionTagsTests
 			Of("Much.Preview") with { Version = "2.0.0-beta.1", Downloads = 900 },
 			Of("Many.Downloads") with { Downloads = 90 },
 			Of("SharpSticks.False") with { Downloads = 2 },
-			Of("SharpSticks.Virpil") with { IsVerified = true },
+			Of("SharpSticks.Virpil") with { IsOurs = true },
 			Of("Exact.One", Exact),
 			Of("On.Disk") with { IsLocal = true },
 			Of("For.Others", "sharpsticks-vendor-3345"),

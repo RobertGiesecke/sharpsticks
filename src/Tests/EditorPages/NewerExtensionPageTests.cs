@@ -178,6 +178,18 @@ public sealed class NewerExtensionPageTests
 		await page.ClickAsync("#ext-update");
 		await page.UntilAsync(() => page.Has("#picker"));
 		Assert.Contains("1.5.0 is from acme on nuget.org.", page.Text("#picker"), StringComparison.Ordinal);
+		Assert.Contains("SharpSticks hasn’t checked it", page.Text("#picker"), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task ANewerVersionOfOurs_NeedsNoWarning()
+	{
+		const string ours = """ "online": [ { "package": "SharpSticks.Curves", "versions": [ "1.5.0", "1.0.0" ], "owners": [ "RobertGiesecke" ], "agreed": true } ] """;
+		await using var page = await OpenAsync(new EditorHost(string.Empty, ours, [Uses("SharpSticks.Curves 1.0.0")]), "SharpSticks.Curves");
+		await page.UntilAsync(() => page.Has("#ext-update"));
+		await page.ClickAsync("#ext-update");
+		await page.UntilAsync(() => page.Has("#picker"));
+		Assert.Equal("1.5.0 is from RobertGiesecke on nuget.org. Its code can do everything you can do on this PC, and already runs while it is built.", page.Text("#picker-note"));
 	}
 
 	[Fact]

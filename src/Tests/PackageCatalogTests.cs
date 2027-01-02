@@ -28,18 +28,21 @@ public sealed class PackageCatalogTests
 	[Fact]
 	public async Task ItIsAskedForOnceADay_AndOutlastsTheApp()
 	{
-		_Feed.All = [Package("Acme.Box", "sharpsticks-vendor-3344")];
+		_Feed.All = [Package("SharpSticks.Box", "sharpsticks-vendor-3344") with { Owners = ["RobertGiesecke"] }];
 		using (var catalog = New())
 		{
 			Assert.Empty(catalog.Known);
 			await LookAsync(catalog);
-			Assert.Equal("Acme.Box", Assert.Single(catalog.Known).Id);
+			Assert.Equal("SharpSticks.Box", Assert.Single(catalog.Known).Id);
 			await LookAsync(catalog);
 		}
 
 		using var next = New();
 		Assert.Equal(["sharpsticks-vendor-3344"], Assert.Single(next.Known).Tags);
 		Assert.Equal("0.1.0", next.Needs[PackageCatalog.KeyOf(next.Known[0])]);
+		// What follows from the accounts is worked out anew each time.
+		Assert.Equal((true, "RobertGiesecke"), (next.Known[0].IsOurs, next.Known[0].Maker));
+		Assert.DoesNotContain("isOurs", _Kept, StringComparison.Ordinal);
 		await LookAsync(next);
 		Assert.Single(_Feed.Searched);
 

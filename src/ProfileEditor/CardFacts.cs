@@ -280,7 +280,7 @@ public sealed record CardFacts
 			Lines =
 			[
 				new("Kind", "Extension"),
-				..package.IsOwnCode ? [] : new[] { new CardLine("Made by", ExtensionFits.MakerOf(package) is { Length: > 0 } maker ? maker : "It doesn’t say") },
+				..package.IsOwnCode ? [] : new[] { new CardLine("Made by", package.By.Length > 0 ? package.By : "It doesn’t say") },
 				new("From", package.IsOwnCode ? "your own code" : package.IsLocal ? "a file on this PC" : "nuget.org"),
 				new("Version", package.IsPreview ? $"{found.Version}, a preview" : found.Version),
 				..found.For.Length > 0 ? [new CardLine("For", found.For)] : Array.Empty<CardLine>(),
