@@ -135,6 +135,10 @@ public static class SettingFields
 	public static readonly ChoiceField<FineAxisOverflow> Overflow = new(RouteKinds.OverflowLabel, FineAxisOptions.DefaultOverflow,
 		[..Enum.GetValues<FineAxisOverflow>().OrderBy(static known => known != FineAxisOptions.DefaultOverflow).Select(static choice => (choice, RouteKinds.Name(choice)))]);
 
+	public static readonly NumberField SplitAt = new("Split at", null) { Empty = "the center" };
+	public static readonly NumberField SplitGap = new("Gap around the split", 0.0);
+	public static readonly ChoiceField<SplitTravel> HalfMoves = new("Each output moves", SplitTravel.Whole, [(SplitTravel.Whole, "Over its whole travel"), (SplitTravel.FromCenter, "From its center")]);
+
 	public static readonly FlagField BackToLowest = new("Back to lowest while the input is at its lowest", false);
 	public static readonly FlagField NeverAgainst = new("Never push against the way the input moved", false);
 
@@ -270,6 +274,14 @@ public static class SettingFields
 		{
 			all.Add((typeof(AbsoluteRelativeRouteDto), field.Name), new NumberField(field.Label, field.Usual));
 		}
+
+		Add<SplitAxisRouteDto>(nameof(SplitAxisRouteDto.Source), new ItemField<SplitAxisRouteDto>("Input", static (document, route) => Name(document, route.Source)));
+		Add<SplitAxisRouteDto>(nameof(SplitAxisRouteDto.SplitAt), SplitAt);
+		Add<SplitAxisRouteDto>(nameof(SplitAxisRouteDto.Gap), SplitGap);
+		Add<SplitAxisRouteDto>(nameof(SplitAxisRouteDto.Travel), HalfMoves);
+		Add<SplitHalfDto>(nameof(SplitHalfDto.Target), new ItemField<SplitHalfDto>("Output", static (document, half) => half.Target is { } target ? Name(document, target) : RouteText.NoOutput));
+		Add<SplitHalfDto>(nameof(SplitHalfDto.Invert), Invert);
+		Add<SplitHalfDto>(nameof(SplitHalfDto.Modifier), new ItemField<SplitHalfDto>("Modifier", static (document, half) => Name(document, half.Modifier)));
 
 		Add<ZonesRouteDto>(nameof(ZonesRouteDto.Source), new ItemField<ZonesRouteDto>("Input", static (document, route) => Name(document, route.Source)));
 		Add<ZoneDto>(nameof(ZoneDto.Name), _Name);

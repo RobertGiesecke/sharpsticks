@@ -129,6 +129,11 @@ public static class RouteReading
 			Modifier = WithInner(fine.Modifier, "modifier", change),
 			SwitchAxes = fine.SwitchAxes is null ? null : WithInner(fine.SwitchAxes.OrEmpty(), "switchAxes", change),
 		},
+		SplitAxisRouteDto split => split with
+		{
+			Lower = split.Lower with { Modifier = WithInner(split.Lower.Modifier, "lower.modifier", change) },
+			Upper = split.Upper with { Modifier = WithInner(split.Upper.Modifier, "upper.modifier", change) },
+		},
 		_ => RouteModifier.Has(route) ? RouteModifier.Set(route, WithInner(RouteModifier.Get(route), "modifier", change)) : route,
 	};
 
@@ -184,7 +189,7 @@ public static class RouteReading
 	/// <param name="kinds">Say which range a computed input has.</param>
 	public static AxisSourceDto? Source(ProfileDocument document, RouteDto route, CustomKinds? kinds)
 	{
-		var source = (route as ZonesRouteDto)?.Source ?? (route as AbsoluteRelativeRouteDto)?.Source ?? RouteModifier.Source(route);
+		var source = (route as ZonesRouteDto)?.Source ?? (route as AbsoluteRelativeRouteDto)?.Source ?? (route as SplitAxisRouteDto)?.Source ?? RouteModifier.Source(route);
 		return source is DeviceAxisSourceDto axis && Uses(document, route) is [var use] ? As(axis, use.Reading)
 			: source is ComputedAxisSourceDto ? ComputedInputs.AsDevice(document, source, kinds)
 			: source;
@@ -314,6 +319,7 @@ public static class RouteReading
 		MergedAxisRouteDto merged => merged.First.Source,
 		FineAxisRouteDto fine => fine.Source,
 		AbsoluteRelativeRouteDto relative => relative.Source,
+		SplitAxisRouteDto split => split.Source,
 		_ => null,
 	};
 
@@ -400,7 +406,7 @@ public static class RouteReading
 
 		var key = DetailsInput.Key(axis);
 		var used = document.Routes.OrEmpty()
-			.Select(static route => route is ZonesRouteDto zones ? zones.Source : RouteModifier.Source(route))
+			.Select(static route => route is ZonesRouteDto zones ? zones.Source : route is SplitAxisRouteDto split ? split.Source : RouteModifier.Source(route))
 			.OfType<DeviceAxisSourceDto>()
 			.FirstOrDefault(source => DetailsInput.Key(source) == key);
 		if (used is not null)
@@ -415,7 +421,7 @@ public static class RouteReading
 
 	/// <summary>
 	/// The changed route with its positions in the range (the edges of zones, the input limits of an
-	/// absolute-relative route) where they were on the device, if it reads another range now.
+	/// absolute-relative route, where an axis is split) where they were on the device, if it reads another range now.
 	/// </summary>
 	public static RouteDto MovePositions(ProfileDocument document, RouteDto before, RouteDto after, CustomKinds? kinds)
 	{
@@ -448,6 +454,18 @@ public static class RouteReading
 					SourceInputMinimum = low == usual.SourceInputMinimum ? null : low,
 					SourceInputMaximum = high == usual.SourceInputMaximum ? null : high,
 				};
+			case SplitAxisRouteDto split:
+				var (wasMiddle, middle) = (SplitShape.MiddleOf(old), SplitShape.MiddleOf(now));
+				var at = split.SplitAt ?? wasMiddle;
+				var (from, to) = Move(at - (split.Gap ?? 0.0), at + (split.Gap ?? 0.0));
+				var moved = split with
+				{
+					SplitAt = split.SplitAt is null || MoveOne(at) == middle ? null : MoveOne(at),
+					Gap = split.Gap is null ? null : Math.Round((to - from) / 2.0, 4),
+				};
+
+				// Each output stays at its end of the device, so the other way round the halves change places.
+				return MoveOne(1.0) < MoveOne(SplitShape.LowestOf(old)) ? moved with { Lower = split.Upper, Upper = split.Lower } : moved;
 			default:
 				return after;
 		}
@@ -548,6 +566,7 @@ public static class RouteReading
 			(ZonesRouteDto zones, _) => zones with { Source = Change(zones.Source) },
 			(FineAxisRouteDto fine, _) => fine with { Source = Change(fine.Source) },
 			(AbsoluteRelativeRouteDto relative, _) => relative with { Source = Change(relative.Source) },
+			(SplitAxisRouteDto split, _) => split with { Source = Change(split.Source) },
 			(MergedAxisRouteDto merged, "first.source") => merged with { First = merged.First with { Source = Change(merged.First.Source) } },
 			(MergedAxisRouteDto merged, _) => merged with { Second = merged.Second with { Source = Change(merged.Second.Source) } },
 			_ when RouteModifier.Source(route) is { } source => RouteModifier.WithSource(route, Change(source)),

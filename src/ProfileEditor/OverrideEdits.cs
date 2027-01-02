@@ -115,7 +115,7 @@ public static class OverrideEdits
 public static class OverrideText
 {
 	public static bool HasOutputAxis(RouteDto route) =>
-		route is AxisRouteDto or MergedAxisRouteDto or FineAxisRouteDto or AbsoluteRelativeRouteDto;
+		route is AxisRouteDto or MergedAxisRouteDto or FineAxisRouteDto or AbsoluteRelativeRouteDto or SplitAxisRouteDto;
 
 	/// <summary>What the output does, for the column of the curves. Empty for a route without an output axis.</summary>
 	public static string Shape(RouteDto route, BlockDto block) => !HasOutputAxis(route)

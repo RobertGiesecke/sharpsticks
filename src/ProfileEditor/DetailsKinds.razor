@@ -19,8 +19,7 @@
 		var shown = isSecond ? merged.Second : merged.First;
 		var (first, second) = (Stages(merged, RouteSources.First), Stages(merged, RouteSources.Second));
 		var mode = merged.Mode ?? SettingFields.Combine.Usual;
-		var result = StageMath.Merge(mode, first.Curved, second.Curved);
-		var stages = (isSecond ? second : first) with { Output = result };
+		var stages = isSecond ? second : first;
 		var source = RouteReading.Source(document, merged, path, Work.Kinds);
 		<div class="four settings" id="merge-settings">
 			<label class="wide" title="How the two values become one, after each went through its own curve. Nothing follows the merge."><span class="d small">@SettingFields.Combine.Label</span>
@@ -30,13 +29,15 @@
 						<option value="@choice.ToString()" title="@MergeTip(choice)" data-action="@($"Combine the two inputs: {words.ToLowerInvariant()}")">@words</option>
 					}
 				</select></label>
+			@if (RouteKinds.AreOpposite(merged))
+			{
+				<button class="b" id="merge-swap" data-action="Swap what the two inputs do" title="The input that moves the output to one side now moves it to the other." disabled="@ReadOnly" data-why="the route is set in another mode" @onclick="() => Set(RouteKinds.Swapped(merged))">Swap the two</button>
+			}
 			<span class="d small merge-tip" id="merge-tip">@MergeTip(mode)</span>
 		</div>
-		<div class="picker merge-inputs" id="merge-inputs">
-			<span class="d small blend-title">Each input has its own settings and curve</span>
-			<button class="b @(isSecond ? null : "on")" id="tab-first" data-action="@(isSecond ? "Show the first input of the merge" : "")" title="The settings and the curve of the first input." @onclick="() => { _Second = null; }">@text.Source(merged.First.Source).Name</button>
-			<button class="b @(isSecond ? "on" : null)" id="tab-second" data-action="@(isSecond ? "" : "Show the second input of the merge")" title="The settings and the curve of the second input." @onclick="() => { _Second = id; }">@text.Source(merged.Second.Source).Name</button>
-		</div>
+		<MergeInputs RouteId="@id" Merged="merged" Names="(text.Source(merged.First.Source).Name, text.Source(merged.Second.Source).Name)" IsSecond="isSecond" OnTab="second => { _Second = second ? id : null; }"
+		             IsChanged="preview is not null" Simulated="(first.Curved, second.Curved)" Curved="(isOther, raw) => Curved(merged, isOther, raw)"/>
+		<LiveWatch @key="Work"/>
 		<div class="blend-inside">
 			<DetailsStage @key="path" Work="Work" RouteId="@id" View="View" Flow="LiveFlow.For(Work, merged, slot, Values)" ReadOnly="ReadOnly" Input="stages.Scaled" IsUnsigned="source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned }"
 			              Modifier="shown.Modifier" Path="@ModifierStages.Path(document, merged, slot)" Key="@(isSecond ? "-second" : string.Empty)" OnView="StateHasChanged"
@@ -54,7 +55,7 @@
 				</div>
 			}
 		</div>
-		<LiveStages RouteId="@id" Preview="preview" Simulated="stages" OutputText="DetailsText.Live" OutputTip="What the game receives: both inputs combined."/>
+		<LiveStages RouteId="@id" Preview="preview" Simulated="stages" OutputText="DetailsText.Live" HasOutput="false"/>
 		<SmoothedLine Work="Work" Route="merged"/>
 		@if (source is not null)
 		{
@@ -337,6 +338,15 @@
 	{
 		var input = path == RouteSources.Second ? merged.Second : merged.First;
 		return Stages(RouteReading.Source(Work.Document, merged, path, Work.Kinds), input.Scale, input.Offset, input.Modifier);
+	}
+
+	/// <summary>What one of the two inputs gives at a position of its axis.</summary>
+	private double Curved(MergedAxisRouteDto merged, bool isSecond, double raw)
+	{
+		var input = isSecond ? merged.Second : merged.First;
+		return RouteReading.Source(Work.Document, merged, isSecond ? RouteSources.Second : RouteSources.First, Work.Kinds) is { } source and not IUnsupportedDto
+			? StageMath.Apply(Work.Document, input.Modifier, AxisArithmetic.Route(AxisMath.Normalize(raw, source), input.Scale ?? 1.0, input.Offset ?? 0.0), View.Inputs, Work.Kinds)
+			: double.NaN;
 	}
 
 	private AxisStages Stages(AxisSourceDto? source, double? scale, double? offset, ModifierDto? modifier)

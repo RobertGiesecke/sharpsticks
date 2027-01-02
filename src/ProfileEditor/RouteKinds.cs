@@ -11,6 +11,7 @@ public enum RouteKind
 	Merged,
 	Fine,
 	Relative,
+	Split,
 }
 
 /// <summary>What a route needs to be told before it can be of another kind.</summary>
@@ -19,12 +20,15 @@ public enum RouteKindNeed
 	Nothing,
 	SecondInput,
 	SecondOutput,
+
+	/// <summary>The output of the upper half, which can also get none for now.</summary>
+	UpperOutput,
 }
 
-/// <summary>Turns an axis route into a merged axis, a fine axis or an absolute from relative one, and back.</summary>
+/// <summary>Turns an axis route into a merged axis, a split one, a fine axis or an absolute from relative one, and back.</summary>
 public static class RouteKinds
 {
-	public static readonly ImmutableArray<RouteKind> All = [RouteKind.Axis, RouteKind.Merged, RouteKind.Fine, RouteKind.Relative];
+	public static readonly ImmutableArray<RouteKind> All = [RouteKind.Axis, RouteKind.Merged, RouteKind.Split, RouteKind.Fine, RouteKind.Relative];
 
 	// The fine share a new fine axis starts with: 5% is the example of the library.
 	public const double FineScale = 0.05;
@@ -50,12 +54,14 @@ public static class RouteKinds
 		MergedAxisRouteDto => RouteKind.Merged,
 		FineAxisRouteDto => RouteKind.Fine,
 		AbsoluteRelativeRouteDto => RouteKind.Relative,
+		SplitAxisRouteDto => RouteKind.Split,
 		_ => null,
 	};
 
 	public static string Name(RouteKind kind) => kind switch
 	{
 		RouteKind.Merged => "Merged from two axes",
+		RouteKind.Split => "Split into two halves",
 		RouteKind.Fine => "Fine axis",
 		RouteKind.Relative => "Absolute from relative",
 		_ => "Axis",
@@ -64,6 +70,7 @@ public static class RouteKinds
 	public static string Tip(RouteKind kind) => kind switch
 	{
 		RouteKind.Merged => "Two inputs give one output, such as two pedals that make one rudder.",
+		RouteKind.Split => "One input goes to two outputs, one for each half of its travel, such as a seesaw and two brakes.",
 		RouteKind.Fine => "One input goes to two outputs. Small values go to the fine one, scaled up, so the game gets more steps for them.",
 		RouteKind.Relative => "The input says where a value of the game should be, and the route pushes two outputs that move it there.",
 		_ => "One input goes to one output.",
@@ -71,13 +78,19 @@ public static class RouteKinds
 
 	/// <summary>Why the route can't be of a kind as it is, in a few words for its row in the list. Null if it can.</summary>
 	public static string? WhyNot(RouteDto route, RouteKind kind) =>
-		kind is not (RouteKind.Fine or RouteKind.Relative) || Of(route) == kind ? null
-		: Parts.Of(route)?.Source switch
-		{
-			MouseAxisSourceDto => "needs a position",
-			IUnsupportedDto => "input not imported",
-			_ => null,
-		};
+		Of(route) == kind ? null
+		: route is SplitAxisRouteDto && route.SendsNothing() ? "has no output yet"
+		: kind is RouteKind.Fine or RouteKind.Relative or RouteKind.Split && RouteReading.InputAxis(route) is { } source ? WhyNot(source, kind)
+		: null;
+
+	/// <summary>The same for an axis that has no route yet.</summary>
+	public static string? WhyNot(AxisSourceDto source, RouteKind kind) => source switch
+	{
+		_ when kind is RouteKind.Axis or RouteKind.Merged => null,
+		MouseAxisSourceDto => "needs a position",
+		IUnsupportedDto => "input not imported",
+		_ => null,
+	};
 
 	public static RouteKindNeed Needs(RouteDto route, RouteKind kind)
 	{
@@ -92,6 +105,7 @@ public static class RouteKinds
 			// The two outputs of a fine axis can't be one. Those of the other kind can.
 			RouteKind.Fine when parts.SecondTarget is null || parts.SecondTarget == parts.Target => RouteKindNeed.SecondOutput,
 			RouteKind.Relative when parts.SecondTarget is null => RouteKindNeed.SecondOutput,
+			RouteKind.Split when parts.SecondTarget is null || parts.SecondTarget == parts.Target => RouteKindNeed.UpperOutput,
 			_ => RouteKindNeed.Nothing,
 		};
 	}
@@ -99,7 +113,10 @@ public static class RouteKinds
 	/// <summary>The route as one of another kind, with everything that kind has too.</summary>
 	/// <param name="route">An axis route of any kind.</param>
 	/// <param name="kind">What it becomes.</param>
-	/// <param name="extra">What <see cref="Needs"/> asks for: an <see cref="AxisSourceDto"/> or an <see cref="AxisTargetDto"/>.</param>
+	/// <param name="extra">
+	/// What <see cref="Needs"/> asks for: an <see cref="AxisSourceDto"/> or an <see cref="AxisTargetDto"/>. Null for an upper
+	/// half without an output.
+	/// </param>
 	public static RouteDto Convert(RouteDto route, RouteKind kind, object? extra = null)
 	{
 		if (Of(route) == kind || Parts.Of(route) is not { } parts || WhyNot(route, kind) is not null)
@@ -131,9 +148,64 @@ public static class RouteKinds
 			{
 				Id = route.Id, Layer = route.Layer, Source = parts.Source, Increase = parts.Target, Decrease = second,
 			},
+			// Each half starts with the curve that the axis had. Scale and offset are about the whole travel, so they stay behind.
+			RouteKind.Split => new SplitAxisRouteDto
+			{
+				Id = route.Id, Layer = route.Layer, Source = parts.Source,
+				Lower = new() { Target = parts.Target, Modifier = parts.Modifier },
+				Upper = new() { Target = second == parts.Target ? null : second, Modifier = parts.Modifier },
+			},
 			_ => null,
 		};
 		return changed is null ? route : changed with { Replaces = route.Replaces };
+	}
+
+	/// <summary>
+	/// The settings that make a merged axis do what somebody wants of it: the ranges of both inputs, their directions and how
+	/// they are combined. They are settings like all others, so everything can be changed afterwards.
+	/// </summary>
+	public static MergedAxisRouteDto Combined(ProfileDocument document, MergedAxisRouteDto merged, MergeResult result, CustomKinds? kinds)
+	{
+		switch (result)
+		{
+			case MergeResult.Opposite:
+				var first = Pushed(document, merged.First, kinds);
+				return merged with
+				{
+					Mode = null, Second = Pushed(document, merged.Second, kinds),
+					First = first with { Scale = -(first.Scale ?? 1.0), Offset = first.Offset is { } offset ? -offset : null },
+				};
+			case MergeResult.Further:
+				return merged with { Mode = MergeMode.Max, First = Pushed(document, merged.First, kinds), Second = Pushed(document, merged.Second, kinds) };
+			default:
+				return merged with { Mode = null };
+		}
+	}
+
+	/// <summary>The input with 0 where it rests at its lower end, or where that is, and 1 at its other end.</summary>
+	private static MergedInputDto Pushed(ProfileDocument document, MergedInputDto input, CustomKinds? kinds) => input.Source switch
+	{
+		// One that rests at an end gives that itself.
+		DeviceAxisSourceDto axis => input with
+		{
+			Scale = null, Offset = null,
+			Source = AxisReading.RestingEnd(document.Devices, axis) is not null ? axis with { Base = null, Mode = null } : axis with { Base = null, Mode = AxisMode.Unsigned },
+		},
+		ComputedAxisSourceDto computed when ComputedInputs.AsDevice(document, computed, kinds) is DeviceAxisSourceDto { Mode: AxisMode.Unsigned } => input with { Scale = null, Offset = null },
+		// Nothing but the range of the route can turn -1 to 1 into 0 to 1 here.
+		_ => input with { Scale = 0.5, Offset = 0.5 },
+	};
+
+	/// <summary>Whether the two inputs work against each other, so that it matters which one is the first.</summary>
+	public static bool AreOpposite(MergedAxisRouteDto merged) =>
+		(merged.Mode ?? MergeMode.Sum) is MergeMode.Sum or MergeMode.Average && merged.First.Scale is < 0.0 != merged.Second.Scale is < 0.0;
+
+	/// <summary>Turns the output around: what has moved it to one side now moves it to the other.</summary>
+	public static MergedAxisRouteDto Swapped(MergedAxisRouteDto merged)
+	{
+		return merged with { First = Turned(merged.First), Second = Turned(merged.Second) };
+
+		static MergedInputDto Turned(MergedInputDto input) => input with { Scale = input.Scale is null or 1.0 ? -1.0 : input.Scale is -1.0 ? null : -input.Scale, Offset = input.Offset is { } offset ? -offset : null };
 	}
 
 	/// <summary>What the kinds have in common.</summary>
@@ -153,6 +225,9 @@ public static class RouteKinds
 			},
 			FineAxisRouteDto fine => new(fine.Source, fine.Coarse) { SecondTarget = fine.Fine, Scale = fine.Scale, Offset = fine.Offset, Modifier = fine.Modifier },
 			AbsoluteRelativeRouteDto relative => new(relative.Source, relative.Increase) { SecondTarget = relative.Decrease },
+			// A half without an output has nothing to hand on.
+			SplitAxisRouteDto { Lower.Target: { } lower } split => new(split.Source, lower) { SecondTarget = split.Upper.Target, Modifier = split.Lower.Modifier },
+			SplitAxisRouteDto { Upper.Target: { } upper } split => new(split.Source, upper) { Modifier = split.Upper.Modifier },
 			_ => null,
 		};
 	}

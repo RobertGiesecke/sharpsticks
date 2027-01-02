@@ -23,7 +23,7 @@
 		}
 		<select @key="string.Join('|', entries.Where(static entry => entry.IsUnused).Select(static entry => entry.Id))" class="f" id="@selectId" aria-label="@(Label ?? "Modifier")" data-action="@($"modifier{of}")" disabled="@ReadOnly"
 		        title="@($"{ModifierStages.Name(document, Modifier, text)}. What happens to the value here: a curve, or one of the modifiers that have others inside. A shared one changes for everything that uses it.")"
-		        @attributes="@(Cards?.On(selectId, new CardSubject.Modifier(sharedId, RouteId), CardOn.Field))" @bind:get="Current(node, sharedId, isMissing)" @bind:set="value => Pick(value, text)">
+		        @attributes="@(Cards?.On(selectId, new CardSubject.Modifier(sharedId, RouteId) { Slot = ModifierSlots.OfKey(Key) }, CardOn.Field))" @bind:get="Current(node, sharedId, isMissing)" @bind:set="value => Pick(value, text)">
 			<option value="@Line">Linear</option>
 			@if (Current(node, sharedId, isMissing) == Own)
 			{

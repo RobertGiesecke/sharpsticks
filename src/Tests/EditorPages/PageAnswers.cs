@@ -16,6 +16,18 @@ internal static class PageAnswers
 		Assert.False(page.Has("#picker"), page.Has("#picker") ? page.One("#picker").Parts : null);
 	}
 
+	/// <summary>Answers a question after which another one comes.</summary>
+	public static async Task GiveAsync(this EditorPage page, string answer)
+	{
+		await page.FillAsync("#picker-text", answer);
+		await page.PressAsync("Enter");
+		Assert.True(page.Has("#picker"), $"No question comes after “{answer}”.");
+	}
+
+	/// <summary>Clicks the line of the picker that begins with this.</summary>
+	public static Task PickAsync(this EditorPage page, string text) =>
+		page.ClickAsync(page.All("#pick-list .pick-row").First(row => row.Text.StartsWith(text, StringComparison.Ordinal)));
+
 	public static string Question(this EditorPage page) => page.One("#picker")["aria-label"]!;
 
 	/// <summary>What the picker offers for what is typed.</summary>

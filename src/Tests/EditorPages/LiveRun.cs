@@ -310,6 +310,7 @@ internal sealed class LiveRun : IProfileTelemetry
 		MergedAxisRouteDto => ["target"],
 		FineAxisRouteDto => ["coarse", "fine"],
 		AbsoluteRelativeRouteDto => ["increase", "decrease"],
+		SplitAxisRouteDto split => [..split.Lower.Target is null ? [] : new[] { "lower" }, ..split.Upper.Target is null ? [] : new[] { "upper" }],
 		_ => [],
 	};
 

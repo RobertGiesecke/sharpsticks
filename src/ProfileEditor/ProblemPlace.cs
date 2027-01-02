@@ -288,6 +288,8 @@ public static class ProblemPlace
 		"fine" => "fine output",
 		"increase" => "output for more",
 		"decrease" => "output for less",
+		ModifierSlots.Lower => "lower half",
+		ModifierSlots.Upper => "upper half",
 		"layer" => "mode",
 		"layers" => index is { } mode ? Numbered("mode", mode) : "modes",
 		"zones" => index is { } zone ? Numbered("zone", zone) : "zones",

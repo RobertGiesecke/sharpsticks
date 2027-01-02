@@ -28,7 +28,11 @@ public abstract record CardSubject
 	/// <summary>The modifier of a route or of one side of its blend, or a shared one.</summary>
 	/// <param name="SharedId">The entry of the profile's shared modifiers. Null for one that belongs to the route.</param>
 	/// <param name="RouteId">Null if it isn't about a route.</param>
-	public sealed record Modifier(string? SharedId, string? RouteId = null, ModifierPart Part = ModifierPart.Whole) : CardSubject;
+	public sealed record Modifier(string? SharedId, string? RouteId = null, ModifierPart Part = ModifierPart.Whole) : CardSubject
+	{
+		/// <summary>Which of the modifiers of the route, see <see cref="ModifierSlots"/>.</summary>
+		public string Slot { get; init; } = string.Empty;
+	}
 
 	public sealed record Mode(string Id) : CardSubject;
 
@@ -779,7 +783,7 @@ public sealed record CardFacts
 
 		ModifierDto? Side(RouteDto of)
 		{
-			var whole = of is FineAxisRouteDto fine ? fine.Modifier : RouteModifier.Get(of);
+			var whole = ModifierStages.Get(of, subject.Slot);
 			var blend = subject.Part == ModifierPart.Whole ? null : SharedModifiers.Resolve(document, whole) as BlendedCurveDto;
 			return subject.Part switch
 			{

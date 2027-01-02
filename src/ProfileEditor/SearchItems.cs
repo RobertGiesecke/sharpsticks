@@ -135,7 +135,7 @@ public static class SearchItems
 				Inside = route is MacroRouteDto macro
 					? [..macro.OnPress.OrEmpty().Concat(macro.OnRelease.OrEmpty()).Select(text.Target).OfType<Endpoint>().Select(static end => end.Name).Distinct().Select(sent => (sent, $"macro with {sent}, {from}"))]
 					: [],
-				Tip = RouteText.Also(outputs) is { } also ? RouteText.WithAll(name, also) : null,
+				Tip = text.Also(route) is { } also ? RouteText.WithAll(name, also) : null,
 				AlsoIn = route is MacroRouteDto ? SearchGroup.Macros : null,
 				Place = here with { Mode = route.Layer, Route = route.Id },
 				Of = Endpoint.Join([..line.Input.Links, ..outputs.SelectMany(static end => end.Links)], ", "),

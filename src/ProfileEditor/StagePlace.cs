@@ -16,6 +16,7 @@ public readonly record struct StagePlace(string? Stage, string Field)
 		["modifier", .. var inside] => In(document, ModifierStages.Get(route, string.Empty), inside, string.Empty, null),
 		["first", "modifier", .. var inside] => In(document, ModifierStages.Get(route, string.Empty), inside, string.Empty, null),
 		["second", "modifier", .. var inside] => In(document, ModifierStages.Get(route, ModifierSlots.Second), inside, $"-{ModifierSlots.Second}", ModifierSlots.Second),
+		[ModifierSlots.Lower or ModifierSlots.Upper, "modifier", .. var inside] => In(document, ModifierStages.Get(route, path[0]), inside, ModifierSlots.KeyOf(path[0]), path[0]),
 		_ => null,
 	};
 

@@ -587,7 +587,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		}
 
 		/// <summary>The real source knows nothing of a route without any output.</summary>
-		private bool HasValues(string routeId) => _Routes.TryGetValue(routeId, out var route) && !(route is ZonesRouteDto zones && zones.Zones.All(static zone => zone.Target is null));
+		private bool HasValues(string routeId) => _Routes.TryGetValue(routeId, out var route) && route is not SplitAxisRouteDto { Lower.Target: null, Upper.Target: null }
+			&& !(route is ZonesRouteDto zones && zones.Zones.All(static zone => zone.Target is null));
 
 		/// <summary>The outputs of a route with two, as the real source names them.</summary>
 		private static ImmutableArray<string> PartsOf(RouteDto route) => route switch
@@ -595,6 +596,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			MergedAxisRouteDto => ["target"],
 			FineAxisRouteDto => ["coarse", "fine"],
 			AbsoluteRelativeRouteDto relative => relative.Increase == relative.Decrease ? ["increase"] : ["increase", "decrease"],
+			SplitAxisRouteDto split => [..split.Lower.Target is null ? [] : new[] { SplitAxisRouteDto.LowerPath }, ..split.Upper.Target is null ? [] : new[] { SplitAxisRouteDto.UpperPath }],
 			_ => [],
 		};
 
@@ -966,6 +968,32 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 							Second = new("decrease", now, now, Math.Max(-push, 0.0)),
 						};
 				}
+				case SplitAxisRouteDto split:
+				{
+					var whole = Axis(split.Source, 1.0, 0.0, null);
+					if (whole.Normalized is not { } at || !isActive)
+					{
+						return whole;
+					}
+
+					var lowest = Read(split.Source) is DeviceAxisSourceDto { Mode: AxisMode.Unsigned } || split.Source is ComputedAxisSourceDto { Source: var id } && IsUncentered(id) ? 0.0 : -1.0;
+					var halves = ImmutableArray.CreateBuilder<Part>(2);
+					foreach (var (half, isUpper) in new[] { (split.Lower, false), (split.Upper, true) })
+					{
+						if (half.Target is null)
+						{
+							continue;
+						}
+
+						var pushed = SplitMath.LineOf(isUpper, lowest, split.SplitAt, split.Gap ?? 0.0) is var (scale, offset) ? Math.Clamp(at * scale + offset, 0.0, 1.0) : 0.0;
+						double? unused = null;
+						var (size, rest) = SplitMath.OutputOf(split.Travel ?? SplitTravel.Whole, half.Invert ?? false);
+						var sent = Apply(half.Modifier, pushed, seconds, ref unused, 0) * size + rest;
+						halves.Add(new(isUpper ? SplitAxisRouteDto.UpperPath : SplitAxisRouteDto.LowerPath, at, sent, Math.Clamp(sent, -1.0, 1.0)));
+					}
+
+					return halves.Count == 0 ? whole : whole with { Modified = halves[0].Modified, Output = halves[0].Output, First = halves[0], Second = halves.Count > 1 ? halves[1] : null };
+				}
 				default:
 					return new() { Active = isActive };
 			}
@@ -1155,6 +1183,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			MergedAxisRouteDto merged => merged.First.Source,
 			FineAxisRouteDto fine => fine.Source,
 			AbsoluteRelativeRouteDto relative => relative.Source,
+			SplitAxisRouteDto split => split.Source,
 			_ => null,
 		};
 

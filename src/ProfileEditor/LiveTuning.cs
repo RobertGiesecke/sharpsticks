@@ -76,17 +76,26 @@ public sealed class LiveTuning(HostConnection host)
 			.Add("fallingMs", smoothing.FallingMs ?? over).Add("fullTravelMs", smoothing.FullTravelMs ?? 0.0));
 	}
 
+	/// <summary>The same for where an axis is split.</summary>
+	/// <param name="shape">The split, which knows where its center is.</param>
+	public void Send(string profileId, int revision, string routeId, SplitShape shape) =>
+		Send(profileId, revision, CurveTunes.OfRoute(routeId), ImmutableDictionary<string, double>.Empty.Add("splitAt", shape.SplitAt).Add("gap", shape.Gap));
+
 	/// <summary>The name that the running profile has for a modifier at a place in the file, such as <c>routes[0].modifier.steps[1]</c>. Null if it has none there.</summary>
 	public static string? IdAt(ProfileDocument document, string path)
 	{
 		var parts = path.Split('.');
-		var (id, from) = parts switch
+		var (name, from) = parts switch
 		{
 			["curves", var shared, ..] => (shared, 2),
-			[var route, "modifier", ..] when route.StartsWith("routes[", StringComparison.Ordinal) && Number(route) is { } index && index < document.Routes.OrEmpty().Length => (CurveTunes.OfRoute(document.Routes!.Value[index].Id), 2),
+			[var route, "modifier", ..] when RouteAt(route) is { } id => (CurveTunes.OfRoute(id), 2),
+			// A half of a split axis.
+			[var route, ModifierSlots.Lower or ModifierSlots.Upper, "modifier", ..] when RouteAt(route) is { } id => (CurveTunes.Inside(CurveTunes.OfRoute(id), parts[1]), 3),
 			_ => (null, 0),
 		};
-		return id is null ? null : parts[from..].Aggregate(id, static (inside, part) => part.StartsWith("steps[", StringComparison.Ordinal) && Number(part) is { } step ? CurveTunes.InsideStep(inside, step) : CurveTunes.Inside(inside, part));
+		return name is null ? null : parts[from..].Aggregate(name, static (inside, part) => part.StartsWith("steps[", StringComparison.Ordinal) && Number(part) is { } step ? CurveTunes.InsideStep(inside, step) : CurveTunes.Inside(inside, part));
+
+		string? RouteAt(string part) => part.StartsWith("routes[", StringComparison.Ordinal) && Number(part) is { } index && index < document.Routes.OrEmpty().Length ? document.Routes!.Value[index].Id : null;
 
 		static int? Number(string part) => part.IndexOf('[') is >= 0 and var at && int.TryParse(part.AsSpan(at + 1, part.Length - at - 2), out var number) ? number : null;
 	}

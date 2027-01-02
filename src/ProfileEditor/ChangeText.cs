@@ -318,6 +318,9 @@ public sealed record ChangeText(string Item, string Setting)
 			// The two inputs have a line each.
 			["routes", _, "first", "source"] => RouteSources.InputLabel,
 			["routes", _, "second", "source"] => RouteSources.SecondLabel,
+			// So do the two outputs of a split axis.
+			["routes", _, ModifierSlots.Lower, "target"] => RouteSources.LowerLabel,
+			["routes", _, ModifierSlots.Upper, "target"] => RouteSources.UpperLabel,
 			// Another axis for a lever is another lever.
 			[.. var lever, "factors" or "switchAxes", _, "source"] => InPart(ours, theirs, lever, from, SettingFields.Lever),
 			_ => InPart(ours, theirs, path[..^1], from, label),
@@ -341,6 +344,8 @@ public sealed record ChangeText(string Item, string Setting)
 			{
 				"first" when index == 2 => "First input",
 				"second" when index == 2 => "Second input",
+				ModifierSlots.Lower when index == 2 => RouteSources.LowerLabel,
+				ModifierSlots.Upper when index == 2 => RouteSources.UpperLabel,
 				"normal" => "Normal",
 				"precision" => "Precision",
 				"factorCurve" => SettingFields.LeverCurve,

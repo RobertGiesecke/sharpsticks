@@ -1,0 +1,36 @@
+@* The point where a split axis is now, on the line of the half that its input is in: live, or of the simulated input. *@
+@inherits LivePart
+@if (double.IsNaN(_X) || double.IsNaN(_Y))
+{
+	return;
+}
+<path id="cross" d="@($"M{Text(_X)} 256V{Text(_Y)}H{(_IsUpper ? "376" : "12")}")" stroke="var(--live)" stroke-width="1" fill="none"/>
+<circle id="dot" data-part="@(_IsUpper ? ModifierSlots.Upper : ModifierSlots.Lower)" cx="@Text(_X)" cy="@Text(_Y)" r="4.5" fill="var(--live)" style="pointer-events: none"/>
+
+@code {
+	private double _X;
+	private double _Y;
+	private bool _IsUpper;
+
+	[Parameter, EditorRequired] public SplitShape Shape { get; set; } = null!;
+	[Parameter, EditorRequired] public SplitLive Live { get; set; } = null!;
+
+	/// <summary>Where the simulated input is.</summary>
+	[Parameter] public double Input { get; set; }
+
+	/// <summary>What a half gives for it.</summary>
+	[Parameter, EditorRequired] public Func<bool, double> Output { get; set; } = null!;
+
+	protected override bool Update()
+	{
+		var before = (_X, _Y, _IsUpper);
+		var live = Sample is { IsLive: true } sample ? sample : null;
+		var input = live is null ? Input : Live.Input(live);
+		_IsUpper = input >= Shape.SplitAt;
+		_X = SplitGraph.XOf(Shape, Math.Clamp(input, Shape.Lowest, 1.0));
+		_Y = CurveEditor.Y(live is null ? Output(_IsUpper) : Live.Output(_IsUpper, live));
+		return (_X, _Y, _IsUpper) != before;
+	}
+
+	private static string Text(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+}

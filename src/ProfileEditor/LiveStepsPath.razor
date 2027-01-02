@@ -1,6 +1,6 @@
 @* The curve of several modifiers one after the other: with the levers where they are now while the route is live, and where they are simulated otherwise. *@
 @inherits LivePart
-<path id="steps-path" d="@_Path" stroke="var(--ac)" stroke-width="1.8" fill="none"/>
+<path id="@Id" d="@_Path" stroke="var(--ac)" stroke-width="1.8" fill="none"/>
 
 @code {
 	private string _Path = "M0 0";
@@ -10,6 +10,11 @@
 
 	private readonly List<DeviceAxisSourceDto> _Axes = [];
 	private bool _IsStateful;
+
+	[Parameter] public string Id { get; set; } = "steps-path";
+
+	/// <summary>What is drawn of the values for inputs from -1 to 1, if it is something else than those.</summary>
+	[Parameter] public Func<double[], string>? Line { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 
@@ -53,7 +58,7 @@
 		Span<double> outputs = stackalloc double[Curves.Points];
 		StageMath.Sweep(Work.Document, Modifier, input, Inputs with { Raw = Asked }, Work.Kinds, outputs);
 		_Drawn = made with { Item4 = [.._Axes.Select(Raw)] };
-		var path = Path(outputs);
+		var path = Line?.Invoke(outputs.ToArray()) ?? Path(outputs);
 		var isOther = path != _Path;
 		_Path = path;
 		return isOther;

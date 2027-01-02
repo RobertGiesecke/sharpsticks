@@ -154,9 +154,8 @@ public sealed class ZonesPageTests
 		await page.ClickAsync("#route-add");
 		await page.FillAsync("#picker-text", "Left toe");
 		await page.PressAsync("Enter");
-		Assert.Equal("Zones, without an output yet", page.Text("#pick-row-0 .nm"));
 		// Whoever types a name and presses Enter means an output, and so does Enter alone.
-		Assert.Equal("false", page.One("#pick-row-0")["aria-selected"]);
+		Assert.DoesNotContain("Zones", page.One("#pick-list .pick-row[aria-selected=true] .nm").Text, StringComparison.Ordinal);
 		await page.FillAsync("#picker-text", "zo");
 		Assert.Equal("Zoom", page.One("#pick-list .pick-row[aria-selected=true] .nm").Text);
 		await AnswerAsync(page, "zones");

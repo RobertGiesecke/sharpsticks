@@ -41,7 +41,10 @@ public sealed record RouteRowView
 	/// <summary>What <see cref="OutputMore"/> stands for, see <see cref="RouteText.Also"/>.</summary>
 	public string? OutputAlso { get; init; }
 
-	/// <summary>How many steps a macro has whose name is in <see cref="Output"/>. Null for all others.</summary>
+	/// <summary>
+	/// What stands small after the output: how many steps a macro has whose name is in <see cref="Output"/>, or which half of
+	/// a split axis has no output yet. Null for all others.
+	/// </summary>
 	public string? Steps { get; init; }
 
 	/// <summary>For a macro: the name of something that it holds down while the profile runs.</summary>
@@ -152,11 +155,11 @@ public sealed class RouteRowsBuilder
 			Device = row.Line.Input.Group,
 			Output = row.Block is null ? Output(text, row.Line) : "Blocked",
 			LacksOutput = row.Block is null && route.SendsNothing() && (route is not ZonesRouteDto zones || ZoneLinks.Count(document, zones) == 0),
-			OutputMore = row.Block is null && text.Outputs(route) is [_, _, ..] several ? More(several) : null,
-			OutputAlso = row.Block is null ? text.Also(route) : null,
-			Steps = row.Block is null && route is MacroRouteDto { Name: not null } ? row.Line.Output.Origin : null,
+			OutputMore = row.Block is null && route is not SplitAxisRouteDto && text.Outputs(route) is [_, _, ..] several ? More(several) : null,
+			OutputAlso = row.Block is null && route is not SplitAxisRouteDto ? text.Also(route) : null,
+			Steps = row.Block is not null ? null : route is MacroRouteDto { Name: not null } ? row.Line.Output.Origin : RouteText.MissingHalf(route),
 			InputEnd = row.Line.Input,
-			OutputEnd = row.Block is null ? text.Outputs(route).FirstOrDefault() : null,
+			OutputEnd = row.Block is null ? OutputEnd(text, row.Line) : null,
 			Spark = row.Block is null ? Spark(document, route, work.Kinds) : null,
 			Shape = row.Block is { } block ? OverrideText.Shape(route, block) : Shape(document, route),
 			Modifier = row.Block is null && route is not ZonesRouteDto && HasShape(route)
@@ -184,7 +187,7 @@ public sealed class RouteRowsBuilder
 		var output = Output(text, hidden.Line);
 		var shape = hidden.Line.Route is ZonesRouteDto ? string.Empty : Shape(document, hidden.Line.Route);
 		return new(hidden.Line.Route.Id, hidden.WasBlocked ? "Blocked" : shape.Length > 0 ? $"{output}, {shape}" : output, hidden.Why(ModeName(hidden.From)),
-			hidden.WasBlocked ? null : text.Outputs(hidden.Line.Route).FirstOrDefault(), hidden.SameOutput ? null : hidden.From.Id);
+			hidden.WasBlocked ? null : OutputEnd(text, hidden.Line), hidden.SameOutput ? null : hidden.From.Id);
 	}
 
 	// Short, so that it leaves the room to the names. The messages are in the tooltip.
@@ -197,9 +200,14 @@ public sealed class RouteRowsBuilder
 		_ => "to fix",
 	};
 
+	// Both halves of a split axis are as much its output, so the row names both.
+	private static Endpoint? OutputEnd(RouteText text, RouteLine line) =>
+		line.Route is SplitAxisRouteDto && !line.Route.SendsNothing() ? line.Output : text.Outputs(line.Route).FirstOrDefault();
+
 	// A macro without a name has its number of steps there.
 	private static string Output(RouteText text, RouteLine line) => text.Outputs(line.Route) switch
 	{
+		_ when line.Route is SplitAxisRouteDto => line.Output.Name,
 		[var first, _, ..] outputs => first.Name + More(outputs),
 		[var only] => only.Name,
 		_ => line.Output.Name,
@@ -216,6 +224,7 @@ public sealed class RouteRowsBuilder
 		ZonesRouteDto { Zones: { IsDefaultOrEmpty: false } zones } => string.Join(", ", zones.Select(Range)),
 		// Each of the two inputs has its own.
 		MergedAxisRouteDto merged => $"{Shape(document, merged.First.Modifier)} / {Shape(document, merged.Second.Modifier)}",
+		SplitAxisRouteDto split => $"{Shape(document, split.Lower.Modifier)} / {Shape(document, split.Upper.Modifier)}",
 		_ => HasShape(route) ? Shape(document, Modifier(route)) : string.Empty,
 	};
 

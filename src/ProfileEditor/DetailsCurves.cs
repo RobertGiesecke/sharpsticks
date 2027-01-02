@@ -171,6 +171,7 @@ public static class DetailsCurves
 	{
 		MergedAxisRouteDto merged => [merged.First.Modifier, merged.Second.Modifier],
 		FineAxisRouteDto fine => [fine.Modifier, ..fine.SwitchAxes.OrEmpty()],
+		SplitAxisRouteDto split => [split.Lower.Modifier, split.Upper.Modifier],
 		_ => [RouteModifier.Get(route)],
 	};
 

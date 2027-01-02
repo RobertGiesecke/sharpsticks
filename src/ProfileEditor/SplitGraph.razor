@@ -1,0 +1,140 @@
+@* A split axis: the lower half on the left and the upper one on the right, each with what its output gets. The curves have no handles here, their numbers are below. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@{
+	var at = X(Shape.SplitAt);
+	var (from, to) = (X(Math.Clamp(Shape.SplitAt - Shape.Gap, Shape.Lowest, 1.0)), X(Math.Clamp(Shape.SplitAt + Shape.Gap, Shape.Lowest, 1.0)));
+}
+<div class="curve-box">
+<svg id="split-graph" class="curve-graph" viewBox="0 0 388 268" role="img" aria-label="Both halves: input left to right, outputs bottom to top"
+     @onpointerdown="OnDown" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp">
+	@if (Shape.Gap > 0.0)
+	{
+		<rect id="split-gap" x="@Text(from)" y="12" width="@Text(to - from)" height="244" fill="var(--line)" opacity=".5"></rect>
+	}
+	<path d="M12 73H376M12 195H376M103 12V256M194 12V256M285 12V256M12 12H376V256H12Z" stroke="var(--line)" stroke-width="1" fill="none"/>
+	<path d="M12 134H376" stroke="var(--dim)" stroke-width="1" fill="none"/>
+	<path id="split-line" d="@($"M{Text(at)} 12V256")" stroke="var(--dim)" stroke-width="1" stroke-dasharray="4 3" fill="none"/>
+	@* Faint without an output: this is what the half would do. *@
+	<g opacity="@(Split.Lower.Target is null ? ".35" : null)">
+	<LiveStepsPath Id="split-path-lower" RouteId="@RouteId" Work="Work" Modifier="Split.Lower.Modifier ?? _Straight" Flow="Live.FlowOf(false)" Inputs="Inputs" Input="Shape.Pushed(false, Input)" Line="outputs => Path(false, outputs)"/>
+	</g>
+	<g opacity="@(Split.Upper.Target is null ? ".35" : null)">
+	<LiveStepsPath Id="split-path-upper" RouteId="@RouteId" Work="Work" Modifier="Split.Upper.Modifier ?? _Straight" Flow="Live.FlowOf(true)" Inputs="Inputs" Input="Shape.Pushed(true, Input)" Line="outputs => Path(true, outputs)"/>
+	</g>
+	@Name(false)
+	@Name(true)
+	<SplitDot RouteId="@RouteId" Shape="Shape" Live="Live" Input="Input" Output="Output"/>
+</svg>
+</div>
+@* The levers are not among the values of the route. *@
+<LiveWatch @key="Work"/>
+
+@code {
+	private static readonly CurveDto _Straight = new();
+
+	private DetailsRect? _Rect;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The route of the live values. Null if its input can't be live.</summary>
+	[Parameter] public string? RouteId { get; set; }
+
+	[Parameter, EditorRequired] public SplitAxisRouteDto Split { get; set; } = null!;
+	[Parameter, EditorRequired] public SplitShape Shape { get; set; } = null!;
+	[Parameter, EditorRequired] public SplitLive Live { get; set; } = null!;
+
+	/// <summary>Where the page pretends the other controls are that the modifiers read.</summary>
+	[Parameter, EditorRequired] public StageInputs Inputs { get; set; } = null!;
+
+	/// <summary>Where the simulated input is, in the range in which the route reads it. NaN if that isn't known.</summary>
+	[Parameter] public double Input { get; set; }
+
+	/// <summary>What a half gives for the simulated input.</summary>
+	[Parameter, EditorRequired] public Func<bool, double> Output { get; set; } = null!;
+
+	/// <summary>What the outputs of the lower and the upper half are called. Null for one without an output.</summary>
+	[Parameter] public (string? Lower, string? Upper) Names { get; set; }
+
+	/// <summary>The input was moved in the graph: where it is in its range, and whether in fine steps.</summary>
+	[Parameter] public EventCallback<(double Value, bool Fine)> OnInput { get; set; }
+
+	private double X(double value) => XOf(Shape, value);
+
+	internal static double XOf(SplitShape shape, double value) => 12.0 + (value - shape.Lowest) / (1.0 - shape.Lowest) * 364.0;
+
+	// Each name is at the side of its half, in the corner that its line doesn't go to.
+	private RenderFragment Name(bool isUpper) => @<g><text x="@(isUpper ? 370 : 18)" y="@(Shape.Output(isUpper, 1.0) > 0.0 ? 249 : 26)" text-anchor="@(isUpper ? "end" : "start")" fill="var(--dim)">@Cut((isUpper ? Names.Upper : Names.Lower) ?? string.Empty)</text></g>;
+
+	private static string Cut(string name)
+	{
+		const double Most = 170.0;
+		var length = name.Length;
+		while (length > 1 && TextWidth.Of(length == name.Length ? name : $"{name[..length]}…", TextWidth.Small) > Most)
+		{
+			length--;
+		}
+
+		return length == name.Length ? name : $"{name[..length].TrimEnd()}…";
+	}
+
+	/// <summary>From the split outwards. In the gap the output rests.</summary>
+	/// <param name="isUpper">Which half.</param>
+	/// <param name="outputs">What its modifier makes of -1 to 1. Only the part from 0 on ever comes in.</param>
+	private string Path(bool isUpper, double[] outputs)
+	{
+		if (Shape.Input(isUpper, 0.0) is null)
+		{
+			return "M0 0";
+		}
+
+		var rest = outputs.Length / 2;
+		var path = new System.Text.StringBuilder(rest * 12);
+		var isOpen = false;
+		if (Shape.Gap > 0.0)
+		{
+			Add(Shape.SplitAt, outputs[rest]);
+		}
+
+		for (var index = rest; index < outputs.Length; index++)
+		{
+			Add(Shape.Input(isUpper, (double)(index - rest) / (outputs.Length - 1 - rest))!.Value, outputs[index]);
+		}
+
+		return path.Length == 0 ? "M0 0" : path.ToString();
+
+		void Add(double input, double curved)
+		{
+			if (double.IsNaN(curved))
+			{
+				isOpen = false;
+				return;
+			}
+
+			path.Append(isOpen ? 'L' : 'M').Append(Text(X(input))).Append(' ').Append(Text(CurveEditor.Y(Shape.Output(isUpper, curved))));
+			isOpen = true;
+		}
+	}
+
+	private static string Text(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+	private async Task OnDown(PointerEventArgs args)
+	{
+		if (args.Button == 0)
+		{
+			_Rect = DetailsRect.Capture(Js, "split-graph", args.PointerId);
+			await OnMove(args);
+		}
+	}
+
+	private async Task OnMove(PointerEventArgs args)
+	{
+		if (_Rect is { Width: > 0.0 } rect)
+		{
+			var share = Math.Clamp(((args.ClientX - rect.Left) / rect.Width * 388.0 - 12.0) / 364.0, 0.0, 1.0);
+			await OnInput.InvokeAsync((Shape.Lowest + share * (1.0 - Shape.Lowest), args.ShiftKey));
+		}
+	}
+
+	private void OnUp(PointerEventArgs args) => _Rect = null;
+}

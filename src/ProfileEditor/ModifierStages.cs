@@ -505,6 +505,8 @@ public static class ModifierStages
 		(MergedAxisRouteDto merged, ModifierSlots.Second) => merged.Second.Modifier,
 		(MergedAxisRouteDto merged, _) => merged.First.Modifier,
 		(FineAxisRouteDto fine, _) => fine.Modifier,
+		(SplitAxisRouteDto split, ModifierSlots.Upper) => split.Upper.Modifier,
+		(SplitAxisRouteDto split, _) => split.Lower.Modifier,
 		_ => RouteModifier.Get(route),
 	};
 
@@ -513,6 +515,8 @@ public static class ModifierStages
 		(MergedAxisRouteDto merged, ModifierSlots.Second) => merged with { Second = merged.Second with { Modifier = modifier } },
 		(MergedAxisRouteDto merged, _) => merged with { First = merged.First with { Modifier = modifier } },
 		(FineAxisRouteDto fine, _) => fine with { Modifier = modifier },
+		(SplitAxisRouteDto split, ModifierSlots.Upper) => split with { Upper = split.Upper with { Modifier = modifier } },
+		(SplitAxisRouteDto split, _) => split with { Lower = split.Lower with { Modifier = modifier } },
 		_ => RouteModifier.Set(route, modifier),
 	};
 
@@ -520,6 +524,6 @@ public static class ModifierStages
 	public static string Path(ProfileDocument document, RouteDto route, string slot)
 	{
 		var index = document.Routes.OrEmpty().IndexOf(route).ToString(CultureInfo.InvariantCulture);
-		return route is MergedAxisRouteDto ? $"routes[{index}].{(slot == ModifierSlots.Second ? "second" : "first")}.modifier" : $"routes[{index}].modifier";
+		return route is SplitAxisRouteDto ? $"routes[{index}].{slot}.modifier" : route is MergedAxisRouteDto ? $"routes[{index}].{(slot == ModifierSlots.Second ? "second" : "first")}.modifier" : $"routes[{index}].modifier";
 	}
 }

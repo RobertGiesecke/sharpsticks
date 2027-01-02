@@ -32,12 +32,14 @@ public sealed class RouteKindsPageTests
 	public async Task TwoAxes_CanBeMerged_EachWithItsOwnSettings()
 	{
 		await using var page = await OpenAsync();
-		Assert.Equal(["Axis", "Merged from two axes", "Fine axis", "Absolute from relative"], page.All("#route-kind option").Select(static option => option.Text));
-		Assert.Equal(3, (await page.ActionsAsync("kind of this route")).Count(static title => title.StartsWith("Change the kind of this route to:", StringComparison.Ordinal)));
+		Assert.Equal(["Axis", "Merged from two axes", "Split into two halves", "Fine axis", "Absolute from relative"], page.All("#route-kind option").Select(static option => option.Text));
+		Assert.Equal(4, (await page.ActionsAsync("kind of this route")).Count(static title => title.StartsWith("Change the kind of this route to:", StringComparison.Ordinal)));
 
 		await page.ChooseAsync("#route-kind", "Merged from two axes");
 		Assert.Equal("Merge with which axis?", page.Question());
-		await page.AnswerAsync("Twist");
+		await page.GiveAsync("Twist");
+		Assert.Equal("What should come out?", page.Question());
+		await page.PickAsync("Both add up");
 		// The curve stays where it was.
 		await StoredAsync<MergedAxisRouteDto>(page, static route => route is
 		{
@@ -53,7 +55,7 @@ public sealed class RouteKindsPageTests
 		Assert.Equal("1", page.One("#p-scale").Value);
 		await page.ClickAsync("#p-invert");
 		await page.EnterAsync("#p-max-second", "0.5");
-		Assert.Equal(5, page.All("#stages .m").Count);
+		Assert.Equal(4, page.All("#stages .m").Count);
 		await StoredAsync<MergedAxisRouteDto>(page, static route => route is
 		{
 			Mode: MergeMode.Max, First: { Scale: 0.5, Source: DeviceAxisSourceDto { Invert: not true } }, Second: { Source: DeviceAxisSourceDto { Invert: true }, Modifier: CurveDto { Max: 0.5 } },

@@ -562,15 +562,18 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 				continue;
 			}
 
-			var modifier = routes[index] is FineAxisRouteDto fine ? fine.Modifier : RouteModifier.Get(routes[index]);
-			var path = $"routes[{index}].modifier";
-			if (modifier is CurveReferenceDto reference)
+			foreach (var (slot, own) in ModifierSlots.Of(routes[index]))
 			{
-				path = $"curves.{reference.Curve}";
-				modifier = document.Curves?.GetValueOrDefault(reference.Curve);
+				var (modifier, path) = own is CurveReferenceDto reference
+					? (document.Curves?.GetValueOrDefault(reference.Curve), $"curves.{reference.Curve}")
+					: (own, ModifierStages.Path(document, routes[index], slot));
+				if (modifier is not null && Serialize(modifier) == stopped.Settings)
+				{
+					return path;
+				}
 			}
 
-			return modifier is not null && Serialize(modifier) == stopped.Settings ? path : null;
+			return null;
 		}
 
 		return null;

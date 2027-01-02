@@ -208,13 +208,8 @@
 				return Shape.None;
 			case ButtonRouteDto:
 				return Shape.Switch;
-			case FineAxisRouteDto or AbsoluteRelativeRouteDto:
-				_Part = ControlsModel.OutputIndex(work, route, Group, Control) switch
-				{
-					0 => route is FineAxisRouteDto ? "coarse" : "increase",
-					1 => route is FineAxisRouteDto ? "fine" : "decrease",
-					_ => null,
-				};
+			case FineAxisRouteDto or AbsoluteRelativeRouteDto or SplitAxisRouteDto:
+				_Part = OutputRoutes.PartOf(route, ControlsModel.OutputIndex(work, route, Group, Control));
 				return _Part is null ? Shape.None : Shape.Axis;
 			default:
 				return IsControlOf(work, route) ? Shape.Axis : Shape.None;

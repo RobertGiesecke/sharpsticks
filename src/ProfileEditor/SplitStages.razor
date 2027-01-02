@@ -1,0 +1,28 @@
+@* The values of a split axis: where its input is, and what each half sends. Live, or of the simulated input. *@
+@inherits LivePart
+@{
+	var live = Sample is { IsLive: true } sample ? sample : null;
+}
+<div class="stages halves" id="stages">
+	<div title="What the device reports."><div class="d small">Raw</div><div class="m">@DetailsText.Live(live is null ? Raw : live.Raw ?? double.NaN)</div></div>
+	<div title="After deadzone, invert and range. The split is in this range."><div class="d small">Normalized</div><div class="m">@DetailsText.Live(live is null ? Input : Live.Input(live))</div></div>
+	@foreach (var isUpper in (bool[])[false, true])
+	{
+		var hasOutput = (isUpper ? Split.Upper.Target : Split.Lower.Target) is not null;
+		<div title="@(hasOutput ? "What the game receives from this half." : "This half has no output yet.")"><div class="d small">@(isUpper ? RouteSources.UpperLabel : RouteSources.LowerLabel)</div><div class="m live" data-part="@(isUpper ? ModifierSlots.Upper : ModifierSlots.Lower)">@DetailsText.Live(!hasOutput ? double.NaN : live is null ? Output(isUpper) : Live.Output(isUpper, live))</div></div>
+	}
+</div>
+
+@code {
+	[Parameter, EditorRequired] public SplitAxisRouteDto Split { get; set; } = null!;
+	[Parameter, EditorRequired] public SplitLive Live { get; set; } = null!;
+
+	/// <summary>Where the simulated input is, from -1 to 1 over its travel.</summary>
+	[Parameter] public double Raw { get; set; }
+
+	/// <summary>The same in the range in which the route reads it.</summary>
+	[Parameter] public double Input { get; set; }
+
+	/// <summary>What a half gives for it.</summary>
+	[Parameter, EditorRequired] public Func<bool, double> Output { get; set; } = null!;
+}

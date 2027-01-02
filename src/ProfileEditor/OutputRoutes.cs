@@ -20,12 +20,16 @@ internal sealed class OutputRoutes
 	public ImmutableArray<string> Ids { get; }
 
 	/// <summary>What one of two outputs of a route is called in the live values. Null for a route with one.</summary>
+	/// <param name="route">The route.</param>
+	/// <param name="index">Among those that it has, see <see cref="ControlsModel.OutputIndex"/>: a split axis can have only that of its upper half.</param>
 	public static string? PartOf(RouteDto route, int index) => (route, index) switch
 	{
 		(FineAxisRouteDto, 0) => "coarse",
 		(FineAxisRouteDto, 1) => "fine",
 		(AbsoluteRelativeRouteDto, 0) => "increase",
 		(AbsoluteRelativeRouteDto, 1) => "decrease",
+		(SplitAxisRouteDto { Lower.Target: not null }, 0) => SplitAxisRouteDto.LowerPath,
+		(SplitAxisRouteDto, 0 or 1) => SplitAxisRouteDto.UpperPath,
 		_ => null,
 	};
 

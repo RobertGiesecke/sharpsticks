@@ -6,7 +6,7 @@ using SharpSticks.Profiles;
 namespace SharpSticks.ProfileEditor;
 
 /// <summary>Adds routes and changes what they read and write. The kind of a route follows from its two ends.</summary>
-public static class PickerRoutes
+public static partial class PickerRoutes
 {
 	/// <summary>The output "several steps". It is no control, so it stands beside them.</summary>
 	private sealed record Macro;
@@ -34,7 +34,8 @@ public static class PickerRoutes
 				: document);
 		return source.Value is not AxisSourceDto ? page : page with
 		{
-			Items = page.Items.Insert(0, new() { Text = "Zones, without an output yet", IsAside = true, Choose = () => Make(work, source, new(new Zones()), added) }),
+			// Below the free outputs, which Enter takes, and above all others, which can be many.
+			Items = page.Items.InsertRange(page.Items.TakeWhile(static item => item.Group == PickerFree.Heading).Count(), Several(work, source, added)),
 		};
 	}
 
@@ -157,13 +158,14 @@ public static class PickerRoutes
 	/// <param name="index">Which output, see <see cref="RouteSources.Outputs"/>.</param>
 	public static PickerPage ChangeOutput(Workspace work, RouteDto route, int index)
 	{
-		// The two outputs of a fine axis can't be one.
-		var other = route is FineAxisRouteDto fine ? index == 0 ? fine.Fine : fine.Coarse : null;
-		return PickerControls.OutputWarned(work, SecondOutputTitle(route, index), control => control is AxisTargetDto target && target != other, picked =>
+		// The two outputs of a fine axis can't be one, and neither can those of the halves of a split axis.
+		var other = route is FineAxisRouteDto or SplitAxisRouteDto ? RouteSources.Outputs(route)[1 - index].Target : null;
+		var page = PickerControls.OutputWarned(work, SecondOutputTitle(route, index), control => control is AxisTargetDto target && target != other, picked =>
 		{
 			work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current => RouteSources.SetOutput(current, index, (AxisTargetDto)picked.Value)));
 			return null;
 		}, HalfWarning(work, route, (current, target) => RouteSources.SetOutput(current, index, target))) with { InUse = PickerExpressions.InUse(work.Document, RouteSources.Outputs(route).ElementAtOrDefault(index).Target) };
+		return route is SplitAxisRouteDto split ? OfHalf(page, work, split, isUpper: index == 1) : page;
 	}
 
 	private static string SecondOutputTitle(RouteDto route, int index) => (route, index) switch
@@ -172,6 +174,8 @@ public static class PickerRoutes
 		(FineAxisRouteDto, _) => "Choose the output for the fine part",
 		(AbsoluteRelativeRouteDto, 0) => "Choose the output that raises the value",
 		(AbsoluteRelativeRouteDto, _) => "Choose the output that lowers the value. The same one works for both ways",
+		(SplitAxisRouteDto, 0) => "Choose the output of the lower half",
+		(SplitAxisRouteDto, _) => "Choose the output of the upper half",
 		_ => "Choose an output",
 	};
 
@@ -182,7 +186,11 @@ public static class PickerRoutes
 		switch (RouteKinds.Needs(route, kind))
 		{
 			case RouteKindNeed.SecondInput:
-				return PickerControls.InputOfRoute(work, "Merge with which axis?", static control => control is AxisSourceDto, picked => Done(picked, WithRange(work.Document, (AxisSourceDto)picked.Value)));
+				return OtherAxis(work, other => WhatComesOut(result => Done(other, WithRange(work.Document, (AxisSourceDto)other.Value), (document, changed) =>
+					changed is MergedAxisRouteDto merged ? RouteKinds.Combined(document, merged, result, work.Kinds) : changed)));
+			case RouteKindNeed.UpperOutput:
+				var lower = RouteSources.AxisOutputs(route).First();
+				return HalfOutput(work, isUpper: true, lower, picked => Done(picked, picked.Value), () => Done(new(route), null));
 			case RouteKindNeed.SecondOutput:
 				var first = RouteSources.Outputs(route) is [var (_, target), ..] ? target : (route as AxisRouteDto)?.Target;
 				return PickerControls.OutputWarned(work, kind == RouteKind.Fine ? "Which output gets the fine part?" : "Which output lowers the value? The same one works for both ways",
@@ -193,10 +201,13 @@ public static class PickerRoutes
 				return null;
 		}
 
-		PickerPage? Done(Picked<object> picked, object? extra)
+		PickerPage? Done(Picked<object> picked, object? extra, Func<ProfileDocument, RouteDto, RouteDto>? then = null)
 		{
 			work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current =>
-				RouteReading.WithChoice(document, current, RouteKinds.Convert(current, kind, extra))));
+			{
+				var changed = RouteKinds.Convert(current, kind, extra);
+				return RouteReading.WithChoice(document, current, then?.Invoke(document, changed) ?? changed);
+			}));
 			return null;
 		}
 	}

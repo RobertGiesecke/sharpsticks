@@ -38,7 +38,7 @@
 	// A route with two inputs or two outputs has a line for each.
 	var sources = RouteSources.Inputs(route);
 	var inputs = sources.Select(entry => text.Source(entry.Source)).ToList();
-	var outputs = targets.Select(entry => text.Target(entry.Target)).ToList();
+	var outputs = targets.Select(entry => entry.Target is { } target ? text.Target(target) : Endpoint.Plain(RouteText.NoOutput)).ToList();
 	<div class="names long" style="@NameNeeds([..inputs, ..outputs])">
 		@for (var index = 0; index < sources.Length; index++)
 		{
@@ -56,6 +56,14 @@
 			var (at, end, label) = (index, outputs[index], targets[index].Label);
 			var (nameId, originId, linkId) = at == 0 ? ("nmOut", "origin-out", "link-out") : ("nmOut2", "origin-out2", "link-out2");
 			var what = targets.Length > 1 ? $"the {label.ToLowerInvariant()} output" : "output";
+			@if (targets[index].Target is null)
+			{
+				@* The hidden one keeps four parts in each row. *@
+				<label for="@originId" class="d">@label</label><span hidden></span>
+				<PickerButton Id="@originId" Class="b pick-what whole" Menu="route-change-output" MenuPart="@($"of the {label.ToLowerInvariant()}")" Action="@($"Choose the output of the {label.ToLowerInvariant()}…")" Disabled="isInherited" Title="Nothing moves in this half yet. Click to choose an output." Page="@(() => PickerRoutes.ChangeOutput(Work, route, at))">@end.Name</PickerButton>
+				<span id="@linkId"></span>
+				continue;
+			}
 			<label for="@nameId" class="d">@label</label>
 			<input id="@nameId" class="f" title="Your name for this output in this profile." disabled="@(end.Rename is null)" data-action="@($"Rename {what}…")" data-about="@end.Full" data-why="@FixedName"
 			       @attributes="@(Cards?.On(nameId, end, CardOn.Text))" @bind:get="end.Name" @bind:set="name => Rename(end, name)"/>
@@ -349,6 +357,9 @@ else
 			              Lever="_Controls.MovedLever(route.Id)" OnLever="value => { _Controls.MoveLever(route.Id, value); StateHasChanged(); }"/>
 			<PickerDialog @ref="_Dialog"/>
 			break;
+		case SplitAxisRouteDto split:
+			<SplitDetails @key="route.Id" Work="Work" Route="split" View="View" ReadOnly="isInherited" LacksInput="DeviceWaits.OfInput(Work, row.Line) is { Lacks: not null }" IsMoved="_Controls.IsMoved" Raw="_Controls.Raw" OnRaw="(moved, value) => { _Controls.Move(moved, value); StateHasChanged(); }"/>
+			break;
 		default:
 			<p class="d note" id="route-note">@RouteNote(row.Line)</p>
 			<LiveUnapplied RouteId="@route.Id" Preview="LivePreview.For(Work, route, Values)"/>
@@ -446,8 +457,8 @@ else
 				PaneSelection.Of(Work).ShowsPrecision = stage.Has(ModifierSlots.Precision);
 				if (Work.Document.Routes.OrEmpty().FirstOrDefault(route => route.Id == stage.RouteId) is { } linked)
 				{
-					var slot = stage.Has(ModifierSlots.Second) ? ModifierSlots.Second : string.Empty;
-					View.Open(Work.Document, ModifierStages.Get(linked, slot), [..stage.Path.Split('/').Where(static part => part != ModifierSlots.Second)]);
+					var slot = ModifierSlots.Of(linked).Select(static place => place.Slot).FirstOrDefault(slot => slot.Length > 0 && stage.Has(slot)) ?? string.Empty;
+					View.Open(Work.Document, ModifierStages.Get(linked, slot), [..stage.Path.Split('/').Where(part => part != slot)], ModifierSlots.KeyOf(slot));
 				}
 			}
 		}

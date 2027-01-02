@@ -1198,6 +1198,7 @@ public sealed class ControlsModel
 			MergedAxisRouteDto merged => [Id(merged.First.Source), Id(merged.Second.Source)],
 			FineAxisRouteDto fine => [Id(fine.Source)],
 			AbsoluteRelativeRouteDto relative => [Id(relative.Source)],
+			SplitAxisRouteDto split => [Id(split.Source)],
 			_ => [],
 		};
 		return ids.OfType<ControlId>();
@@ -1243,6 +1244,11 @@ public sealed class ControlsModel
 				break;
 			case AbsoluteRelativeRouteDto relative:
 				AddSource(relative.Source);
+				break;
+			case SplitAxisRouteDto split:
+				AddSource(split.Source);
+				AddModifier(split.Lower.Modifier, "curve", 0);
+				AddModifier(split.Upper.Modifier, "curve", 0);
 				break;
 			case MacroRouteDto macro:
 				found.AddRange(InSteps(macro.OnPress).Concat(InSteps(macro.OnRelease)).Select(static id => (id, "step")));
@@ -1333,6 +1339,7 @@ public sealed class ControlsModel
 			MergedAxisRouteDto merged => [merged.Target],
 			FineAxisRouteDto fine => [fine.Fine, fine.Coarse],
 			AbsoluteRelativeRouteDto relative => [relative.Decrease, relative.Increase],
+			SplitAxisRouteDto split => [split.Upper.Target, split.Lower.Target],
 			_ => [],
 		})).OfType<object>().Where(target => areAxes ? target is AxisTargetDto : target is OutputButtonTargetDto);
 
@@ -1349,6 +1356,7 @@ public sealed class ControlsModel
 			MergedAxisRouteDto merged => [Id(merged.Target)],
 			FineAxisRouteDto fine => [Id(fine.Coarse), Id(fine.Fine)],
 			AbsoluteRelativeRouteDto relative => [Id(relative.Increase), Id(relative.Decrease)],
+			SplitAxisRouteDto split => RouteSources.AxisOutputs(split).Select(target => (ControlId?)Id(target)),
 			_ => [],
 		};
 		return ids.OfType<ControlId>().Distinct();

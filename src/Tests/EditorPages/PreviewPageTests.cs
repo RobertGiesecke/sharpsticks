@@ -170,11 +170,11 @@ public sealed class PreviewPageTests
 		run.Set("relative", LiveRun.Axis(0.5), 0.25, null);
 		await page.UntilAsync(() => Parts() is [("increase", "0.250"), ("decrease", "–")]);
 
-		// One output, which the stages have already.
+		// One output, which is below both inputs already.
 		await page.ClickAsync("main [data-route=merged]");
 		run.Set("merged", LiveRun.Axis(0.5), 0.5);
-		await page.UntilAsync(() => page.Has("#stages .live"));
-		Assert.False(page.Has("#live-parts"));
+		await page.UntilAsync(() => page.Text("#merge-result") == "0.500");
+		Assert.False(page.Has("#stages .live") || page.Has("#live-parts"));
 
 		run.Set("relative", LiveRun.Axis(0.5), 0.25, 0.75);
 		await page.ClickAsync("#tab-outputs");

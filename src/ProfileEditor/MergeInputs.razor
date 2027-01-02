@@ -1,0 +1,62 @@
+@* Both inputs of a merged axis with what each gives after its own settings and curve, and below them what comes out of the two. Live, or of the simulated inputs. *@
+@inherits LivePart
+<div class="merge-inputs" id="merge-inputs">
+	<span class="d small blend-title">Each input has its own settings and curve</span>
+	<button class="b @(IsSecond ? null : "on")" id="tab-first" data-action="@(IsSecond ? "Show the first input of the merge" : "")" title="The settings and the curve of the first input." @onclick="() => OnTab.InvokeAsync(false)">@Names.First</button>
+	@Value("merge-first", _First)
+	<button class="b @(IsSecond ? "on" : null)" id="tab-second" data-action="@(IsSecond ? "" : "Show the second input of the merge")" title="The settings and the curve of the second input." @onclick="() => OnTab.InvokeAsync(true)">@Names.Second</button>
+	@Value("merge-second", _Second)
+	<span class="d small merge-what">Comes out</span>
+	@Value("merge-result", _Result)
+</div>
+
+@code {
+	private double _First;
+	private double _Second;
+	private double _Result;
+
+	[Parameter, EditorRequired] public MergedAxisRouteDto Merged { get; set; } = null!;
+
+	/// <summary>What the two inputs are called.</summary>
+	[Parameter, EditorRequired] public (string First, string Second) Names { get; set; }
+
+	/// <summary>The settings of the second input are shown, and not those of the first.</summary>
+	[Parameter] public bool IsSecond { get; set; }
+
+	[Parameter] public EventCallback<bool> OnTab { get; set; }
+
+	/// <summary>The route has changes that the running profile doesn't know.</summary>
+	[Parameter] public bool IsChanged { get; set; }
+
+	/// <summary>What the two simulated inputs give.</summary>
+	[Parameter] public (double First, double Second) Simulated { get; set; }
+
+	/// <summary>What one of them gives where it is, from -1 to 1 over its travel. True is the second.</summary>
+	[Parameter, EditorRequired] public Func<bool, double, double> Curved { get; set; } = null!;
+
+	// The running profile reports only the first input. The devices say where the second one is.
+	protected override ImmutableArray<string> MoreKeys => Merged.Second.Source is DeviceAxisSourceDto axis ? [LiveControls.KeyOf(axis)] : [];
+
+	protected override bool Update()
+	{
+		var before = (_First, _Second, _Result);
+		if (Sample is { IsLive: true } live)
+		{
+			_First = !IsChanged ? live.Modified ?? double.NaN : live.Raw is { } raw ? Curved(false, raw) : double.NaN;
+			_Second = Merged.Second.Source is DeviceAxisSourceDto axis && Values!.Controls.Of(axis) is { } other ? Curved(true, other) : double.NaN;
+			_Result = !IsChanged ? live.Position ?? live.Output ?? double.NaN : Merge();
+		}
+		else
+		{
+			(_First, _Second) = Simulated;
+			_Result = Merge();
+		}
+
+		return before != (_First, _Second, _Result);
+	}
+
+	private double Merge() => StageMath.Merge(Merged.Mode ?? SettingFields.Combine.Usual, _First, _Second);
+
+	private static RenderFragment Value(string id, double value) =>
+		@<text><LiveMark Class="merge-bar" IsButton="false" Style="@(double.IsNaN(value) ? null : LiveBar.OfAxis(Math.Clamp(value, -1.0, 1.0), 0.0))"/><span class="m @(id == "merge-result" ? "live" : null)" id="@id" title="@(id == "merge-result" ? "What the game receives: both inputs combined." : "What this input gives, after its own settings and curve.")">@DetailsText.Live(value)</span></text>;
+}

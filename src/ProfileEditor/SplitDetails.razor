@@ -1,0 +1,148 @@
+@* The details of an axis that is split into two halves with an output each. *@
+@{
+	var document = Work.Document;
+	var id = Route.Id;
+	var preview = LivePreview.For(Work, Route, Values);
+	var text = new RouteText(document);
+	var shape = SplitShape.Of(document, Route, Work.Kinds);
+	var source = shape.Source is IUnsupportedDto ? null : shape.Source;
+	var live = new SplitLive(Work, Route, Values, shape, LacksInput);
+	// Nothing comes from an input that the device doesn't have.
+	var liveId = LacksInput ? null : id;
+	var isUnknown = source is null || LacksInput && !IsMoved(source);
+	var raw = isUnknown ? double.NaN : Raw(source!);
+	var input = isUnknown ? double.NaN : AxisMath.Normalize(raw, source!);
+	var (lower, upper) = (OutputOf(shape, false, input), OutputOf(shape, true, input));
+	Func<bool, double> output = isUpper => isUpper ? upper : lower;
+	var middle = SplitShape.MiddleOf(shape.Source);
+	var travel = Route.Travel ?? SettingFields.HalfMoves.Usual;
+	ImmutableArray<ModifierDto> modifiers = [..new[] { Route.Lower.Modifier, Route.Upper.Modifier }.OfType<ModifierDto>()];
+}
+<SplitGraph Work="Work" RouteId="@liveId" Split="Route" Shape="shape" Live="live" Inputs="View.Inputs" Input="input" Output="output" Names="(NameOf(Route.Lower), NameOf(Route.Upper))"
+            OnInput="change => Simulate(source, change.Value, change.Fine)"/>
+@if (Values is { IsRunning: true } tuned && !ReadOnly)
+{
+	<TuneSwitch Tuning="tuned.Tuning"/>
+}
+<SplitStages RouteId="@liveId" Split="Route" Live="live" Raw="raw" Input="input" Output="output"/>
+<SmoothedLine Work="Work" Route="Route"/>
+@if (source is not null)
+{
+	@* Both modifiers as one, for the levers of the blends in them. *@
+	<BlendSliders Work="Work" RouteId="@liveId" Preview="preview" Modifier="@(modifiers.IsEmpty ? null : new ModifierChainDto { Steps = modifiers })" Value="@(isUnknown ? 0.0 : raw)" OnValue="value => OnRaw(source, value)" Raw="Raw" OnRaw="OnRaw"/>
+	<div class="four settings" id="settings">
+		<SourceSettings Work="Work" Route="Route" Source="Route.Source" ReadOnly="ReadOnly" KeepsPositions="true"/>
+	</div>
+}
+<div class="four settings" id="split-settings">
+	<DetailsNumber Id="s-split" Label="@SettingFields.SplitAt.Label" Tip="Where one half ends and the other begins, in the range in which the input is read." Value="shape.SplitAt" Usual="middle" Step="0.05" Min="shape.Lowest" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+	               OnChange="value => Tune(Route with { SplitAt = Unless(value, middle) }, nameof(Route.SplitAt))"/>
+	<button class="b wide" id="s-take" data-action="Split the axis where its input is now" title="Hold the input where the halves should meet, then click." disabled="@(ReadOnly || source is null)" data-why="@(ReadOnly ? "the route is set in another mode" : "the input was not imported")" @onclick="() => Take(shape, live)">Take the position now</button>
+	<label class="wide" title="@TravelTip(travel)"><span class="d small">@SettingFields.HalfMoves.Label</span>
+		<select id="s-travel" class="f" data-action="how far each output moves" disabled="@ReadOnly" @bind:get="travel.ToString()" @bind:set="SetTravel">
+			@foreach (var (choice, words) in SettingFields.HalfMoves.Choices)
+			{
+				<option value="@choice.ToString()" title="@TravelTip(choice)" data-action="@($"{SettingFields.HalfMoves.Label}: {words.ToLowerInvariant()}")">@words</option>
+			}
+		</select></label>
+	<DetailsNumber Id="s-gap" Label="@SettingFields.SplitGap.Label" Tip="So far to each side of the split both outputs rest, so that an input that isn’t exactly there moves neither." Value="shape.Gap" Usual="SettingFields.SplitGap.Usual" Step="0.01" Min="0" Max="@(1.0 - shape.Lowest)" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+	               OnChange="value => Tune(Route with { Gap = Unless(value, SettingFields.SplitGap.Usual) }, nameof(Route.Gap))"/>
+</div>
+@Half(Route.Lower, ModifierSlots.Lower, RouteSources.LowerLabel, live, shape, input, travel)
+@Half(Route.Upper, ModifierSlots.Upper, RouteSources.UpperLabel, live, shape, input, travel)
+
+@code {
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public SplitAxisRouteDto Route { get; set; } = null!;
+	[Parameter, EditorRequired] public StageView View { get; set; } = null!;
+
+	/// <summary>The connected device doesn't have the input of the route.</summary>
+	[Parameter] public bool LacksInput { get; set; }
+
+	/// <summary>Whether somebody has moved the slider that stands in for an input.</summary>
+	[Parameter, EditorRequired] public Func<AxisSourceDto, bool> IsMoved { get; set; } = null!;
+
+	/// <summary>Where the page pretends an input is, from -1 to 1.</summary>
+	[Parameter, EditorRequired] public Func<AxisSourceDto, double> Raw { get; set; } = null!;
+
+	[Parameter, EditorRequired] public Action<AxisSourceDto, double> OnRaw { get; set; } = null!;
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>The settings of one half. The graph above shows both curves, so each has only its numbers here.</summary>
+	private RenderFragment Half(SplitHalfDto half, string slot, string label, SplitLive live, SplitShape shape, double input, SplitTravel travel) => @<div class="split-half" id="@($"split-{slot}")">
+		<DetailsStage Work="Work" RouteId="@Route.Id" View="View" Flow="live.FlowOf(slot == ModifierSlots.Upper)" HidesGraph="true" ReadOnly="ReadOnly" IsUnsigned="true" Input="shape.Pushed(slot == ModifierSlots.Upper, input)"
+		              Modifier="half.Modifier" Path="@ModifierStages.Path(Work.Document, Route, slot)" Key="@ModifierSlots.KeyOf(slot)" OnView="StateHasChanged" Label="@label" Where="@($"of the {label.ToLowerInvariant()}")"
+		              Get="now => ModifierIn(now, slot)" Put="(changed, modifier) => RouteModifier.Replace(changed, Route.Id, route => ModifierStages.Set(route, slot, modifier))"/>
+		<label class="check" title="@(travel == SplitTravel.Whole ? "The output rests at its upper end and goes down from there." : "The output moves from its center to its lower end.")">
+			<input id="@($"s-invert-{slot}")" type="checkbox" data-action="@($"{(half.Invert == true ? "Stop inverting" : "Invert")} the output of the {label.ToLowerInvariant()}")" disabled="@ReadOnly" @bind:get="half.Invert == true" @bind:set="value => SetInvert(slot, value)"/>@SettingFields.Invert.Label</label>
+	</div>;
+
+	private static string TravelTip(SplitTravel travel) => travel == SplitTravel.Whole
+		? "At the split an output is at its lower end, and at its upper end when the input is at its end. Right for brakes and throttles."
+		: "At the split an output is in its center, and it only moves to one side from there. Right for an axis that the game reads from its center.";
+
+	private string? NameOf(SplitHalfDto half) => half.Target is { } target ? new RouteText(Work.Document).Target(target).Name : null;
+
+	private double OutputOf(SplitShape shape, bool isUpper, double input) => double.IsNaN(input) ? double.NaN
+		: shape.Output(isUpper, StageMath.Apply(Work.Document, (isUpper ? Route.Upper : Route.Lower).Modifier, shape.Pushed(isUpper, input), View.Inputs, Work.Kinds));
+
+	private ModifierDto? ModifierIn(ProfileDocument document, string slot) =>
+		document.Routes.OrEmpty().FirstOrDefault(route => route.Id == Route.Id) is { } route ? ModifierStages.Get(route, slot) : null;
+
+	private void Simulate(AxisSourceDto? source, double input, bool fine)
+	{
+		if (source is not null)
+		{
+			OnRaw(source, Math.Round(DetailsInput.Raw(input, source), fine ? 3 : 2));
+		}
+	}
+
+	// The library's usual value stays out of the file.
+	private static double? Unless(double? value, double? usual) => value == usual ? null : value;
+
+	private void Set(SplitAxisRouteDto changed, string? field = null) =>
+		Work.Edit(document => RouteModifier.Replace(document, changed.Id, before => RouteReading.WithChoice(document, before, changed)), field is null ? null : $"route.{field}:{changed.Id}");
+
+	/// <summary>For the numbers that a running profile can take as they are changed.</summary>
+	private void Tune(SplitAxisRouteDto changed, string field)
+	{
+		if (Values is { IsRunning: true, Tuning: { IsOn: true } tuning })
+		{
+			tuning.Send(Work.ProfileId, Work.Revision, changed.Id, SplitShape.Of(Work.Document, changed, Work.Kinds));
+		}
+
+		Set(changed, field);
+	}
+
+	/// <summary>Where the device has its input, or where the slider stands while nothing is live.</summary>
+	private void Take(SplitShape shape, SplitLive live)
+	{
+		if (shape.Source is not { } source)
+		{
+			return;
+		}
+
+		var now = LacksInput ? null : Values?.Of(Route.Id);
+		var at = now is { HasInput: true } && live.Input(now) is var input && !double.IsNaN(input) ? input : AxisMath.Normalize(Raw(source), source);
+		at = Math.Round(at, 3);
+		Tune(Route with { SplitAt = Unless(at, SplitShape.MiddleOf(source)) }, nameof(Route.SplitAt));
+		Work.EndStep();
+	}
+
+	private void SetTravel(string? value)
+	{
+		if (Enum.TryParse<SplitTravel>(value, out var travel))
+		{
+			Set(Route with { Travel = travel == SettingFields.HalfMoves.Usual ? null : travel });
+		}
+	}
+
+	private void SetInvert(string slot, bool value)
+	{
+		bool? invert = value ? true : null;
+		Set(slot == ModifierSlots.Upper ? Route with { Upper = Route.Upper with { Invert = invert } } : Route with { Lower = Route.Lower with { Invert = invert } });
+	}
+}

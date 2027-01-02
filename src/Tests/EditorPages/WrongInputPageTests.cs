@@ -18,10 +18,10 @@ public sealed class WrongInputPageTests
 			$$"""{ "kind": "axis", "id": "mouse", "layer": "main", {{Mouse}}, "target": { "output": "vjoy", "axis": "rx" } }"""));
 		await page.ClickAsync("main [data-route=mouse]");
 
-		Assert.Equal([("Axis", false), ("Merged from two axes", false), ("Fine axis (needs a position)", true), ("Absolute from relative (needs a position)", true)],
+		Assert.Equal([("Axis", false), ("Merged from two axes", false), ("Split into two halves (needs a position)", true), ("Fine axis (needs a position)", true), ("Absolute from relative (needs a position)", true)],
 			page.All("#route-kind option").Select(static option => (option.Text, option.IsDisabled)));
 		await page.ClickAsync("main [data-route=roll]");
-		Assert.Equal(["Axis", "Merged from two axes", "Fine axis", "Absolute from relative"], page.All("#route-kind option").Select(static option => option.Text));
+		Assert.Equal(["Axis", "Merged from two axes", "Split into two halves", "Fine axis", "Absolute from relative"], page.All("#route-kind option").Select(static option => option.Text));
 	}
 
 	[Fact]

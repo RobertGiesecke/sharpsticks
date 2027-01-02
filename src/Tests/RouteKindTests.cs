@@ -27,7 +27,7 @@ public sealed class RouteKindTests
 	{
 		var (document, route) = Parse();
 		Assert.Equal(RouteKind.Axis, RouteKinds.Of(route));
-		Assert.Equal(["Axis", "Merged from two axes", "Fine axis", "Absolute from relative"], RouteKinds.All.Select(RouteKinds.Name));
+		Assert.Equal(["Axis", "Merged from two axes", "Split into two halves", "Fine axis", "Absolute from relative"], RouteKinds.All.Select(RouteKinds.Name));
 		Assert.Null(RouteKinds.Of(new MacroRouteDto { Id = "m", Layer = "main", Source = new DeviceButtonSourceDto { Device = "stick", Button = 1 } }));
 		Assert.NotNull(document);
 	}

@@ -8,12 +8,16 @@
 		: idle is { } off ? off with { Output = double.NaN }
 		: Simulated;
 }
-<div class="stages @(Ends.IsDefaultOrEmpty ? null : "split")" id="stages">
+<div class="stages @(!HasOutput ? "halves" : Ends.IsDefaultOrEmpty ? null : "split")" id="stages">
 	<div title="@(Computed is null ? "What the device reports." : "What the input gives.")"><div class="d small">Raw</div><div class="m">@DetailsText.Live(Computed?.Mode == AxisMode.Unsigned ? (raw + 1.0) / 2.0 : raw)</div></div>
 	<div title="After deadzone, invert and range."><div class="d small">Normalized</div><div class="m">@DetailsText.Live(normalized)</div></div>
 	<div title="After scale and offset. This goes into the curve."><div class="d small">Scaled</div><div class="m">@DetailsText.Live(scaled)</div></div>
 	<div title="What comes out of the curve."><div class="d small">Curved</div><div class="m">@DetailsText.Live(curved)</div></div>
-	@if (Ends.IsDefaultOrEmpty)
+	@if (!HasOutput)
+	{
+		@* It stands somewhere else. *@
+	}
+	else if (Ends.IsDefaultOrEmpty)
 	{
 		<div title="@(idle is null ? OutputTip : "Nothing: the live mode doesn’t use this route.")"><div class="d small">Output</div><div class="m live">@OutputText(output)</div></div>
 	}
@@ -43,6 +47,9 @@
 	[Parameter] public LiveIdle? Idle { get; set; }
 
 	[Parameter] public string? OutputTip { get; set; }
+
+	/// <summary>False where the output is shown with the inputs of the route.</summary>
+	[Parameter] public bool HasOutput { get; set; } = true;
 
 	/// <summary>The output in its own unit.</summary>
 	[Parameter, EditorRequired] public Func<double, string> OutputText { get; set; } = null!;

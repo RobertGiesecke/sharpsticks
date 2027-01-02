@@ -47,6 +47,9 @@ public sealed class LiveFlow
 
 		/// <summary>What would go into the first step then. The running profile only says where the input is.</summary>
 		public Func<LiveSample, double?> IdleInput { get; init; } = static _ => null;
+
+		/// <summary>What comes out of the last step, as the running profile says it.</summary>
+		public Func<LiveSample, double?> Comes { get; init; } = static sample => sample.Modified;
 	}
 
 	private readonly Origin _Origin;
@@ -91,6 +94,21 @@ public sealed class LiveFlow
 		Func<LiveSample, double?> fromRaw = now.Source is { } source && before.Source is { } old && DetailsInput.Key(source) == DetailsInput.Key(old)
 			? sample => sample.Raw is { } raw ? now.At(raw) : null
 			: static _ => null;
+		if (route is SplitAxisRouteDto split)
+		{
+			// Each half has a modifier of its own, and the running profile only says what its output gets.
+			var shape = SplitShape.Of(document, split, work.Kinds);
+			var isUpper = slot == ModifierSlots.Upper;
+			var read = SplitLive.Reader(work, split, values, shape);
+			var isApplied = LivePreview.For(work, route, values) is null;
+			return new(origin with
+			{
+				IsReported = false, Input = sample => read(sample) is { } input ? shape.Pushed(isUpper, input) : null,
+				Comes = sample => sample.Part(slot) is { Active: true, Output: { } output } ? shape.FromOutput(isUpper, output) : null,
+				Running = isApplied ? steps.Length : 0, Same = isApplied ? steps.Length : 0,
+			}, 0, steps.Length);
+		}
+
 		origin = origin with { IdleInput = fromRaw };
 		if (ReferenceEquals(document, running))
 		{
@@ -236,7 +254,7 @@ public sealed class LiveFlow
 		// Also without a report of single steps the profile says what comes out of the last one.
 		if (count == _Origin.Same && count == _Origin.Running)
 		{
-			return sample.Modified;
+			return _Origin.Comes(sample);
 		}
 
 		return Curve(count - 1) is { } curve && Value(sample, count - 1) is { } before ? curve.Apply(before, null!, ApplyMode.Peek) : null;

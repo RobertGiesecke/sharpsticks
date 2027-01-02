@@ -113,7 +113,7 @@ public static class DeviceWaits
 	private static object? Read(ProfileDocument document, object? control) =>
 		control is ComputedButtonSourceDto computed ? States.ControlOf(document, computed.Source, withToggles: true) : control;
 
-	private static IEnumerable<(object? Control, bool IsLever)> Levers(RouteDto route) => Levers(route is FineAxisRouteDto fine ? fine.Modifier : RouteModifier.Get(route));
+	private static IEnumerable<(object? Control, bool IsLever)> Levers(RouteDto route) => ModifierSlots.Of(route).SelectMany(static place => Levers(place.Modifier));
 
 	private static IEnumerable<(object? Control, bool IsLever)> Levers(ModifierDto? modifier) => modifier switch
 	{

@@ -159,11 +159,31 @@ public sealed class RouteText(ProfileDocument document)
 			FineAxisRouteDto fine => ("Fine axis", Source(fine.Source), Both(Target(fine.Coarse), Target(fine.Fine), ", ")),
 			AbsoluteRelativeRouteDto relative => ("Absolute from relative", Source(relative.Source),
 				Both(Target(relative.Increase), Target(relative.Decrease), ", ")),
+			SplitAxisRouteDto split => ("Split axis", Source(split.Source), Halves(split)),
 			IUnsupportedDto unsupported => ("Not supported", Endpoint.Plain(unsupported.Description), Endpoint.Plain(string.Empty)),
 			_ => (route.GetType().Name, Endpoint.Plain(string.Empty), Endpoint.Plain(string.Empty)),
 		};
 		return new(route, kind, input, output);
 	}
+
+	// Where the outputs of the halves stand, in the order of the halves.
+	private Endpoint Halves(SplitAxisRouteDto split) => (split.Lower.Target, split.Upper.Target) switch
+	{
+		({ } lower, { } upper) => Both(Target(lower), Target(upper), BetweenHalves),
+		(null, null) => Endpoint.Plain("no output yet"),
+		var (lower, upper) => Target((lower ?? upper)!),
+	};
+
+	/// <summary>Stands between the outputs of the two halves of a split axis: "Left brake / Right brake".</summary>
+	public const string BetweenHalves = " / ";
+
+	/// <summary>Which half of a split axis has no output yet, while the other one has: "No output for the lower half". Null if none or both.</summary>
+	public static string? MissingHalf(RouteDto route) => route switch
+	{
+		SplitAxisRouteDto { Lower.Target: null, Upper.Target: not null } => "No output for the lower half",
+		SplitAxisRouteDto { Lower.Target: not null, Upper.Target: null } => "No output for the upper half",
+		_ => null,
+	};
 
 	/// <summary>
 	/// How many steps a macro has, called like the macro itself if the user has given it a name. With a name it has a place to
@@ -191,6 +211,8 @@ public sealed class RouteText(ProfileDocument document)
 	/// <summary>The same for whoever has the line and the outputs of the route already.</summary>
 	public static string Name(RouteLine line, ImmutableArray<Endpoint> outputs) => outputs switch
 	{
+		// Both of a split axis have a place in its name.
+		[_, _] when line.Route is SplitAxisRouteDto => line.Output.Full,
 		[var first] => first.Full,
 		[var first, .. var more] => $"{first.Full} +{more.Length}",
 		_ => line.Input.Full,
@@ -208,6 +230,7 @@ public sealed class RouteText(ProfileDocument document)
 		var line = Line(route);
 		var output = Outputs(route) switch
 		{
+			[_, _] when route is SplitAxisRouteDto => line.Output.Full,
 			[var only] => only.Full,
 			[var first, .. var more] => $"{first.Full} +{more.Length}",
 			_ => line.Output.Full,
@@ -219,7 +242,7 @@ public sealed class RouteText(ProfileDocument document)
 	/// What the "+1" after the first output of a route stands for, for a tooltip: "Also to Trim". Null for a route
 	/// whose name has no such number.
 	/// </summary>
-	public string? Also(RouteDto route) => Also(Outputs(route));
+	public string? Also(RouteDto route) => route is SplitAxisRouteDto ? null : Also(Outputs(route));
 
 	/// <inheritdoc cref="Also(RouteDto)"/>
 	/// <param name="outputs">Those of the route, see <see cref="Outputs(RouteDto)"/>.</param>
@@ -249,6 +272,7 @@ public sealed class RouteText(ProfileDocument document)
 			ZonesRouteDto zones => zones.Bound.Select(zone => Target(zone.Target!)),
 			FineAxisRouteDto fine => [Target(fine.Coarse), Target(fine.Fine)],
 			AbsoluteRelativeRouteDto relative => [Target(relative.Increase), Target(relative.Decrease)],
+			SplitAxisRouteDto split => RouteSources.AxisOutputs(split).Select(Target),
 			MacroRouteDto { Name: null } or IUnsupportedDto => [],
 			_ => [(line ?? Line(route)).Output],
 		};

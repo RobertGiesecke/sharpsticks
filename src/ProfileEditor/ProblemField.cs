@@ -93,6 +93,12 @@ public static class ProblemField
 		var (name, index) = rest[0];
 		switch (name)
 		{
+			case ModifierSlots.Lower or ModifierSlots.Upper:
+				return rest.Count > 1 && rest[1].Name == "modifier" ? $"stage-select-{name}" : rest.Count > 1 && rest[1].Name == "invert" ? $"s-invert-{name}" : name == ModifierSlots.Lower ? "origin-out" : "origin-out2";
+			case "splitAt":
+				return "s-split";
+			case "gap" or "travel":
+				return $"s-{name}";
 			case "source":
 				return rest.Count > 1 ? OfSource(rest[1].Name, "origin-in") : "origin-in";
 			case "first" or "second":
