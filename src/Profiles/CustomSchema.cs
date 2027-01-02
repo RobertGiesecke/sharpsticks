@@ -34,6 +34,12 @@ public static class CustomCategories
 	/// </summary>
 	public const string Connection = "connection";
 
+	/// <summary>An <see cref="IProfileImporter"/>. Nothing of it is in a profile. <see cref="CustomSchema.Files"/> says what it reads.</summary>
+	public const string Importer = "importer";
+
+	/// <summary>An <see cref="IProfileCompanion"/>. <see cref="CustomSchema.Switch"/> is what its switch in the profile says.</summary>
+	public const string Companion = "companion";
+
 	//TODO: IButtonModifier, once button routes have a modifier and it can ask the runtime to be called again
 	// without a change of input.
 }
@@ -181,6 +187,17 @@ public sealed record CustomSchema
 	/// <summary>Why, from <see cref="ChoosesOnlyAttribute.Reason"/>. Null if the extension doesn't say it.</summary>
 	public string? ChoosesOnlyReason { get; init; }
 
+	/// <summary>From <see cref="ProfileSwitchAttribute"/>. Only for <see cref="CustomCategories.Companion"/>.</summary>
+	public string? Switch { get; init; }
+
+	/// <summary>
+	/// <see cref="IProfileCompanion.IsNeeded"/>. Only the program with the code can tell, so false until somebody has asked.
+	/// </summary>
+	public bool IsNeeded { get; init; }
+
+	/// <summary>From <see cref="ImportsFilesAttribute"/>. Only for <see cref="CustomCategories.Importer"/>.</summary>
+	public ImmutableArray<ImportedFileKind> Files { get; init; } = [];
+
 	public required ImmutableArray<CustomSettingSchema> Properties { get; init; }
 
 	/// <summary>What it shows, only for <see cref="CustomCategories.ValueOutput"/>.</summary>
@@ -255,6 +272,13 @@ public sealed record CustomSchema
 			WriteOptional(writer, "choosesOnlyReason", ChoosesOnlyReason);
 		}
 
+		WriteOptional(writer, "switch", Switch);
+		if (IsNeeded)
+		{
+			writer.WriteBoolean("needed", true);
+		}
+
+		ImportedFileKind.Write(writer, Files);
 		WriteOptional(writer, "preview", Preview);
 		WritePreviews(writer, Previews);
 		CustomGridSchema.Write(writer, Grid);
@@ -315,6 +339,9 @@ public sealed record CustomSchema
 				Code = Text(json, "code"),
 				ChoosesOnly = json.TryGetProperty("choosesOnly", out var choosesOnly) && choosesOnly.GetBoolean(),
 				ChoosesOnlyReason = Text(json, "choosesOnlyReason"),
+				Switch = Text(json, "switch"),
+				IsNeeded = json.TryGetProperty("needed", out var needed) && needed.GetBoolean(),
+				Files = ImportedFileKind.ReadAll(json),
 				Preview = Text(json, "preview"),
 				Previews = ReadPreviews(json),
 				Grid = CustomGridSchema.Read(json),

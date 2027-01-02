@@ -543,7 +543,7 @@ public sealed class CustomTypesGeneratorTests
 
 		Assert.Empty(ids);
 		Assert.Empty(errors);
-		foreach (var name in (string[])["globals.mouseAssist", "globals.smooth", "globals.steps", "globals.chord", "globals.randomWait", "globals.buttonAxis", "globals.bothPressed", "globals.statusFile", "globals.wordInFile", "globals.lineServer", "globals.wordFromServer"])
+		foreach (var name in (string[])["globals.mouseAssist", "globals.smooth", "globals.steps", "globals.chord", "globals.randomWait", "globals.buttonAxis", "globals.bothPressed", "globals.statusFile", "globals.wordInFile", "globals.lineServer", "globals.wordFromServer", "globals.buttonList", "globals.nowRunning"])
 		{
 			Assert.Contains($"\"{name}\"", code);
 		}

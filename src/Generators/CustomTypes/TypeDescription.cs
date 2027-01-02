@@ -34,6 +34,23 @@ internal static class TypeDescription
 			json.Append('}');
 		}
 
+		Text(json, "switch", type.Switch);
+		if (!type.Files.Items.IsEmpty)
+		{
+			Name(json, "files");
+			json.Append('[');
+			foreach (var files in type.Files)
+			{
+				json.Append(json[json.Length - 1] == '[' ? "{" : ",{");
+				Text(json, "name", files.Name);
+				Texts(json, "extensions", files.Extensions);
+				Texts(json, "folders", files.Folders);
+				json.Append('}');
+			}
+
+			json.Append(']');
+		}
+
 		Settings(json, "properties", type.Settings);
 		return json.Append('}').ToString();
 	}

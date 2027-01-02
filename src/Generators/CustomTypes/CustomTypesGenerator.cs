@@ -436,6 +436,11 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 			code.AppendLine($"\t\t\tTestValue = static () => {testValue},");
 		}
 
+		if (type.Category == "companion" && type.Settings.All(static setting => !setting.Required))
+		{
+			code.AppendLine($"\t\t\tIsNeeded = static () => ((global::SharpSticks.InputAbstractions.IProfileCompanion)new {type.TypeName}()).IsNeeded,");
+		}
+
 		code.AppendLine("\t\t\tSchema = new()");
 		code.AppendLine("\t\t\t{");
 		code.AppendLine($"\t\t\t\tType = {Literal(type.Name)},");
@@ -454,6 +459,12 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		{
 			code.AppendLine("\t\t\t\tChoosesOnly = true,");
 			Optional(code, "\t\t\t\t", "ChoosesOnlyReason", type.ChoosesOnlyReason);
+		}
+
+		Optional(code, "\t\t\t\t", "Switch", type.Switch);
+		if (!type.Files.Items.IsEmpty)
+		{
+			code.AppendLine($"\t\t\t\tFiles = [{string.Join(", ", type.Files.Select(static files => $"new() {{ Name = {Literal(files.Name)}, Extensions = [{string.Join(", ", files.Extensions.Select(Literal))}], Folders = [{string.Join(", ", files.Folders.Select(Literal))}] }}"))}],");
 		}
 
 		Optional(code, "\t\t\t\t", "Preview", PreviewText(type.Preview));

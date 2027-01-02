@@ -63,6 +63,9 @@ public record CustomKind
 	/// <summary>Makes one with its defaults, to ask what its number is like. Only for an <see cref="IComputedValueSource"/> that needs no setting.</summary>
 	public Func<IComputedValueSource>? Usual { get; init; }
 
+	/// <summary>Asks one with its defaults whether its profile needs it. Only for an <see cref="IProfileCompanion"/> that needs no setting.</summary>
+	public Func<bool>? IsNeeded { get; init; }
+
 	/// <summary>Reads the property with <see cref="TestValueAttribute"/>. Asked together with <see cref="Previews"/>.</summary>
 	public Func<object>? TestValue { get; init; }
 }

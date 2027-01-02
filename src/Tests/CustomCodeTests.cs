@@ -562,7 +562,7 @@ public sealed partial class CustomCodeTests : IDisposable
 		// Names of .NET, of the solution, of messages, and of the examples.
 		string[] others =
 		[
-			"Extensions", "Tests", "Steps", "MouseAssist", "ButtonAxis", "StickCurve", "StatusColor", "Delay", "Device", "NaN", "TState", "TValue", "TimeSpan",
+			"Extensions", "Tests", "Steps", "MouseAssist", "ButtonAxis", "NowRunning", "StickCurve", "StatusColor", "Delay", "Device", "NaN", "TState", "TValue", "TimeSpan",
 			"ImmutableArray", "KeyNotFoundException", "IDisposable", "Assert.Equal", "Globals.Extensions", "NuGet.Config",
 			"SharpSticks.Testing", "System.ComponentModel", "Ms", "All", "Thread.Sleep", "Console.WriteLine", "PackageId", "PackageTags", "Version", "IsAotCompatible",
 			// Generated, and in SharpSticks.Console, which this project doesn't use.
@@ -587,7 +587,7 @@ public sealed partial class CustomCodeTests : IDisposable
 		var existing = typeof(DeriveConfigAttribute).Assembly.GetExportedTypes()
 			.Where(static type => type is { IsAbstract: false } && typeof(Attribute).IsAssignableFrom(type)
 			                                                   && (typeof(SettingAttribute).IsAssignableFrom(type)
-			                                                       || type.Name.StartsWith("Config", StringComparison.Ordinal) || type == typeof(DeriveConfigAttribute) || type == typeof(AdvancedSettingAttribute) || type == typeof(ChoosesOnlyAttribute) || type == typeof(PreviewAttribute) || type == typeof(ChoiceGridAttribute) || type == typeof(TestValueAttribute) || type == typeof(ShownWithoutRuleAttribute) || type == typeof(FollowsAxisAttribute) || type == typeof(OfferEachValueAttribute) || type == typeof(OfferedEntriesAttribute) || type == typeof(OfferedForAttribute)))
+			                                                       || type.Name.StartsWith("Config", StringComparison.Ordinal) || type == typeof(DeriveConfigAttribute) || type == typeof(AdvancedSettingAttribute) || type == typeof(ChoosesOnlyAttribute) || type == typeof(PreviewAttribute) || type == typeof(ChoiceGridAttribute) || type == typeof(TestValueAttribute) || type == typeof(ShownWithoutRuleAttribute) || type == typeof(FollowsAxisAttribute) || type == typeof(OfferEachValueAttribute) || type == typeof(OfferedEntriesAttribute) || type == typeof(OfferedForAttribute) || type == typeof(ImportsFilesAttribute) || type == typeof(ProfileSwitchAttribute)))
 			.Select(static type => type.Name[..^"Attribute".Length]);
 		Assert.Equal(existing.Order(), named.Order());
 

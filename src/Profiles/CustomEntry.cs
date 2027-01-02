@@ -114,6 +114,18 @@ public static class CustomEntries
 			}
 		}
 
+		if (kind.IsNeeded is { } isNeeded)
+		{
+			try
+			{
+				schema = schema with { IsNeeded = isNeeded() };
+			}
+			catch (Exception exception)
+			{
+				failed(exception);
+			}
+		}
+
 		if (kind is not { Entries: { } entries, Write: { } write })
 		{
 			return schema;

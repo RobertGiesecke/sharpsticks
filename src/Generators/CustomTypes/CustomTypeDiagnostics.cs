@@ -10,7 +10,7 @@ internal static class CustomTypeDiagnostics
 		"'{0}' needs to be a record that is neither abstract nor generic, with a constructor without parameters");
 
 	public static readonly DiagnosticDescriptor NotSupported = Error(21, "This can't be used in profiles",
-		"'{0}' has [DeriveConfig], which works for exactly one of IAxisModifier, IMacroAction, ButtonTarget, OutputTarget<T>, IComputedAxisSource, IComputedValueSource and IComputedButtonSource");
+		"'{0}' has [DeriveConfig], which works for exactly one of IAxisModifier, IMacroAction, ButtonTarget, OutputTarget<T>, IComputedAxisSource, IComputedValueSource, IComputedButtonSource, IProfileImporter and IProfileCompanion");
 
 	public static readonly DiagnosticDescriptor NotSupportedYet = Error(22, "This can't be used in profiles yet",
 		"'{0}' is an {1}, which profiles can't use yet: {2}");
@@ -101,13 +101,19 @@ internal static class CustomTypeDiagnostics
 	public static readonly DiagnosticDescriptor NoVendor = Error(49, "Products without a maker",
 		"[InputDevice] on '{0}' has Products, but no Vendor. Each maker numbers its products by itself, so set the Vendor too.");
 
+	public static readonly DiagnosticDescriptor InvalidFiles = Error(50, "An importer has to say which files it reads",
+		"[ImportsFiles] on '{0}': {1}");
+
+	public static readonly DiagnosticDescriptor InvalidSwitch = Error(51, "A companion has to say what its switch does",
+		"[ProfileSwitch] on '{0}': {1}");
+
 	private const string Category ="SharpSticks.Generators";
 
 	private static readonly Dictionary<string, DiagnosticDescriptor> ById = new[]
 	{
 		NotARecord, NotSupported, NotSupportedYet, NotAccessible, InvalidName, DuplicateName, UnsupportedSetting, IgnoredRequired,
 		WrongAttribute, InvalidRange, DefaultOutOfRange, UnknownDevice, DuplicateSetting, LooksLikeDevice, NoProfiles, NotPublic,
-		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid, InvalidTestValue, HiddenDefault, InvalidRest, InvalidFollowing, NoVendor,
+		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid, InvalidTestValue, HiddenDefault, InvalidRest, InvalidFollowing, NoVendor, InvalidFiles, InvalidSwitch,
 	}.ToDictionary(static descriptor => descriptor.Id);
 
 	public static Diagnostic Create(Problem problem) => Diagnostic.Create(ById[problem.Id],

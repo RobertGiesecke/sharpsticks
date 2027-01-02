@@ -71,6 +71,9 @@ internal sealed record PreviewModel(string PropertyName, bool IsColor, bool IsDr
 /// <summary>What [ChoiceGrid] says, with the names of the settings in profiles.</summary>
 internal sealed record GridModel(EquatableArray<string> Across, EquatableArray<string> Down, bool Shows);
 
+/// <summary>What [ImportsFiles] says.</summary>
+internal sealed record FileKindModel(string Name, EquatableArray<string> Extensions, EquatableArray<string> Folders);
+
 /// <summary>A type with [DeriveConfig].</summary>
 internal sealed record CustomTypeModel
 {
@@ -116,6 +119,12 @@ internal sealed record CustomTypeModel
 
 	/// <summary>The static property with [TestValue], as an expression.</summary>
 	public string? TestValue { get; init; }
+
+	/// <summary>The text in [ProfileSwitch], only for a companion.</summary>
+	public string? Switch { get; init; }
+
+	/// <summary>Only for an importer.</summary>
+	public EquatableArray<FileKindModel> Files { get; init; }
 
 	public EquatableArray<Problem> Problems { get; init; }
 

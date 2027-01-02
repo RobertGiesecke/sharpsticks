@@ -15,6 +15,8 @@ Created with SharpSticks {{version}}.
 | Computed source | An axis or a button worked out from other inputs, such as an axis from two buttons, or from what a game or another program reports | [Computed sources](#computed-sources) |
 | Output | Something that can be pressed and let go, such as a function of a device or a text in a file | [Outputs](#outputs) |
 | Output with values | Something that shows one of several values, such as a light with a color | [Outputs with values](#outputs-with-values) |
+| Importer | Reads a file of another program and makes a profile of it | [Importers](#importers) |
+| Companion | Does something for as long as a profile runs, such as telling another program | [Companions](#companions) |
 
 There are no other kinds, see [What you can't write](#what-you-cant-write).
 
@@ -504,6 +506,47 @@ The editor then has it as the last line of the rules, "Otherwise", and not among
 
 The [rules for outputs](#rules) hold here too: don't wait in these methods, share the connection to a device, expect `Release` without a `Set` before it, and say with `IReportsProblem` why something doesn't work. If a profile with the same output is applied again, `Set` can come with the value that is shown already. Then don't tell the device a second time.
 
+## Importers
+
+An importer reads a file of another program and makes a profile of it. In the editor it is under **Import…**, by the name in `[DisplayName]`, and a file of its kind can also be dropped on the page. It is no part of a profile.
+
+- It is a public `record` that implements `IProfileImporter`, with `[DeriveConfig]` and at least one `[ImportsFiles]`. It has no settings.
+- `[ImportsFiles]` names a kind of file and says how the names of such files end. `Folders` says where they usually are, and the editor lists the ones that are there.
+- `ProfileImportResult Import(ProfileImportRequest request)` gets the file and the devices that are connected to this PC. It returns the profile as JSON, or a sentence with `ProfileImportResult.Refused`.
+
+This one reads a list of buttons:
+
+```csharp
+{{file:ButtonList.cs}}
+```
+
+It runs in a program of its own, which ends after one file. It may take its time, but after two minutes the user is told that it hangs. What it throws is shown as a mistake of the extension, so say with `Refused` what is wrong with a file.
+
+**Lose nothing without a word.** What the other program has and a profile can't have belongs into the profile as "not imported", with the reason. The editor then lists it until the user has dealt with it.
+
+**Ask about the devices.** Return an `AskedDevice` for each device of the profile, and the editor asks "Which device is …?". It doesn't ask if the profile has the `InstanceGuid` of a connected device, and it remembers the answer for the next file, by the `Key` that you give.
+
+If you publish it, add the tag `sharpsticks-import` to `PackageTags`. The editor then finds it under "From another program…".
+
+## Companions
+
+A companion does something for as long as a profile runs: it hides the real sticks from a game, or tells another program which profile it is. Each profile has a switch for it in the tab "Profile", which is off at first, and its settings are below that.
+
+- It is a public `record` that implements `IProfileCompanion`, with `[DeriveConfig]` and `[ProfileSwitch]`, which has the text of the switch. Its properties are its [settings](#settings). They can't be an axis, a button, a modifier, a macro step or a connection.
+- `CompanionAnswer Start(CompanionRequest request)` is called before the devices of the profile are opened. It gets the name of the profile and the devices that it reads.
+- What it returns with `CompanionAnswer.Ready` is disposed after the devices are closed. If there is nothing to end, leave it out.
+
+This one writes the name of the profile into a file:
+
+```csharp
+{{file:NowRunning.cs}}
+```
+
+- **If it can't work, say why** with `CompanionAnswer.Failed`. The profile runs all the same, and the editor shows the sentence as a problem. If the profile must not run without it, return `true` from `IsNeeded`.
+- **Answer within ten seconds.** The profile waits that long for its start, and then goes on without it.
+- **It may end without a word.** If the profile crashes, nothing is disposed. So do only what undoes itself, or what doesn't matter.
+- If something can go wrong later, let what you return implement `IReportsProblem`. The editor shows its `Problem` while the profile runs.
+
 ## Settings
 
 These chapters are about the settings of anything you write here.
@@ -841,6 +884,18 @@ An output with values gets its rules from `Show`, and is in `Outputs` instead of
 {{file:StatusColorTests.cs}}
 ```
 
+An importer and a companion need no profile for their tests. For the importer above:
+
+```csharp
+{{file:ButtonListTests.cs}}
+```
+
+And for the companion:
+
+```csharp
+{{file:NowRunningTests.cs}}
+```
+
 More examples are in the [tests of SharpSticks](https://github.com/SharpSticks/sharpsticks/tree/main/src/Tests).
 
 ## What you can't write
@@ -920,6 +975,8 @@ Whoever adds your package to a profile is asked once on each PC whether it may r
 | `STICKS047` | `[ShownWithoutRule]` is on a setting that can't have it. The message says why |
 | `STICKS048` | `[FollowsAxis]` is on something that can't follow an axis. The message says why |
 | `STICKS049` | `[InputDevice]` has `Products`, but no `Vendor`. Each maker numbers its products by itself, so set both |
+| `STICKS050` | An importer doesn't say which files it reads, or `[ImportsFiles]` is on something else. The message says what is missing |
+| `STICKS051` | A companion has no text for its switch, or `[ProfileSwitch]` is on something else |
 | `STICKS037` | The name in `[DeriveConfig]` is one that profiles use for their own states: `axisZone`, `program` or `buttonState`. Put your own prefix before it |
 | A setting is refused with `value.range` | It is outside the range of its attribute |
 | `value.missing` | The setting is `required`, or it is `null` and its type has no `?` |

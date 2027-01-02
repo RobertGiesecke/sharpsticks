@@ -12,7 +12,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace SharpSticks.Generators.CustomTypes;
 
 /// <summary>Reads a type with [DeriveConfig] and its settings.</summary>
-internal sealed class CustomTypeParser
+internal sealed partial class CustomTypeParser
 {
 	private const string Library = "global::SharpSticks.InputAbstractions.";
 	private const string AxisModifier = Library + "IAxisModifier";
@@ -141,6 +141,8 @@ internal sealed class CustomTypeParser
 		var grid = category is null ? null : Grid(settings);
 		var entries = category is null ? null : Entries(settings);
 		var testValue = category is null ? null : TestValue();
+		var files = Files(category);
+		var profileSwitch = Switch(category);
 		return new()
 		{
 			TypeName = Text(_Type),
@@ -161,6 +163,8 @@ internal sealed class CustomTypeParser
 			EntriesProperty = entries,
 			EntriesMethod = category is null ? null : EntriesFor(settings),
 			TestValue = testValue,
+			Switch = profileSwitch,
+			Files = new(files),
 			Problems = new([.._Problems]),
 			IsUsable = category is not null && _Problems.All(static problem => problem.Id == CustomTypeDiagnostics.LooksLikeDevice.Id || problem.Id == CustomTypeDiagnostics.AdvancedRequired.Id),
 		};
@@ -213,6 +217,8 @@ internal sealed class CustomTypeParser
 		_IsMacroAction = Implements(_Type, MacroAction);
 		_IsOutput = BaseTypes(_Type).Any(static part => Text(part) == ButtonTarget);
 		_IsConnection = IsConnection(_Type);
+		_IsImporter = Implements(_Type, Library + "IProfileImporter");
+		_IsCompanion = Implements(_Type, Library + "IProfileCompanion");
 		_ShownType = BaseTypes(_Type).FirstOrDefault(static part => Text(part.OriginalDefinition) == ValueTarget)?.TypeArguments[0];
 
 		_IsAxisSource = Implements(_Type, Library + "IComputedAxisSource");
@@ -235,12 +241,12 @@ internal sealed class CustomTypeParser
 			Add(CustomTypeDiagnostics.NotSupportedYet, _Type, _Type.Name, "IButtonSource",
 				"implement IComputedButtonSource, which is also for data from outside, or remove [DeriveConfig]");
 		}
-		else if (new[] { isModifier, _IsMacroAction, _IsOutput, _ShownType is not null, _IsAxisSource, _IsValueSource, _IsButtonSource, _IsConnection }.Count(static implements => implements) != 1)
+		else if (new[] { isModifier, _IsMacroAction, _IsOutput, _ShownType is not null, _IsAxisSource, _IsValueSource, _IsButtonSource, _IsConnection, _IsImporter, _IsCompanion }.Count(static implements => implements) != 1)
 		{
 			Add(CustomTypeDiagnostics.NotSupported, _Type, _Type.Name);
 		}
 
-		return _Problems.Count > before ? null : isModifier ? "modifier" : _IsMacroAction ? "macroAction" : _IsOutput ? "output" : _ShownType is not null ? "valueOutput" : _IsConnection ? "connection" : "source";
+		return _Problems.Count > before ? null : isModifier ? "modifier" : _IsMacroAction ? "macroAction" : _IsOutput ? "output" : _ShownType is not null ? "valueOutput" : _IsConnection ? "connection" : _IsImporter ? "importer" : _IsCompanion ? "companion" : "source";
 	}
 
 	private static bool IsConnection(INamedTypeSymbol type) => BaseTypes(type).Any(static part => Text(part.OriginalDefinition) == ConnectionBase);
@@ -812,6 +818,12 @@ internal sealed class CustomTypeParser
 		if (_IsConnection && OfProfiles.Contains(described.Value))
 		{
 			Add(CustomTypeDiagnostics.UnsupportedSetting, property, property.Name, "a connection is set up for the PC, so it can't have anything of a profile");
+			return null;
+		}
+
+		if (WhyNotInPlace(described) is { } noPlace)
+		{
+			Add(CustomTypeDiagnostics.UnsupportedSetting, property, property.Name, noPlace);
 			return null;
 		}
 
