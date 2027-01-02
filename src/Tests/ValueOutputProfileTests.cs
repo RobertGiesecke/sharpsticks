@@ -148,9 +148,10 @@ public sealed class ValueOutputProfileTests : IDisposable
 		await using var input = new StreamWriter(toProfile) { AutoFlush = true };
 		var token = TestContext.Current.CancellationToken;
 
+		// Before it is sent: on a busy PC the time has begun long before this test hears of it.
+		var since = System.Diagnostics.Stopwatch.StartNew();
 		await input.WriteLineAsync(RunnerMessage.TestCommand + Test(2).ToJson());
 		Assert.Equal(2, (int)(await shown.Reader.ReadAsync(token))!.Output.Values["number"]!);
-		var since = System.Diagnostics.Stopwatch.StartNew();
 		Assert.Null(await shown.Reader.ReadAsync(token));
 		Assert.InRange(since.Elapsed.TotalSeconds, 0.5, 10.0);
 
