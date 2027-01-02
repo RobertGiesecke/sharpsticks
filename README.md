@@ -26,12 +26,18 @@ or download it from <https://code.visualstudio.com/>.
 
 An editor like VS Code or Zed and the .NET 11 SDK. The project targets .NET 11.
 
-#### Debian/Ubuntu
+Few distributions have version 11 in their packages. [Microsoft's page](https://learn.microsoft.com/dotnet/core/install/linux) says how to install it on yours.
+
+#### Allow virtual sticks
+
+Most distributions let only root make virtual devices. If a profile or a script says that SharpSticks can't make virtual sticks yet, set it up once, with either of these:
+
 ```
-sudo apt-get install -y dotnet-sdk-11.0
+"/path/to/sharpsticks" setup
+dotnet run your-game.cs -- setup uinput
 ```
 
-or download it from the [.NET 11 download page](https://dotnet.microsoft.com/download/dotnet/11.0).
+It shows the commands that it runs as root, and asks before. They add one rule, `/etc/udev/rules.d/70-sharpsticks-uinput.rules`, which allows it for whoever is logged in at the PC. You don't have to log in again. `--check` only looks, `--yes` doesn't ask, and `--remove` takes the rule away again.
 
 ## Writing a script
 
@@ -148,13 +154,14 @@ It also works from a terminal. On Windows, put `start /wait` in front to wait fo
 ```
 sharpsticks check profile.json
 sharpsticks run profile.json
+sharpsticks setup             Linux: allow virtual sticks on this PC
 sharpsticks --no-editor       the tray app without the editor
 sharpsticks remove-link       remove the link sharpsticks: from Windows, before you delete SharpSticks
 ```
 
 With `--no-editor`, nothing listens on a port. Profiles still start, pause and stop with their programs, and from the menu.
 
-On Linux there is no tray icon yet; the same menu is shown in the terminal.
+On Linux there is no tray icon yet; the same menu is shown in the terminal. Without a terminal, such as after a double-click, the editor opens instead.
 
 ### Import a script as a profile
 

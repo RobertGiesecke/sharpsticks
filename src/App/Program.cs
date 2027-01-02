@@ -42,13 +42,22 @@ internal static class Program
 			case ["run", var path, RunnerCommand.SupervisedOption, .. var options] when RunSteering.FromOptions(options) is { } steering:
 				return ProfileRunner.Run(path, SupervisedRunnerHost.OnConsole(steering));
 			case ["check", var path]:
+				await SayWhatIsMissingAsync();
 				return Check(path);
 			case ["editor"]:
 				return ServeEditor(listDevices: false);
 			case ["editor", "--devices"]:
 				return ServeEditor(listDevices: true);
 			case [DeviceArguments.Verb]:
+				// Not where the app reads the list for its editor.
+				if (!Console.IsErrorRedirected)
+				{
+					await SayWhatIsMissingAsync();
+				}
+
 				return DeviceCommand.Run(notToAsk: null);
+			case [SetupCommand.Verb, .. var more] when SetupCommand.Run(more) is { } exitCode:
+				return exitCode;
 			case [DeviceArguments.Verb, DeviceArguments.StatusOption]:
 				return DeviceCommand.Run(notToAsk: []);
 			case [DeviceArguments.Verb, DeviceArguments.StatusOption, var without] when DeviceArguments.ReadNotToAsk(without) is { } notToAsk:
@@ -85,6 +94,9 @@ internal static class Program
 		                            With --output-status, it also asks vJoy which devices are in use
 		sharpsticks listen <kinds>  Print a line for each control that is pressed or moved, until its input ends
 		                            The kinds are button, axis, key, mouseButton and mouseAxis, with commas
+		sharpsticks setup           Linux: allow virtual sticks on this PC. Shows what it runs as root and asks before
+		                            With --check, it only looks. It ends with 1 if something is missing
+		                            With --yes, it doesn't ask. With --remove, it takes the rule away again
 		sharpsticks custom --id <id>
 		                            Create the code of an extension with this package id, such as
 		                            YourName.Extensions, and print its folder
@@ -103,6 +115,9 @@ internal static class Program
 		return null;
 #endif
 	}
+
+	/// <summary>On stderr, because other programs read what these commands print.</summary>
+	private static Task SayWhatIsMissingAsync() => FirstStart.OnThisPc()?.SayAsync(Console.Error) ?? Task.CompletedTask;
 
 	private static int RemoveLink()
 	{
@@ -382,6 +397,13 @@ internal static class Program
 		}
 		else
 		{
+			var first = FirstStart.OnThisPc();
+			if (first is not null)
+			{
+				// First, because without it no profile can start.
+				await first.BeginAsync(Console.In, Console.Out);
+			}
+
 			automation.Start();
 			//TODO: a tray icon on Linux. It is a StatusNotifierItem with a com.canonical.dbusmenu menu on the session bus.
 			// The package Tmds.DBus.Protocol (0.95.2, needs only System.IO.Pipelines) says of itself that it is compatible with
@@ -407,6 +429,11 @@ internal static class Program
 					OpenEditor = editor is { CanOpen: true, Server: { } shown } ? () => OpenInBrowser(shown.Url) : null,
 					Autostart = new(AutostartEntry.DefaultConfigHome, executable, options),
 				};
+				if (first?.OpensEditor(options) == true)
+				{
+					menu.OpenEditor?.Invoke();
+				}
+
 				await menu.RunAsync();
 				if (!menu.HasQuit && Console.IsInputRedirected)
 				{

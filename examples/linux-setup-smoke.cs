@@ -1,5 +1,5 @@
 // File-based smoke test for the SharpSticks setup subcommand.
-// Run as: doas dotnet run examples/linux-setup-smoke.cs -- setup uinput
+// Run as: dotnet run examples/linux-setup-smoke.cs -- setup uinput
 
 #:project ../src/Console/Console.csproj
 #:project ../src/LinuxOutput/LinuxOutput.csproj

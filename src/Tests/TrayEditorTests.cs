@@ -29,6 +29,8 @@ public sealed class TrayEditorTests : IDisposable
 	{
 		Assert.True(TrayOptions.FromArguments([])!.HasEditor);
 		Assert.False(TrayOptions.FromArguments(["--no-editor"])!.HasEditor);
+		Assert.True(TrayOptions.FromArguments(["--at-login"]) is { HasEditor: true, IsAtLogin: true });
+		Assert.True(TrayOptions.FromArguments(["--no-editor", "--at-login"]) is { HasEditor: false, IsAtLogin: true });
 	}
 
 	[Theory]

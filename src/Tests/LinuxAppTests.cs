@@ -26,7 +26,7 @@ public sealed class LinuxAppTests : IDisposable
 		Assert.Equal(Path.GetFullPath(file), Path.GetFullPath(entry.File));
 		Assert.Equal(
 			"[Desktop Entry]\nType=Application\nName=SharpSticks\nComment=Runs joystick profiles with their programs\n"
-			+ "Exec=\"/home/me/apps/sharpsticks/sharpsticks\"\nTerminal=false\n",
+			+ "Exec=\"/home/me/apps/sharpsticks/sharpsticks\" --at-login\nTerminal=false\n",
 			File.ReadAllText(file));
 		Assert.True(entry.IsEnabled);
 
@@ -58,16 +58,27 @@ public sealed class LinuxAppTests : IDisposable
 		var without = new AutostartEntry(config, "/opt/sharp sticks", new() { HasEditor = false });
 
 		without.IsEnabled = true;
-		Assert.Contains("Exec=\"/opt/sharp sticks\" --no-editor", File.ReadAllLines(with.File));
+		Assert.Contains("Exec=\"/opt/sharp sticks\" --no-editor --at-login", File.ReadAllLines(with.File));
 		Assert.True(without.IsEnabled);
 		Assert.True(with.IsEnabled);
 
 		with.IsEnabled = true;
-		Assert.Contains("Exec=\"/opt/sharp sticks\"", File.ReadAllLines(with.File));
+		Assert.Contains("Exec=\"/opt/sharp sticks\" --at-login", File.ReadAllLines(with.File));
 		Assert.True(without.IsEnabled);
 
 		without.IsEnabled = false;
 		Assert.False(with.IsEnabled);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData(" --no-editor")]
+	public void AnEntryFromBeforeThereWasAnOptionForIt_StillCounts(string arguments)
+	{
+		var entry = new AutostartEntry(Path.Combine(_Home, ".config"), "/opt/sharpsticks");
+		Directory.CreateDirectory(Path.GetDirectoryName(entry.File)!);
+		File.WriteAllText(entry.File, $"[Desktop Entry]\nExec=\"/opt/sharpsticks\"{arguments}\n");
+		Assert.True(entry.IsEnabled);
 	}
 
 	[Theory]

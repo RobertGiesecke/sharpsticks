@@ -15,7 +15,7 @@ namespace SharpSticks.InputSynthesis.Linux;
 [ExcludeFromCodeCoverage]
 internal sealed partial class LinuxUinputSynthesizerDevice : ILinuxInputEventSender, IDisposable
 {
-	private const string DevicePath = "/dev/uinput";
+	private const string DevicePath = UinputAccess.DevicePath;
 	private const int MaxNameSize = 80;
 	private const ushort BusVirtual = 0x06;
 
@@ -50,9 +50,7 @@ internal sealed partial class LinuxUinputSynthesizerDevice : ILinuxInputEventSen
 		var fd = LinuxLibc.Open(DevicePath, OpenFlags.WriteOnly | OpenFlags.NonBlock);
 		if (fd < 0)
 		{
-			throw new InvalidOperationException(
-				$"Could not open {DevicePath} (errno {LinuxLibc.LastError}). " +
-				"Is the uinput module loaded and accessible? See the Linux output setup step.");
+			throw new InvalidOperationException(UinputAccess.Explain(LinuxLibc.LastError, Environment.ProcessPath));
 		}
 
 		try

@@ -55,28 +55,30 @@ internal sealed class AutostartEntry(string configHome, string executable, TrayO
 
 	public string File => $"{configHome.TrimEnd('/', '\\')}/autostart/{FileName}";
 
-	/// <summary>No terminal: the app then runs without its menu, and a second start opens the editor.</summary>
+	/// <summary>No terminal: the app then runs without its menu, and a second start opens the editor. This one doesn't, because of the option.</summary>
 	public string Content =>
 		$"""
 		[Desktop Entry]
 		Type=Application
 		Name=SharpSticks
 		Comment=Runs joystick profiles with their programs
-		{ExecKey}{(options ?? new()).CommandOf(Quote(executable))}
+		{ExecKey}{(options ?? new()).CommandOf(Quote(executable))}{AtLogin}
 		Terminal=false
 
 		""".ReplaceLineEndings("\n");
 
 	private const string ExecKey = "Exec=";
+	private const string AtLogin = " " + TrayOptions.AtLoginOption;
 
-	/// <summary>False if another copy of the program is registered, so that switching it on takes over.</summary>
+	/// <summary>False if another copy of the program is registered, so that switching it on takes over. An entry without <see cref="AtLogin"/> is from before there was one.</summary>
 	public bool IsEnabled
 	{
 		get
 		{
 			try
 			{
-				return System.IO.File.ReadLines(File).Any(line => line.StartsWith(ExecKey, StringComparison.Ordinal) && TrayOptions.IsCommandOf(Quote(executable), line[ExecKey.Length..], StringComparison.Ordinal));
+				return System.IO.File.ReadLines(File).Any(line => line.StartsWith(ExecKey, StringComparison.Ordinal)
+					&& TrayOptions.IsCommandOf(Quote(executable), line.EndsWith(AtLogin, StringComparison.Ordinal) ? line[ExecKey.Length..^AtLogin.Length] : line[ExecKey.Length..], StringComparison.Ordinal));
 			}
 			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 			{

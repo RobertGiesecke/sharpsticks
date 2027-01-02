@@ -1,21 +1,15 @@
 using System.Collections.Immutable;
-using System.Diagnostics;
-using System.IO;
 
 namespace SharpSticks.LinuxOutput;
 
 /// One-time setup steps required before <see cref="LinuxOutputDeviceFactory"/> can be used
 /// from a non-root process. Invoked via <c>setup uinput</c> on the host program's CLI.
+/// <see cref="UinputSetup"/> does the work, as for the app.
 public static class LinuxOutputSetup
 {
-	internal const string SubcommandName = "uinput";
+	internal const string SubcommandName = UinputSetup.Name;
 
-	private const string UdevRulePath = "/etc/udev/rules.d/99-sharpsticks-uinput.rules";
-	private const string UdevRuleBody =
-		"# Installed by SharpSticks setup uinput\n" +
-		"KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\", TAG+=\"uaccess\"\n";
-
-	/// Perform the OS-level setup (modprobe, udev rule, group membership) and then validate
+	/// Allow the user to make virtual devices, and then validate
 	/// that each output device declared by the host's routes can actually be created via
 	/// uinput. <paramref name="outputButtons"/>/<paramref name="axisRoutes"/> are filtered to
 	/// the deviceIds we'll be creating; the implementation groups by OutputBinding.OutputDeviceId
@@ -31,113 +25,28 @@ public static class LinuxOutputSetup
 			Environment.Exit(2);
 		}
 
-		if (!IsRoot())
+		// The program, "setup" and "uinput" come first.
+		if (SetupOptions.Parse(Environment.GetCommandLineArgs().AsSpan(3..)) is not { } options)
 		{
-			Console.Error.WriteLine("setup uinput must be run as root (e.g. via sudo / doas).");
+			Console.Error.WriteLine("setup uinput knows --check, --yes and --remove.");
 			Environment.Exit(2);
-		}
-
-		Console.WriteLine("Setting up uinput...");
-
-		LoadUinputModule();
-		WriteUdevRule();
-		ReloadUdev();
-		AddInvokingUserToInputGroup();
-		ValidateOutputDevices(outputButtons, axisRoutes);
-
-		Console.WriteLine();
-		Console.WriteLine("Setup complete.");
-		Console.WriteLine("If you were just added to the 'input' group, log out and back in");
-		Console.WriteLine("(or run 'newgrp input' in your current shell) for the membership");
-		Console.WriteLine("to take effect. After that, the application can be run as your");
-		Console.WriteLine("normal user — no sudo needed for input/output.");
-	}
-
-	private static bool IsRoot()
-	{
-		try
-		{
-			var (code, stdout, _) = RunCapturing("id", "-u");
-			return code == 0 && stdout.Trim() == "0";
-		}
-		catch
-		{
-			return false;
-		}
-	}
-
-	private static void LoadUinputModule()
-	{
-		var (code, _, _) = RunCapturing("modprobe", "uinput");
-		if (code == 0)
-		{
-			Console.WriteLine("  ✓ uinput kernel module loaded");
 			return;
 		}
 
-		if (File.Exists("/dev/uinput"))
+		var system = new LinuxSetupSystem();
+		var setup = new UinputSetup(system, Environment.ProcessPath ?? "sharpsticks");
+		// Scripts were always started as root for this, and can be.
+		var exitCode = system.IsRoot && options is { IsCheck: false, IsRemove: false }
+			? setup.ApplyAsRoot(Console.Out)
+			: setup.Run(options, Console.In, Console.Out);
+		if (exitCode != 0)
 		{
-			Console.WriteLine("  ✓ /dev/uinput already present (kernel built-in or pre-loaded)");
-			return;
+			Environment.Exit(3);
 		}
 
-		Console.Error.WriteLine("  ✗ Could not load uinput module and /dev/uinput is missing.");
-		Environment.Exit(3);
-	}
-
-	private static void WriteUdevRule()
-	{
-		if (File.Exists(UdevRulePath) && File.ReadAllText(UdevRulePath) == UdevRuleBody)
+		if (!options.IsRemove)
 		{
-			Console.WriteLineInterpolated($"  ✓ udev rule already present at {UdevRulePath}");
-			return;
-		}
-
-		Directory.CreateDirectory(Path.GetDirectoryName(UdevRulePath)!);
-		File.WriteAllText(UdevRulePath, UdevRuleBody);
-		Console.WriteLineInterpolated($"  ✓ wrote udev rule {UdevRulePath}");
-	}
-
-	private static void ReloadUdev()
-	{
-		var reload = RunCapturing("udevadm", "control", "--reload-rules");
-		var trigger = RunCapturing("udevadm", "trigger", "--subsystem-match=misc", "--attr-match=name=uinput");
-		if (reload.code == 0 && trigger.code == 0)
-		{
-			Console.WriteLine("  ✓ udev rules reloaded and triggered");
-		}
-		else
-		{
-			Console.WriteLine("  ! udevadm reload/trigger reported non-zero — reboot may be required");
-		}
-	}
-
-	private static void AddInvokingUserToInputGroup()
-	{
-		var user = Environment.GetEnvironmentVariable("SUDO_USER")
-		           ?? Environment.GetEnvironmentVariable("DOAS_USER");
-		if (string.IsNullOrEmpty(user))
-		{
-			Console.WriteLine("  ! SUDO_USER / DOAS_USER not set; skipping group membership.");
-			Console.WriteLine("    Run 'usermod -aG input <user>' manually for the user that will use SharpSticks.");
-			return;
-		}
-
-		var groups = RunCapturing("id", "-Gn", user);
-		if (groups.code == 0 && groups.stdout.Split(' ', '\t', '\n').Any(g => g.Trim() == "input"))
-		{
-			Console.WriteLineInterpolated($"  ✓ user '{user}' already in 'input' group");
-			return;
-		}
-
-		var addResult = RunCapturing("usermod", "-aG", "input", user);
-		if (addResult.code == 0)
-		{
-			Console.WriteLineInterpolated($"  ✓ added user '{user}' to 'input' group");
-		}
-		else
-		{
-			Console.WriteLineInterpolated($"  ! usermod -aG input {user} returned exit code {addResult.code}");
+			ValidateOutputDevices(outputButtons, axisRoutes);
 		}
 	}
 
@@ -200,39 +109,6 @@ public static class LinuxOutputSetup
 				Console.Error.WriteLineInterpolated($"  ✗ output device {deviceId}: {ex.Message}");
 				Environment.Exit(4);
 			}
-		}
-	}
-
-	private static (int code, string stdout, string stderr) RunCapturing(string fileName, params string[] arguments)
-	{
-		var psi = new ProcessStartInfo
-		{
-			FileName = fileName,
-			RedirectStandardOutput = true,
-			RedirectStandardError = true,
-			UseShellExecute = false,
-		};
-		foreach (var arg in arguments)
-		{
-			psi.ArgumentList.Add(arg);
-		}
-
-		try
-		{
-			using var process = Process.Start(psi);
-			if (process is null)
-			{
-				return (127, "", "Process.Start returned null");
-			}
-
-			var stdout = process.StandardOutput.ReadToEnd();
-			var stderr = process.StandardError.ReadToEnd();
-			process.WaitForExit();
-			return (process.ExitCode, stdout, stderr);
-		}
-		catch (Exception ex)
-		{
-			return (127, "", ex.Message);
 		}
 	}
 }

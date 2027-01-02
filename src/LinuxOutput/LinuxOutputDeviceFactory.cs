@@ -103,9 +103,7 @@ public sealed class LinuxOutputDeviceFactory : IOutputDeviceFactory<LinuxOutputD
 			OpenFlags.WriteOnly | OpenFlags.NonBlock | OpenFlags.CloseOnExec);
 		if (fd < 0)
 		{
-			throw new InvalidOperationException(
-				$"Failed to open {LinuxUinput.DevicePath} (errno {LinuxLibc.LastError}). " +
-				"Run the one-time setup as root, or add your user to the input group.");
+			throw new InvalidOperationException(UinputAccess.Explain(LinuxLibc.LastError, Environment.ProcessPath));
 		}
 
 		try

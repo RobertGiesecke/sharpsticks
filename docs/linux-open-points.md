@@ -1,6 +1,6 @@
 # Linux: open points
 
-Windows comes first. Nothing on this page has run on a Linux machine: the Linux code builds (`dotnet build src\App -r linux-x64`) and its parts are unit tested with fakes, and that is all.
+Windows comes first. Most of this page hasn't run on a Linux machine: the Linux code builds (`dotnet build src\App -r linux-x64`) and its parts are unit tested with fakes. Profiles and the rule for `/dev/uinput` were tried on Linux Mint and CachyOS.
 
 ## Not built
 
@@ -29,7 +29,7 @@ Windows comes first. Nothing on this page has run on a Linux machine: the Linux 
 ## To try on a real machine
 
 - A profile made on Windows, opened unchanged: which devices are found and by what.
-- udev rights for `/dev/input/event*` and `/dev/uinput` without root.
+- `sharpsticks setup` itself: its rule works, but the command was only tested with a made-up system. `uaccess` needs systemd-logind or elogind; without one of them, the rule allows nothing.
 - The output device (`uinput`) as a game sees it: axis ranges, button numbers, hats.
 - Apply while a profile runs: the handover between the old and the new process.
 - The editor in the default browser, started from the terminal menu.

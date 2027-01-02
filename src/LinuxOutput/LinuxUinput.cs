@@ -3,7 +3,7 @@ namespace SharpSticks.LinuxOutput;
 /// uinput ioctl request numbers and constants from <c>&lt;linux/uinput.h&gt;</c>.
 internal static class LinuxUinput
 {
-	public const string DevicePath = "/dev/uinput";
+	public const string DevicePath = UinputAccess.DevicePath;
 	public const int MaxNameSize = 80;
 
 	private const uint IocType = (uint)'U';

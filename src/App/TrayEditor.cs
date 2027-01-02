@@ -8,6 +8,11 @@ internal sealed class TrayOptions
 	/// <summary>False: nothing listens on a port. Profiles still start, pause and stop with their programs.</summary>
 	public bool HasEditor { get; init; } = true;
 
+	/// <summary>In the entry that starts the app at login on Linux, where it opens the editor otherwise, see <see cref="FirstStart"/>.</summary>
+	public const string AtLoginOption = "--at-login";
+
+	public bool IsAtLogin { get; init; }
+
 	/// <returns>Null if these arguments don't start that app.</returns>
 	public static TrayOptions? FromArguments(ReadOnlySpan<string> arguments) => arguments switch
 	{
@@ -15,6 +20,8 @@ internal sealed class TrayOptions
 		// Whatever comes with the link: any page in a browser can have one.
 		[var first, ..] when StartLink.IsLink(first) => new(),
 		[NoEditorOption] => new() { HasEditor = false },
+		[AtLoginOption] => new() { IsAtLogin = true },
+		[NoEditorOption, AtLoginOption] => new() { HasEditor = false, IsAtLogin = true },
 		_ => null,
 	};
 

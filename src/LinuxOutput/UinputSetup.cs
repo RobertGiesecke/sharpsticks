@@ -1,0 +1,259 @@
+using System.Collections.Immutable;
+
+namespace SharpSticks.LinuxOutput;
+
+/// <summary>What the setup is asked to do.</summary>
+internal sealed record SetupOptions
+{
+	/// <summary>Only look.</summary>
+	public bool IsCheck { get; init; }
+
+	/// <summary>Don't ask.</summary>
+	public bool IsYes { get; init; }
+
+	/// <summary>Take away what the setup has made.</summary>
+	public bool IsRemove { get; init; }
+
+	/// <param name="arguments">What follows after <c>setup</c>.</param>
+	/// <returns>Null if that makes no sense.</returns>
+	//TODO: the package id of an extension, once extensions can have steps of their own.
+	public static SetupOptions? Parse(ReadOnlySpan<string> arguments)
+	{
+		var (options, isNamed) = (new SetupOptions(), false);
+		foreach (var argument in arguments)
+		{
+			switch (argument)
+			{
+				case UinputSetup.Name when !isNamed:
+					isNamed = true;
+					break;
+				case "--check" when !options.IsCheck:
+					options = options with { IsCheck = true };
+					break;
+				case "--yes" when !options.IsYes:
+					options = options with { IsYes = true };
+					break;
+				case "--remove" when !options.IsRemove:
+					options = options with { IsRemove = true };
+					break;
+				default:
+					return null;
+			}
+		}
+
+		return options is { IsCheck: true, IsYes: true } or { IsCheck: true, IsRemove: true } ? null : options;
+	}
+}
+
+/// <summary>
+/// Allows the user who is logged in to make virtual devices on Linux, with one rule for udev. Steam and others bring the same rule, and
+/// then there is nothing to do. What runs as root is only the fixed text in here.
+/// </summary>
+/// <param name="system">The PC.</param>
+/// <param name="program">The program that runs, to show how to start it again.</param>
+internal sealed class UinputSetup(ISetupSystem system, string program)
+{
+	public const string Name = "uinput";
+
+	private const string RulesFolder = "/etc/udev/rules.d";
+
+	/// <summary>"uaccess" only works in files that sort before 73-seat-late.rules.</summary>
+	public const string RuleFile = RulesFolder + "/70-sharpsticks-uinput.rules";
+
+	/// <summary>An earlier version wrote this one. It did nothing there, and it opened the device to a group whose members can read every keyboard.</summary>
+	public const string OldRuleFile = RulesFolder + "/99-sharpsticks-uinput.rules";
+
+	/// <summary>"uaccess" gives the device to whoever is logged in at the PC. "static_node" has it there after a restart, without loading the module by hand.</summary>
+	public const string Rule = "KERNEL==\"uinput\", SUBSYSTEM==\"misc\", TAG+=\"uaccess\", OPTIONS+=\"static_node=uinput\"";
+
+	public const string Done = "SharpSticks can make virtual sticks now.";
+
+	private const int Success = 0;
+	private const int Failure = 1;
+
+	/// <param name="Program">Its name.</param>
+	/// <param name="Arguments">None of them has a space or a quote.</param>
+	/// <param name="Input">A line that it reads.</param>
+	private sealed record Step(string Program, ImmutableArray<string> Arguments, string? Input = null)
+	{
+		/// <param name="rights">The program that gives it the rights of root. Empty if it has them.</param>
+		public string ToText(string rights)
+		{
+			var command = string.Join(' ', (string[])[..rights.Length == 0 ? [] : (string[])[rights], Program, ..Arguments]);
+			return Input is null ? command : $"echo '{Input}' | {command}";
+		}
+	}
+
+	public bool IsReady => system.CanWrite(UinputAccess.DevicePath);
+
+	/// <summary>How to start the setup.</summary>
+	public string Command => UinputAccess.CommandOf(program);
+
+	private static ImmutableArray<Step> Reload =>
+	[
+		new("udevadm", ["control", "--reload-rules"]),
+		new("udevadm", ["trigger", "--sysname-match=uinput"]),
+		new("udevadm", ["settle"]),
+	];
+
+	private ImmutableArray<Step> Install =>
+	[
+		..system.Exists(RulesFolder) ? [] : (Step[])[new("mkdir", ["-p", RulesFolder])],
+		new("tee", [RuleFile], Rule),
+		..system.Exists(OldRuleFile) ? (Step[])[new("rm", ["-f", OldRuleFile])] : [],
+		new("modprobe", ["uinput"]),
+		..Reload,
+	];
+
+	/// <summary>sudo or doas, whichever is there. Empty for root, who needs none. Null if there is none.</summary>
+	private string? Rights => system.IsRoot ? string.Empty : new[] { "sudo", "doas" }.FirstOrDefault(name => system.Find(name) is not null);
+
+	/// <returns>The exit code: 0 if everything is there or was done, 1 if something is still missing.</returns>
+	public int Run(SetupOptions options, TextReader input, TextWriter output)
+	{
+		if (system.IsElevated)
+		{
+			// Root may always write, so it can't be seen from here whether the user may.
+			output.WriteLine("Start this without sudo. It asks for your password when it needs it.");
+			return Failure;
+		}
+
+		if (options.IsRemove)
+		{
+			return Remove(options.IsYes, input, output);
+		}
+
+		if (IsReady)
+		{
+			output.WriteLine("SharpSticks can make virtual sticks on this PC. There is nothing to do.");
+			return Success;
+		}
+
+		output.WriteLine(UinputAccess.Missing);
+		if (options.IsCheck)
+		{
+			output.WriteLine($"Set it up: {Command}");
+			return Failure;
+		}
+
+		return Offer(options.IsYes, input, output);
+	}
+
+	/// <summary>Shows what it would do, and does it after a yes.</summary>
+	/// <param name="isYes">Nobody is asked.</param>
+	/// <returns>As <see cref="Run"/>.</returns>
+	public int Offer(bool isYes, TextReader input, TextWriter output)
+	{
+		var steps = Install;
+		if (!MayRun(steps, "Set it up now? It adds one rule to this PC and needs your password. [Y/n] ", isYes, input, output))
+		{
+			return Failure;
+		}
+
+		return Apply(steps, output);
+	}
+
+	/// <summary>Without a question, for a script that root has started: whoever did that wants it.</summary>
+	/// <returns>As <see cref="Run"/>.</returns>
+	public int ApplyAsRoot(TextWriter output)
+	{
+		var steps = Install;
+		Show(steps, string.Empty, output);
+		return Apply(steps, output);
+	}
+
+	private int Apply(ImmutableArray<Step> steps, TextWriter output)
+	{
+		if (!Do(steps, output))
+		{
+			return Failure;
+		}
+
+		if (IsReady)
+		{
+			output.WriteLine(Done);
+			return Success;
+		}
+
+		output.WriteLine($"The rule is there, but SharpSticks still can't make virtual sticks. Restart the PC and look again: {Command} --check");
+		return Failure;
+	}
+
+	private int Remove(bool isYes, TextReader input, TextWriter output)
+	{
+		string[] files = [..new[] { RuleFile, OldRuleFile }.Where(system.Exists)];
+		if (files.Length == 0)
+		{
+			output.WriteLine("SharpSticks has set up nothing on this PC.");
+			return Success;
+		}
+
+		ImmutableArray<Step> steps = [new("rm", ["-f", ..files]), ..Reload];
+		if (!MayRun(steps, "Remove it now? This needs your password. [y/N] ", isYes, input, output, isYesMeant: false) || !Do(steps, output))
+		{
+			return Failure;
+		}
+
+		output.WriteLine("The rule is removed. SharpSticks may still make virtual sticks until you restart the PC.");
+		return Success;
+	}
+
+	private void Show(ImmutableArray<Step> steps, string rights, TextWriter output)
+	{
+		output.WriteLine();
+		foreach (var step in steps)
+		{
+			output.WriteLine($"  {step.ToText(rights)}");
+		}
+
+		output.WriteLine();
+	}
+
+	/// <param name="isYesMeant">What Enter alone means.</param>
+	private bool MayRun(ImmutableArray<Step> steps, string question, bool isYes, TextReader input, TextWriter output, bool isYesMeant = true)
+	{
+		if (Rights is not { } rights)
+		{
+			output.WriteLine("It needs the rights of root, and neither sudo nor doas is here. Run this as root:");
+			Show(steps, string.Empty, output);
+			return false;
+		}
+
+		output.WriteLine("This is what it runs:");
+		Show(steps, rights, output);
+		if (isYes)
+		{
+			return true;
+		}
+
+		output.Write(question);
+		output.Flush();
+		// Without a line, nobody was there to answer.
+		if (input.ReadLine()?.Trim() is { } answer
+		    && (answer.Length == 0 ? isYesMeant : answer.Equals("y", StringComparison.OrdinalIgnoreCase) || answer.Equals("yes", StringComparison.OrdinalIgnoreCase)))
+		{
+			return true;
+		}
+
+		output.WriteLine("Nothing was changed.");
+		return false;
+	}
+
+	/// <returns>False if the first step fails, which changes the files. What follows only saves a restart.</returns>
+	private bool Do(ImmutableArray<Step> steps, TextWriter output)
+	{
+		var rights = Rights!;
+		foreach (var step in steps)
+		{
+			var input = step.Input is null ? null : step.Input + "\n";
+			var exitCode = rights.Length == 0 ? system.Run(step.Program, step.Arguments, input) : system.Run(rights, [step.Program, ..step.Arguments], input);
+			if (exitCode != 0 && step.Program is "mkdir" or "tee" or "rm")
+			{
+				output.WriteLine($"That didn't work: {step.ToText(rights)}");
+				return false;
+			}
+		}
+
+		return true;
+	}
+}
