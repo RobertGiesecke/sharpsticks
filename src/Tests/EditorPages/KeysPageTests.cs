@@ -96,6 +96,7 @@ public sealed partial class KeysPageTests
 			case "modifiers":
 				await page.ClickAsync("main [data-route=roll]");
 				await page.ClickAsync("#add-step");
+				await page.PressAsync("Enter");
 				break;
 			case "shared":
 				await page.ClickAsync("#tab-modifiers");

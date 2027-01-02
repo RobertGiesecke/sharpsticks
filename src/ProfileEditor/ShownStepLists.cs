@@ -64,21 +64,42 @@ public sealed class ShownStepLists
 
 		// A list further inside is in the selected step.
 		return target > press.List && press.Index == from.Selected ? "Can’t go into itself"
-			: SharedAround(to) is { } id && DetailsCurves.IsUsedBy(to.Work.Document, from.Steps[press.Index], id) ? "Can’t go into a list that it uses"
+			: SharedAround(to.Work.Document, to.Path) is { } id && DetailsCurves.IsUsedBy(to.Work.Document, from.Steps[press.Index], id) ? "Can’t go into a list that it uses"
 			: null;
 	}
 
 	private int? _FocusIn;
+	private string? _FocusInNew;
 
-	/// <summary>Whether a list has just got a step from <see cref="Move"/>, which has the focus then. Only once.</summary>
+	/// <summary>The list with this key begins now, with a step that was added. That has the focus then, or its select if it is no list.</summary>
+	public void Begin(string key) => _FocusInNew = key;
+
+	/// <summary>Whether a list has just got a step from <see cref="Move"/> or <see cref="Begin"/>, which has the focus then. Only once.</summary>
 	public bool TakesFocus(DetailsSteps list)
 	{
+		if (TakesFocus(list.Key))
+		{
+			return true;
+		}
+
 		if (_FocusIn is not { } number || number != NumberOf(list))
 		{
 			return false;
 		}
 
 		_FocusIn = null;
+		return true;
+	}
+
+	/// <summary>The same for the place of a list by its key.</summary>
+	public bool TakesFocus(string key)
+	{
+		if (_FocusInNew != key)
+		{
+			return false;
+		}
+
+		_FocusInNew = null;
 		return true;
 	}
 
@@ -99,8 +120,10 @@ public sealed class ShownStepLists
 	}
 
 	/// <summary>The shared modifier that a list is in, the innermost one. A step that uses that one would lead back to itself there.</summary>
-	private static string? SharedAround(DetailsSteps list) =>
-		(list.Work.Document.Curves?.Keys ?? []).Where(id => list.Path == $"curves.{id}" || list.Path.StartsWith($"curves.{id}.", StringComparison.Ordinal)).MaxBy(static id => id.Length);
+	/// <param name="document">The profile.</param>
+	/// <param name="path">Where the list is in the file.</param>
+	internal static string? SharedAround(ProfileDocument document, string path) =>
+		(document.Curves?.Keys ?? []).Where(id => path == $"curves.{id}" || path.StartsWith($"curves.{id}.", StringComparison.Ordinal)).MaxBy(static id => id.Length);
 
 	/// <summary>Moves or copies a step from one list to another, as one step of undo. It is selected there.</summary>
 	public void Drop(StepPress drag)

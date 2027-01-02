@@ -9,7 +9,7 @@
 @if (Shape.Blend is { } blend)
 {
 	<div class="picker stage-head" id="blend-curves">
-		<span class="d small">Blend</span>
+		<span class="d small">@(Home.RouteId is null ? "Side" : "Blend")</span>
 		<span class="joined">
 		<button class="b @(isPrecision ? null : "on")" id="tab-normal" data-action="@(isPrecision ? "Show the normal curve" : "")" title="Edit the curve used when the lever is released." @onclick="() => { PaneSelection.Of(Work).ShowsPrecision = false; }">Normal</button>
 		<button class="b @(isPrecision ? "on" : null)" id="tab-precision" data-action="@(isPrecision ? "" : "Show the precision curve")" title="Edit the curve used when the lever is fully pulled." @onclick="() => { PaneSelection.Of(Work).ShowsPrecision = true; }">Precision</button>
@@ -49,7 +49,7 @@
 		<ModifierSelect Id="side-select" Work="Work" Entries="[..Entries.Where(static entry => entry.IsCurve)]" Label="@(isPrecision ? "Precision curve" : "Normal curve")" ReadOnly="ReadOnly" OnPicked="id => { _Picked = id; }"
 		                Title="@($"{ModifierStages.Name(document, modifier, text)}. The curve on this side of the blend. It can be a shared one too.")" Of="new CardSubject.Modifier(curveId, Home.RouteId, side)"
 		                Value="@picked" OwnText="@(picked == ModifierSelect.Own ? curve.Name ?? "Own curve" : null)" Modifier="modifier" Put="(now, other) => Home.WithSide(now, Shape, isPrecision, other)"
-		                View="View" Key="@(isPrecision ? ModifierStages.PrecisionKey : ModifierStages.NormalKey)"/>
+		                View="View" Where="@(isPrecision ? " to the precision curve" : " to the normal curve")" Key="@(isPrecision ? ModifierStages.PrecisionKey : ModifierStages.NormalKey)"/>
 		@if (curveId is null)
 		{
 			<DetailsShare @key="(Work, Home.Owner, side)" Id="share-side" Work="Work" Own="modifier" FocusAfter="side-select" OnShare="(now, other) => Home.WithSide(now, Shape, isPrecision, other)" Input="@Home.Name" Disabled="ReadOnly" Text="Share…" Action="@(isPrecision ? "Share precision curve…" : "Share normal curve…")"
@@ -61,7 +61,7 @@
 			        @onclick="() => Work.Edit(now => Home.WithSide(now, Shape, isPrecision, SharedModifiers.Copy(now, modifier, Home.Name)))">Make unique</button>
 		}
 		</div>
-		<div class="pick-more"><button class="b" id="add-side-step" data-action="@(isPrecision ? "Add step to the precision curve" : "Add step to the normal curve")" title="@StepEdits.AddTip" disabled="@ReadOnly" @onclick="() => AddStep(isPrecision)">Add step</button></div>
+		<div class="pick-more"><PickerButton Id="add-side-step" Action="@(isPrecision ? "Add step to the precision curve…" : "Add step to the normal curve…")" Title="@StepEdits.AddTip" Disabled="ReadOnly" Page="() => AskStep(isPrecision)">Add step</PickerButton></div>
 		@if (curveId is not null)
 		{
 			<DetailsShareName @key="(Work, curveId)" FieldId="side-name" Work="Work" Id="@curveId" Name="@SharedModifiers.Name(document, curve)" ReadOnly="ReadOnly" HasLink="true" Label="Curve name" Action="Rename shared curve…" Of="new CardSubject.Modifier(curveId, Home.RouteId, side)"/>
@@ -161,15 +161,20 @@
 		Work.Edit(document => Home.Put(document, normal));
 	}
 
+	// A side of a shared blend is in the file below that, wherever the blend is used.
+	private PickerPage AskStep(bool precision) => PickerStep.Add(Work, Shape.BlendId is { } shared ? $"curves.{shared}" : Home.Path, step => AddStep(precision, step));
+
 	/// <summary>The blend is shown in another way then, with the same side open.</summary>
-	private void AddStep(bool precision)
+	private void AddStep(bool precision, Picked<ModifierDto> step)
 	{
 		var key = precision ? ModifierStages.PrecisionKey : ModifierStages.NormalKey;
 		_ = precision ? View.Precision.Add(string.Empty) : View.Precision.Remove(string.Empty);
-		View.SelectStep(key, 1);
-		View.AllSteps.Remove(key);
 		var (home, shape) = (Home, Shape);
-		Work.Edit(document => home.WithSide(document, shape, precision, StepEdits.Start(precision ? shape.Blend!.Precision : shape.Blend!.Normal)));
+		var (modifier, at) = StepEdits.Start(precision ? shape.Blend!.Precision : shape.Blend!.Normal, step.Value);
+		View.BeginSteps(key, at);
+		// This editor goes away with its button, so the focus needs another place also if it is no list.
+		View.Lists.Begin(key);
+		Work.Edit(document => home.WithSide(step.Apply(document), shape, precision, modifier));
 	}
 
 	private void SetCurve(bool precision, CurveDto curve, string key)

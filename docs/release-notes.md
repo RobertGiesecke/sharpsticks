@@ -76,7 +76,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Routes that merge two axes, make an axis finer, or turn a relative axis into an absolute one. Stages that are active only while a button is held.
 - A tab for everything with a name that several routes can use: curves, blends, smoothing, lists of steps and the modifiers of extensions. It shows what uses each of them, and you edit one there as in a route. If you remove one that is used, each route gets its own copy, or another one that you choose.
 - All settings of a blend have a field. Those that most people never need, such as a curve for the lever, are below "Advanced".
-- Several modifiers one after the other, as a list of steps that you drag, also from one list to another. Hold Ctrl to copy. The graph shows one step or all of them.
+- Several modifiers one after the other, as a list of steps that you drag, also from one list to another. "Add step" asks what the step should do: a curve, smoothing, a blend, or one that has a name already. Hold Ctrl to copy. The graph shows one step or all of them.
 - States: a part of an axis, a running program or another button can be used like a button, in routes, macros and modes. An extension can add states of its own, such as what a game reports, and says there why it has no data.
 - Macros that can be pressed again while they run, that move the mouse, and whose steps can be dragged.
 - A macro can have a name that says what it is for, and is then called that everywhere. An older version loads such a profile too, but leaves the name out when it saves.

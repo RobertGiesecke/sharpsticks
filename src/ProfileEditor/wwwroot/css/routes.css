@@ -7,11 +7,11 @@
 .ss .rt-about > span { flex: none; }
 .ss .rt-count { font-weight: 400; }
 /* The second column can go down to nothing, so the button is never narrower than its words. */
-.ss #route-add { display: inline-grid; grid-template-columns: auto minmax(0, auto); align-items: center; white-space: nowrap; flex: 0 1000000 auto; min-width: min-content; }
+.ss :is(#route-add, #modifier-add) { display: inline-grid; grid-template-columns: auto minmax(0, auto); align-items: center; white-space: nowrap; flex: 0 1000000 auto; min-width: min-content; }
 /* The key is there whole or not at all: without room for all of it, it goes to a second line, which is cut off. */
-.ss #route-add .rt-key { display: flex; flex-wrap: wrap; height: 18px; min-width: 0; overflow: hidden; }
-.ss #route-add .rt-key::before { content: ""; width: 0; height: 18px; }
-.ss #route-add .m { font-weight: 400; padding-left: 5px; }
+.ss :is(#route-add, #modifier-add) .rt-key { display: flex; flex-wrap: wrap; height: 18px; min-width: 0; overflow: hidden; }
+.ss :is(#route-add, #modifier-add) .rt-key::before { content: ""; width: 0; height: 18px; }
+.ss :is(#route-add, #modifier-add) .m { font-weight: 400; padding-left: 5px; }
 .ss #routes-filter { flex: 0 1 auto; min-width: 64px; }
 .ss #routes-clear { flex: none; }
 /* What is typed needs the room more than how many routes there are without it. */

@@ -20,7 +20,7 @@
 <div class="h">
 	@Tabs
 	<span style="margin-left: auto"></span>
-	<button class="q" id="modifier-add" data-action="New modifier…" data-about="a curve, a blend or another one with a name" title="Choose what kind it is, then give it a name. (Insert)" aria-keyshortcuts="Insert" @onclick="OnAdd">New modifier</button>
+	<button class="q" id="modifier-add" data-action="New modifier…" data-about="a curve, a blend or another one with a name" title="Choose what kind it is, then give it a name. (Insert)" aria-label="New modifier" aria-keyshortcuts="Insert" @onclick="OnAdd"><span>New modifier</span><span class="rt-key"><span class="m d">Insert</span></span></button>
 </div>
 <div class="h ctl-scopes">
 	<span class="d">Show</span>
@@ -119,7 +119,7 @@
 	private int SelectedIndex => _Found.FindIndex(found => found.Row.Id == PaneSelection.Of(Work).Modifier);
 
 	private string EmptyText => _Filter.Length > 0 ? $"Nothing contains “{_Filter}”. Esc clears the filter."
-		: _Rows.IsEmpty ? "No modifiers with a name yet. Make one with New modifier, or give the one of a route a name with Share there. Then several routes can use it."
+		: _Rows.IsEmpty ? "No modifiers with a name yet. Make one with “New modifier”, or give the one of a route a name with “Share…” there. Then several routes can use it."
 		: View.Scope == ModifierScope.Unused ? "All of them are used."
 		: "No route of this mode uses one.";
 

@@ -7,7 +7,7 @@
 }
 @if (id is null || document.Curves?.GetValueOrDefault(id) is not { } modifier)
 {
-	<p class="d nothing-selected" id="no-modifier">@(document.Curves is { IsEmpty: false } ? "No modifier selected. Pick one from the list." : "A modifier with a name can be used by several routes.")</p>
+	<p class="d nothing-selected" id="no-modifier">@(document.Curves is { IsEmpty: false } ? "No modifier selected. Pick one from the list." : "No modifier selected.")</p>
 	return;
 }
 @{
@@ -31,20 +31,23 @@
 	var kind = modifier is CustomModifierDto custom ? Work.Kinds.Find(custom.Type, custom.Package) : null;
 }
 <DetailsShareName @key="(Work, id)" FieldId="shared-name" Menu="modifier-rename" Work="Work" Id="@id" Name="@SharedModifiers.Name(document, modifier)" Action="Rename modifier…" Tip="Your name for this modifier. Everything that uses it shows this name. (F2)" Of="new CardSubject.Modifier(id)"/>
-<div class="picker modifier-kind">
-	<span class="d nm" id="modifier-kind">@ModifierWords.Kind(Work, modifier)@(kind is null ? null : $", from {CustomText.Origin(kind.Schema)}")</span>
-	<div class="pick-more">
-		@if (shape is { Blend: null })
-		{
-			<PickerButton Id="add-blend" Action="Add blend… (precision curve with a lever)" Title="Add a second curve and use a lever to move between the two." Page="() => PickerBlend.Add(Work, home, shape.Normal)">Blend…</PickerButton>
-		}
-		@* A list has its own button for that. *@
-		@if (modifier is not (ModifierChainDto or IUnsupportedDto or CurveReferenceDto))
-		{
-			<button class="b" id="add-step" title="@StepEdits.AddTip" @onclick="() => AddStep(home)">Add step</button>
-		}
+@* The list below says already that it is one, and has its own button for another step. *@
+@if (modifier is not ModifierChainDto)
+{
+	<div class="picker modifier-kind">
+		<span class="d nm" id="modifier-kind">@ModifierWords.Kind(Work, modifier)@(kind is null ? null : $", from {CustomText.Origin(kind.Schema)}")</span>
+		<div class="pick-more">
+			@if (shape is { Blend: null })
+			{
+				<PickerButton Id="add-blend" Action="Add blend… (precision curve with a lever)" Title="Add a second curve and use a lever to move between the two." Page="() => PickerBlend.Add(Work, home, shape.Normal)">Blend…</PickerButton>
+			}
+			@if (modifier is not (IUnsupportedDto or CurveReferenceDto))
+			{
+				<PickerButton Id="add-step" Action="Add step…" Title="@StepEdits.AddTip" Page="() => PickerStep.Add(Work, home.Path, step => AddStep(home, step))">Add step</PickerButton>
+			}
+		</div>
 	</div>
-</div>
+}
 @if (ModifierWords.Changes(document, id) is { } changes)
 {
 	<p class="d small modifier-changes" id="modifier-changes">@changes</p>
@@ -68,6 +71,13 @@ else
 	}
 }
 <LeverReads Work="Work" Uses="RouteReading.InnerUses(document, id)" Blend="shape?.Blend"/>
+<div class="modifier-uses" id="modifier-uses">
+	<span class="d small">@(uses.Count == 0 ? "Not used yet. Pick it in a route, in the list of modifiers there." : "Used by")</span>
+	@if (uses.Count > 0)
+	{
+		<div><ControlUses Work="Work" Uses="uses" Prefix="modifier-use" OnShowRoute="ShowRouteAsync" OnGo="OnGo"/></div>
+	}
+</div>
 @if (_Live.IsSeveral)
 {
 	<div class="simulate live-note" id="modifier-several" title="Each of them is at another point of the curve. Use the details of a route to see its own."><span>Input</span><span class="d small">Several routes use it now, so no point is shown.</span></div>
@@ -79,13 +89,6 @@ else
 	              Holds="blended is not null" Factor="lever" OnFactor="@(shape?.Blend is null ? null : value => { _Controls.MoveLever(id, value); StateHasChanged(); })"/>
 }
 <LiveUser @key="@(("live", Work, id))" Routes="[..document.Routes.OrEmpty().Where(other => DetailsCurves.IsUsedBy(document, other, id)).Select(static other => other.Id)]" OnChange="now => { _Live = now; }"/>
-<div class="modifier-uses" id="modifier-uses">
-	<span class="d small">@(uses.Count == 0 ? "Not used yet. Pick it in a route, in the list of modifiers there." : "Used by")</span>
-	@if (uses.Count > 0)
-	{
-		<div><ControlUses Work="Work" Uses="uses" Prefix="modifier-use" OnShowRoute="ShowRouteAsync" OnGo="OnGo"/></div>
-	}
-</div>
 <div class="modifier-buttons">
 	<button class="b" id="modifier-duplicate" data-menu="modifier-duplicate" data-action="Duplicate modifier" data-about="@home.Name" title="Make another one with the same values. Nothing uses it yet." @onclick="() => OnDuplicate.InvokeAsync(id)">Duplicate</button>
 	<button class="b" id="modifier-remove" data-menu="modifier-remove" data-action="@(uses.Count == 0 ? "Remove modifier" : "Remove modifier…")" data-about="@home.Name" title="@(uses.Count == 0 ? "Nothing uses it. (Delete)" : "Asks first what those that use it get instead. (Delete)")" @onclick="() => OnRemove.InvokeAsync(id)">@(uses.Count == 0 ? "Remove" : "Remove…")</button>
@@ -160,11 +163,10 @@ else
 
 	private void OnInput((double Value, bool Fine) change) => _Input = Math.Round(Math.Clamp(change.Value, -1.0, 1.0), change.Fine ? 3 : 2);
 
-	private void AddStep(ModifierHome home)
+	private void AddStep(ModifierHome home, Picked<ModifierDto> step)
 	{
-		View.SelectStep(string.Empty, 1);
-		View.AllSteps.Remove(string.Empty);
-		Work.Edit(document => home.Put(document, StepEdits.Start(home.GetAsPart(document))));
+		View.BeginSteps(string.Empty, StepEdits.Start(home.GetAsPart(Work.Document), step.Value).Step);
+		Work.Edit(document => home.Put(step.Apply(document), StepEdits.Start(home.GetAsPart(document), step.Value).Modifier));
 	}
 
 	private Task ShowRouteAsync(RouteDto route) => OnGo.InvokeAsync(ModifierUses.PlaceOf(Work, route, PaneSelection.Of(Work).Modifier!));

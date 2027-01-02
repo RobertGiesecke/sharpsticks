@@ -216,7 +216,7 @@ public static class Menus
 		// One of several modifiers after each other.
 		["step"] =
 		[
-			[new("step-add-before", "Add step before"), new("step-add-after", "Add step after")],
+			[new("step-add-before", "Add step before…"), new("step-add-after", "Add step after…")],
 			[new("step-copy", "Copy"), new("step-up", "Move up"), new("step-down", "Move down"),
 				new("step-above", "Move to the list above"), new("step-below", "Move to the list below")],
 			[new("step-remove", "Remove step")],

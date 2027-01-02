@@ -51,6 +51,9 @@ public sealed class ModifierStepsPageTests
 	private static string[] Values(EditorPage page, string key = "") => [..page.All($"#stage-steps{key} .step-out").Select(static value => value.Text)];
 	private static string? Tip(EditorPage page, int step, string key = "") => page.One($"#stage-step{key}-{step}-out")["title"];
 
+	/// <summary>Chooses what a new step does, by what its entry begins with.</summary>
+	private static Task PickAsync(EditorPage page, string step) => page.ClickAsync(page.All(".pick-row").First(row => row.One(".nm").Text.StartsWith(step, StringComparison.Ordinal)));
+
 	[Fact]
 	public async Task WithOneModifier_AStepCanBeAdded_AndTheListGoesWithTheLastButOne()
 	{
@@ -60,6 +63,9 @@ public sealed class ModifierStepsPageTests
 		var before = page.All("#stages .m").Last().Text;
 
 		await page.ClickAsync("#add-step");
+		Assert.Equal(["Curve", "Smoothing", "Blend with a lever…", "Only while a button is held…", "Value of another axis…", "Precision", "Stick"], page.All(".pick-row").Select(static row => row.One(".nm").Text).Take(7));
+		await PickAsync(page, "Curve");
+		Assert.Equal("stage-step-1-grip", page.FocusedId);
 		await StoredAsync(page, "[stick, linear]");
 		Assert.Equal("Stick, [Linear]", Rows(page));
 		// Nothing changes at first.
@@ -74,6 +80,8 @@ public sealed class ModifierStepsPageTests
 		Assert.Equal((Math.Pow(0.5, 1.8) * 0.5).ToString("0.000", CultureInfo.InvariantCulture), Values(page)[1]);
 
 		await page.ClickAsync("#stage-step-add");
+		await PickAsync(page, "Curve");
+		Assert.Equal("stage-step-2-grip", page.FocusedId);
 		await StoredAsync(page, "[stick, max0.5, linear]");
 		Assert.Equal("Stick, max 0.5, [Linear]", Rows(page));
 		await page.ClickAsync("#undo");
@@ -163,9 +171,10 @@ public sealed class ModifierStepsPageTests
 	public async Task TheMenu_HasTheSame_AndAStepBeforeOrAfter()
 	{
 		await using var page = await OpenAsync(Chain(Half, Stick, Square));
-		Assert.Equal(["Add step before", "Add step after", "/ Copy [Ctrl+D]", "Move up [Alt+Up]", "Move down [Alt+Down]", "/ Remove step"], await page.MenuAsync("#stage-step-1"));
+		Assert.Equal(["Add step before…", "Add step after…", "/ Copy [Ctrl+D]", "Move up [Alt+Up]", "Move down [Alt+Down]", "/ Remove step"], await page.MenuAsync("#stage-step-1"));
 		Assert.Equal("max 0.5, [Stick], exponent 2", Rows(page));
-		await page.ChooseInMenuAsync("Add step before");
+		await page.ChooseInMenuAsync("Add step before…");
+		await PickAsync(page, "Curve");
 		await StoredAsync(page, "[max0.5, linear, stick, exp2]");
 		Assert.Equal("max 0.5, [Linear], Stick, exponent 2", Rows(page));
 
@@ -571,13 +580,46 @@ public sealed class ModifierStepsPageTests
 		await using var page = await OpenAsync(Blend);
 		await page.ClickAsync("#tab-precision");
 		await page.ClickAsync("#add-side-step");
+		await PickAsync(page, "Curve");
 		await StoredAsync(page, "linear + [max0.2, linear]");
 		Assert.True(page.One("#stage-tab-precision").HasClass("on"));
 		Assert.Equal("max 0.2, [Linear]", Rows(page, "-precision"));
 		await page.ClickAsync("#stage-tab-normal");
 		await page.ClickAsync("#stage-add-step-normal");
+		await PickAsync(page, "Curve");
 		await StoredAsync(page, "[linear, linear] + [max0.2, linear]");
 		Assert.Contains("2 steps + 2 steps", page.One("main [data-route=chain]").Text, StringComparison.Ordinal);
+	}
+
+	/// <summary>A straight line doesn't stay in front of another kind, so that is no list yet.</summary>
+	[Fact]
+	public async Task WithoutAModifier_TheStepTakesThePlaceOfTheLine()
+	{
+		await using var page = await OpenAsync("""{ "kind": "curve" }""");
+		await page.ClickAsync("#add-step");
+		await PickAsync(page, "Smoothing");
+		await page.UntilAsync(() => Stored(page) is SmoothingDto);
+		Assert.Equal("add-step", page.FocusedId);
+
+		await page.ClickAsync("#add-step");
+		await PickAsync(page, "Stick");
+		await page.UntilAsync(() => Stored(page) is ModifierChainDto { Steps: [SmoothingDto, CurveReferenceDto { Curve: "stick" }] });
+		await page.ClickAsync("#stage-step-add");
+		await PickAsync(page, "Only while");
+		await page.ClickAsync(page.All(".pick-row").First());
+		await page.UntilAsync(() => Stored(page) is ModifierChainDto { Steps: [SmoothingDto, CurveReferenceDto, WhenPressedDto { NotPressed: null }] });
+		await page.ClickAsync("#undo");
+		await page.UntilAsync(() => Stored(page) is ModifierChainDto { Steps.Length: 2 });
+	}
+
+	[Fact]
+	public async Task TheSearch_AddsSmoothingToTheSelectedRoute()
+	{
+		await using var page = await OpenAsync(Stick);
+		await page.PressAsync("Ctrl+k");
+		await page.TypeAsync("add smoothing");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Stored(page) is ModifierChainDto { Steps: [CurveReferenceDto { Curve: "stick" }, SmoothingDto] });
 	}
 
 	[Fact]

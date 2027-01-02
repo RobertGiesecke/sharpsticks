@@ -28,7 +28,7 @@ public sealed class StepEditsTests
 	[Fact]
 	public void AStep_IsAddedOrRemoved()
 	{
-		Assert.Equal("2 [1] 3 / 0 2", Text(StepEdits.Add(Steps(2, 3), 1), 2));
+		Assert.Equal("2 [1] 3 / 0 2", Text(StepEdits.Add(Steps(2, 3), 1, new CurveDto()), 2));
 		Assert.Equal("2 [4] / 0 -1 1", Text(StepEdits.Remove(Steps(2, 3, 4), 1, 1), 3));
 		Assert.Equal("2 [3] / 0 1 -1", Text(StepEdits.Remove(Steps(2, 3, 4), 2, 2), 3));
 		// Another one than the selected one.

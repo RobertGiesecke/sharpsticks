@@ -1,5 +1,6 @@
 @* A modifier of any kind with the modifiers inside it: a curve, a blend, "only while a button is held", "value of another axis" or a custom one. *@
 @using SharpSticks.Config
+@inject Microsoft.JSInterop.IJSRuntime Js
 @{
 	var document = Work.Document;
 	var text = new RouteText(document);
@@ -30,7 +31,7 @@
 			}
 			@if (sharedId is not null || node is not SmoothingDto)
 			{
-				<option value="@ModifierStages.AddSmoothing" title="@SmoothingFields.Tip">@SmoothingFields.Name</option>
+				<option value="@ModifierStages.AddSmoothing" data-action="@(IsStep ? null : $"Add smoothing{of}")" title="@SmoothingFields.Tip">@SmoothingFields.Name</option>
 			}
 			@foreach (var entry in entries.Where(static entry => !entry.IsUnused))
 			{
@@ -82,7 +83,7 @@
 		</div>
 		@if (!IsStep && node is not (ModifierChainDto or IUnsupportedDto))
 		{
-			<button class="b" id="@($"stage-add-step{Key}")" data-action="@($"Add step{of}")" title="@StepEdits.AddTip" disabled="@ReadOnly" @onclick="AddStep">Add step</button>
+			<PickerButton Id="@($"stage-add-step{Key}")" Action="@($"Add step{of}…")" Title="@StepEdits.AddTip" Disabled="ReadOnly" Page="() => PickerStep.Add(Work, Path, AddStep)">Add step</PickerButton>
 		}
 	</div>
 	@if (sharedId is not null && node is not null)
@@ -221,7 +222,7 @@
 		@* A side of a blend is set off already. *@
 		<div class="@(IsStep ? "blend-inside" : null)">
 			<DetailsSteps @key="Key" Work="Work" RouteId="@RouteId" Steps="steps" Outputs="outputs" Flow="Flow!" View="View" Key="@Key" Path="@basePath" Where="@of" ReadOnly="ReadOnly" OnView="Changed"
-			              Title="@(sharedId is null ? "Steps, one after the other" : $"Steps of “{SharedModifiers.Name(document, chain)}”")"
+			              Title="@(sharedId is null || sharedId == OwnerId ? "Steps, one after the other" : $"Steps of “{SharedModifiers.Name(document, chain)}”")"
 			              Edit="EditSteps"/>
 			@if (chosen >= 0)
 			{
@@ -404,11 +405,19 @@
 	/// <summary>Another modifier in this place. A shared one that was here stays as it is.</summary>
 	private void Replace(ModifierDto? modifier) => Work.Edit(document => Put(document, modifier));
 
-	private void AddStep()
+	private void AddStep(Picked<ModifierDto> step)
 	{
-		View.SelectStep(Key, 1);
-		View.AllSteps.Remove(Key);
-		Replace(StepEdits.Start(Modifier));
+		var (modifier, at) = StepEdits.Start(Modifier, step.Value);
+		View.BeginSteps(Key, at);
+		Work.Edit(document => Put(step.Apply(document), modifier));
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (HasSelect && ModifierStages.Resolve(Work.Document, Modifier).Modifier is not ModifierChainDto && View.Lists.TakesFocus(Key))
+		{
+			ModeDom.Focus(Js, $"stage-select{Key}");
+		}
 	}
 
 	private ProfileDocument PutSteps(ProfileDocument document, string? sharedId, ModifierChainDto list, ImmutableArray<ModifierDto> steps)

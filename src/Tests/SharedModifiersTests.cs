@@ -190,7 +190,7 @@ public sealed class SharedModifiersTests
 
 		Assert.Equal(new CurveDto { Name = "Stick" }, home.Put(document, null).Curves!["a"]);
 		Assert.Equal(new CurveDto { Name = "Stick", Exponent = 2 }, home.Put(document, new CurveReferenceDto { Curve = "b" }).Curves!["a"]);
-		var list = Assert.IsType<ModifierChainDto>(home.Put(document, StepEdits.Start(home.GetAsPart(document))).Curves!["a"]);
+		var list = Assert.IsType<ModifierChainDto>(home.Put(document, StepEdits.Start(home.GetAsPart(document), new SmoothingDto()).Modifier).Curves!["a"]);
 		Assert.Equal(("Stick", new CurveDto { Max = 0.5 }), (list.Name, list.Steps[0]));
 		Assert.Same(document, home.Put(SharedModifiers.Put(document, "gone", null), new CurveDto { Name = "Stick", Max = 0.5 }));
 	}

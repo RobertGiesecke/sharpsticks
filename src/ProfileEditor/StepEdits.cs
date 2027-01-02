@@ -13,11 +13,14 @@ public static class StepEdits
 	/// <param name="Place">Where an old step is now. -1 if it is gone.</param>
 	public readonly record struct Edit(ImmutableArray<ModifierDto> Steps, int Selected, Func<int, int> Place);
 
-	/// <summary>One modifier and a straight line after it, which changes nothing at first.</summary>
+	/// <summary>One modifier and another one after it. A straight line doesn't stay in front of it, unless the other one is a curve: two of them can be meant to be set one after the other.</summary>
 	/// <param name="modifier">As it is in its place: a shared one stays shared. Null is a straight line.</param>
-	public static ModifierChainDto Start(ModifierDto? modifier) => new() { Steps = [modifier ?? new CurveDto(), new CurveDto()] };
+	/// <param name="step">The one after it.</param>
+	/// <returns>The modifier, and which of its steps the new one is. 0 if it is no list.</returns>
+	public static (ModifierDto Modifier, int Step) Start(ModifierDto? modifier, ModifierDto step) =>
+		(modifier is null || modifier == new CurveDto()) && step is not CurveDto ? (step, 0) : (new ModifierChainDto { Steps = [modifier ?? new CurveDto(), step] }, 1);
 
-	public static Edit Add(ImmutableArray<ModifierDto> steps, int at) => Insert(steps, at, new CurveDto());
+	public static Edit Add(ImmutableArray<ModifierDto> steps, int at, ModifierDto step) => Insert(steps, at, step);
 
 	/// <param name="steps">All steps.</param>
 	/// <param name="at">The step to remove.</param>

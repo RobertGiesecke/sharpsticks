@@ -6,7 +6,7 @@ namespace SharpSticks.ProfileEditor;
 /// <summary>The questions of the tab Modifiers.</summary>
 public static class ModifierPages
 {
-	/// <summary>Asks for the kind of a new shared modifier, for a blend also for its lever, and then for the name.</summary>
+	/// <summary>Asks for the kind of a new shared modifier, for some also for the control they need, and then for the name.</summary>
 	/// <param name="done">Gets the id of the new one.</param>
 	public static PickerPage New(Workspace work, Action<string> done)
 	{
@@ -15,18 +15,10 @@ public static class ModifierPages
 			Title = "What kind of modifier?",
 			Items =
 			[
-				Of("Curve", "changes how the output follows the input", new CurveDto()),
-				Of(SmoothingFields.Name, "calms an axis that jitters", new SmoothingDto()),
-				new()
-				{
-					Text = "Blend…", Sub = "two curves, and a lever that moves between them", Category = "Built in",
-					Choose = () => PickerBlend.Lever(work, lever => Name(new(new BlendedCurveDto { Normal = new CurveDto(), Precision = new CurveDto { Max = 0.5 }, Factors = [lever.Value] }, lever.Prepare), "Blend")),
-				},
+				..PickerStep.BuiltIn(work, Name),
 				..PickerCustom.Modifiers(work, (modifier, name) => Name(new(modifier), name)),
 			],
 		};
-
-		PickerItem Of(string text, string about, ModifierDto modifier) => new() { Text = text, Sub = about, Category = "Built in", Choose = () => Name(new(modifier), text) };
 
 		PickerPage Name(Picked<ModifierDto> picked, string kind)
 		{

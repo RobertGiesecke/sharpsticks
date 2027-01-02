@@ -79,6 +79,18 @@ public sealed class StageView
 
 	public void SelectStep(string key, int step) => _Steps[key] = step;
 
+	/// <summary>A list begins where there was a single modifier, see <see cref="StepEdits.Start"/>. Its new step is selected and has the focus.</summary>
+	/// <param name="step">0 if it is no list.</param>
+	public void BeginSteps(string key, int step)
+	{
+		if (step > 0)
+		{
+			SelectStep(key, step);
+			AllSteps.Remove(key);
+			Lists.Begin(key);
+		}
+	}
+
 	/// <summary>The lists that are shown.</summary>
 	public ShownStepLists Lists { get; } = new();
 
@@ -421,9 +433,8 @@ public static class ModifierStages
 	/// <returns>The modifier, and which of its steps the smoothing is. 0 if it is no list.</returns>
 	public static (ModifierDto Modifier, int Step) Smoothed(ModifierDto? current) => current switch
 	{
-		null or CurveDto when current is null || current == new CurveDto() => (new SmoothingDto(), 0),
 		ModifierChainDto { Name: null } chain => (chain with { Steps = chain.Steps.OrEmpty().Add(new SmoothingDto()) }, chain.Steps.OrEmpty().Length),
-		_ => (new ModifierChainDto { Steps = [current, new SmoothingDto()] }, 1),
+		_ => StepEdits.Start(current, new SmoothingDto()),
 	};
 
 	/// <summary>The value of another axis in place of what comes in.</summary>

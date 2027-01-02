@@ -13,7 +13,7 @@
 	}
 	@if (HasSmoothing)
 	{
-		<option value="@ModifierStages.AddSmoothing" title="@SmoothingFields.Tip">@SmoothingFields.Name</option>
+		<option value="@ModifierStages.AddSmoothing" data-action="@($"Add smoothing{Where}")" title="@SmoothingFields.Tip">@SmoothingFields.Name</option>
 	}
 	@* These put a modifier around the one that is there. *@
 	<optgroup label="With a modifier inside">
@@ -85,6 +85,9 @@
 
 	/// <summary>False if the place has one of its own already.</summary>
 	[Parameter] public bool HasSmoothing { get; set; } = true;
+
+	/// <summary>For the search: which place it is, such as " to the precision curve". Null for the whole modifier.</summary>
+	[Parameter] public string? Where { get; set; }
 
 	[Parameter] public bool ReadOnly { get; set; }
 

@@ -193,7 +193,7 @@ else
 			@* A list has its own button for that. *@
 			@if (kept is not (ModifierChainDto or IUnsupportedDto))
 			{
-				<button class="b" id="add-step" title="@StepEdits.AddTip" disabled="@isInherited" @onclick="() => AddStep(home)">Add step</button>
+				<PickerButton Id="add-step" Action="Add step…" Title="@StepEdits.AddTip" Disabled="isInherited" Page="() => PickerStep.Add(Work, home.Path, step => AddStep(home, step))">Add step</PickerButton>
 			}
 		</div>
 		@if (keptId is not null)
@@ -535,11 +535,10 @@ else
 		}
 	}
 
-	private void AddStep(ModifierHome home)
+	private void AddStep(ModifierHome home, Picked<ModifierDto> step)
 	{
-		View.SelectStep(string.Empty, 1);
-		View.AllSteps.Remove(string.Empty);
-		Work.Edit(document => home.Put(document, StepEdits.Start(home.Get(document))));
+		View.BeginSteps(string.Empty, StepEdits.Start(home.Get(Work.Document), step.Value).Step);
+		Work.Edit(document => home.Put(step.Apply(document), StepEdits.Start(home.Get(document), step.Value).Modifier));
 	}
 
 	private void SetRoute(RouteDto changed, string? field = null, Func<ProfileDocument, ProfileDocument>? prepare = null) =>

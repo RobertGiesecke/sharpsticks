@@ -7,7 +7,7 @@
 <div class="mod-steps" id="@ListId" @onpointermove="Moves" @onpointerup="OnUp" @onpointercancel="Cancel">
 	<div class="mod-steps-title">
 		<span class="d small">@Title</span>
-		<button class="q" id="@($"stage-step-add{Key}")" data-action="@($"Add step{Where}")" title="@StepEdits.AddTip" disabled="@ReadOnly" @onclick="() => Change(StepEdits.Add(Steps, Steps.Length))">Add step</button>
+		<button class="q" id="@($"stage-step-add{Key}")" data-action="@($"Add step{Where}…")" title="@StepEdits.AddTip" disabled="@ReadOnly" @onclick="() => Ask(Steps.Length)">Add step</button>
 	</div>
 	@for (var number = 0; number < Steps.Length; number++)
 	{
@@ -41,8 +41,8 @@
 	{
 		@* What the menu of a step has. The page has it as the grip, its keys and the ×. *@
 		<div hidden>
-			<button hidden data-menu="step-add-before" @onclick="() => Change(StepEdits.Add(Steps, asked))">Add step before</button>
-			<button hidden data-menu="step-add-after" @onclick="() => Change(StepEdits.Add(Steps, asked + 1))">Add step after</button>
+			<button hidden data-menu="step-add-before" @onclick="() => Ask(asked)">Add step before…</button>
+			<button hidden data-menu="step-add-after" @onclick="() => Ask(asked + 1)">Add step after…</button>
 			<button hidden data-menu="step-copy" title="A copy after this step. (Ctrl+D)" @onclick="() => Move(asked, asked + 1, copy: true)">Copy</button>
 			<button hidden data-menu="step-up" title="In front of the step before. (Alt+Up)" disabled="@(asked == 0)" data-why="it is the first step" @onclick="() => Move(asked, asked - 1, copy: false)">Move up</button>
 			<button hidden data-menu="step-down" title="After the next step. (Alt+Down)" disabled="@(asked == Steps.Length - 1)" data-why="it is the last step" @onclick="() => Move(asked, asked + 2, copy: false)">Move down</button>
@@ -60,12 +60,14 @@
 		</div>
 	}
 </div>
+<PickerDialog @ref="_Dialog"/>
 @if (Drag.Shown is { } moved && moved.List == Number && moved.Index < Steps.Length)
 {
 	<div class="mode-ghost @(moved.Refusal is null ? null : "refused")" id="step-ghost" style="@Drag.GhostStyle">@(moved.Refusal ?? $"{(moved.IsCopy ? "Copy" : "Move")}: {RouteRowsBuilder.Shape(Work.Document, Steps[moved.Index])}")</div>
 }
 
 @code {
+	private PickerDialog _Dialog = null!;
 	private ShownStepLists? _Lists;
 	private bool _WasDragged;
 	private string? _FocusNext;
@@ -161,10 +163,18 @@
 		_ = OnView.InvokeAsync();
 	}
 
-	private void Change(StepEdits.Edit edit)
+	/// <summary>Asks for a new step, which then has the focus.</summary>
+	/// <param name="at">In front of which one it goes.</param>
+	private void Ask(int at)
+	{
+		var steps = Steps;
+		_Dialog.Open(PickerStep.Add(Work, Path, step => Change(StepEdits.Add(steps, at, step.Value), step.Prepare)), GripId(at));
+	}
+
+	private void Change(StepEdits.Edit edit, Func<ProfileDocument, ProfileDocument>? prepare = null)
 	{
 		View.StepsChanged(Key, edit, edit.Steps.Length);
-		Work.Edit(document => Edit(document, _ => edit.Steps));
+		Work.Edit(document => Edit(prepare?.Invoke(document) ?? document, _ => edit.Steps));
 	}
 
 	private bool Move(int index, int to, bool copy)
