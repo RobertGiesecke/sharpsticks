@@ -67,6 +67,13 @@ public interface IRuntimeContext
 	/// </summary>
 	public TClient? Open<TClient>(Connection<TClient> connection) where TClient : class, IDisposable => null;
 
+	/// <summary>
+	/// The shared settings that count here, such as <see cref="TapTimes"/>: those of the active mode, the profile or this PC. Only while the runtime is
+	/// built. In a frame, read <see cref="FollowedSettings{T}.Current"/> of what it gives.
+	/// </summary>
+	/// <param name="chosen">Named ones that were chosen here, and count before all others. Null: none.</param>
+	public FollowedSettings<T> Follow<T>(T? chosen = null) where T : SharedSettings<T>, new() => new(chosen ?? new());
+
 	/// <summary>Resolve a layer reference once while a macro is prepared.</summary>
 	public int ResolveLayer(LayerReference layer);
 

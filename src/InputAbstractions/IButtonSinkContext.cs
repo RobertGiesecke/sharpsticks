@@ -22,4 +22,7 @@ public interface IButtonSinkContext
     /// <inheritdoc cref="IOutputSinkContext.Open{TClient}"/>
     TClient Open<TClient>(Connection<TClient> connection) where TClient : class, IDisposable =>
         throw new NotSupportedException("There are no connections here.");
+
+    /// <inheritdoc cref="IRuntimeContext.Follow{T}"/>
+    FollowedSettings<T> Follow<T>(T? chosen = null) where T : SharedSettings<T>, new() => new(chosen ?? new());
 }
