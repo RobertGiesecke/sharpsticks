@@ -280,8 +280,8 @@ internal static partial class Program
 		news.FileChanged += automation.FileChanged;
 		news.ListChanged += automation.Refresh;
 		// What counts for all profiles counts at once, as in a page. Nothing is let go for that.
-		var running = new SupervisorControl(store, supervisor);
-		news.DefaultsChanged += profile => running.RestartIfRunning(profile);
+		var control = new SupervisorControl(store, supervisor);
+		news.DefaultsChanged += profile => control.RestartIfRunning(profile);
 		using var files = new ProfileFolderWatcher(catalog, store, news.Look);
 		using var editor = new TrayEditor(options, createEditor);
 		// With the editor, its page asks.
