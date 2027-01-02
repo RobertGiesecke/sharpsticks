@@ -10,7 +10,7 @@ public static class UinputAccess
 	public const string DevicePath = "/dev/uinput";
 
 	private const string Sentence = "SharpSticks can't make virtual sticks yet.";
-	private const string Explanation = "Your profiles can't run until it may.";
+	private const string Explanation = "Your profiles can't run until that is allowed.";
 
 	public const string Missing = $"{Sentence} {Explanation}";
 

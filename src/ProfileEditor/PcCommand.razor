@@ -3,7 +3,11 @@
 @inject IJSRuntime Js
 <div class="pc-line pc-command">
 	<span class="d">Run this in a terminal:</span>
-	<code class="m" id="@($"{Id}-command")">@Command</code>
+	@* A line must not end within "--yes". *@
+	<code class="m" id="@($"{Id}-command")">@foreach (var (index, word) in Command.Split(' ').Index())
+		{
+			@(index > 0 ? " " : null)<span>@word</span>
+		}</code>
 	<button class="q" id="@($"{Id}-copy")" data-action="@Action" title="Copy the command." @onclick="CopyAsync">@(_Copied ?? "Copy")</button>
 </div>
 

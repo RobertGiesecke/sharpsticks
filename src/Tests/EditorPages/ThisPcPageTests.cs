@@ -47,7 +47,7 @@ public sealed class ThisPcPageTests
 		await using var page = await OpenAsync(canMakeSticks: false, hasSdk: false);
 
 		Assert.Equal("This PC", page.Text("#this-pc h2"));
-		Assert.Equal("SharpSticks can’t make virtual sticks yet. Your profiles can’t run until it may. This adds one rule to this PC.", page.Text("#pc-sticks p"));
+		Assert.Equal("SharpSticks can’t make virtual sticks yet. Your profiles can’t run until that is allowed. This adds one rule to this PC.", page.Text("#pc-sticks p"));
 		Assert.Equal("A window of your system asks for your password.", page.Text("#pc-asks"));
 		Assert.Equal("The .NET 11 SDK isn’t installed. Your profiles run without it. You need it for extensions and for your own code.", page.Text("#pc-sdk p"));
 		Assert.Equal(["Set up", "Show the command", "Look again", "Not now"], page.All("#this-pc button").Select(static button => button.Text));
@@ -244,7 +244,7 @@ public sealed class ThisPcPageTests
 		await using var page = await OpenAsync(canMakeSticks: false, hasSdk: true);
 		Assert.Equal("1 to fix", page.Text("#to-fix"));
 		await page.ClickAsync("#to-fix");
-		Assert.Equal("SharpSticks can’t make virtual sticks yet. This profile can’t run until it may.", page.Text("#problem-pc p"));
+		Assert.Equal("SharpSticks can’t make virtual sticks yet. This profile can’t run until that is allowed.", page.Text("#problem-pc p"));
 		Assert.Equal((Command, "Set up"), (page.Text("#problem-command"), page.Text("#problem-set-up")));
 		await page.ClickAsync("#problem-copy");
 		Assert.Equal(Command, page.Clipboard);
@@ -284,7 +284,7 @@ public sealed class ThisPcPageTests
 		await page.UntilAsync(() => page.Has("#pc-sticks"));
 		Assert.Equal(hasWindow, page.Has("#run-set-up"));
 		await page.ClickAsync("#run-text");
-		Assert.Equal(("Can’t run: SharpSticks can’t make virtual sticks yet.", "Your profiles can’t run until it may.", Command), (page.Text("#run-message"), page.Text("#run-more"), page.Text("#run-command")));
+		Assert.Equal(("Can’t run: SharpSticks can’t make virtual sticks yet.", "Your profiles can’t run until that is allowed.", Command), (page.Text("#run-message"), page.Text("#run-more"), page.Text("#run-command")));
 		await page.ClickAsync("#run-copy");
 		Assert.Equal(Command, page.Clipboard);
 		Assert.Equal(hasWindow, page.Has("#run-panel-set-up"));

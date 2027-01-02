@@ -235,7 +235,7 @@ public sealed class ProfileAutomationTests : IDisposable
 		automation.LookAsync().GetAwaiter().GetResult();
 		var status = automation.StatusOf(id);
 		Assert.Equal((ProfileRunState.Blocked, true), (status.State, status.NeedsSetup));
-		Assert.Equal(("SharpSticks can’t make virtual sticks yet.", "Your profiles can’t run until it may.", "\"/opt/sharpsticks\" setup uinput --yes"), (status.Reason, status.Explanation, status.Command));
+		Assert.Equal(("SharpSticks can’t make virtual sticks yet.", "Your profiles can’t run until that is allowed.", "\"/opt/sharpsticks\" setup uinput --yes"), (status.Reason, status.Explanation, status.Command));
 
 		canMakeSticks = true;
 		automation.LookAsync().GetAwaiter().GetResult();

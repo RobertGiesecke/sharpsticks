@@ -36,7 +36,7 @@ public sealed class UinputSetupTests
 	{
 		var (exitCode, lines) = Run("y", "--check");
 		Assert.Equal(1, exitCode);
-		Assert.Equal(["SharpSticks can't make virtual sticks yet. Your profiles can't run until it may.", "Set it up: \"/home/me/my apps/sharpsticks\" setup uinput --yes"], lines);
+		Assert.Equal(["SharpSticks can't make virtual sticks yet. Your profiles can't run until that is allowed.", "Set it up: \"/home/me/my apps/sharpsticks\" setup uinput --yes"], lines);
 		Assert.Empty(_System.Ran);
 	}
 
@@ -175,7 +175,7 @@ public sealed class UinputSetupTests
 	public void StartedWithSudo_ItSaysWhetherTheUserMay()
 	{
 		(_System.IsRoot, _System.IsElevated, _System.WorksAtOnce) = (true, true, false);
-		Assert.Equal((1, "SharpSticks can't make virtual sticks yet. Your profiles can't run until it may."), (Run("", "--check").ExitCode, Run("", "--check").Lines[0]));
+		Assert.Equal((1, "SharpSticks can't make virtual sticks yet. Your profiles can't run until that is allowed."), (Run("", "--check").ExitCode, Run("", "--check").Lines[0]));
 		Assert.Empty(_System.Ran);
 
 		var (exitCode, lines) = Run("");
@@ -345,11 +345,11 @@ public sealed class UinputSetupTests
 	{
 		Assert.Equal(new()
 		{
-			Sentence = "SharpSticks can't make virtual sticks yet.", Explanation = "Your profiles can't run until it may.", Command = "\"/opt/sharpsticks\" setup uinput --yes", NeedsSetup = true,
+			Sentence = "SharpSticks can't make virtual sticks yet.", Explanation = "Your profiles can't run until that is allowed.", Command = "\"/opt/sharpsticks\" setup uinput --yes", NeedsSetup = true,
 		}, UinputAccess.Explain(13, "/opt/sharpsticks"));
 		// A terminal gets all of it.
-		Assert.Equal("SharpSticks can't make virtual sticks yet. Your profiles can't run until it may. Run this once: \"/opt/sharpsticks\" setup uinput --yes", UinputAccess.Explain(13, "/opt/sharpsticks").ToText());
-		Assert.Equal("SharpSticks can't make virtual sticks yet. Your profiles can't run until it may. Start SharpSticks or your script once with \"setup uinput\".", UinputAccess.Explain(2, "/opt/my-game").ToText());
+		Assert.Equal("SharpSticks can't make virtual sticks yet. Your profiles can't run until that is allowed. Run this once: \"/opt/sharpsticks\" setup uinput --yes", UinputAccess.Explain(13, "/opt/sharpsticks").ToText());
+		Assert.Equal("SharpSticks can't make virtual sticks yet. Your profiles can't run until that is allowed. Start SharpSticks or your script once with \"setup uinput\".", UinputAccess.Explain(2, "/opt/my-game").ToText());
 
 		// The setup wouldn't help there, such as with too many open files.
 		var other = UinputAccess.Explain(24, "/opt/sharpsticks");

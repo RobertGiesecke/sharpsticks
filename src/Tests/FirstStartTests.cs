@@ -5,7 +5,7 @@ namespace SharpSticks.Tests;
 /// <summary>What a start on Linux says about the PC, on a made-up one.</summary>
 public sealed class FirstStartTests
 {
-	private const string NoSticks = "SharpSticks can't make virtual sticks yet. Your profiles can't run until it may.";
+	private const string NoSticks = "SharpSticks can't make virtual sticks yet. Your profiles can't run until that is allowed.";
 	private const string NoSdk = "The .NET 11 SDK isn't installed. Your profiles run without it. You need it for extensions and for your own code.";
 	private const string SdkPage = "How to install it: https://learn.microsoft.com/dotnet/core/install/linux";
 
