@@ -10,29 +10,34 @@ public sealed class LinuxOutputDevice : OutputDevice, IOutputDeviceWithFactory<L
 	public const uint MaxButtonCount = LinuxOutputAxisCodes.MaxButtons;
 	static uint IOutputDeviceWithFactory<LinuxOutputDevice>.MaxButtonCount => MaxButtonCount;
 
-	private readonly int _Fd;
+	private readonly IUinputDevice _Uinput;
 	private readonly FrozenDictionary<Axis, ushort> _AxisCodes;
 	private readonly FrozenDictionary<int, ushort> _ButtonCodes;
 	private readonly PooledDictionary<Axis, int> _LastAxisValues;
 	private readonly PooledDictionary<int, bool> _LastButtonValues;
+
+	/// <summary>By number, from 0. Empty for a device without hats. The kernel has each of them at rest from the start.</summary>
+	private readonly HatDirection?[] _LastHatValues;
 
 	public static LinuxOutputDeviceFactory Factory => LinuxOutputDeviceFactory.Instance;
 	static IOutputDeviceFactory<LinuxOutputDevice> IOutputDeviceWithFactory<LinuxOutputDevice>.Factory => Factory;
 
 	internal LinuxOutputDevice(
 		uint deviceId,
-		int fd,
+		IUinputDevice uinput,
 		FrozenDictionary<Axis, ushort> axisCodes,
 		FrozenDictionary<int, ushort> buttonCodes,
+		int hatCount,
 		int? inputDeviceId)
 		: base(deviceId)
 	{
 		InputDeviceId = inputDeviceId;
-		_Fd = fd;
+		_Uinput = uinput;
 		_AxisCodes = axisCodes;
 		_ButtonCodes = buttonCodes;
 		_LastAxisValues = new(axisCodes.Count);
 		_LastButtonValues = new(buttonCodes.Count);
+		_LastHatValues = hatCount == 0 ? [] : new HatDirection?[hatCount];
 	}
 
 	public override void SetAxisValue(Axis axis, double normalizedValue)
@@ -78,10 +83,36 @@ public sealed class LinuxOutputDevice : OutputDevice, IOutputDeviceWithFactory<L
 		_LastButtonValues[buttonNumber] = pressed;
 	}
 
+	public override void SetHatState(int hatNumber, HatDirection? direction)
+	{
+		ThrowIfDisposed();
+		ThrowIfFrozen();
+
+		if (hatNumber < 1 || hatNumber > _LastHatValues.Length)
+		{
+			throw new InvalidOperationException($"Hat {hatNumber} was not declared on this output device.");
+		}
+
+		if (_LastHatValues[hatNumber - 1] == direction)
+		{
+			return;
+		}
+
+		// A hat is two axes. Both in one report, so that nobody sees it halfway.
+		var (x, y) = LinuxOutputAxisCodes.GetHatPosition(direction);
+		var code = LinuxOutputAxisCodes.GetHatCode(hatNumber);
+		_Uinput.Write(
+		[
+			new() { Type = EvType.Abs, Code = code, Value = x },
+			new() { Type = EvType.Abs, Code = (ushort)(code + 1), Value = y },
+			new() { Type = EvType.Syn, Code = LinuxEventCodes.SynReport, Value = 0 },
+		]);
+		_LastHatValues[hatNumber - 1] = direction;
+	}
+
 	protected override void OnDispose()
 	{
-		LinuxLibc.IoctlNoArg(_Fd, LinuxUinput.UiDevDestroy);
-		LinuxLibc.Close(_Fd);
+		_Uinput.Destroy();
 		_LastAxisValues.Dispose();
 		_LastButtonValues.Dispose();
 	}
@@ -99,12 +130,6 @@ public sealed class LinuxOutputDevice : OutputDevice, IOutputDeviceWithFactory<L
 			Value = 0,
 		};
 
-		var bytes = MemoryMarshal.AsBytes(burst);
-		var written = LinuxLibc.Write(_Fd, ref MemoryMarshal.GetReference(bytes), (nuint)bytes.Length);
-		if (written != bytes.Length)
-		{
-			throw new InvalidOperationException(
-				$"uinput write returned {written}, expected {bytes.Length}, errno {LinuxLibc.LastError}.");
-		}
+		_Uinput.Write(burst);
 	}
 }

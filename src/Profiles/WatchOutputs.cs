@@ -20,6 +20,10 @@ public sealed class WatchOutputDevice : OutputDevice
 	{
 	}
 
+	public override void SetHatState(int hatNumber, HatDirection? direction)
+	{
+	}
+
 	protected override void OnDispose()
 	{
 	}

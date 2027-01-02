@@ -144,6 +144,8 @@ internal sealed class BenchOutputDevice(uint deviceId) : OutputDevice(deviceId)
 
 	public override void SetButtonState(int buttonNumber, bool pressed) => _Buttons[buttonNumber] = pressed;
 
+	public override void SetHatState(int hatNumber, HatDirection? direction) => _Buttons[0] = direction is not null;
+
 	protected override void OnDispose()
 	{
 	}

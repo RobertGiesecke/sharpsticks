@@ -30,6 +30,9 @@ public sealed record RuntimeHandover
 
 	/// <summary>The buttons of output devices that are down.</summary>
 	public ImmutableArray<HeldOutputButton> HeldButtons { get; init; } = [];
+
+	/// <summary>The hats of output devices that are pushed.</summary>
+	public ImmutableArray<HeldOutputHat> HeldHats { get; init; } = [];
 }
 
 /// <summary>
@@ -56,3 +59,7 @@ public sealed record HandoverNames
 /// <param name="Device">The id of the output device.</param>
 /// <param name="Button">Its number there.</param>
 public readonly record struct HeldOutputButton(uint Device, int Button);
+
+/// <param name="Device">The id of the output device.</param>
+/// <param name="Hat">Its number there, from 1.</param>
+public readonly record struct HeldOutputHat(uint Device, int Hat);

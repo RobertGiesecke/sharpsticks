@@ -394,7 +394,14 @@ internal sealed class MacroRouteState : IDisposable
 		using var outputs = new PooledSet<OutputButtonBinding>();
 		FillOutputs(onPress, outputs);
 		FillOutputs(onRelease, outputs);
-		return outputs.Count;
+		using var targets = new PooledSet<ButtonTarget>();
+		foreach (var action in (onPress.IsDefault ? [] : onPress).Concat(onRelease.IsDefault ? [] : onRelease))
+		{
+			action.FillTargets(targets);
+		}
+
+		// One that is named in both ways counts twice, which only makes room for one more.
+		return outputs.Count + targets.Count;
 
 		static void FillOutputs(ImmutableArray<IMacroAction> actions, ICollection<OutputButtonBinding> sink)
 		{

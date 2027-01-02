@@ -758,18 +758,24 @@ public sealed class HatTests : IDisposable
 	// ---- the device classes of a script ----
 
 	// The part of a generated device class that has the hats, around what it needs of the rest.
-	private static Type DeviceClass(uint hats)
+	private static Type DeviceClass(uint hats, bool isOutput = false)
 	{
-		var code = new System.Text.StringBuilder("""
+		var code = new System.Text.StringBuilder($$"""
 			using System.Collections.Immutable;
 			using SharpSticks.InputAbstractions;
-			public sealed record Stick
+			public sealed record Stick{{(isOutput ? "" : " : IInputDeviceControls")}}
 			{
-				public const int DeviceId = 3;
+				public const {{(isOutput ? "uint" : "int")}} DeviceId = 3;
 
 			""");
+		if (!isOutput)
+		{
+			code.AppendLine("\tint IJoystickDevice.DeviceId => DeviceId;");
+			SharpSticks.Generators.TypedHats.AppendControls(code, ["X", "Slider1"], 12, hats, "\t");
+		}
+
 		SharpSticks.Generators.TypedHats.AppendProperty(code, "\t");
-		SharpSticks.Generators.TypedHats.AppendTypes(code, hats, "\t");
+		SharpSticks.Generators.TypedHats.AppendTypes(code, hats, "\t", isOutput);
 		code.AppendLine("}");
 
 		var cancellation = TestContext.Current.CancellationToken;
@@ -796,6 +802,25 @@ public sealed class HatTests : IDisposable
 		Assert.Equal(All.Select(static direction => new HatBinding(3, 1, direction)), (ImmutableArray<HatBinding>)stick.Hats.Hat1.All);
 		Assert.Equal(2, stick.Hats.All.Length);
 		Assert.Equal(2, (int)stick.Hats.All[1].Number);
+	}
+
+	/// <summary>The hats of a virtual stick are targets.</summary>
+	[Fact]
+	public void DeviceClass_OfAnOutput_HasTargets()
+	{
+		dynamic stick = Activator.CreateInstance(DeviceClass(1, isOutput: true))!;
+
+		Assert.Equal(new OutputHatBinding(3, 1, HatDirection.UpRight), (OutputHatBinding)stick.Hats.Hat1.UpRight);
+		Assert.Equal(new OutputHatBinding(3, 1, HatDirection.Left), (OutputHatBinding)stick.Hats.Hat1[HatDirection.Left]);
+	}
+
+	[Fact]
+	public void DeviceClass_SaysWhatItHas_SoThatAllOfItCanBeRouted()
+	{
+		var stick = (IInputDeviceControls)Activator.CreateInstance(DeviceClass(1))!;
+
+		Assert.Equal<Axis>([Axis.X, Axis.Slider1], stick.AxesOfDevice);
+		Assert.Equal((3, 12, 1), (stick.DeviceId, stick.ButtonCount, stick.HatCount));
 	}
 
 	[Fact]

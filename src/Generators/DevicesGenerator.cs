@@ -605,6 +605,11 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 				builder.Append(')');
 			}
 
+			if (declaration.HatCount > 0)
+			{
+				builder.Append(", ").Append(declaration.HatCount).Append('u');
+			}
+
 			builder.AppendLine(");");
 		}
 
@@ -1102,7 +1107,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 					BuildButtonPropertyNames(deviceName, vjoyBaseName, buttonRenames, vjoyIdentifier);
 				AppendSeparator(builder, ref wroteMember);
 				AppendTypedOutputDeviceClass(builder, vjoyIdentifier, vjoyBaseName, outputDevice.Axes, outputAxisNames,
-					outputDevice.ButtonCount, outputButtonNames, indent + "\t", memberIndent + "\t");
+					outputDevice.ButtonCount, outputButtonNames, outputDevice.HatCount, indent + "\t", memberIndent + "\t");
 			}
 
 			builder.AppendLine("\t}");
@@ -1167,7 +1172,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 		var innerMemberIndent = memberIndent + "\t";
 
 		builder.Append(classIndent).Append("public sealed record ").Append(deviceIdentifier)
-			.Append(": IJoystickDevice").AppendLine();
+			.Append(": IInputDeviceControls").AppendLine();
 		builder.Append(classIndent).AppendLine("{");
 
 		builder.Append(innerIndent)
@@ -1180,6 +1185,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 			.AppendLine(";");
 		builder.Append(innerIndent)
 			.AppendLine("int IJoystickDevice.DeviceId => DeviceId;");
+		TypedHats.AppendControls(builder, device.Axes.Select(static axis => axis.ToStringFast()), device.ButtonCount, device.HatCount, innerIndent);
 
 		builder.Append(innerIndent).AppendLine("public TypedAxisBindings Axes { get; } = new();");
 		builder.Append(innerIndent).AppendLine("public TypedButtonBindings Buttons { get; } = new();");
@@ -1292,6 +1298,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 		PooledDictionary<Axis, string> axisPropertyNames,
 		uint buttonCount,
 		PooledDictionary<int, string> buttonPropertyNames,
+		uint hatCount,
 		string indent,
 		string memberIndent)
 	{
@@ -1311,6 +1318,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 
 		builder.Append(innerIndent).AppendLine("public TypedAxisBindings Axes { get; } = new();");
 		builder.Append(innerIndent).AppendLine("public TypedButtonBindings Buttons { get; } = new();");
+		TypedHats.AppendProperty(builder, innerIndent);
 
 		builder.AppendLine();
 		builder.Append(innerIndent).AppendLine("public sealed record TypedAxisBindings");
@@ -1405,6 +1413,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 			builder.Append(innerIndent).AppendLine("}");
 		}
 
+		TypedHats.AppendTypes(builder, hatCount, innerIndent, isOutput: true);
 		builder.Append(indent).AppendLine("}");
 	}
 
@@ -1498,6 +1507,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 				{
 					Axes = UnionAxes(existing.Axes, declaration.Axes),
 					ButtonCount = Math.Max(existing.ButtonCount, declaration.ButtonCount),
+					HatCount = Math.Max(existing.HatCount, declaration.HatCount),
 				};
 			}
 			else
@@ -1506,7 +1516,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 				// product GUID), so a live loopback of it is recognized as the same device rather
 				// than listed twice — and so the name matches the running device.
 				outputs.Add(DeviceSnapshots.DescribeDeclaredOutput(
-					declaration.DeviceId, declaration.Axes, declaration.ButtonCount));
+					declaration.DeviceId, declaration.Axes, declaration.ButtonCount) with { HatCount = declaration.HatCount });
 			}
 
 		}
@@ -1681,6 +1691,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 			string? codeName = null;
 			uint buttons = 0;
 			uint capacity = 0;
+			uint hats = 0;
 			var axes = ImmutableArray<Axis>.Empty;
 			foreach (var named in attr.NamedArguments)
 			{
@@ -1691,6 +1702,9 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 						break;
 					case "Buttons":
 						buttons = (uint)GetTypedConstantInt32(named.Value, 0);
+						break;
+					case "Hats":
+						hats = (uint)Math.Clamp(GetTypedConstantInt32(named.Value, 0), 0, HatStates.MaxHats);
 						break;
 					case "ButtonCapacity":
 						capacity = (uint)GetTypedConstantInt32(named.Value, 0);
@@ -1703,7 +1717,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 
 			// A preset tier (ButtonCapacity) wins over a raw Buttons count when set (non-None).
 			var buttonCount = capacity != 0 ? capacity : buttons;
-			builder.Add(new(deviceId, codeName, axes, buttonCount));
+			builder.Add(new(deviceId, codeName, axes, buttonCount) { HatCount = hats });
 		}
 
 		return builder.ToImmutable();
@@ -2345,8 +2359,11 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 	private readonly record struct OutputDeviceDeclaration(
 		uint DeviceId, string? CodeName, ImmutableArray<Axis> Axes, uint ButtonCount)
 	{
+		public uint HatCount { get; init; }
+
 		public bool Equals(OutputDeviceDeclaration other) =>
 			DeviceId == other.DeviceId
+			&& HatCount == other.HatCount
 			&& CodeName == other.CodeName
 			&& ButtonCount == other.ButtonCount
 			&& Axes.SequenceEqual(other.Axes);

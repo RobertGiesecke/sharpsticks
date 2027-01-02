@@ -13,6 +13,26 @@ public sealed class VJoyDevice : OutputDevice, IOutputDeviceWithFactory<VJoyDevi
 
 	private readonly Dictionary<int, bool> _ButtonValuesBefore = [];
 
+	// By number, from 0. Empty for a slot without hats.
+	private int[] _LastHatValues = [];
+	private int[] _HatValuesBefore = [];
+
+	/// <summary>Nobody knows where the hat is.</summary>
+	private const int UnknownHat = -2;
+
+	/// <summary>How many continuous hats the slot has.</summary>
+	internal int HatCount
+	{
+		get => _LastHatValues.Length;
+		init
+		{
+			_LastHatValues = new int[value];
+			_HatValuesBefore = new int[value];
+			Array.Fill(_LastHatValues, UnknownHat);
+			Array.Fill(_HatValuesBefore, VJoyHats.AtRest);
+		}
+	}
+
 	/// <summary>Another one only in tests.</summary>
 	internal IVJoyDriver Driver { private get; init; } = VJoyDriver.Instance;
 
@@ -76,6 +96,35 @@ public sealed class VJoyDevice : OutputDevice, IOutputDeviceWithFactory<VJoyDevi
 		_LastButtonValues[buttonNumber] = pressed;
 	}
 
+	public override void SetHatState(int hatNumber, HatDirection? direction)
+	{
+		ThrowIfDisposed();
+		ThrowIfFrozen();
+
+		if (hatNumber < 1 || hatNumber > HatCount)
+		{
+			throw new InvalidOperationException($"vJoy device {DeviceId} has no continuous hat {hatNumber}.");
+		}
+
+		WriteHat(hatNumber, VJoyHats.ToAngle(direction));
+	}
+
+	private void WriteHat(int hatNumber, int value)
+	{
+		ref var last = ref _LastHatValues[hatNumber - 1];
+		if (last == value)
+		{
+			return;
+		}
+
+		if (!Driver.SetContPov(value, DeviceId, (byte)hatNumber))
+		{
+			throw new InvalidOperationException($"Failed writing hat {hatNumber} to vJoy device {DeviceId}.");
+		}
+
+		last = value;
+	}
+
 	// Another feeder can take the slot from here on. The driver keeps what was written last.
 	protected override void OnRelease() => Driver.RelinquishVJD(DeviceId);
 
@@ -99,7 +148,16 @@ public sealed class VJoyDevice : OutputDevice, IOutputDeviceWithFactory<VJoyDevi
 			_ButtonValuesBefore[button] = isPressed;
 		}
 
+		for (var hat = 0; hat < _LastHatValues.Length; hat++)
+		{
+			if (_LastHatValues[hat] != UnknownHat)
+			{
+				_HatValuesBefore[hat] = _LastHatValues[hat];
+			}
+		}
+
 		// Whoever had it in between may have written anything, so the next frame writes everything.
+		Array.Fill(_LastHatValues, UnknownHat);
 		_LastAxisValues.Clear();
 		_LastButtonValues.Clear();
 	}
@@ -147,6 +205,14 @@ public sealed class VJoyDevice : OutputDevice, IOutputDeviceWithFactory<VJoyDevi
 
 			// The slot may have fewer buttons, and then the driver refuses the rest.
 		}
+
+		for (var hat = 1; hat <= HatCount; hat++)
+		{
+			if (_LastHatValues[hat - 1] == UnknownHat)
+			{
+				WriteHat(hat, _HatValuesBefore[hat - 1]);
+			}
+		}
 	}
 
 	public override void ReleaseButtons()
@@ -164,10 +230,19 @@ public sealed class VJoyDevice : OutputDevice, IOutputDeviceWithFactory<VJoyDevi
 				_LastButtonValues[button] = false;
 			}
 		}
+
+		for (var hat = 1; hat <= HatCount; hat++)
+		{
+			ref var last = ref _LastHatValues[hat - 1];
+			if (last >= 0 && Driver.SetContPov(VJoyHats.AtRest, DeviceId, (byte)hat))
+			{
+				last = VJoyHats.AtRest;
+			}
+		}
 	}
 
 	/// <summary>
-	/// Lets every button of a slot go that nobody has, because whoever pressed them has ended without doing that. Axes stay where they are.
+	/// Lets every button and hat of a slot go that nobody has, because whoever pressed them has ended without doing that. Axes stay where they are.
 	/// </summary>
 	/// <returns>False if somebody has the slot. Then nothing is touched.</returns>
 	internal static bool ReleaseButtonsOf(uint deviceId, IVJoyDriver driver)
@@ -182,6 +257,12 @@ public sealed class VJoyDevice : OutputDevice, IOutputDeviceWithFactory<VJoyDevi
 			for (var button = 1u; button <= MaxButtonCount; button++)
 			{
 				driver.SetBtn(false, deviceId, button);
+			}
+
+			// The driver refuses those that the slot doesn't have.
+			for (byte hat = 1; hat <= HatStates.MaxHats; hat++)
+			{
+				driver.SetContPov(VJoyHats.AtRest, deviceId, hat);
 			}
 		}
 		finally

@@ -49,6 +49,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			}
 		}
 
+		// The sinks above only tell the old hats, which write nothing anymore.
+		LetGoOfHatsOf(old);
 		old.ReleaseValuesFor(this);
 		old._ExtensionOutputs?.HandOver();
 		_ExtensionOutputs?.Write();
@@ -102,6 +104,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		{
 			state.LastApplied = false;
 		}
+
+		ClearHats();
 	}
 
 	public void ReleaseOutputs(IReadOnlySet<uint> deviceIds)
@@ -257,6 +261,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 				let button = (OutputButtonBinding)state.Key
 				select new HeldOutputButton(button.OutputDeviceId, button.ButtonNumber),
 			],
+			HeldHats = HeldHats,
 		};
 	}
 
@@ -349,6 +354,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 				}
 			}
 
+			LetGoOfHats(handover.HeldHats);
 			Pause();
 			RestoreShared();
 			return;
@@ -367,6 +373,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			}
 		}
 
+		LetGoOfHats(handover.HeldHats);
 		RestoreShared();
 		_InputSynthesizer?.Flush();
 

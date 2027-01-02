@@ -84,7 +84,7 @@ internal static class DeviceSnapshots
 			var builder = ImmutableArray.CreateBuilder<OutputDeviceSnapshot>(available.Length);
 			foreach (var slot in available)
 			{
-				builder.Add(new(slot.DeviceId, slot.Axes, slot.ButtonCount, slot.InputProductGuid, slot.ProductName));
+				builder.Add(new(slot.DeviceId, slot.Axes, slot.ButtonCount, slot.InputProductGuid, slot.ProductName) { HatCount = slot.HatCount });
 			}
 
 			GeneratorLog.Log($"{nameof(DeviceSnapshots)}.{nameof(EnumerateOutputDevicesCore)}: ok, count={available.Length}");
@@ -112,4 +112,7 @@ internal readonly record struct OutputDeviceSnapshot(
 	ImmutableArray<Axis> Axes,
 	uint ButtonCount,
 	Guid InputProductGuid,
-	string ProductName);
+	string ProductName)
+{
+	public uint HatCount { get; init; }
+}

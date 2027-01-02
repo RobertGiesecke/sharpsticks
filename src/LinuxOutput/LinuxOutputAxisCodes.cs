@@ -16,6 +16,30 @@ internal static class LinuxOutputAxisCodes
 		_ => throw new ArgumentOutOfRangeException(nameof(axis), axis, "Unsupported axis for uinput."),
 	};
 
+	/// The ABS_HAT*X code of a hat, from 1. Its vertical axis is the code after it.
+	public static ushort GetHatCode(int hatNumber) => hatNumber is >= 1 and <= HatStates.MaxHats
+		? (ushort)(LinuxEventCodes.AbsHat0X + (hatNumber - 1) * 2)
+		: throw new ArgumentOutOfRangeException(nameof(hatNumber), hatNumber, $"Hats are numbered from 1 to {HatStates.MaxHats}.");
+
+	/// Each from -1 to 1. Left and up are below zero.
+	public static (int X, int Y) GetHatPosition(HatDirection? direction) => direction switch
+	{
+		HatDirection.Up => (0, -1),
+		HatDirection.UpRight => (1, -1),
+		HatDirection.Right => (1, 0),
+		HatDirection.DownRight => (1, 1),
+		HatDirection.Down => (0, 1),
+		HatDirection.DownLeft => (-1, 1),
+		HatDirection.Left => (-1, 0),
+		HatDirection.UpLeft => (-1, -1),
+		_ => (0, 0),
+	};
+
+	/// Every ABS_* code that a device gets, with its range: the axes, and two for each hat.
+	public static IEnumerable<(ushort Code, int Min, int Max)> GetAbsRanges(IEnumerable<Axis> axes, int hatCount) =>
+		axes.Distinct().Select(static axis => (GetAbsCode(axis), LinuxOutputDevice.AxisRangeMin, LinuxOutputDevice.AxisRangeMax))
+			.Concat(Enumerable.Range(0, hatCount * 2).Select(static index => ((ushort)(LinuxEventCodes.AbsHat0X + index), -1, 1)));
+
 	// Usable joystick-button code segments, in the exact order Linux joydev/SDL assign button
 	// indices: they scan [BTN_JOYSTICK, KEY_MAX) ascending first, then wrap to [BTN_MISC,
 	// BTN_JOYSTICK). A button's in-game index is its RANK among the declared codes, so laying the

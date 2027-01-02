@@ -41,6 +41,9 @@ public sealed class VJoySharedSlotTests
 			_ = pressed ? Down.Add(buttonNumber) : Down.Remove(buttonNumber);
 			return true;
 		}
+
+		// A slot without hats.
+		public bool SetContPov(int value, uint deviceId, byte hatNumber) => false;
 	}
 
 	private readonly Slot _Slot = new();

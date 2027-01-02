@@ -13,6 +13,19 @@ public static class OutputExtensions
 		return new(device.DeviceId, sourceButton);
 	}
 
+	/// <summary>
+	/// One direction of a hat of the output device, as the target of a route or in a macro. What is held on one hat counts together: up
+	/// and right give up-right, and opposite directions give nothing.
+	/// </summary>
+	/// <param name="device">The output device.</param>
+	/// <param name="hatNumber">From 1 to <see cref="HatStates.MaxHats"/>.</param>
+	/// <param name="direction">Where the hat is pushed while the input is pressed.</param>
+	public static OutputHatBinding BindHat<T>(this T device, int hatNumber, HatDirection direction)
+		where T : IOutputDevice
+	{
+		return new(device.DeviceId, hatNumber, direction);
+	}
+
 	/// <summary>An axis of the output device, as the target of a route.</summary>
 	/// <param name="device">The output device.</param>
 	/// <param name="axis">One that the device has.</param>

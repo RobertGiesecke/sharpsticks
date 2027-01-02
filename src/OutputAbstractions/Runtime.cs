@@ -1177,7 +1177,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					_HeldInputs?.ReleaseAll();
 					foreach (var outputDevice in _OutputDevices)
 					{
-						outputDevice.Dispose();
+						try
+						{
+							// A vJoy device keeps what was written last, so a button or a hat would stay pressed in the game.
+							outputDevice.ReleaseButtons();
+						}
+						finally
+						{
+							outputDevice.Dispose();
+						}
 					}
 				}
 			}
@@ -1280,6 +1288,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		StepAxisZones();
 		ApplyButtons(shouldLogNow ? debugLogger : null);
+		if (_Hats is { } hats)
+		{
+			WriteHats(hats);
+		}
+
 		if (_Trace is { } trace)
 		{
 			ApplyAxesTraced(trace, shouldLogNow ? debugLogger : null);

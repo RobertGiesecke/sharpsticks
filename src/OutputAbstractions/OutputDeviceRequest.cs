@@ -15,6 +15,12 @@ public readonly record struct OutputDeviceRequest(
 	/// falls back to creating exactly the routed buttons.
 	public uint ButtonCount { get; init; }
 
+	/// Number of hats to materialize: the max of the declared count and the highest routed hat.
+	public uint HatCount { get; init; }
+
+	/// The highest hat that a route or a macro pushes, or 0. The device must have it, while a hat that is only declared may be missing.
+	public uint HighestUsedHat { get; init; }
+
 	/// The device is taken over from somebody who has just given it up: open it as it is, and reset nothing on
 	/// it. Backends whose devices start empty anyway ignore this.
 	public bool KeepValues { get; init; }

@@ -19,6 +19,10 @@ public interface IButtonSinkContext
     /// <summary>Builds the sink that drives a vJoy output button (resolves the output device).</summary>
     IButtonStateSink CreateOutputButtonSink(OutputButtonBinding binding);
 
+    /// <summary>Builds the sink that pushes a hat of an output device in one direction.</summary>
+    IButtonStateSink CreateOutputHatSink(OutputHatBinding binding) =>
+        throw new NotSupportedException("There are no hats of output devices here.");
+
     /// <inheritdoc cref="IOutputSinkContext.Open{TClient}"/>
     TClient Open<TClient>(Connection<TClient> connection) where TClient : class, IDisposable =>
         throw new NotSupportedException("There are no connections here.");

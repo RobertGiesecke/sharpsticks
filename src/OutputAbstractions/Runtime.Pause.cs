@@ -83,6 +83,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			}
 		}
 
+		WriteHats();
 		ReleaseValues();
 		PauseAxisOutputs();
 		_InputSynthesizer?.Flush();
@@ -142,13 +143,23 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 
 		IsPaused = false;
+		GoOnSince(_PausedSince);
+		RestAxisOutputsAfterPause();
+		ProcessFrame(debugLogger);
+	}
+
+	/// <summary>
+	/// No frame has run for a while. That time didn't pass for the modifiers, and a button that was pressed in the meantime is no new press.
+	/// </summary>
+	private void GoOnSince(long since)
+	{
 		var now = _Time.GetTimestamp();
 		var active = _ActiveSelection;
 		for (var index = 0; index < _AxisRoutes.Length; index++)
 		{
 			if (active.Axes[index] && !IsSharedWithAnEarlierOne(index, active.Axes))
 			{
-				Resume(_AxisRoutes[index].RuntimeModifier, _PausedSince, now);
+				Resume(_AxisRoutes[index].RuntimeModifier, since, now);
 			}
 		}
 
@@ -156,7 +167,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			if (active.Mouse[index])
 			{
-				Resume(_MouseAxisRoutes[index].RuntimeModifier, _PausedSince, now);
+				Resume(_MouseAxisRoutes[index].RuntimeModifier, since, now);
 			}
 		}
 
@@ -164,7 +175,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			if (active.Scroll[index])
 			{
-				Resume(_ScrollAxisRoutes[index].RuntimeModifier, _PausedSince, now);
+				Resume(_ScrollAxisRoutes[index].RuntimeModifier, since, now);
 			}
 		}
 
@@ -172,7 +183,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			if (slot.Custom is ISuspendableRuntimeModifier computed)
 			{
-				computed.SkipInactiveTime(now - _PausedSince);
+				computed.SkipInactiveTime(now - since);
 			}
 		}
 
@@ -194,8 +205,6 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 
 		_Macros?.TakeTriggers(frame);
-		RestAxisOutputsAfterPause();
-		ProcessFrame(debugLogger);
 	}
 
 	/// <summary>Whether a route before this one works with the same state, which has skipped the time already then.</summary>

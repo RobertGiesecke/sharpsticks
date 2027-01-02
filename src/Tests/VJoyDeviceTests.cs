@@ -32,6 +32,12 @@ public sealed class VJoyDeviceTests
 			Log.Add($"button {buttonNumber} {(pressed ? "down" : "up")}");
 			return !RefusesValues;
 		}
+
+		public bool SetContPov(int value, uint deviceId, byte hatNumber)
+		{
+			Log.Add($"hat {hatNumber} = {value}");
+			return !RefusesValues;
+		}
 	}
 
 	private readonly Slot _Slot = new();

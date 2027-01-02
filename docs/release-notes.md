@@ -20,8 +20,12 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - A smoothed lever of a blend (`LeverSmoothingTimeConstant`) now arrives at its end without `Stateful` too. Before, the output could stop short of it when the lever stood still.
 - The overlay (`SharpSticks.Overlay.Integration` and what belongs to it) has its own repository now, github.com/SharpSticks/SharpSticks.Overlay, and its own version. A script that uses it needs at least `0.1.0-preview.4` of it.
 
+- Buttons of a vJoy device that are held when a script ends are let go. They used to stay pressed until something else wrote them.
+
 ### New for scripts
 
+- Hats of virtual sticks: `vJoy.BindHat(1, HatDirection.Up)` can be pressed like a button, by routes, zones and macros. Up and right together push the hat to up-right. Say how many hats it has with `Hats` in `[OutputDevice]`, or when you call `Register`. In “Configure vJoy” they have to be continuous.
+- `stick.RouteAllTo(vJoy)` routes all axes, buttons and hats of a device at once that have no route yet.
 - Your own modifiers, macro steps and calculated inputs, in classes marked with `DeriveConfig`. The editor shows a form for their settings. A calculated axis can go wherever an axis of a device can be a position: into fine axis routes, absolute-to-relative routes, and as the lever of a blend.
 - Your own outputs: a class derived from `ButtonTarget` with `DeriveConfig` can be pressed and let go like a button of a virtual device or a key, by routes, zones and macros. `SharedConnections` opens a device once for all outputs that need it.
 - Your own calculated inputs can also bring in data from outside, such as what a game or another program reports: their runtime object implements `IOutsideRuntimeSource`. The setup closes it at the end, wakes up when it calls `Set` of `IRuntimeContext.OutsideSignal`, and lets go of everything it works while there is no data.

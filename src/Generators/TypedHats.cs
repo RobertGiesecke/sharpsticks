@@ -18,8 +18,10 @@ internal static class TypedHats
 	/// <param name="builder">Gets the code.</param>
 	/// <param name="hatCount">How many hats the device has. Without one, the list of hats is there and empty.</param>
 	/// <param name="indent">Before a member of the device class.</param>
-	public static void AppendTypes(StringBuilder builder, uint hatCount, string indent)
+	/// <param name="isOutput">A class of an output device, so its hats are targets.</param>
+	public static void AppendTypes(StringBuilder builder, uint hatCount, string indent, bool isOutput = false)
 	{
+		var binding = isOutput ? "OutputHatBinding" : "HatBinding";
 		var inner = indent + "\t";
 		builder.AppendLine();
 		builder.Append(indent).AppendLine("/// <summary>One hat switch. Each of its directions is a button.</summary>");
@@ -27,16 +29,16 @@ internal static class TypedHats
 		builder.Append(indent).AppendLine("{");
 		foreach (var direction in Directions)
 		{
-			builder.Append(inner).Append("/// <summary>").Append(Summary(direction)).AppendLine("</summary>");
-			builder.Append(inner).Append("public HatBinding ").Append(direction).Append(" { get; } = new(DeviceId, Number, HatDirection.")
+			builder.Append(inner).Append("/// <summary>").Append(Summary(direction, isOutput)).AppendLine("</summary>");
+			builder.Append(inner).Append("public ").Append(binding).Append(' ').Append(direction).Append(" { get; } = new(DeviceId, Number, HatDirection.")
 				.Append(direction).AppendLine(");");
 		}
 
 		builder.AppendLine();
 		builder.Append(inner).AppendLine("/// <summary>The eight directions, from up and then clockwise.</summary>");
-		builder.Append(inner).Append("public ImmutableArray<HatBinding> All => [").Append(string.Join(", ", Directions)).AppendLine("];");
+		builder.Append(inner).Append("public ImmutableArray<").Append(binding).Append("> All => [").Append(string.Join(", ", Directions)).AppendLine("];");
 		builder.AppendLine();
-		builder.Append(inner).AppendLine("public HatBinding this[HatDirection direction] => All[(int)direction];");
+		builder.Append(inner).Append("public ").Append(binding).AppendLine(" this[HatDirection direction] => All[(int)direction];");
 		builder.Append(indent).AppendLine("}");
 
 		builder.AppendLine();
@@ -52,7 +54,22 @@ internal static class TypedHats
 		builder.Append(indent).AppendLine("}");
 	}
 
-	private static string Summary(string direction) => direction is "Up" or "Right" or "Down" or "Left"
+	/// <summary>What a class of an input device says about itself, so that the whole device can be routed at once.</summary>
+	/// <param name="builder">Gets the code.</param>
+	/// <param name="axes">The names of its axes.</param>
+	/// <param name="buttonCount">How many buttons it has.</param>
+	/// <param name="hatCount">How many hats it has.</param>
+	/// <param name="indent">Before a member of the device class.</param>
+	public static void AppendControls(StringBuilder builder, IEnumerable<string> axes, uint buttonCount, uint hatCount, string indent)
+	{
+		builder.Append(indent).Append("ImmutableArray<Axis> IInputDeviceControls.AxesOfDevice => [")
+			.Append(string.Join(", ", axes.Select(static axis => "Axis." + axis))).AppendLine("];");
+		builder.Append(indent).Append("int IInputDeviceControls.ButtonCount => ").Append(buttonCount).AppendLine(";");
+		builder.Append(indent).Append("int IInputDeviceControls.HatCount => ").Append(hatCount).AppendLine(";");
+	}
+
+	private static string Summary(string direction, bool isOutput) => isOutput ? "Pushes the hat there. With another direction that is held too, it goes between them."
+		: direction is "Up" or "Right" or "Down" or "Left"
 		? $"Pressed while the hat is pushed {direction.ToLowerInvariant()}, and on the two diagonals beside that."
 		: "Pressed only while the hat is pushed to this diagonal.";
 }

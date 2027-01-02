@@ -215,6 +215,11 @@ internal sealed class SimulatedOutput(uint deviceId, SimulatedSink sink) : Outpu
 
 	public override void SetButtonState(int buttonNumber, bool pressed) => sink.SetButton(DeviceId, buttonNumber, pressed);
 
+	//TODO: Show it as steps of a macro, as soon as a profile can store a step for a hat.
+	public override void SetHatState(int hatNumber, HatDirection? direction)
+	{
+	}
+
 	protected override void OnDispose()
 	{
 	}

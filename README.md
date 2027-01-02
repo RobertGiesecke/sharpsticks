@@ -77,10 +77,16 @@ BuildAndRunAsConsole(new()
         RightStick.Buttons.CounterMeasureHatEast.CycleLayers([Layer.Main, "precision", alternate]),
         // A direction of a hat switch is a button. Up is also pressed on the two diagonals beside it, UpRight only there.
         RightStick.Hats.Hat1.Up.RouteTo(VJoyDevice1.Buttons.Btn9),
+        // So is one of a virtual stick. Up and Right together push the hat to UpRight, and opposite ones cancel each other.
+        RightStick.Buttons.Btn5.RouteTo(VJoyDevice1.Hats.Hat1.Up),
         LeftVpcStickWarBRD.Buttons.Btn1.UseLayer(precision),
     ],
 });
 ```
+
+The hats of a virtual stick are declared like its buttons: `[OutputDevice(1, "VJoyDevice1", Hats = 1)]`, at most four. A vJoy device needs them too: in “Configure vJoy”, set “POV Hat Switch” to “Continuous”.
+
+`RightStick.RouteAllTo(VJoyDevice1)` routes everything that a stick has at once: each axis, button and hat to the one with the same number, or to the next free one if that is taken. What has a route in the same layer already is left out.
 
 `CycleLayers` advances once per press; `UseLayer` takes precedence while held (use `inverted: true` to activate while released). The last active hold wins if multiple holds are asserted. `HideSameSource` defaults to true; set it to false to retain inherited routes driven by the same input. `HideSameTarget` defaults to false; enable it to shadow inherited routes writing to the same output. A newer axis route always replaces an inherited axis route writing to the same output axis. Inactive stateful routes keep their state but do not integrate time while overridden; inherited routes that remain active continue normally. All route contexts and layer selections are prepared when the runtime is built, not when switching layers.
 

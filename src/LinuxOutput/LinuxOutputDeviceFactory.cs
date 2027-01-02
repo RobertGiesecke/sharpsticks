@@ -44,7 +44,7 @@ public sealed class LinuxOutputDeviceFactory : IOutputDeviceFactory<LinuxOutputD
 			    && seenIds.Add(DeviceIdFromProduct(product)))
 			{
 				builder.Add(new(
-					DeviceIdFromProduct(product), input.Axes, input.ButtonCount, input.ProductGuid, input.ProductName));
+					DeviceIdFromProduct(product), input.Axes, input.ButtonCount, input.ProductGuid, input.ProductName) { HatCount = input.HatCount });
 			}
 		}
 
@@ -109,7 +109,7 @@ public sealed class LinuxOutputDeviceFactory : IOutputDeviceFactory<LinuxOutputD
 		try
 		{
 			DeclareCapabilities(fd, request.AxisRoutes, request.OutputButtons, request.MacroButtonNumbers,
-				request.ButtonCount, request.DeclaredAxes);
+				request.ButtonCount, request.DeclaredAxes, (int)request.HatCount);
 			SetupDevice(fd, request.DeviceId);
 			CreateDevice(fd);
 
@@ -121,9 +121,10 @@ public sealed class LinuxOutputDeviceFactory : IOutputDeviceFactory<LinuxOutputD
 
 			return new(
 				request.DeviceId,
-				fd,
+				new UinputDevice(fd),
 				CollectAxisCodes(request.AxisRoutes),
 				CollectButtonCodes(request.OutputButtons, request.MacroButtonNumbers),
+				(int)request.HatCount,
 				inputDeviceId);
 		}
 		catch
@@ -139,7 +140,8 @@ public sealed class LinuxOutputDeviceFactory : IOutputDeviceFactory<LinuxOutputD
 		IReadOnlyCollection<OutputButtonBinding> outputButtons,
 		IReadOnlyCollection<int>? macroButtonNumbers,
 		uint declaredButtonCount,
-		ImmutableArray<Axis> declaredAxes)
+		ImmutableArray<Axis> declaredAxes,
+		int hatCount)
 	{
 		MustSucceed(LinuxLibc.IoctlInt(fd, LinuxUinput.UiSetEvBit, EvType.Key.ToNative()), "UI_SET_EVBIT(EV_KEY)");
 		MustSucceed(LinuxLibc.IoctlInt(fd, LinuxUinput.UiSetEvBit, EvType.Abs.ToNative()), "UI_SET_EVBIT(EV_ABS)");
@@ -153,23 +155,22 @@ public sealed class LinuxOutputDeviceFactory : IOutputDeviceFactory<LinuxOutputD
 			axes = axes.Concat(declaredAxes);
 		}
 
-		foreach (var axis in axes.Distinct())
+		foreach (var (code, min, max) in LinuxOutputAxisCodes.GetAbsRanges(axes, hatCount))
 		{
-			var code = LinuxOutputAxisCodes.GetAbsCode(axis);
-			MustSucceed(LinuxLibc.IoctlInt(fd, LinuxUinput.UiSetAbsBit, code), $"UI_SET_ABSBIT({axis})");
+			MustSucceed(LinuxLibc.IoctlInt(fd, LinuxUinput.UiSetAbsBit, code), $"UI_SET_ABSBIT({code:x})");
 
 			var setup = new LinuxUinputAbsSetup
 			{
 				Code = code,
 				AbsInfo = new()
 				{
-					Minimum = LinuxOutputDevice.AxisRangeMin,
-					Maximum = LinuxOutputDevice.AxisRangeMax,
+					Minimum = min,
+					Maximum = max,
 				},
 			};
 			MustSucceed(
 				LinuxUinputNative.IoctlUinputAbsSetup(fd, LinuxUinput.UiAbsSetup, ref setup),
-				$"UI_ABS_SETUP({axis})");
+				$"UI_ABS_SETUP({code:x})");
 		}
 
 		// With a declared button count, materialize a dense 1..N button block (merged in the

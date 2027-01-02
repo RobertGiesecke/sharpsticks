@@ -59,13 +59,16 @@ internal static class VJoyConfigurationReader
 				continue;
 			}
 
-			if (!VJoyHidReportDescriptor.TryParse(descriptor, out var axes, out var buttonCount))
+			if (!VJoyHidReportDescriptor.TryParse(descriptor, out var axes, out var buttonCount, out var hats, out var fourWayHats))
 			{
 				continue;
 			}
 
 			builder.Add(new(
-				deviceId, axes, buttonCount, VJoyDeviceFactory.VJoyProductGuid, VJoyDeviceFactory.VJoyProductName));
+				deviceId, axes, buttonCount, VJoyDeviceFactory.VJoyProductGuid, VJoyDeviceFactory.VJoyProductName)
+			{
+				HatCount = hats, FourWayHatCount = fourWayHats,
+			});
 		}
 
 		return builder.ToImmutable();

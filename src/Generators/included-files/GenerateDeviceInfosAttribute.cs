@@ -75,7 +75,7 @@ internal enum OutputButtonCapacity : uint
 }
 
 // Declares an output device by id with a minimum set of capabilities. The code-gen renames
-// the device to CodeName and guarantees at least these axes/buttons; if the platform enumerates
+// the device to CodeName and guarantees at least these axes/buttons/hats; if the platform enumerates
 // an output device with the same id, its capabilities are merged in (union of axes, max buttons).
 // The real device name stays whatever the platform default is. Set either Buttons (a raw count)
 // or ButtonCapacity (a preset tier) — ButtonCapacity wins when it is not None.
@@ -93,6 +93,10 @@ internal sealed class OutputDeviceAttribute : Attribute
 	public string? CodeName { get; set; }
 	public Axis[] Axes { get; set; } = [];
 	public uint Buttons { get; set; }
+
+	/// How many hats it has, from 0 to 4.
+	public uint Hats { get; set; }
+
 	public OutputButtonCapacity ButtonCapacity { get; set; }
 	public OutputDeviceAttribute(uint deviceId)
 	{

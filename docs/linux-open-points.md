@@ -20,6 +20,8 @@ Windows comes first. Most of this page hasn't run on a Linux machine: the Linux 
 - **Second start opens the running editor** (`RunningEditorFile`).
 - **Opening code** in an editor: finding the installed editors reads Start menu shortcuts and file associations, which is Windows only. What Linux finds is unchecked.
 
+- **Hats of a virtual stick** (`LinuxOutputDevice.SetHatState`): two axes each, from `ABS_HAT0X` on. Tested with a made-up device that notes what is written to it. Whether games and Steam see them as hats is unchecked.
+
 ## Device IDs
 
 - An ID is a hash of bus, vendor, product and serial number; without a serial number the port, and without that the event file. The firmware version is left out, so that an update of the device keeps its ID.

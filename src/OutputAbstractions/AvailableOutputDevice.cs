@@ -12,4 +12,11 @@ public readonly record struct AvailableOutputDevice(
 	ImmutableArray<Axis> Axes,
 	uint ButtonCount,
 	Guid InputProductGuid,
-	string ProductName);
+	string ProductName)
+{
+	/// How many hats it has that can be pushed in all eight directions.
+	public uint HatCount { get; init; }
+
+	/// How many hats it has with four directions only. They can't be used.
+	public uint FourWayHatCount { get; init; }
+}

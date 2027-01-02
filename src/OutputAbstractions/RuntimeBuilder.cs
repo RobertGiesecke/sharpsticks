@@ -193,6 +193,8 @@ public static class RuntimeBuilder
 				routeGroups[index] = [];
 			var cycles = new List<LayerCycleRoute>();
 			var holds = new List<LayerHoldRoute>();
+			options = options with { Routes = RoutingEverything.Settle(options.Routes) };
+
 			// By place in options.Routes. Layer controls stay at -1: nothing can replace or block them.
 			var routeLayers = LayerOverrides.AreUsed(options.Routes, layers) ? new int[options.Routes.Length] : null;
 			if (routeLayers is not null)
@@ -279,6 +281,8 @@ public static class RuntimeBuilder
 			using var referencedOutputDeviceIds = new PooledSet<uint>();
 			using var auxiliaryOutputButtons = new PooledSet<OutputButtonBinding>();
 			using var auxiliaryTargets = new PooledSet<ButtonTarget>();
+			// The highest hat of each output device that something pushes.
+			using var usedHats = new PooledDictionary<uint, int>();
 
 			foreach (var route in buttonToTargetRoutes)
 			{
@@ -300,6 +304,8 @@ public static class RuntimeBuilder
 
 					referencedOutputDeviceIds.Add(outputButton.OutputDeviceId);
 				}
+
+				AddHat(route.Target);
 			}
 
 			for (var index = 0; index < axisRoutes.Count; index++)
@@ -349,9 +355,14 @@ public static class RuntimeBuilder
 			}
 
 			// The device of an output button has to be opened too, whichever way it was reported.
-			foreach (var button in auxiliaryTargets.OfType<OutputButtonBinding>())
+			foreach (var target in auxiliaryTargets)
 			{
-				auxiliaryOutputButtons.Add(button);
+				if (target is OutputButtonBinding button)
+				{
+					auxiliaryOutputButtons.Add(button);
+				}
+
+				AddHat(target);
 			}
 
 			foreach (var route in axisZoneRoutes)
@@ -386,6 +397,8 @@ public static class RuntimeBuilder
 
 					auxiliaryOutputButtons.Add(outputButton);
 				}
+
+				AddHat(route.Target);
 			}
 
 			foreach (var route in axisToMouseRoutes)
@@ -637,6 +650,27 @@ public static class RuntimeBuilder
 				throw;
 			}
 
+			void AddHat(ButtonTarget target)
+			{
+				if (target is not OutputHatBinding hat)
+				{
+					return;
+				}
+
+				if (hat.OutputDeviceId < 1)
+				{
+					throw new InvalidOperationException("Output device ids are 1-based.");
+				}
+
+				if (hat.HatNumber is < 1 or > HatStates.MaxHats)
+				{
+					throw new InvalidOperationException($"The hats of an output device are numbered from 1 to {HatStates.MaxHats}, and this is hat {hat.HatNumber}.");
+				}
+
+				referencedOutputDeviceIds.Add(hat.OutputDeviceId);
+				usedHats[hat.OutputDeviceId] = Math.Max(hat.HatNumber, usedHats.GetValueOrDefault(hat.OutputDeviceId));
+			}
+
 			void AddOutputs(IMacroAction action)
 			{
 				action.FillOutputs(auxiliaryOutputButtons);
@@ -690,11 +724,14 @@ public static class RuntimeBuilder
 						// rather than only what a route happens to touch. Without a declaration
 						// ButtonCount stays 0 and the factory keeps its routed-only behaviour.
 						var buttonCount = 0u;
+						var usedHat = (uint)usedHats.GetValueOrDefault(deviceId);
+						var hatCount = usedHat;
 						var declaredAxes = ImmutableArray<Axis>.Empty;
 						if (DeclaredOutputDevices.TryGet(deviceId, out var declared))
 						{
 							declaredAxes = declared.Axes;
 							buttonCount = declared.ButtonCount;
+							hatCount = Math.Max(declared.HatCount, usedHat);
 							foreach (var button in outputButtonsForDevice)
 							{
 								buttonCount = Math.Max(buttonCount, (uint)button.ButtonNumber);
@@ -715,6 +752,8 @@ public static class RuntimeBuilder
 							)
 							{
 								ButtonCount = buttonCount,
+								HatCount = hatCount,
+								HighestUsedHat = usedHat,
 								DeclaredAxes = declaredAxes,
 								KeepValues = options.KeepOutputValues,
 							}

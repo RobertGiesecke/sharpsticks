@@ -11,6 +11,7 @@ public sealed class FakeOutputDeviceBuilder
 	private readonly FakeDeviceManager _Manager;
 	private readonly HashSet<Axis> _Axes = [];
 	private int? _ButtonCount;
+	private int? _HatCount;
 	private FakeOutputDevice? _Built;
 
 	internal FakeOutputDeviceBuilder(FakeDeviceManager manager)
@@ -41,6 +42,19 @@ public sealed class FakeOutputDeviceBuilder
 		return this;
 	}
 
+	/// <summary>The hats that it has. Without this, any of them can be pushed.</summary>
+	public FakeOutputDeviceBuilder AddHats(int count)
+	{
+		ThrowIfBuilt();
+		if (count < 0 || count > HatStates.MaxHats)
+		{
+			throw new ArgumentOutOfRangeException(nameof(count));
+		}
+
+		_HatCount = count;
+		return this;
+	}
+
 	public FakeOutputDevice Build()
 	{
 		if (_Built is not null)
@@ -48,7 +62,7 @@ public sealed class FakeOutputDeviceBuilder
 			return _Built;
 		}
 
-		var device = _Manager.BuildOutput(this, _Axes, _ButtonCount);
+		var device = _Manager.BuildOutput(_Axes, _ButtonCount, _HatCount);
 		_Built = device;
 		return device;
 	}

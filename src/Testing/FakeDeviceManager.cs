@@ -95,14 +95,14 @@ public sealed class FakeDeviceManager : IDisposable
 	}
 
 	internal FakeOutputDevice BuildOutput(
-		FakeOutputDeviceBuilder deviceBuilder,
 		IReadOnlyCollection<Axis> axes,
-		int? buttonCount)
+		int? buttonCount,
+		int? hatCount)
 	{
 		var device = new FakeOutputDevice(
 			_NextOutputDeviceId++,
 			declaredAxes: [..axes],
-			buttonCount: buttonCount);
+			buttonCount: buttonCount) { HatCount = hatCount };
 
 		_OutputDeviceFactory.Register(device);
 		_OutputDevicesList.Add(device);

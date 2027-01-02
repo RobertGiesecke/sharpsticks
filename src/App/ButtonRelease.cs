@@ -7,8 +7,8 @@ using SharpSticks.VJoy;
 namespace SharpSticks.App;
 
 /// <summary>
-/// <c>sharpsticks release-buttons 1,3</c>: releases every button of these vJoy devices, as far as nobody has them, and ends. A profile
-/// that was killed may have left one down. A process of its own, as for <c>DeviceCommand</c>. Hats stay: no profile writes them.
+/// <c>sharpsticks release-buttons 1,3</c>: releases every button and hat of these vJoy devices, as far as nobody has them, and ends. A profile
+/// that was killed may have left one down. A process of its own, as for <c>DeviceCommand</c>.
 /// </summary>
 internal static class ButtonRelease
 {

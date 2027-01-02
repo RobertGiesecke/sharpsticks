@@ -20,7 +20,7 @@ public enum PossibleCircles
 public sealed record OutsideState(string Name);
 
 /// <summary>Something that a setup both sends and reads. See <c>BuildOptions.ReadBack</c>.</summary>
-public union ReadBackControl(Key, OutputMouseButton, MouseAxis, OutputButtonBinding, OutputAxisBinding, OutsideState)
+public union ReadBackControl(Key, OutputMouseButton, MouseAxis, OutputButtonBinding, OutputAxisBinding, OutputHatBinding, OutsideState)
 {
 	// Everybody writes keys by name, and C# doesn't go through Key on its own.
 	public static implicit operator ReadBackControl(NamedKey key) => (Key)key;
@@ -346,6 +346,8 @@ internal sealed partial class SetupCircles
 					return [check.AddControl(CircleControl.Of(mouse.Axis)), ..NodesOf(mouse.Recenter)];
 				case ButtonBinding button when OutputOf(button.DeviceId) is { } output:
 					return [check.AddControl(CircleControl.OfOutput($"{output}", $"output {output}", button.ButtonNumber))];
+				case HatBinding hat when OutputOf(hat.DeviceId) is { } output:
+					return [check.AddControl(CircleControl.OfOutputHat($"{output}", $"output {output}", hat.HatNumber))];
 				case AxisBinding axis when OutputOf(axis.DeviceId) is { } output:
 					return [check.AddControl(CircleControl.OfOutput($"{output}", $"output {output}", axis.Axis))];
 				case ComputedAxisBinding binding:
@@ -430,17 +432,22 @@ internal sealed partial class SetupCircles
 		MouseAxis axis => CircleControl.Of(axis),
 		OutputButtonBinding button => Of(button),
 		OutputAxisBinding axis => CircleControl.OfOutput($"{axis.OutputDeviceId}", $"output {axis.OutputDeviceId}", axis.Axis),
+		OutputHatBinding hat => Of(hat),
 		OutsideState state => CircleControl.OfOutside(state.Name.Trim()),
 	};
 
 	private static CircleControl Of(OutputButtonBinding button) =>
 		CircleControl.OfOutput($"{button.OutputDeviceId}", $"output {button.OutputDeviceId}", button.ButtonNumber);
 
+	private static CircleControl Of(OutputHatBinding hat) =>
+		CircleControl.OfOutputHat($"{hat.OutputDeviceId}", $"output {hat.OutputDeviceId}", hat.HatNumber);
+
 	private static CircleControl? SentBy(ButtonTarget target) => target switch
 	{
 		KeyTarget key => CircleControl.Of(key.Key),
 		MouseButtonTarget button => CircleControl.Of(button.Button),
 		OutputButtonBinding button => Of(button),
+		OutputHatBinding hat => Of(hat),
 		ScrollTarget scroll => CircleControl.Of(scroll.Axis),
 		_ => CircleControl.OfOutside(target),
 	};

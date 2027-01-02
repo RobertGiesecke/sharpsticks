@@ -1,6 +1,6 @@
 namespace SharpSticks.InputAbstractions;
 
-public abstract class JoystickDevice : IDisposable, IJoystickDevice
+public abstract class JoystickDevice : IDisposable, IInputDeviceControls
 {
 	public required int DeviceId { get; init; }
 	public required string Name { get; init; }
@@ -30,6 +30,10 @@ public abstract class JoystickDevice : IDisposable, IJoystickDevice
 	public required JoystickCapabilities Capabilities { get; init; }
 	public required ImmutableArray<Axis> PhysicalAxes { get; init; }
 	public required WaitHandle DataAvailable { get; init; }
+
+	ImmutableArray<Axis> IInputDeviceControls.AxesOfDevice => PhysicalAxes;
+	int IInputDeviceControls.ButtonCount => (int)Capabilities.NumButtons;
+	int IInputDeviceControls.HatCount => (int)Math.Min(Capabilities.NumPovs, HatStates.MaxHats);
 
 	/// <summary>
 	/// Whether the device is said to be at rest from when it is opened until it reports for the first time, also with a switch that is

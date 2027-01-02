@@ -42,6 +42,13 @@ public abstract class OutputDevice : IDisposable, IOutputDevice
 	public abstract void SetAxisValue(Axis axis, double normalizedValue);
 	public abstract void SetButtonState(int buttonNumber, bool pressed);
 
+	/// <summary>Pushes a hat, or lets it go.</summary>
+	/// <param name="hatNumber">From 1.</param>
+	/// <param name="direction">Null for at rest.</param>
+	/// <exception cref="NotSupportedException">This kind of output has no hats.</exception>
+	public virtual void SetHatState(int hatNumber, HatDirection? direction) =>
+		throw new NotSupportedException($"Output device {DeviceId} can't have hats.");
+
 	/// <summary>Given up with <see cref="Release"/>, for somebody else. Nothing can be written until <see cref="Reclaim"/>.</summary>
 	public bool IsReleased { get; private set; }
 
@@ -77,14 +84,14 @@ public abstract class OutputDevice : IDisposable, IOutputDevice
 	/// <summary>
 	/// Somebody else had the device, and may have left anything there: writes everything that wasn't written since it was opened or
 	/// taken back with <see cref="Reclaim"/>. That is what was written last before <see cref="Release"/>, and for whatever was never
-	/// written here, a released button or a centered axis. A kind of device that nobody else can have does nothing.
+	/// written here, a released button, a hat at rest or a centered axis. A kind of device that nobody else can have does nothing.
 	/// </summary>
 	public virtual void RestoreValues()
 	{
 	}
 
 	/// <summary>
-	/// Lets every button go that is down, because nobody follows who would do it. Axes stay where they are. Does nothing on a
+	/// Lets every button and hat go that is pressed, because nobody follows who would do it. Axes stay where they are. Does nothing on a
 	/// device that was given up, and for a kind of device that is gone when it is closed.
 	/// </summary>
 	public virtual void ReleaseButtons()

@@ -121,4 +121,11 @@ public static partial class VJoyNative
 	[LibraryImport("vJoyInterface.dll")]
 	[return: MarshalAs(UnmanagedType.Bool)]
 	public static partial bool SetBtn([MarshalAs(UnmanagedType.Bool)] bool pressed, uint deviceId, uint buttonNumber);
+
+	/// <param name="value">The angle in hundredths of a degree, clockwise from up, or -1 at rest.</param>
+	/// <param name="deviceId">The slot.</param>
+	/// <param name="povNumber">From 1.</param>
+	[LibraryImport("vJoyInterface.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	public static partial bool SetContPov(int value, uint deviceId, byte povNumber);
 }

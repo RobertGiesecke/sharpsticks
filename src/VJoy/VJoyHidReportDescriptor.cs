@@ -6,13 +6,17 @@ namespace SharpSticks.VJoy;
 
 /// Minimal HID report-descriptor walker for the descriptors vJoy's configuration tool
 /// stores per device slot. Reports the input-report axes SharpSticks can feed (Generic
-/// Desktop X..Slider2, the same set <see cref="VJoyAxisConstants"/> covers) and the
-/// button count. POVs, force-feedback (PID) items and the extended axes of the 2.2.x
+/// Desktop X..Slider2, the same set <see cref="VJoyAxisConstants"/> covers), the
+/// button count and the hats. Force-feedback (PID) items and the extended axes of the 2.2.x
 /// forks are walked but not reported; the runtime side can't feed them either.
 public static class VJoyHidReportDescriptor
 {
 	private const uint GenericDesktopPage = 0x01;
 	private const uint ButtonPage = 0x09;
+	private const uint HatUsage = 0x39;
+
+	/// A hat with four directions is written in a few bits, and one that gives an angle in 32.
+	private const uint FourWayHatBits = 4;
 
 	/// Guards the usage-range expansion against a corrupt descriptor.
 	private const uint MaxUsagesPerItem = 1024;
@@ -25,6 +29,7 @@ public static class VJoyHidReportDescriptor
 
 	private const int InputTag = 8;
 	private const int UsagePageTag = 0;
+	private const int ReportSizeTag = 7;
 	private const int ReportCountTag = 9;
 	private const int PushTag = 10;
 	private const int PopTag = 11;
@@ -32,8 +37,18 @@ public static class VJoyHidReportDescriptor
 	private const int UsageMinimumTag = 1;
 	private const int UsageMaximumTag = 2;
 
-	public static bool TryParse(ReadOnlySpan<byte> descriptor, out ImmutableArray<Axis> axes, out uint buttonCount)
+	public static bool TryParse(ReadOnlySpan<byte> descriptor, out ImmutableArray<Axis> axes, out uint buttonCount) =>
+		TryParse(descriptor, out axes, out buttonCount, out _, out _);
+
+	/// <param name="descriptor">What the configuration tool has stored.</param>
+	/// <param name="axes">The axes.</param>
+	/// <param name="buttonCount">How many buttons there are.</param>
+	/// <param name="hatCount">How many hats go in all directions ("Continuous").</param>
+	/// <param name="fourWayHatCount">How many hats have four directions only.</param>
+	public static bool TryParse(ReadOnlySpan<byte> descriptor, out ImmutableArray<Axis> axes, out uint buttonCount, out uint hatCount, out uint fourWayHatCount)
 	{
+		hatCount = 0;
+		fourWayHatCount = 0;
 		axes = ImmutableArray<Axis>.Empty;
 		buttonCount = 0;
 
@@ -43,8 +58,9 @@ public static class VJoyHidReportDescriptor
 		// Usages are stored with their page in the high word when the item carried one
 		// (4-byte extended form); otherwise the page in effect at the main item applies.
 		using var usages = new PooledList<uint>();
-		using var globalsStack = new PooledList<(uint UsagePage, uint ReportCount)>();
+		using var globalsStack = new PooledList<(uint UsagePage, uint ReportSize, uint ReportCount)>();
 		var usagePage = 0u;
+		var reportSize = 0u;
 		var reportCount = 0u;
 		var usageMinimum = 0u;
 		var usageMaximum = 0u;
@@ -95,6 +111,11 @@ public static class VJoyHidReportDescriptor
 						CollectInputUsages(
 							usages, usagePage, reportCount, usageMinimum, usageMaximum, hasUsageRange,
 							axesBuilder, ref buttons);
+						ref var hats = ref reportSize <= FourWayHatBits ? ref fourWayHatCount : ref hatCount;
+						foreach (var usage in usages)
+						{
+							hats += (usage >> 16 is var page and not 0 ? page : usagePage) == GenericDesktopPage && (usage & 0xFFFF) == HatUsage ? 1u : 0u;
+						}
 					}
 
 					usages.Clear();
@@ -107,16 +128,19 @@ public static class VJoyHidReportDescriptor
 						case UsagePageTag:
 							usagePage = data;
 							break;
+						case ReportSizeTag:
+							reportSize = data;
+							break;
 						case ReportCountTag:
 							reportCount = data;
 							break;
 						case PushTag:
-							globalsStack.Add((usagePage, reportCount));
+							globalsStack.Add((usagePage, reportSize, reportCount));
 							break;
 						case PopTag:
 							if (globalsStack.Count > 0)
 							{
-								(usagePage, reportCount) = globalsStack[^1];
+								(usagePage, reportSize, reportCount) = globalsStack[^1];
 								globalsStack.RemoveAt(globalsStack.Count - 1);
 							}
 

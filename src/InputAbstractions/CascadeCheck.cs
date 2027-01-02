@@ -68,6 +68,13 @@ internal sealed record CircleControl(string Id, string Name, string Sending)
 	public static CircleControl OfOutput(string output, string name, int button) =>
 		new($"output:{output}.button.{button}", $"button {button} of '{name}'", $"presses button {button} of '{name}'");
 
+	/// <summary>A whole hat. Its directions depend on each other, so they count as one control.</summary>
+	/// <param name="output">The id of the output device.</param>
+	/// <param name="name">The name of the output device.</param>
+	/// <param name="hat">Its number.</param>
+	public static CircleControl OfOutputHat(string output, string name, int hat) =>
+		new($"output:{output}.hat.{hat}", $"hat {hat} of '{name}'", $"pushes hat {hat} of '{name}'");
+
 	/// <inheritdoc cref="OfOutput(string, string, int)"/>
 	public static CircleControl OfOutput(string output, string name, Axis axis) =>
 		new($"output:{output}.{axis.ToStringFast().ToLowerInvariant()}", $"{axis.ToStringFast()} of '{name}'",

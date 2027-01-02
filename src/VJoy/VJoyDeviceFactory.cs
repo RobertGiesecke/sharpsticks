@@ -44,7 +44,7 @@ public sealed class VJoyDeviceFactory : IOutputDeviceFactory<VJoyDevice>
 	}
 
 	/// <summary>
-	/// Releases every button of a vJoy device that nobody has, because whoever pressed them was killed. Axes and hats stay as they are.
+	/// Releases every button and hat of a vJoy device that nobody has, because whoever pressed them was killed. Axes stay as they are.
 	/// Only in a process of its own, because vJoyInterface.dll keeps the device open.
 	/// </summary>
 	/// <returns>False if somebody has the device, or if there is none. Then nothing is touched.</returns>
@@ -201,15 +201,19 @@ public sealed class VJoyDeviceFactory : IOutputDeviceFactory<VJoyDevice>
 			// subset. DirectInput reports every enabled axis/button/POV, so using only the
 			// routed axis count (axisLimits.Count) here means the fingerprint never matched
 			// and no input device was paired.
-			var povCount = Math.Max(0, VJoyNative.GetVJDContPovNumber(deviceId)) +
-			               Math.Max(0, VJoyNative.GetVJDDiscPovNumber(deviceId));
+			var hatCount = Math.Clamp(VJoyNative.GetVJDContPovNumber(deviceId), 0, HatStates.MaxHats);
+			var fourWayHatCount = Math.Max(0, VJoyNative.GetVJDDiscPovNumber(deviceId));
+			if (VJoyHats.ProblemOf(deviceId, request.HighestUsedHat, hatCount, fourWayHatCount) is { } problem)
+			{
+				throw new InvalidOperationException(problem);
+			}
 			var caps = new JoystickCapabilities(
 				NumAxes: (uint)EnumerateAxes(deviceId).Length,
 				NumButtons: (uint)Math.Max(0, buttonCount),
-				NumPovs: (uint)povCount
+				NumPovs: (uint)(hatCount + fourWayHatCount)
 			);
 			var inputDeviceId = ClaimMatchingInput(caps, candidatePool);
-			return new VJoyDevice(deviceId, axisLimits.ToFrozenDictionary(), inputDeviceId);
+			return new VJoyDevice(deviceId, axisLimits.ToFrozenDictionary(), inputDeviceId) { HatCount = hatCount };
 		}
 		catch
 		{

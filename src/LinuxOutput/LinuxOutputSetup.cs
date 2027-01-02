@@ -99,6 +99,7 @@ public static class LinuxOutputSetup
 					{
 						ButtonCount = buttonCount,
 						DeclaredAxes = declaredAxes,
+						HatCount = declared.HatCount,
 					}]);
 				Console.WriteLineInterpolated(
 					$"  ✓ output device {deviceId} created + destroyed " +

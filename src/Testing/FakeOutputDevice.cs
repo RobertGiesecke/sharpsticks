@@ -34,6 +34,16 @@ public sealed class FakeOutputDevice : OutputDevice, IFakeDevice
 		_Buttons = new(buttonCount ?? 0);
 	}
 
+	/// <summary>The hats that it has, or null if any of them can be pushed.</summary>
+	public int? HatCount { get; init; }
+
+	private HatStates _Hats;
+	private HatStates _HatsBefore;
+	private readonly HashSet<int> _WrittenHats = [];
+
+	/// <summary>How often a hat was written, whether or not it was somewhere else before.</summary>
+	public int HatWrites { get; private set; }
+
 	/// <summary>How often a button was written, whether or not its state was another one.</summary>
 	public int ButtonWrites { get; private set; }
 
@@ -55,7 +65,7 @@ public sealed class FakeOutputDevice : OutputDevice, IFakeDevice
 	{
 		lock (_Buttons)
 		{
-			(_AxesBefore, _ButtonsBefore) = ([.._Axes], [.._Buttons]);
+			(_AxesBefore, _ButtonsBefore, _HatsBefore) = ([.._Axes], [.._Buttons], _Hats);
 		}
 	}
 
@@ -81,6 +91,14 @@ public sealed class FakeOutputDevice : OutputDevice, IFakeDevice
 				}
 			}
 		}
+
+		for (var hat = 1; hat <= HatStates.MaxHats && _AxesBefore.Length > 0; hat++)
+		{
+			if (_WrittenHats.Add(hat))
+			{
+				_Hats = _Hats.With(hat, _HatsBefore[hat]);
+			}
+		}
 	}
 
 	public override void ReleaseButtons()
@@ -98,6 +116,8 @@ public sealed class FakeOutputDevice : OutputDevice, IFakeDevice
 				ButtonChanges++;
 			}
 		}
+
+		_Hats = default;
 	}
 
 	/// <summary>Another program writes to the device while it is given up.</summary>
@@ -111,6 +131,17 @@ public sealed class FakeOutputDevice : OutputDevice, IFakeDevice
 		_Axes[(int)axis] = normalizedValue;
 	}
 
+	/// <summary>Another program pushes a hat of the device while it is given up.</summary>
+	public void PushAsAnother(int hatNumber, HatDirection? direction)
+	{
+		if (!IsReleased)
+		{
+			throw new InvalidOperationException($"Fake output device {DeviceId} was not given up.");
+		}
+
+		_Hats = _Hats.With(hatNumber, direction);
+	}
+
 	protected override void OnReclaim()
 	{
 		if (FailReclaimWith is { } error)
@@ -119,6 +150,7 @@ public sealed class FakeOutputDevice : OutputDevice, IFakeDevice
 		}
 
 		_WrittenAxes.Clear();
+		_WrittenHats.Clear();
 		lock (_Buttons)
 		{
 			_WrittenButtons.Clear();
@@ -179,6 +211,28 @@ public sealed class FakeOutputDevice : OutputDevice, IFakeDevice
 			}
 		}
 	}
+
+	public override void SetHatState(int hatNumber, HatDirection? direction)
+	{
+		ThrowIfDisposed();
+		ThrowIfFrozen();
+		ThrowIfReleased();
+
+		if (HatCount is { } count && hatNumber > count)
+		{
+			throw new InvalidOperationException($"Hat {hatNumber} exceeds declared count {count} on fake output device {DeviceId}.");
+		}
+
+		_Hats = _Hats.With(hatNumber, direction);
+		HatWrites++;
+		if (_AxesBefore.Length > 0)
+		{
+			_WrittenHats.Add(hatNumber);
+		}
+	}
+
+	/// <summary>Where a hat is pushed, or null at rest.</summary>
+	public HatDirection? GetHat(int hatNumber) => _Hats[hatNumber];
 
 	public double GetAxisValue(Axis axis) => _Axes[(int)axis];
 
