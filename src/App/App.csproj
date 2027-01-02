@@ -8,6 +8,10 @@
         <ApplicationIcon>sharpsticks.ico</ApplicationIcon>
         <ApplicationManifest>app.manifest</ApplicationManifest>
         <Description>Tray app that runs SharpSticks profiles</Description>
+        <!-- They would be three quarters of a download that nobody needs them in. -p:CopyOutputSymbolsToPublishDirectory=true has the one of the exe. -->
+        <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+        <PublishReferencesSymbols>false</PublishReferencesSymbols>
+        <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
     </PropertyGroup>
 
     <ItemGroup>
@@ -68,7 +72,10 @@
                  Properties="Configuration=$(Configuration);TargetFramework=net11.0;PublishDir=$(_EditorPublishDir);RunAOTCompilation=$(_EditorAot)"
                  RemoveProperties="RuntimeIdentifier;SelfContained;PublishAot"/>
         <ItemGroup>
-            <_EditorFile Include="$(_EditorPublishDir)wwwroot\**\*"/>
+            <!-- Each file once: compressed where it has been, and otherwise as it is. The server reads the page itself, so that one is there as it is too. -->
+            <_EditorFile Include="$(_EditorPublishDir)wwwroot\**\*" Exclude="$(_EditorPublishDir)wwwroot\**\*.gz"/>
+            <_EditorTwin Include="@(_EditorFile)" Condition="Exists('%(FullPath).br') and '%(Filename)%(Extension)' != 'index.html'"/>
+            <_EditorFile Remove="@(_EditorTwin)"/>
         </ItemGroup>
         <Copy SourceFiles="@(_EditorFile)" DestinationFolder="$(PublishDir)editor\%(RecursiveDir)"/>
     </Target>

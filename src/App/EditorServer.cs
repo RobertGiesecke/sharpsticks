@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -375,7 +376,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 			return;
 		}
 
-		if (!inside || !File.Exists(file))
+		if (!inside || !File.Exists(file) && !File.Exists(file + Compressed))
 		{
 			// The page handles its own addresses, so those without a file name get the page.
 			if (inside && Path.HasExtension(file))
@@ -396,17 +397,33 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 			request.Answer["Content-Security-Policy"] = ContentPolicy.For(await File.ReadAllTextAsync(file).ConfigureAwait(false), Authority);
 		}
 
-		// The publish step has compressed every file already.
-		if ((request["Accept-Encoding"] ?? string.Empty).Contains("br", StringComparison.Ordinal)
-		    && File.Exists(file + ".br"))
+		// The publish step has compressed every file that gets smaller by it, and only the page itself is there as it is too.
+		var isCompressed = File.Exists(file + Compressed);
+		var takesIt = (request["Accept-Encoding"] ?? string.Empty).Contains("br", StringComparison.Ordinal);
+		if (isCompressed && takesIt)
 		{
-			file += ".br";
 			request.Answer["Content-Encoding"] = "br";
 		}
 
-		await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-		await request.AnswerAsync(HttpStatusCode.OK, stream).ConfigureAwait(false);
+		await using var stream = new FileStream(isCompressed ? file + Compressed : file, FileMode.Open, FileAccess.Read, FileShare.Read);
+		if (!isCompressed || takesIt)
+		{
+			await request.AnswerAsync(HttpStatusCode.OK, stream).ConfigureAwait(false);
+			return;
+		}
+
+		// All of it first, because the answer begins with its length. Every browser of today takes it compressed.
+		using var plain = new MemoryStream();
+		await using (var unpacked = new BrotliStream(stream, CompressionMode.Decompress))
+		{
+			await unpacked.CopyToAsync(plain).ConfigureAwait(false);
+		}
+
+		plain.Position = 0;
+		await request.AnswerAsync(HttpStatusCode.OK, plain).ConfigureAwait(false);
 	}
+
+	private const string Compressed = ".br";
 
 	// application/wasm lets the browser compile while it downloads.
 	private static string ContentType(string file) => Path.GetExtension(file).ToLowerInvariant() switch

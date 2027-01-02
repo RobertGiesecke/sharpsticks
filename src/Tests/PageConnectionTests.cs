@@ -69,6 +69,29 @@ public sealed class PageConnectionTests : IDisposable
 		return $"{first}\r\n{string.Concat(lines.Select(static line => line + "\r\n"))}\r\n".Replace("{port}", $"{door.Port}", StringComparison.Ordinal);
 	}
 
+	/// <summary>A published page has most files only compressed.</summary>
+	[Theory]
+	[InlineData("gzip, br", true)]
+	[InlineData("gzip", false)]
+	public async Task AFileThatIsOnlyThereCompressed_IsUnpacked_ForABrowserThatDoesNotTakeIt(string takes, bool isCompressed)
+	{
+		await using (var packed = new System.IO.Compression.BrotliStream(File.Create(Path.Combine(Page, "app.css.br")), System.IO.Compression.CompressionLevel.Optimal))
+		{
+			await packed.WriteAsync(Encoding.ASCII.GetBytes("body { color: red; }"), TestContext.Current.CancellationToken);
+		}
+
+		using var door = Open();
+		using var browser = new HttpClient();
+		using var request = new HttpRequestMessage(HttpMethod.Get, $"http://localhost:{door.Port}/app.css");
+		request.Headers.Add("Accept-Encoding", takes);
+		using var answer = await browser.SendAsync(request, TestContext.Current.CancellationToken);
+
+		Assert.Equal((HttpStatusCode.OK, "text/css"), (answer.StatusCode, answer.Content.Headers.ContentType?.MediaType));
+		Assert.Equal(isCompressed ? ["br"] : [], answer.Content.Headers.ContentEncoding);
+		var bytes = await answer.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken);
+		Assert.Equal(isCompressed ? await File.ReadAllBytesAsync(Path.Combine(Page, "app.css.br"), TestContext.Current.CancellationToken) : Encoding.ASCII.GetBytes("body { color: red; }"), bytes);
+	}
+
 	/// <summary>One with a body, from the page.</summary>
 	private string Post(Door door, string path, string more) =>
 		$"POST {path} HTTP/1.1\r\nHost: localhost:{door.Port}\r\nAuthorization: Bearer {_Address.Current}\r\n{more}\r\n\r\n";
