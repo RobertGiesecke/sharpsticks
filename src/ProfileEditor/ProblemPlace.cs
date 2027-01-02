@@ -311,7 +311,7 @@ public static class ProblemPlace
 		"overflow" => "larger values while pulled",
 		CurveTunes.FadeStart => "fades from",
 		CurveTunes.FadeEnd => "fades to",
-		CurveTunes.Smoothing => "smooth lever",
+		CurveTunes.LeverSmoothing => "smooth lever",
 		"switchAxes" => index is { } axis ? Numbered("switch", axis) : "switches",
 		"recenter" => "center with",
 		"countsPerUnit" => "counts for full",

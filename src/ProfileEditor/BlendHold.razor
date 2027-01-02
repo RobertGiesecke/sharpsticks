@@ -99,7 +99,7 @@
 		new("factorHigh", false, "How much of Precision applies when the lever is fully pulled. A lever curve that ends below 1 doesn’t get there.", static blend => blend.FactorHigh, static (blend, value) => blend with { FactorHigh = value }),
 		new("restThreshold", true, "Up to here the lever counts as let go. More for a lever that doesn’t quite get back to 0.", static blend => blend.RestThreshold, static (blend, value) => blend with { RestThreshold = value }) { Step = 0.01 },
 		new("offsetDecayMs", true, "The held value fades by itself, also while the lever stands still. After this time about a third is left, after three times as long almost nothing. Empty: it doesn’t fade.", static blend => blend.OffsetDecayMs, static (blend, value) => blend with { OffsetDecayMs = value }) { Step = 50, Max = null, Empty = SettingFields.FadeTime.Empty },
-		new(CurveTunes.Smoothing, false, "Evens out a lever that isn’t quite steady.", static blend => blend.LeverSmoothingMs, static (blend, value) => blend with { LeverSmoothingMs = value }) { Step = 5, Max = null },
+		new(CurveTunes.LeverSmoothing, false, "Evens out a lever that isn’t quite steady.", static blend => blend.LeverSmoothingMs, static (blend, value) => blend with { LeverSmoothingMs = value }) { Step = 5, Max = null },
 	];
 
 	private static string Grid(int count) => count switch { 1 or 2 => "four two", 3 => "four three", 4 => "four", _ => "four five" };

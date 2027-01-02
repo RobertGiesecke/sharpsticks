@@ -200,7 +200,7 @@ internal sealed class LiveMessageWriter
 	{
 		Set(_Bits, route);
 		var target = Take(LiveRouteBytes.Size);
-		target[LiveRouteBytes.Flags] = (byte)((sample.Active ? 1 : 0) | (sample.Available ? 2 : 0));
+		target[LiveRouteBytes.Flags] = (byte)((sample.Active ? 1 : 0) | (sample.Available ? 2 : 0) | (sample.Position is null ? 0 : 4));
 		target[LiveRouteBytes.Known] = (byte)((sample.Raw is null ? 0 : 1) | (sample.RawMin is null ? 0 : 1 << 1) | (sample.RawMax is null ? 0 : 1 << 2)
 		                   | (sample.Normalized is null ? 0 : 1 << 3) | (sample.Scaled is null ? 0 : 1 << 4) | (sample.Modified is null ? 0 : 1 << 5)
 		                   | (sample.Output is null ? 0 : 1 << 6) | (sample.Blend is null ? 0 : 1 << 7));
@@ -212,16 +212,18 @@ internal sealed class LiveMessageWriter
 		BinaryPrimitives.WriteDoubleLittleEndian(target[LiveRouteBytes.Modified..], sample.Modified ?? 0.0);
 		BinaryPrimitives.WriteDoubleLittleEndian(target[LiveRouteBytes.Output..], sample.Output ?? 0.0);
 		BinaryPrimitives.WriteDoubleLittleEndian(target[LiveRouteBytes.Blend..], sample.Blend ?? 0.0);
+		BinaryPrimitives.WriteDoubleLittleEndian(target[LiveRouteBytes.Position..], sample.Position ?? 0.0);
 	}
 
 	/// <summary>For each of <see cref="LiveRoute.Parts"/>. They share the input, so its values are only in the route.</summary>
 	public void AddPart(in RouteSample sample)
 	{
 		var target = Take(LivePartBytes.Size);
-		target[LivePartBytes.Flags] = (byte)((sample.Active ? 1 : 0) | (sample.Scaled is null ? 0 : 1 << 1) | (sample.Modified is null ? 0 : 1 << 2) | (sample.Output is null ? 0 : 1 << 3));
+		target[LivePartBytes.Flags] = (byte)((sample.Active ? 1 : 0) | (sample.Scaled is null ? 0 : 1 << 1) | (sample.Modified is null ? 0 : 1 << 2) | (sample.Output is null ? 0 : 1 << 3) | (sample.Position is null ? 0 : 1 << 4));
 		BinaryPrimitives.WriteDoubleLittleEndian(target[LivePartBytes.Scaled..], sample.Scaled ?? 0.0);
 		BinaryPrimitives.WriteDoubleLittleEndian(target[LivePartBytes.Modified..], sample.Modified ?? 0.0);
 		BinaryPrimitives.WriteDoubleLittleEndian(target[LivePartBytes.Output..], sample.Output ?? 0.0);
+		BinaryPrimitives.WriteDoubleLittleEndian(target[LivePartBytes.Position..], sample.Position ?? 0.0);
 	}
 
 	/// <summary>For each macro, also if it holds nothing.</summary>
@@ -451,6 +453,7 @@ internal ref struct LiveRoutesReader
 				Modified = (there & 1 << 5) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Route[LiveRouteBytes.Modified..]) : null,
 				Output = (there & 1 << 6) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Route[LiveRouteBytes.Output..]) : null,
 				Blend = (there & 1 << 7) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Route[LiveRouteBytes.Blend..]) : null,
+				Position = (_Route[LiveRouteBytes.Flags] & 4) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Route[LiveRouteBytes.Position..]) : null,
 			};
 		}
 	}

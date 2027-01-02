@@ -53,6 +53,11 @@ public static partial class ProfileCompiler
 				source = ((IButtonSource)source).Inverted();
 			}
 
+			if (IsTunable && source is ValueAxisSource { Smoothing: { } smoothing } axis)
+			{
+				source = axis with { Smoothing = smoothing with { Id = CurveTunes.OfAxis(id) } };
+			}
+
 			_Computed.Add(id, source);
 			return source;
 		}

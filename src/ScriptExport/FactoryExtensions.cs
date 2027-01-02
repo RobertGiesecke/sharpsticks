@@ -34,6 +34,7 @@ public static class FactoryExtensions
 			Outputs = options.Outputs,
 			ReadBack = options.ReadBack,
 			WhilePaused = options.WhilePaused,
+			SmoothedOutputs = options.SmoothedOutputs,
 			MainLayer = options.MainLayer,
 			CustomTypes = options.CustomTypes as CustomKinds,
 			Script = ExportCommand.ScriptName,

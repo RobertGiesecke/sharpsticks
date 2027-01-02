@@ -226,6 +226,14 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			}
 		}
 
+		foreach (var output in _SmoothedOutputs ?? [])
+		{
+			if (output.Filter.HasStarted)
+			{
+				positions[NameOfSmoothed(output)] = output.Filter.Value;
+			}
+		}
+
 		var layerNames = ((ITraceableRuntime)this).LayerNames;
 		return new()
 		{
@@ -300,6 +308,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			    && handover.Positions.TryGetValue(key, out var value))
 			{
 				modifier.Continue(value);
+			}
+		}
+
+		foreach (var output in _SmoothedOutputs ?? [])
+		{
+			// If somebody else had the outputs since, nobody knows where they are now.
+			if (!handover.OutputsWereShared && handover.Positions.TryGetValue(NameOfSmoothed(output), out var position))
+			{
+				output.Put(position);
 			}
 		}
 
@@ -559,6 +576,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		ContinueMouseSticks(old);
 		ContinueModifiers(old);
 		ContinueModifierStates(old);
+		ContinueSmoothed(old);
 		IgnoreHeldButtons();
 
 		if (old._Macros is { } oldMacros)

@@ -20,6 +20,9 @@ public sealed record ProfileExportSource
 	/// <summary>Where axes stay while the setup is paused.</summary>
 	public ImmutableArray<PausedAxisOutput> WhilePaused { get; init; } = [];
 
+	/// <summary>The output axes that are smoothed.</summary>
+	public ImmutableArray<SmoothedAxisOutput> SmoothedOutputs { get; init; } = [];
+
 	/// <summary>Only its actions count.</summary>
 	public Layer? MainLayer { get; init; }
 
@@ -163,6 +166,11 @@ public static partial class ProfileExporter
 			foreach (var paused in source.WhilePaused.OrEmpty())
 			{
 				_WhilePaused[Target(paused.Output)] = paused.Position;
+			}
+
+			foreach (var smoothed in source.SmoothedOutputs.OrEmpty())
+			{
+				_Smoothed[Target(smoothed.Output)] = smoothed.Smoothing;
 			}
 
 			// Last, because everything above adds to them.
@@ -730,6 +738,8 @@ public static partial class ProfileExporter
 						OffsetFadeEnd = Unless(blended.OffsetFadeEnd, defaults.OffsetFadeEnd),
 						LeverSmoothingMs = Unless(blended.LeverSmoothingTimeConstant, defaults.LeverSmoothingTimeConstant),
 					};
+				case Smoothing smoothing:
+					return SmoothingDto.Of(smoothing);
 				case WhenButtonPressedAxisModifier whenPressed:
 					return new WhenPressedDto
 					{
@@ -817,6 +827,13 @@ public static partial class ProfileExporter
 				return new PausedAxisDto { Output = behavior ?? BlockedAxisBehavior.Center, Value = value };
 			}) is { IsEmpty: false } all ? all : null;
 
+		/// <summary>Output axes that are smoothed.</summary>
+		private readonly Dictionary<AxisTargetDto, Smoothing> _Smoothed = [];
+
+		private ImmutableSortedDictionary<string, SmoothingDto>? SmoothedOf(string output) =>
+			_Smoothed.Where(smoothed => smoothed.Key.Output == output).ToImmutableSortedDictionary(static smoothed => AxisKey(smoothed.Key.Axis), static smoothed => SmoothingDto.Of(smoothed.Value))
+				is { IsEmpty: false } all ? all : null;
+
 		private OutputDto ToOutput(uint deviceId, DeclaredDeviceNames? names)
 		{
 			// Declared and connected devices can have more than the routes use, never less.
@@ -848,6 +865,7 @@ public static partial class ProfileExporter
 					? names.Buttons.ToImmutableSortedDictionary(static b => Text(b.Button), static b => b.Name)
 					: null,
 				WhilePaused = WhilePausedOf(_Outputs[deviceId].Id),
+				Smoothed = SmoothedOf(_Outputs[deviceId].Id),
 			};
 		}
 

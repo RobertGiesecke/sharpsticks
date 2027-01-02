@@ -150,7 +150,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 				output = ApplyTraced(trace, i, watched[i], m, output);
 			}
 
-			route.OutputDevice.SetAxisValue(route.OutputAxis, output);
+			Write(route, output);
 			if (watched[i])
 			{
 				trace.Record(i, SampleAxis(slot, active) with

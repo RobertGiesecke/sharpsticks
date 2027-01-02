@@ -21,6 +21,9 @@ public abstract record ValueAxisSource : IComputedAxisSource
 	/// <summary>From the low end of the axis to the high one. The numbers rise or fall all the way, so an axis can also be the other way round.</summary>
 	public required ImmutableArray<ValueAxisPoint> Points { get; init; }
 
+	/// <summary>Softens the steps of a value that only comes a few times per second. Null: the axis follows at once.</summary>
+	public Smoothing? Smoothing { get; init; }
+
 	/// <summary>Where the axis is at its low end.</summary>
 	internal abstract double Lowest { get; }
 
@@ -29,15 +32,16 @@ public abstract record ValueAxisSource : IComputedAxisSource
 	/// <exception cref="InvalidOperationException">The points don't fit together.</exception>
 	public IRuntimeAxisSource CreateRuntimeSource<TInputDevice>(IRuntimeContext<TInputDevice> context)
 		where TInputDevice : JoystickDevice =>
-		ValueAxisPoints.FaultOf(Points.AsSpan(), Lowest) is var (_, problem) ? throw new InvalidOperationException($"{this}: {problem}") : new ValueAxisRuntime(context.RegisterValueSource(Value), Points);
+		ValueAxisPoints.FaultOf(Points.AsSpan(), Lowest) is var (_, problem) ? throw new InvalidOperationException($"{this}: {problem}") : new ValueAxisRuntime(context.RegisterValueSource(Value), Points, Smoothing?.CreateRuntime(context, 1.0 - Lowest));
 
-	public virtual bool Equals(ValueAxisSource? other) => other is not null && EqualityContract == other.EqualityContract && Value.Equals(other.Value) && Points.AsSpan().SequenceEqual(other.Points.AsSpan());
+	public virtual bool Equals(ValueAxisSource? other) => other is not null && EqualityContract == other.EqualityContract && Value.Equals(other.Value) && Smoothing == other.Smoothing && Points.AsSpan().SequenceEqual(other.Points.AsSpan());
 
 	public override int GetHashCode()
 	{
 		var hash = new HashCode();
 		hash.Add(EqualityContract);
 		hash.Add(Value);
+		hash.Add(Smoothing);
 		foreach (var point in Points.AsSpan())
 		{
 			hash.Add(point);
@@ -50,6 +54,11 @@ public abstract record ValueAxisSource : IComputedAxisSource
 	{
 		builder.Append(System.Globalization.CultureInfo.InvariantCulture, $"{nameof(Value)} = {Value}, {nameof(Points)} = ");
 		builder.AppendJoin(", ", (Points.IsDefault ? [] : Points).Select(static point => FormattableString.Invariant($"{point.Number} at {point.At}")));
+		if (Smoothing is not null)
+		{
+			builder.Append($", {nameof(Smoothing)} = {Smoothing}");
+		}
+
 		return true;
 	}
 }
@@ -146,10 +155,16 @@ internal static class ValueAxisPoints
 	}
 }
 
-internal sealed class ValueAxisRuntime(ValueSourceSlot value, ImmutableArray<ValueAxisPoint> points) : IRuntimeAxisSource
+internal sealed class ValueAxisRuntime(ValueSourceSlot value, ImmutableArray<ValueAxisPoint> points, IRuntimeAxisModifier? smoothing) : IRuntimeAxisSource, ISuspendableRuntimeModifier
 {
 	// The runtime doesn't ask while the value has no data, and lets the axis rest then.
-	public double GetValue(InputFrame frame) => ValueAxisPoints.PlaceOf(points.AsSpan(), frame.GetValue(value));
+	public double GetValue(InputFrame frame)
+	{
+		var place = ValueAxisPoints.PlaceOf(points.AsSpan(), frame.GetValue(value));
+		return smoothing is null ? place : smoothing.Apply(place, frame);
+	}
+
+	public void SkipInactiveTime(long elapsedTicks) => (smoothing as ISuspendableRuntimeModifier)?.SkipInactiveTime(elapsedTicks);
 }
 
 /// <summary>
@@ -180,6 +195,16 @@ public static class ValueAxisExtensions
 	/// <param name="high">The number that is the high end.</param>
 	public static CenteredValueAxis AsCenteredAxis(this IComputedValueSource value, double low, double center, double high) =>
 		value.AsCenteredAxis(new(low, -1.0), new(center, 0.0), new ValueAxisPoint(high, 1.0));
+
+	/// <summary>Smooths this axis, as in <c>speed.AsAxis(0, 400).Smoothed(TimeSpan.FromMilliseconds(200))</c>.</summary>
+	/// <param name="axis">The axis.</param>
+	/// <param name="over"><see cref="Smoothing.Over"/>. Null: as usual.</param>
+	/// <param name="ignoreSpikes"><see cref="Smoothing.IgnoreSpikes"/></param>
+	/// <param name="followFastMoves"><see cref="Smoothing.FollowFastMoves"/></param>
+	/// <param name="falling"><see cref="Smoothing.Falling"/></param>
+	/// <param name="fullTravel"><see cref="Smoothing.FullTravel"/></param>
+	public static TAxis Smoothed<TAxis>(this TAxis axis, TimeSpan? over = null, TimeSpan ignoreSpikes = default, double followFastMoves = 0.0, TimeSpan? falling = null, TimeSpan? fullTravel = null)
+		where TAxis : ValueAxisSource => axis with { Smoothing = SmoothingExtensions.ToSmoothing(over, ignoreSpikes, followFastMoves, falling, fullTravel) };
 
 	/// <inheritdoc cref="AsAxis(IComputedValueSource,ReadOnlySpan{ValueAxisPoint})"/>
 	/// <param name="value">The value.</param>

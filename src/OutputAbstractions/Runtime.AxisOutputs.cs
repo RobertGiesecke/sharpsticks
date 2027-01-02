@@ -40,7 +40,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				continue;
 			}
 
-			route.OutputDevice.SetAxisValue(route.OutputAxis, position);
+			Write(route, position);
 		}
 	}
 
@@ -49,6 +49,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	/// <param name="isPaused">Leaves out those that have a value for a pause.</param>
 	private void RestAxisOutputs(PooledList<TOutputDevice> devices, bool isPaused)
 	{
+		ForgetSmoothed(devices);
 		var outputs = _LayerTable.AxisOutputs;
 		for (var i = 0; i < outputs.Length; i++)
 		{
@@ -60,7 +61,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			var route = _AxisRoutes[outputs[i]];
 			if (_ActiveSelection.Outputs[i] is { Route: < 0, Rest.IsKept: false } state && devices.Contains(route.OutputDevice))
 			{
-				route.OutputDevice.SetAxisValue(route.OutputAxis, state.Rest.Position);
+				WriteAtOnce(route, state.Rest.Position);
 			}
 		}
 	}

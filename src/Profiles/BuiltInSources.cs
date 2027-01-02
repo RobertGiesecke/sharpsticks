@@ -73,6 +73,9 @@ public static class BuiltInSources
 		/// <inheritdoc cref="Points"/>
 		public const string At = "at";
 
+		/// <summary>A <see cref="SmoothingDto"/>, only for an axis that is made from a value.</summary>
+		public const string Smoothing = "smoothing";
+
 		public const string Running = "running";
 		public const string Focused = "focused";
 		public const string Held = "held";
@@ -184,12 +187,24 @@ public static class BuiltInSources
 					new() { Name = Settings.At, Value = CustomValueKinds.AxisPosition, Required = true },
 				],
 			},
+			new()
+			{
+				Name = Settings.Smoothing, Value = CustomValueKinds.Parts, Nullable = true, DefaultJson = "null", Parts =
+				[
+					new() { Name = "ignoreSpikesMs", Value = CustomValueKinds.Duration, DefaultJson = "0", Min = 0, Max = Smoothing.LongestSpike.TotalMilliseconds },
+					new() { Name = "overMs", Value = CustomValueKinds.Duration, DefaultJson = "50", Min = 0 },
+					new() { Name = "followFastMoves", Value = CustomValueKinds.Ratio, DefaultJson = "0", Min = 0, Max = 1 },
+					new() { Name = "fallingMs", Value = CustomValueKinds.Duration, Nullable = true, DefaultJson = "null", Min = 0, Advanced = true },
+					new() { Name = "fullTravelMs", Value = CustomValueKinds.Duration, Nullable = true, DefaultJson = "null", Min = 0, Advanced = true },
+				],
+			},
 		],
 		values =>
 		{
 			var value = (IComputedValueSource)values.Get(Settings.Value).NumberSource();
 			var points = values.Get(Settings.Points).List(static point => point.Parts() is var parts ? new ValueAxisPoint(parts.Get(Settings.Number).Number(), parts.Get(Settings.At).Number()) : default);
-			return isCentered ? new CenteredValueAxis { Value = value, Points = points } : new ValueAxis { Value = value, Points = points };
+			var smoothing = values.TryGet(Settings.Smoothing, out var stored) && !stored.IsNull ? stored.Smoothing() : null;
+			return isCentered ? new CenteredValueAxis { Value = value, Points = points, Smoothing = smoothing } : new ValueAxis { Value = value, Points = points, Smoothing = smoothing };
 		},
 		static (source, values) =>
 		{
@@ -200,6 +215,10 @@ public static class BuiltInSources
 				parts.Set(Settings.Number, parts.Number(one.Number));
 				parts.Set(Settings.At, parts.Number(one.At));
 			})));
+			if (axis.Smoothing is { } smoothing)
+			{
+				values.Set(Settings.Smoothing, ToJson(SmoothingDto.Of(smoothing)));
+			}
 		}, CustomOutputs.Axis, isCentered);
 
 	public static ImmutableArray<CustomKind> All { get; } = [_AxisZone, _ValueZone, _Program, _ButtonState, _Expression, _ValueAxis, _CenteredValueAxis];
@@ -330,6 +349,12 @@ public static class BuiltInSources
 	/// <summary>As a profile has them.</summary>
 	public static JsonArray ToJson(ImmutableArray<ValueAxisPoint> points) =>
 		new([..points.Select(static point => (JsonNode)new JsonObject { [Settings.Number] = point.Number, [Settings.At] = point.At })]);
+
+	/// <summary>How an axis that is made from a value is smoothed. Null if it isn't, or as in <see cref="AxisIn"/>.</summary>
+	public static SmoothingDto? SmoothingIn(ComputedSourceDto axis) => IsAxis(axis) ? Read(axis, Settings.Smoothing, ProfileJsonContext.Default.SmoothingDto) : null;
+
+	/// <summary>As a profile has it.</summary>
+	public static JsonNode ToJson(SmoothingDto smoothing) => System.Text.Json.JsonSerializer.SerializeToNode(smoothing, ProfileJsonContext.Default.SmoothingDto)!;
 
 	/// <summary>The button of a button state. Null as in <see cref="AxisIn"/>.</summary>
 	public static ButtonSourceDto? ButtonIn(ComputedSourceDto state) => Read(state, Settings.Button, ProfileJsonContext.Default.ButtonSourceDto);

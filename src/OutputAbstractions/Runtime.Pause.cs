@@ -102,7 +102,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				// An axis that a block keeps where it was has no value to come back to.
 				if (!chosen.IsKept && (state.Route >= 0 || !state.Rest.IsKept))
 				{
-					target.OutputDevice.SetAxisValue(target.OutputAxis, chosen.Position);
+					WriteAtOnce(target, chosen.Position);
 				}
 
 				continue;
@@ -117,11 +117,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			var neutral = route.Offset;
 			if (route.RuntimeModifier is { } modifier)
 			{
-				// Only asked: the time it stands still must not pass for it, and its state belongs to the real input.
-				neutral = modifier.Apply(neutral, _Frame, ApplyMode.Peek);
+				// Only asked: the time it stands still must not pass for it, and its state belongs to the real input. A tiny step beside the
+				// neutral value, because a smoothed route tells for its last value where it is on its way, and this is to be the end of it.
+				neutral = modifier.Apply(Math.BitIncrement(neutral), _Frame, ApplyMode.Peek);
 			}
 
-			route.OutputDevice.SetAxisValue(route.OutputAxis, neutral);
+			WriteAtOnce(route, neutral);
 		}
 	}
 
@@ -170,6 +171,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				computed.SkipInactiveTime(now - _PausedSince);
 			}
 		}
+
+		_SmoothedAt = now;
 
 		// The mouse has moved for somebody else in the meantime.
 		_HasLastMouseState = false;
@@ -220,7 +223,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			if (_WhilePaused[place] is { IsKept: false } && state is { Route: < 0, Rest.IsKept: false })
 			{
 				var target = _AxisRoutes[outputs[place]];
-				target.OutputDevice.SetAxisValue(target.OutputAxis, state.Rest.Position);
+				Write(target, state.Rest.Position);
 			}
 		}
 	}

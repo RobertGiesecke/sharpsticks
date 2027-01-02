@@ -411,6 +411,12 @@ public static partial class ProfileScript
 				Setting("OffsetFadeStart", blended.OffsetFadeStart),
 				Setting("OffsetFadeEnd", blended.OffsetFadeEnd),
 				Duration("LeverSmoothingTimeConstant", blended.LeverSmoothingMs)),
+			SmoothingDto smoothing => Create("Smoothing",
+				Duration("IgnoreSpikes", smoothing.IgnoreSpikesMs),
+				Duration("Over", smoothing.OverMs),
+				Setting("FollowFastMoves", smoothing.FollowFastMoves),
+				Duration("Falling", smoothing.FallingMs),
+				Duration("FullTravel", NoLimit(smoothing.FullTravelMs))),
 			WhenPressedDto whenPressed => Create("WhenButtonPressedAxisModifier",
 				Setting("Buttons", List(whenPressed.Buttons.OrEmpty().Select(Source))),
 				Setting("WhenPressed", Modifier(whenPressed.Pressed)),
@@ -425,6 +431,18 @@ public static partial class ProfileScript
 			CustomModifierDto custom => Custom(custom),
 			_ => throw Unknown(modifier),
 		};
+
+		private static double? NoLimit(double? milliseconds) => milliseconds is 0.0 ? null : milliseconds;
+
+		/// <summary>The call that smooths an axis.</summary>
+		private static string Smoothed(SmoothingDto? smoothing) => smoothing is null ? "" : Call(".Smoothed",
+			Time("over", smoothing.OverMs),
+			Time("ignoreSpikes", smoothing.IgnoreSpikesMs),
+			smoothing.FollowFastMoves is { } share ? Argument("followFastMoves", ScriptNames.Number(share)) : null,
+			Time("falling", smoothing.FallingMs),
+			Time("fullTravel", NoLimit(smoothing.FullTravelMs)));
+
+		private static string? Time(string name, double? milliseconds) => milliseconds is { } value ? Argument(name, ScriptNames.Duration(value)) : null;
 
 		private string? ModifierList(ImmutableArray<ModifierDto> modifiers) =>
 			modifiers.OrEmpty() is { Length: > 0 } some ? List(some.Select(modifier => Modifier(modifier)!)) : null;
@@ -539,7 +557,7 @@ public static partial class ProfileScript
 				var isCentered = state.Type == BuiltInSources.CenteredValueAxis;
 				var isPlain = points.Select(static point => point.At).SequenceEqual(isCentered ? [-1.0, 0.0, 1.0] : [0.0, 1.0]);
 				return Call($"{Setting(BuiltInSources.Settings.Value)}.{(isCentered ? "AsCenteredAxis" : "AsAxis")}",
-					[..points.Select(point => isPlain ? ScriptNames.Number(point.Number) : $"new({ScriptNames.Number(point.Number)}, {ScriptNames.Number(point.At)})")]);
+					[..points.Select(point => isPlain ? ScriptNames.Number(point.Number) : $"new({ScriptNames.Number(point.Number)}, {ScriptNames.Number(point.At)})")]) + Smoothed(BuiltInSources.SmoothingIn(state));
 			}
 
 			string Setting(string name) => Read(name, json => Single(schema.Find(name)!, json));

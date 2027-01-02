@@ -115,6 +115,7 @@ public static partial class ProfileScript
 			var layers = Grouped(ModesVariable, _Document.Layers.OrEmpty().Where(static layer => !ProfileIds.IsMain(layer.Id)).Select(layer => (_Layers[layer.Id][(ModesVariable.Length + 1)..], Layer(layer))));
 			var readBack = Lines(_Document.ReadBack.OrEmpty().Select((entry, index) => Try(() => [ReadBack(entry)], $"entry {index + 1} of what is read again on purpose")));
 			var paused = Lines((_Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty).SelectMany(output => (output.Value.WhilePaused ?? ImmutableSortedDictionary<string, PausedAxisDto>.Empty).Select(axis => Try(() => [WhilePaused(output.Key, axis.Key, axis.Value)], $"where “{axis.Key}” stays while the profile is paused"))));
+			var smoothed = Lines((_Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty).SelectMany(output => (output.Value.Smoothed ?? ImmutableSortedDictionary<string, SmoothingDto>.Empty).Select(axis => Try(() => [SmoothedOutput(output.Key, axis.Key, axis.Value)], $"how “{axis.Key}” is smoothed"))));
 			var main = _Document.Layers.OrEmpty().FirstOrDefault(static layer => ProfileIds.IsMain(layer.Id)) is { } mainLayer ? MainLayer(mainLayer) : null;
 			foreach (var (id, _) in _Document.Curves ?? ImmutableSortedDictionary<string, ModifierDto>.Empty)
 			{
@@ -149,6 +150,11 @@ public static partial class ProfileScript
 			if (paused.Length > 0)
 			{
 				script.Append("\t// Where these axes stay while the script is paused. To let it pause by itself: PauseUnless = ProcessEvents.For(\"Game.exe\").Focused\n\tWhilePaused =\n\t[\n").Append(paused).Append("\t],\n");
+			}
+
+			if (smoothed.Length > 0)
+			{
+				script.Append("\t// Smoothed whatever drives them.\n\tSmoothedOutputs =\n\t[\n").Append(smoothed).Append("\t],\n");
 			}
 
 			script.Append("});\n");
@@ -361,6 +367,9 @@ public static partial class ProfileScript
 
 		private string WhilePaused(string output, string name, PausedAxisDto paused) => !ControlNames.TryParseAxis(name, out var axis) ? throw new FormatException($"There is no axis “{name}”.")
 			: $"new() {{ Output = {Target(new AxisTargetDto { Output = output, Axis = axis })}, Position = {Position(paused.Output, paused.Value) ?? "BlockedAxisOutput.Center"} }}";
+
+		private string SmoothedOutput(string output, string name, SmoothingDto smoothing) => !ControlNames.TryParseAxis(name, out var axis) ? throw new FormatException($"There is no axis “{name}”.")
+			: Target(new AxisTargetDto { Output = output, Axis = axis }) + Smoothed(smoothing);
 
 		/// <returns>Null for the middle.</returns>
 		private static string? Position(BlockedAxisBehavior? output, double? value) => output switch

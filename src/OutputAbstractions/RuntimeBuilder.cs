@@ -92,6 +92,11 @@ public static class RuntimeBuilder
 		/// <summary>Output axes that don't go to their neutral position while paused, such as a throttle that stays.</summary>
 		public ImmutableArray<PausedAxisOutput> WhilePaused { get; init; } = [];
 
+		/// <summary>
+		/// Output axes that are smoothed, whatever drives them: <c>SmoothedOutputs = [vJoy.BindAxis(Axis.X).Smoothed(TimeSpan.FromMilliseconds(80))]</c>.
+		/// </summary>
+		public ImmutableArray<SmoothedAxisOutput> SmoothedOutputs { get; init; } = [];
+
 		public required ImmutableArray<TInputDevice> ConnectedDevices { get; init; }
 
 		/// <summary>What happens if a route reads a device that is not among <see cref="ConnectedDevices"/>.</summary>
@@ -435,6 +440,11 @@ public static class RuntimeBuilder
 				}
 			}
 
+			foreach (var output in options.SmoothedOutputs.IsDefault ? [] : options.SmoothedOutputs)
+			{
+				output.Smoothing.Check();
+			}
+
 			foreach (var output in auxiliaryOutputButtons)
 			{
 				if (output.OutputDeviceId < 1)
@@ -577,6 +587,11 @@ public static class RuntimeBuilder
 							runtime.DisposeWithoutDevices();
 							throw;
 						}
+					}
+
+					if (!options.SmoothedOutputs.IsDefaultOrEmpty)
+					{
+						runtime.UseSmoothing(options.SmoothedOutputs);
 					}
 
 					return runtime;

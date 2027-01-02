@@ -439,6 +439,16 @@ public static partial class ProfileValidator
 							break;
 					}
 				}
+
+				foreach (var (name, smoothing) in output.Smoothed ?? ImmutableSortedDictionary<string, SmoothingDto>.Empty)
+				{
+					if (!ControlNames.TryParseAxis(name, out _))
+					{
+						Error("axis.unknown", $"{path}.smoothed.{name}", $"There is no axis '{name}'.");
+					}
+
+					CheckSmoothing(smoothing, $"{path}.smoothed.{name}");
+				}
 			}
 		}
 
@@ -735,6 +745,11 @@ public static partial class ProfileValidator
 			{
 				Warning("fine-axis.no-lever", $"{path}.overflow", "This has no effect without a lever.");
 			}
+
+			if (Smoothings.Differ(_Document, fine))
+			{
+				Warning("fine-axis.smoothing", path, "The two outputs are smoothed in different ways, so they don't add up while they move.");
+			}
 		}
 
 		private void CheckAbsoluteRelative(AbsoluteRelativeRouteDto route, string path)
@@ -994,6 +1009,9 @@ public static partial class ProfileValidator
 					CheckDuration(blended.LeverSmoothingMs, $"{path}.leverSmoothingMs");
 					CheckFade(blended, path);
 					break;
+				case SmoothingDto smoothing:
+					CheckSmoothing(smoothing, path);
+					break;
 				case WhenPressedDto whenPressed:
 					if (whenPressed.Buttons.IsDefaultOrEmpty)
 					{
@@ -1020,6 +1038,15 @@ public static partial class ProfileValidator
 					CheckCustom(custom, CustomCategories.Modifier, path);
 					break;
 			}
+		}
+
+		private void CheckSmoothing(SmoothingDto smoothing, string path)
+		{
+			CheckRange(smoothing.IgnoreSpikesMs, 0, Smoothing.LongestSpike.TotalMilliseconds, $"{path}.ignoreSpikesMs");
+			CheckDuration(smoothing.OverMs, $"{path}.overMs");
+			CheckRange(smoothing.FollowFastMoves, 0, 1, $"{path}.followFastMoves");
+			CheckDuration(smoothing.FallingMs, $"{path}.fallingMs");
+			CheckDuration(smoothing.FullTravelMs, $"{path}.fullTravelMs");
 		}
 
 		/// <summary>The library only fades what a blend holds if the two are in order. Each is 1 if it isn't set.</summary>

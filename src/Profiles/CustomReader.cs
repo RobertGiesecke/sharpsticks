@@ -105,6 +105,8 @@ public readonly struct CustomValue
 	public T AxisSource<T>() where T : IAxisSource =>
 		Expect<T>(_Source.AxisSource(CustomValueJson.Read(_Json, ProfileJsonContext.Default.AxisSourceDto)));
 
+	internal Smoothing Smoothing() => CustomValueJson.Read(_Json, ProfileJsonContext.Default.SmoothingDto).ToSmoothing(null);
+
 	internal INumberSource NumberSource() => _Source.NumberSource(CustomValueJson.Read(_Json, ProfileJsonContext.Default.AxisSourceDto));
 
 	public T ButtonSource<T>() where T : IButtonSource =>

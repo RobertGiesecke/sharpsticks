@@ -147,6 +147,11 @@ public readonly record struct RouteSample
 	/// </summary>
 	public double? Output { get; init; }
 
+	/// <summary>
+	/// Where the output axis is, if that is smoothed: it is on its way to <see cref="Output"/>, or there. Null if it isn't smoothed.
+	/// </summary>
+	public double? Position { get; init; }
+
 	/// <summary>The share of the precision curve in <see cref="Modified"/>. Null without a blended curve.</summary>
 	public double? Blend { get; init; }
 }
@@ -479,6 +484,16 @@ public sealed class RuntimeTrace
 	}
 
 	internal void Record(int route, in RouteSample sample) => _Samples[route] = sample;
+
+	/// <summary>In addition to <see cref="Record"/>, for an axis route whose output is smoothed. Nothing if the route isn't active.</summary>
+	internal void RecordPosition(int route, double position)
+	{
+		ref var sample = ref _Samples[route];
+		if (sample.Output is not null)
+		{
+			sample = sample with { Position = position };
+		}
+	}
 
 	/// <summary>In addition to <see cref="Record"/>, for a route with several modifiers one after the other.</summary>
 	internal void RecordSteps(int route, StepRecorder steps) => steps.CopyTo(_Steps.AsSpan(_StepStarts[route].._StepStarts[route + 1]));

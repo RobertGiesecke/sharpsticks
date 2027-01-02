@@ -48,6 +48,9 @@ public sealed record CompiledProfile
 
 	/// <summary>The output axes that don't go to their neutral position while the profile is paused.</summary>
 	public ImmutableArray<PausedAxisOutput> WhilePaused { get; init; } = [];
+
+	/// <summary>The output axes that are smoothed.</summary>
+	public ImmutableArray<SmoothedAxisOutput> SmoothedOutputs { get; init; } = [];
 }
 
 /// <summary>A library route and the profile route it was made from. A route with zones gives one per zone.</summary>
@@ -102,7 +105,7 @@ public static partial class ProfileCompiler
 	/// <param name="deviceIds">As for <see cref="Compile(LoadedProfile,IReadOnlyDictionary{string,int},CustomKinds)"/>.</param>
 	/// <param name="customTypes">The custom types this program contains.</param>
 	/// <param name="tuneId">Its name, see <see cref="CurveTunes"/>.</param>
-	/// <param name="modifier">A curve or a blended curve, from <see cref="CurveTunes.With"/>.</param>
+	/// <param name="modifier">A curve, a blended curve or a smoothing, from <see cref="CurveTunes.With"/>.</param>
 	public static IAxisModifier CompileTuned(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds,
 		CustomKinds? customTypes, string tuneId, ModifierDto modifier) =>
 		new Compiler(profile, deviceIds, (customTypes ?? CustomKinds.Empty).Runnable) { IsTunable = true }.Tuned(modifier, tuneId);
@@ -213,6 +216,7 @@ public static partial class ProfileCompiler
 				ValueOutputs = _ValueOutputs.ToImmutableDictionary(),
 				UnusedStates = unusedStates,
 				WhilePaused = [..WhilePaused()],
+				SmoothedOutputs = [..SmoothedOutputs()],
 				ComputedSources =
 				[
 					.._Computed.OrderBy(static source => source.Key, StringComparer.Ordinal)
@@ -242,6 +246,17 @@ public static partial class ProfileCompiler
 					BlockedAxisBehavior.Value => BlockedAxisOutput.At(paused.Value.Value ?? 0),
 					_ => BlockedAxisOutput.Center,
 				},
+			};
+
+		private IEnumerable<SmoothedAxisOutput> SmoothedOutputs() =>
+			from output in _Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty
+			from smoothed in output.Value.Smoothed ?? ImmutableSortedDictionary<string, SmoothingDto>.Empty
+			let axis = ControlNames.TryParseAxis(smoothed.Key, out var known) ? known : (Axis?)null
+			where axis is not null
+			select new SmoothedAxisOutput
+			{
+				Output = new(output.Value.DeviceId, axis.Value),
+				Smoothing = smoothed.Value.ToSmoothing(IsTunable ? CurveTunes.OfOutput(output.Key, axis.Value) : null),
 			};
 
 		private bool SynthesizesInput() =>
@@ -606,6 +621,7 @@ public static partial class ProfileCompiler
 			CurveReferenceDto reference => Referenced(reference),
 			CurveDto curve => IsLenient ? ToLenientCurve(curve) : ToCurve(curve) with { Id = tuneId },
 			BlendedCurveDto blended => ToBlended(blended, tuneId),
+			SmoothingDto smoothing => smoothing.ToSmoothing(tuneId),
 			WhenPressedDto whenPressed => new WhenButtonPressedAxisModifier
 			{
 				Buttons = HasStandIns ? [..whenPressed.Buttons.Select(static button => new SimulatedButton(button))] : [..whenPressed.Buttons.Select(Source)],

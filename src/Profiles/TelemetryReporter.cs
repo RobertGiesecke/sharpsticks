@@ -712,6 +712,7 @@ public sealed class TelemetryReporter : IDisposable
 		Modified = Round(sample.Modified),
 		Output = Round(sample.Output),
 		Blend = Round(sample.Blend),
+		Position = Round(sample.Position),
 	};
 
 	// A modifier can give infinity or NaN, which no page can show. Adding zero turns -0 into 0.

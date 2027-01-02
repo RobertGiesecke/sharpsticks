@@ -5,7 +5,6 @@ namespace SharpSticks.Profiles;
 /// <summary>What there is to know about several modifiers one after the other in a profile.</summary>
 internal static class ModifierChains
 {
-
 	/// <summary>
 	/// The steps as they run, and as <see cref="LiveSteps"/> counts them: those of a list inside of the list are among the
 	/// others, also those of a shared one. A modifier that is no list is one step, and none is no step.
@@ -45,7 +44,15 @@ internal static class ModifierChains
 	}
 
 	/// <summary>Finds out whether there are any, because an app from before can't read that.</summary>
-	public static bool IsIn(ProfileDocument document)
+	public static bool IsIn(ProfileDocument document) => new ModifierSearch(ModifierChainDto.Kind, static modifier => modifier is ModifierChainDto).IsIn(document);
+}
+
+/// <summary>Finds out whether a profile has a kind of modifier anywhere.</summary>
+/// <param name="kind">Its name in a file, for those among the settings of custom types.</param>
+/// <param name="isOne">Whether a modifier is of that kind.</param>
+internal sealed class ModifierSearch(string kind, Func<ModifierDto, bool> isOne)
+{
+	public bool IsIn(ProfileDocument document)
 	{
 		foreach (var route in document.Routes.OrEmpty())
 		{
@@ -88,7 +95,7 @@ internal static class ModifierChains
 		return false;
 	}
 
-	private static bool IsIn(RouteDto route) => route switch
+	private bool IsIn(RouteDto route) => route switch
 	{
 		AxisRouteDto axis => IsIn(axis.Modifier),
 		AxisToMouseRouteDto mouse => IsIn(mouse.Modifier),
@@ -99,7 +106,7 @@ internal static class ModifierChains
 		_ => false,
 	};
 
-	private static bool IsIn(ImmutableArray<ModifierDto> modifiers)
+	private bool IsIn(ImmutableArray<ModifierDto> modifiers)
 	{
 		foreach (var modifier in modifiers.OrEmpty())
 		{
@@ -112,9 +119,11 @@ internal static class ModifierChains
 		return false;
 	}
 
-	private static bool IsIn(ModifierDto? modifier) => modifier switch
+	private bool IsIn(ModifierDto? modifier) => modifier switch
 	{
-		ModifierChainDto => true,
+		null => false,
+		_ when isOne(modifier) => true,
+		ModifierChainDto chain => IsIn(chain.Steps),
 		BlendedCurveDto blended => IsIn(blended.Normal) || IsIn(blended.Precision) || IsIn(blended.FactorCurve) || IsIn(blended.Factors),
 		WhenPressedDto whenPressed => IsIn(whenPressed.Pressed) || IsIn(whenPressed.NotPressed),
 		AxisValueDto axisValue => IsIn(axisValue.Modifier),
@@ -122,7 +131,7 @@ internal static class ModifierChains
 		_ => false,
 	};
 
-	private static bool IsIn(ImmutableArray<MacroActionDto>? actions)
+	private bool IsIn(ImmutableArray<MacroActionDto>? actions)
 	{
 		foreach (var action in actions.OrEmpty())
 		{
@@ -136,14 +145,14 @@ internal static class ModifierChains
 	}
 
 	/// <summary>The settings of a custom type can have modifiers anywhere. They are written there as everywhere else.</summary>
-	private static bool IsIn(JsonNode? node)
+	private bool IsIn(JsonNode? node)
 	{
 		switch (node)
 		{
 			case JsonObject map:
-				foreach (var (name, value) in map)
+				foreach (var (key, value) in map)
 				{
-					if (name == ProfileJson.Discriminator && value is JsonValue kind && kind.TryGetValue<string>(out var text) && text == ModifierChainDto.Kind
+					if (key == ProfileJson.Discriminator && value is JsonValue stored && stored.TryGetValue<string>(out var text) && text == kind
 					    || IsIn(value))
 					{
 						return true;

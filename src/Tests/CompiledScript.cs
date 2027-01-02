@@ -61,6 +61,7 @@ internal sealed record CompiledScript
 				public ImmutableArray<ReadBackControl> ReadBack { get; init; } = [];
 				public ImmutableArray<OutputRules> Outputs { get; init; } = [];
 				public ImmutableArray<PausedAxisOutput> WhilePaused { get; init; } = [];
+				public ImmutableArray<SmoothedAxisOutput> SmoothedOutputs { get; init; } = [];
 			}
 		}
 		""";
@@ -79,6 +80,7 @@ internal sealed record CompiledScript
 	public required ImmutableArray<ReadBackControl> ReadBack { get; init; }
 	public required ImmutableArray<OutputRules> Shown { get; init; }
 	public required ImmutableArray<PausedAxisOutput> WhilePaused { get; init; }
+	public required ImmutableArray<SmoothedAxisOutput> SmoothedOutputs { get; init; }
 	public required List<(int Id, string Name, Guid Product, Guid Instance)> Inputs { get; init; }
 	public required List<(uint Id, uint Buttons, string Axes)> Outputs { get; init; }
 
@@ -112,6 +114,7 @@ internal sealed record CompiledScript
 			ReadBack = Property<ImmutableArray<ReadBackControl>>("ReadBack"),
 			Shown = Property<ImmutableArray<OutputRules>>("Outputs"),
 			WhilePaused = Property<ImmutableArray<PausedAxisOutput>>("WhilePaused"),
+			SmoothedOutputs = Property<ImmutableArray<SmoothedAxisOutput>>("SmoothedOutputs"),
 			Inputs = (List<(int, string, Guid, Guid)>)Field("Inputs", "All")!,
 			Outputs = (List<(uint, uint, string)>)Field("Outputs", "All")!,
 		};

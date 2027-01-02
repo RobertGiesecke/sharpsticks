@@ -142,7 +142,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	// Frame-cadence floor (ms) while a continuous integrator (mouse/scroll movement or a
 	// time-integrating axis modifier) is live; null when none, so the loop idles on events.
-	private readonly int? _ContinuousTickMs;
+	private int? _ContinuousTickMs;
+	private readonly int _UpdateIntervalMs;
 
 	// Null if no modifier wants to ask. Then a frame has nothing to do for it.
 	private FrameRequest? _FrameRequest;
@@ -251,6 +252,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		public required int SourceDeviceIndex { get; init; }
 		public required IAxisSource Source { get; init; }
 		public required Axis OutputAxis { get; init; }
+
+		/// <summary>Null if the output axis isn't smoothed. All routes to the same one have the same.</summary>
+		public SmoothedOutput? Smoothed { get; set; }
 		public required double Scale { get; init; }
 		public required double Offset { get; init; }
 		public required IAxisModifier? Modifier { get; init; }
@@ -712,6 +716,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			|| hasContinuousSource
 			|| _FrameRequest is not null
 			|| _AxisRoutes.Any(route => route.RuntimeModifier is IContinuousRuntimeModifier);
+		_UpdateIntervalMs = updateIntervalMs;
 		_ContinuousTickMs = needsContinuousTick ? updateIntervalMs : null;
 		_ContinuousByLayer = new bool[_LayerTable.Selections.Length];
 		for (var layer = 0; layer < _ContinuousByLayer.Length; layer++)
@@ -1258,6 +1263,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			NoteLayerChange(layer != _ActiveLayerId);
 		}
 
+		if (_HadLost)
+		{
+			LetGoOfLostAxes();
+		}
+
 		StepAxisZones();
 		ApplyButtons(shouldLogNow ? debugLogger : null);
 		if (_Trace is { } trace)
@@ -1269,6 +1279,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			ApplyAxes(shouldLogNow ? debugLogger : null);
 			StepMouseAxes();
 			StepScrollAxes();
+		}
+
+		if (_SmoothedOutputs is { } smoothed)
+		{
+			StepSmoothedOutputs(smoothed);
 		}
 
 		if (_ValueOutputs is { } outputs)
@@ -1837,7 +1852,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				output = m.Apply(output, _Frame);
 			}
 
-			route.OutputDevice.SetAxisValue(route.OutputAxis, output);
+			Write(route, output);
 			if (debugLines is not null)
 			{
 				LogAxisRoute(route, output, debugLines);

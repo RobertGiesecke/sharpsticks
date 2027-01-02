@@ -159,6 +159,7 @@ public static class FactoryExtensions
 			PauseUnless = o.PauseUnless,
 			PauseDelay = o.PauseDelay,
 			WhilePaused = o.WhilePaused,
+			SmoothedOutputs = o.SmoothedOutputs,
 			MainLayer = o.MainLayer ?? Layer.Main,
 		};
 

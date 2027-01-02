@@ -5,11 +5,13 @@ namespace SharpSticks.Profiles;
 /// <summary>
 /// Names the curves of a profile whose numbers can change while it runs, and puts new numbers into one. A shared
 /// curve is named by its id among the profile's curves, a route's own modifier by <see cref="OfRoute"/>, and a curve
-/// inside another modifier by <see cref="Inside"/>.
+/// inside another modifier by <see cref="Inside"/>. What an output axis or an axis from a value is smoothed with is <see cref="OfOutput"/> and <see cref="OfAxis"/>.
 /// </summary>
 public static class CurveTunes
 {
 	private const string RoutePrefix = "route:";
+	private const string OutputPrefix = "output:";
+	private const string AxisPrefix = "axis:";
 	private const char Separator = '/';
 
 	public const string Normal = "normal";
@@ -23,10 +25,20 @@ public static class CurveTunes
 	// Numbers of a blended curve.
 	public const string FadeStart = "offsetFadeStart";
 	public const string FadeEnd = "offsetFadeEnd";
-	public const string Smoothing = "leverSmoothingMs";
+	public const string LeverSmoothing = "leverSmoothingMs";
+
+	/// <summary>A week. Far more would be no time any more for the runtime.</summary>
+	private const double LongestMs = 7 * 24 * 3_600_000.0;
 
 	/// <summary>The modifier that a route has for itself. If it is a reference to a shared curve, that curve's id is the name.</summary>
 	public static string OfRoute(string routeId) => RoutePrefix + routeId;
+
+	/// <summary>The smoothing of an output axis.</summary>
+	public static string OfOutput(string output, Axis axis) => Inside(OutputPrefix + output, ControlNames.Of(axis));
+
+	/// <summary>The smoothing of an axis that is made from a value.</summary>
+	/// <param name="source">Its id among the computed inputs.</param>
+	public static string OfAxis(string source) => AxisPrefix + source;
 
 	/// <summary>A modifier inside the one that <paramref name="id"/> names: <see cref="Normal"/>, <see cref="Precision"/> and so on.</summary>
 	public static string Inside(string id, string part) => $"{id}{Separator}{part}";
@@ -40,11 +52,21 @@ public static class CurveTunes
 			? chain.Steps[index]
 			: null;
 
-	/// <summary>What the id names in the document: a curve or a blended curve. Null if there is none, or if it is of another kind.</summary>
+	/// <summary>What the id names in the document: a curve, a blended curve or a smoothing. Null if there is none, or if it is of another kind.</summary>
 	public static ModifierDto? Find(ProfileDocument document, string id)
 	{
 		var parts = id.Split(Separator);
 		ModifierDto? at;
+		if (parts[0].StartsWith(OutputPrefix, StringComparison.Ordinal))
+		{
+			return parts is [_, var name] && ControlNames.TryParseAxis(name, out var axis) ? document.Outputs?.GetValueOrDefault(parts[0][OutputPrefix.Length..])?.SmoothingOf(axis) : null;
+		}
+
+		if (parts[0].StartsWith(AxisPrefix, StringComparison.Ordinal))
+		{
+			return parts.Length == 1 && document.Computed?.GetValueOrDefault(parts[0][AxisPrefix.Length..]) is { } made ? BuiltInSources.SmoothingIn(made) : null;
+		}
+
 		if (parts[0].StartsWith(RoutePrefix, StringComparison.Ordinal))
 		{
 			var routeId = parts[0][RoutePrefix.Length..];
@@ -78,7 +100,7 @@ public static class CurveTunes
 		}
 
 		// A reference has the name of what it refers to.
-		return at is CurveDto or BlendedCurveDto ? at : null;
+		return at is CurveDto or BlendedCurveDto or SmoothingDto ? at : null;
 	}
 
 	/// <summary>The modifier with other numbers. The rest of it stays.</summary>
@@ -102,7 +124,9 @@ public static class CurveTunes
 				"exponent" => value > 0.0,
 				"linearShare" => value is >= 0.0 and <= 1.0,
 				"saturation" => value is > 0.0 and <= 1.0,
-				"offsetDecayMs" or "leverSmoothingMs" => value >= 0.0,
+				"followFastMoves" => value is >= 0.0 and <= 1.0,
+				"ignoreSpikesMs" => value >= 0.0 && value <= Smoothing.LongestSpike.TotalMilliseconds,
+				"offsetDecayMs" or "leverSmoothingMs" or "overMs" or "fallingMs" or "fullTravelMs" => value is >= 0.0 and <= LongestMs,
 				_ => true,
 			};
 			if (!isInRange)
@@ -133,6 +157,11 @@ public static class CurveTunes
 				(BlendedCurveDto blended, "offsetFadeEnd") => blended with { OffsetFadeEnd = value },
 				(BlendedCurveDto blended, "offsetDecayMs") => blended with { OffsetDecayMs = value },
 				(BlendedCurveDto blended, "leverSmoothingMs") => blended with { LeverSmoothingMs = value },
+				(SmoothingDto smoothing, "ignoreSpikesMs") => smoothing with { IgnoreSpikesMs = value },
+				(SmoothingDto smoothing, "overMs") => smoothing with { OverMs = value },
+				(SmoothingDto smoothing, "followFastMoves") => smoothing with { FollowFastMoves = value },
+				(SmoothingDto smoothing, "fallingMs") => smoothing with { FallingMs = value },
+				(SmoothingDto smoothing, "fullTravelMs") => smoothing with { FullTravelMs = value },
 				_ => (ModifierDto?)null,
 			};
 			if (changed is null)

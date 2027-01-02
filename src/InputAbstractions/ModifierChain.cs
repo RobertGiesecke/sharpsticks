@@ -142,7 +142,7 @@ public sealed record ModifierChain : IAxisModifier, IMergeableObject<ModifierCha
 	}
 
 	// What the steps keep is in the steps, so there is nothing here that a peek could change.
-	private class RuntimeModifier(IRuntimeAxisModifier[] steps) : IRuntimeAxisModifier, ISuspendableRuntimeModifier, IBlendingRuntimeModifier, IHandsOverState, ISteppedRuntimeModifier
+	private class RuntimeModifier(IRuntimeAxisModifier[] steps) : IRuntimeAxisModifier, ISuspendableRuntimeModifier, IBlendingRuntimeModifier, IHandsOverState, ISteppedRuntimeModifier, ILettingGoRuntimeModifier
 	{
 		private readonly IRuntimeAxisModifier[] _Steps = steps;
 		private StepRecorder? _Recorder;
@@ -177,6 +177,14 @@ public sealed record ModifierChain : IAxisModifier, IMergeableObject<ModifierCha
 				{
 					suspendable.SkipInactiveTime(elapsedTicks);
 				}
+			}
+		}
+
+		public void LetGo()
+		{
+			foreach (var step in _Steps)
+			{
+				(step as ILettingGoRuntimeModifier)?.LetGo();
 			}
 		}
 

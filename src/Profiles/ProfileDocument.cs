@@ -47,11 +47,14 @@ public sealed record ProfileDocument
 	/// <summary>The version of a file with an axis that is made from a value, see <see cref="BuiltInSources.ValueAxis"/>.</summary>
 	public const int ValueAxisFormatVersion = 12;
 
+	/// <summary>The version of a file where something is smoothed, see <see cref="SmoothingDto"/>.</summary>
+	public const int SmoothingFormatVersion = 13;
+
 	/// <summary>
 	/// A file with a higher version is refused. A profile is written with the lowest version that has everything in it,
 	/// so an app from before can still open all the others.
 	/// </summary>
-	public const int NewestFormatVersion = ValueAxisFormatVersion;
+	public const int NewestFormatVersion = SmoothingFormatVersion;
 
 	public required int FormatVersion { get; init; }
 
@@ -401,6 +404,23 @@ public sealed record OutputDto
 	/// a neutral input, so a throttle would drop.
 	/// </summary>
 	public ImmutableSortedDictionary<string, PausedAxisDto>? WhilePaused { get; init; }
+
+	/// <summary>By axis: how it follows what drives it, whatever that is. An axis without an entry follows at once.</summary>
+	public ImmutableSortedDictionary<string, SmoothingDto>? Smoothed { get; init; }
+
+	/// <summary>The smoothing of an axis. Null without one.</summary>
+	public SmoothingDto? SmoothingOf(Axis axis)
+	{
+		foreach (var (name, smoothing) in Smoothed ?? ImmutableSortedDictionary<string, SmoothingDto>.Empty)
+		{
+			if (ControlNames.TryParseAxis(name, out var known) && known == axis)
+			{
+				return smoothing;
+			}
+		}
+
+		return null;
+	}
 }
 
 /// <summary>What an output axis does while the profile is paused.</summary>

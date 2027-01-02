@@ -18,7 +18,8 @@ internal static class LiveRouteBytes
 	public const int Modified = Scaled + sizeof(double);
 	public const int Output = Modified + sizeof(double);
 	public const int Blend = Output + sizeof(double);
-	public const int Size = Blend + sizeof(double);
+	public const int Position = Blend + sizeof(double);
+	public const int Size = Position + sizeof(double);
 }
 
 /// <summary>Where the values of a part are in its bytes.</summary>
@@ -30,7 +31,8 @@ internal static class LivePartBytes
 	public const int Scaled = Flags + 1;
 	public const int Modified = Scaled + sizeof(double);
 	public const int Output = Modified + sizeof(double);
-	public const int Size = Output + sizeof(double);
+	public const int Position = Output + sizeof(double);
+	public const int Size = Position + sizeof(double);
 }
 
 /// <summary>Where a held control has its values. The number of them is in one byte before the first.</summary>
@@ -75,6 +77,9 @@ internal readonly ref struct LivePartInfo
 	public double? Scaled => Value(1 << 1, LivePartBytes.Scaled);
 	public double? Modified => Value(1 << 2, LivePartBytes.Modified);
 	public double? Output => Value(1 << 3, LivePartBytes.Output);
+
+	/// <inheritdoc cref="RouteSample.Position"/>
+	public double? Position => Value(1 << 4, LivePartBytes.Position);
 
 	private double? Value(int flag, int at) =>
 		(_Part[LivePartBytes.Flags] & flag) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Part[at..]) : null;

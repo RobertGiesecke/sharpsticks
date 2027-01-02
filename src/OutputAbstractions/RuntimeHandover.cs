@@ -10,7 +10,7 @@ public sealed record RuntimeHandover
 	/// <summary>The chosen layer and the layers below it by name, from the main one up. Empty before the first frame.</summary>
 	public ImmutableArray<string> Layers { get; init; } = [];
 
-	/// <summary>What modifiers kept, by <see cref="IContinuedRuntimeModifier.ContinuationKey"/>.</summary>
+	/// <summary>What modifiers kept, by <see cref="IContinuedRuntimeModifier.ContinuationKey"/>, and where the smoothed output axes are.</summary>
 	public ImmutableDictionary<string, double> Positions { get; init; } = ImmutableDictionary<string, double>.Empty;
 
 	/// <summary>Whether each state that is switched by a button is on, by its name in <see cref="HandoverNames.Toggles"/>.</summary>

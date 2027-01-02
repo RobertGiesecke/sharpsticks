@@ -6,6 +6,7 @@ namespace SharpSticks.Profiles;
 [JsonDerivedType(typeof(CurveReferenceDto), "ref")]
 [JsonDerivedType(typeof(CurveDto), "curve")]
 [JsonDerivedType(typeof(BlendedCurveDto), "blended")]
+[JsonDerivedType(typeof(SmoothingDto), SmoothingDto.Kind)]
 [JsonDerivedType(typeof(WhenPressedDto), "whenPressed")]
 [JsonDerivedType(typeof(AxisValueDto), "axisValue")]
 [JsonDerivedType(typeof(ModifierChainDto), ModifierChainDto.Kind)]
@@ -54,6 +55,58 @@ public sealed record BlendedCurveDto : ModifierDto
 	public double? OffsetFadeStart { get; init; }
 	public double? OffsetFadeEnd { get; init; }
 	public double? LeverSmoothingMs { get; init; }
+}
+
+/// <summary>
+/// A <see cref="Smoothing"/>: a step of a route, or what an output axis has (<see cref="OutputDto.Smoothed"/>), or an axis that is made from a value
+/// (<see cref="BuiltInSources.Settings.Smoothing"/>). A profile with one has <see cref="ProfileDocument.SmoothingFormatVersion"/>.
+/// </summary>
+[SettingsOf(typeof(Smoothing))]
+public sealed record SmoothingDto : ModifierDto
+{
+	internal const string Kind = "smoothing";
+
+	public double? IgnoreSpikesMs { get; init; }
+	public double? OverMs { get; init; }
+
+	/// <summary>From 0 to 1.</summary>
+	public double? FollowFastMoves { get; init; }
+
+	public double? FallingMs { get; init; }
+	public double? FullTravelMs { get; init; }
+
+	internal Smoothing ToSmoothing(string? id)
+	{
+		var usual = new Smoothing();
+		return new()
+		{
+			Id = id,
+			IgnoreSpikes = Time(IgnoreSpikesMs) ?? usual.IgnoreSpikes,
+			Over = Time(OverMs) ?? usual.Over,
+			FollowFastMoves = FollowFastMoves ?? usual.FollowFastMoves,
+			Falling = Time(FallingMs),
+			// 0 is how the page says that there is no limit.
+			FullTravel = FullTravelMs is 0.0 ? null : Time(FullTravelMs),
+		};
+
+		static TimeSpan? Time(double? milliseconds) => milliseconds is { } value ? TimeSpan.FromMilliseconds(value) : null;
+	}
+
+	/// <summary>Only what is not as usual.</summary>
+	internal static SmoothingDto Of(Smoothing smoothing)
+	{
+		var usual = new Smoothing();
+		return new()
+		{
+			IgnoreSpikesMs = Time(smoothing.IgnoreSpikes, usual.IgnoreSpikes),
+			OverMs = Time(smoothing.Over, usual.Over),
+			FollowFastMoves = smoothing.FollowFastMoves == usual.FollowFastMoves ? null : smoothing.FollowFastMoves,
+			FallingMs = smoothing.Falling == smoothing.Over ? null : smoothing.Falling?.TotalMilliseconds,
+			FullTravelMs = Time(smoothing.FullTravel ?? TimeSpan.Zero, TimeSpan.Zero),
+		};
+
+		static double? Time(TimeSpan value, TimeSpan usual) => value == usual ? null : value.TotalMilliseconds;
+	}
 }
 
 /// <inheritdoc cref="WhenButtonPressedAxisModifier"/>

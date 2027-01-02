@@ -610,6 +610,7 @@ public static class ProfileRuntime
 			UnusedStates = unusedStates,
 			ReadsUnusedStates = isWatch,
 			WhilePaused = compiled.WhilePaused,
+			SmoothedOutputs = compiled.SmoothedOutputs,
 			// Whoever turns the switch has waited already for a focus that only flickers.
 			PauseWhen = options?.Pause,
 			PauseDelay = TimeSpan.Zero,

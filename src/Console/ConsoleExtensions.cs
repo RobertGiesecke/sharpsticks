@@ -72,6 +72,9 @@ public static class ConsoleExtensions<TInputDevice, TOutputDevice>
 		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.WhilePaused"/>
 		public ImmutableArray<PausedAxisOutput> WhilePaused { get; init; } = [];
 
+		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.SmoothedOutputs"/>
+		public ImmutableArray<SmoothedAxisOutput> SmoothedOutputs { get; init; } = [];
+
 		/// <summary>Only for its actions, such as those that run at the start. Its name stays the one of <see cref="Layer.Main"/>.</summary>
 		public Layer? MainLayer { get; init; }
 
