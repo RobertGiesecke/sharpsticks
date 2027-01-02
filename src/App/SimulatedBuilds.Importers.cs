@@ -17,6 +17,20 @@ internal sealed partial class SimulatedBuilds
 
 	private readonly HashSet<string> _OnlineImporters = new(StringComparer.OrdinalIgnoreCase);
 
+	/// <summary>What is wrong with the companions while the profile runs, by their keys: <c>"companions": { "my.package/my.type": "" }</c>. Read anew each time.</summary>
+	public static ImmutableDictionary<string, string> CompanionsFromEnvironment()
+	{
+		if (Environment.GetEnvironmentVariable(Variable) is not { Length: > 0 } path)
+		{
+			return [];
+		}
+
+		using var document = JsonDocument.Parse(File.ReadAllText(path));
+		return document.RootElement.TryGetProperty("companions", out var all)
+			? all.EnumerateObject().ToImmutableDictionary(static entry => entry.Name, static entry => entry.Value.GetString()!)
+			: [];
+	}
+
 	/// <summary>What was read, for tests.</summary>
 	internal System.Collections.Concurrent.ConcurrentQueue<ProfileImportRequest> Imports { get; } = new();
 

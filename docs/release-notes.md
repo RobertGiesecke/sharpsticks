@@ -49,6 +49,8 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - `lever.RouteSteps(...)` presses a button or a key for each step that an axis moves up, and another one for each step down.
 - A zone can count only if the axis comes from below or from above, with `Entry`.
 - Merged axes have two more modes: `FartherFromCenter` and `CloserToCenter`. `Modifier` in `MergeAxesOptions` is for what comes out of both, such as one curve for a rudder of two toe brakes.
+- An extension can run something for as long as a profile or a script does, with a class that implements `IProfileCompanion`. It starts before the devices are opened, says in a sentence what is wrong, and ends after they are closed. A script has it in `Companions = [new NowRunning { FilePath = "now.txt" }]`.
+- An extension can make a profile of a file of another program, with a class that implements `IProfileImporter` and has `[ImportsFiles("Setup", ".xml")]`. It lists what it can't take over, and asks which device is which. Give the package the tag `sharpsticks-import`, and the editor offers it in “Import…”.
 - `BuildOptions.AtStart` puts output axes somewhere until somebody moves them: `AtStart = [vJoy.BindAxis(Axis.Z).StartAt(-1)]`.
 - `WithEnds` says where a worn axis really ends and rests. What is left of its travel is then all of it.
 - Zones, toggles and inverted buttons as inputs. `InEqualZones` divides an axis into several zones of the same width.
@@ -139,6 +141,8 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Extensions: packages with your own code, for one profile or for all. Your code opens in Rider, VS Code, Passenger, Zed or another program that you choose on the Settings page.
 - A profile with your own code gets a program of its own for each applied version, so it starts faster. For other profiles you can have one made. The Settings page lists these programs with their size, and you choose there how many programs and versions are kept.
 - Scripts can be imported as profiles, also ones for an older version. The app builds them with its package `SharpSticks.ScriptExport`, which writes the setup instead of running it. Nothing of this is in the programs that you publish yourself.
+- “Import…” also takes files of other programs, if an extension reads them: choose one, drop it on the page, or pick one from its usual folder. The editor finds such extensions on nuget.org too. It asks which of your devices is meant, and remembers it for the next file. The file becomes a new profile or a branch of the open one. What a profile can't do is listed under “7 not imported” at the top, where each can be marked as done or removed.
+- Extensions can add switches to a profile, below “While it runs” on its Profile tab, for something that runs along with it. What is wrong with it is said there. Some are needed: the profile doesn't start without them.
 - A search for every input, output, route, mode, modifier and action (Ctrl+K).
 - A mode can say its name when it starts and take over nothing of the others, and a button can go back to the mode before. A profile can start in any mode or in the one used last, and a button or a state can pause it.
 - “Print” makes a sheet of a profile: the pictures of the devices with what their controls do, and a list for each mode.

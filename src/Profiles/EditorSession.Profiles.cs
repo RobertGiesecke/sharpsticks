@@ -161,6 +161,11 @@ public sealed partial class EditorSession
 			});
 		}
 
+		if (Text(root, "update") is null && !asNew && root.TryGetProperty("askWhere", out var asks) && asks.ValueKind == JsonValueKind.True)
+		{
+			return Reply(id, static json => json.WriteBoolean("where", true));
+		}
+
 		if (TakeClasses(ref document, text, root, id) is { } question)
 		{
 			return question;

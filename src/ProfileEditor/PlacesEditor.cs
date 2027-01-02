@@ -1197,6 +1197,25 @@ public partial class Editor
 
 		yield return Do("Save a version…", $"of {work.Document.Name}", AskForVersion);
 		yield return Do(ProfilePicker.ImportTitle, string.Empty, () => _Picker!.ShowImport());
+		yield return Do(ProfilePicker.FromProgramTitle, "a file that an extension reads", () => _Picker!.ShowPrograms());
+		if (NotImported.In(work.Document).Length is > 0 and var left)
+		{
+			yield return Do("Show what was not imported", NotImportedEdits.Count(left), ShowNotImported);
+		}
+
+		if (_Tab != EditorTab.Profile)
+		{
+			// There, the page has them itself.
+			foreach (var companion in CompanionEdits.All(work))
+			{
+				yield return Do(companion.Text, companion.On is null ? "off, a switch in the Profile tab" : "on, a switch in the Profile tab", () =>
+				{
+					Show(EditorTab.Profile);
+					_FocusNext = () => ModeDom.Focus(Js, companion.Id);
+				});
+			}
+		}
+
 		yield return Do("Export profile…", $"{work.Document.Name} as a file, with its devices", () => ExportProfileAsync(work.Document));
 		yield return Do("Export as C#…", $"{work.Document.Name}", () => ExportScriptAsync(work.Document));
 		yield return Do("Start a new branch from now…", $"of {work.Document.Name}", () => _Branches?.AskNew());

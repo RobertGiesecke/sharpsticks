@@ -177,6 +177,11 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 							writer.AddProblem(SetupPartKind.Connection, id, text, isFault);
 						}
 
+						foreach (var (key, text) in simulation.Companions)
+						{
+							writer.AddProblem(SetupPartKind.Companion, key, text);
+						}
+
 						send(writer.Written);
 					}
 				}
@@ -349,7 +354,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 			// The routes read the devices as they are in effect, not what the profile has otherwise than the library.
 			var profile = LoadedProfile.FromDocument(ProfileJson.Parse(text), store.ReadDeviceFile);
-			return new(profile.Document with { DeviceFile = null, Devices = profile.Devices }, IsWatch, SimulatedBuilds.ForDevicesFromEnvironment(SimulatedBuilds.KindsFromEnvironment(), profile.Devices), SimulatedBuilds.NoDataFromEnvironment()) { Connections = SimulatedBuilds.ConnectionsFromEnvironment() };
+			return new(profile.Document with { DeviceFile = null, Devices = profile.Devices }, IsWatch, SimulatedBuilds.ForDevicesFromEnvironment(SimulatedBuilds.KindsFromEnvironment(), profile.Devices), SimulatedBuilds.NoDataFromEnvironment()) { Connections = SimulatedBuilds.ConnectionsFromEnvironment(), Companions = SimulatedBuilds.CompanionsFromEnvironment() };
 		}
 		catch (ProfileException)
 		{
@@ -488,7 +493,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				Branch = branch,
 				Revision = revision,
 				IsWatch = _IsWatch,
-				HasProblems = !NoData.IsEmpty || !Connections.IsEmpty,
+				HasProblems = !NoData.IsEmpty || !Connections.IsEmpty || !Companions.IsEmpty,
 				Modes = [.._Layers.Select(static layer => layer.Id)],
 				Outputs = [..macros.SelectMany(static macro => HeldBy(macro.OnPress)).Select(static target => (target as OutputButtonTargetDto)?.Output ?? (target as OutputHatTargetDto)?.Output).OfType<string>().Distinct()],
 				Targets = [..macros.SelectMany(static macro => HeldBy(macro.OnPress)).OfType<CustomButtonTargetDto>().Distinct()],
@@ -763,6 +768,9 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 		/// <summary>See <see cref="SimulatedBuilds.NoDataFromEnvironment"/>.</summary>
 		public ImmutableDictionary<string, string> NoData { get; }
+
+		/// <summary>See <see cref="SimulatedBuilds.CompanionsFromEnvironment"/>.</summary>
+		public ImmutableDictionary<string, string> Companions { get; init; } = [];
 
 		/// <summary>See <see cref="SimulatedBuilds.ConnectionsFromEnvironment"/>.</summary>
 		public ImmutableDictionary<string, (string Text, bool IsFault)> Connections { get; init; } = [];

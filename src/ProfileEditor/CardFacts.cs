@@ -730,7 +730,7 @@ public sealed record CardFacts
 		var uses = work.Code?.Extensions.Find(schema?.Package) is { } row ? ExtensionUses.Of(work.Document, row, type) : [];
 		return new()
 		{
-			UsesTitle = uses.IsEmpty ? "Not used in this profile." : $"In this profile, {ExtensionUses.Text(uses)}",
+			UsesTitle = schema?.Category == CustomCategories.Importer ? "For “Import…”. No profile uses it." : uses.IsEmpty ? "Not used in this profile." : $"In this profile, {ExtensionUses.Text(uses)}",
 			Uses = ToUses(work, uses),
 			Name = schema is null ? CustomText.Name(type) : CustomText.Name(schema),
 			About = schema?.Description,
@@ -744,9 +744,13 @@ public sealed record CardFacts
 					CustomCategories.Output => "Custom output",
 					CustomCategories.ValueOutput => "Custom output with a value",
 					CustomCategories.Connection => "Connection",
+					CustomCategories.Importer => "Reads files of another program",
+					CustomCategories.Companion => "Runs with the profile",
 					_ => "Custom type",
 				}),
 				From(work, type, package, schema),
+				..schema?.Files is { IsDefaultOrEmpty: false } files ? [new CardLine("Files", string.Join(", ", files.Select(static file => $"{file.Name} ({string.Join(", ", file.Extensions)})")))] : Array.Empty<CardLine>(),
+				..schema?.Switch is { Length: > 0 } says ? [new CardLine("Switch", says)] : Array.Empty<CardLine>(),
 				..schema?.Properties.OrEmpty() is { IsEmpty: false } settings ? [new CardLine("Settings", string.Join(", ", settings.Select(CustomText.Label)))] : Array.Empty<CardLine>(),
 			],
 		};

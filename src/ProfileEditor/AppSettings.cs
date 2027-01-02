@@ -326,4 +326,7 @@ public sealed record AppCommands(AppSettings Settings, Func<Func<Task>, Task> Tr
 {
 	/// <summary>Opens the list of problems, which also has the errors of the user's code and the packages to allow.</summary>
 	public required Action ShowProblems { get; init; }
+
+	/// <summary>Opens the import at the files of other programs.</summary>
+	public required Action ShowPrograms { get; init; }
 }

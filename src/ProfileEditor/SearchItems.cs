@@ -207,8 +207,9 @@ public static class SearchItems
 					Of = new CardSubject.Custom(type.Type, row.Id),
 				};
 
-				// What isn't in the profile yet has nothing to go to, so it is added.
-				items.Add(row.IsOther
+				// What isn't in the profile yet has nothing to go to, so it is added. No profile has to have an importer.
+				items.Add(type.Category == CustomCategories.Importer ? item with { Detail = $"{CustomText.Kind(type)}, from {row.Id}", Place = place }
+					: row.IsOther
 					? item with { Detail = $"{about}not used here → Add to this profile", Run = () => ExtensionPages.AddAsync(work, row, isGlobal: false) }
 					: item with { Place = place });
 			}

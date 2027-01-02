@@ -75,6 +75,11 @@ public static class ExtensionUses
 	{
 		string[] items = [..paths.Select(ItemOf).Distinct()];
 		var isRoutes = items.All(static item => item.StartsWith("routes", StringComparison.Ordinal));
+		if (items.Length > 0 && items.All(static item => item.StartsWith(CompanionEdits.Part, StringComparison.Ordinal)))
+		{
+			return "switched on";
+		}
+
 		return items.Length switch
 		{
 			0 => "not used",

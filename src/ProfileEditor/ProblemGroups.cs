@@ -34,7 +34,7 @@ public static class ProblemGroups
 	private static readonly HashSet<string> Repeated =
 	[
 		"device.unknown", "output.unknown", "layer.unknown", "curve.unknown", "computed.unknown", ProfileValidator.UnknownPackage,
-		"modifier.custom.unknown", "action.custom.unknown", "source.custom.unknown", "target.custom.unknown",
+		"modifier.custom.unknown", "action.custom.unknown", "source.custom.unknown", "target.custom.unknown", "companion.custom.unknown",
 		"output.button", "output.axis", "button.missing", "axis.missing", "hat.missing", FocusWarnings.StateCode,
 	];
 

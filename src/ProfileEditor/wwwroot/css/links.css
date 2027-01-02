@@ -19,6 +19,9 @@
 .ss .with-links > :first-child { flex: 0 1 auto; min-width: 0; }
 .ss .problem-line { border-bottom: 1px solid var(--line); }
 .ss .problem-line > .row { flex: 1; border-bottom: 0; }
+.ss .ni-head { margin-left: auto; display: flex; gap: 6px; }
+.ss .ni-where { font-weight: 400; }
+.ss .ni-do { display: flex; gap: 4px; margin-right: 8px; align-items: center; }
 .ss .problem-line > .link:last-child { margin-right: 8px; }
 /* The place is the link, in the words of the page. Under it, smaller, what is wrong there. */
 .ss .problem-place { color: var(--ac); }

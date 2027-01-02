@@ -60,11 +60,15 @@ public static class CustomText
 		CustomCategories.Source => "computed input",
 		CustomCategories.Output or CustomCategories.ValueOutput => "output",
 		CustomCategories.Connection => "connection",
+		CustomCategories.Importer => "import of files",
+		CustomCategories.Companion => "switch in the profile",
 		_ => "macro action",
 	};
 
 	/// <summary>The title of a list of them, such as "Macro actions".</summary>
-	public static string Kinds(string kind, int count) => $"{char.ToUpperInvariant(kind[0])}{kind[1..]}{(count == 1 ? null : "s")}";
+	public static string Kinds(string kind, int count) => kind == "import of files" ? "Reads files of"
+		: count != 1 && kind == "switch in the profile" ? "Switches in the profile"
+		: $"{char.ToUpperInvariant(kind[0])}{kind[1..]}{(count == 1 ? null : "s")}";
 
 	/// <summary>Where its code is.</summary>
 	public static string Origin(CustomSchema schema) => schema.Package ?? "your own code";
@@ -248,7 +252,7 @@ public static class CustomText
 	{
 		var part = ValuesPart;
 		var values = problem.Path.LastIndexOf(part, StringComparison.Ordinal);
-		if (values < 0 && ComputedInputs.IdOf(problem) is not null)
+		if (values < 0 && (ComputedInputs.IdOf(problem) is not null || problem.Path.StartsWith(CompanionEdits.Part + "[", StringComparison.Ordinal)))
 		{
 			part = SettingsPart;
 			values = problem.Path.IndexOf(part, StringComparison.Ordinal);

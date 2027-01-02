@@ -11,7 +11,7 @@
 		</div>
 	}
 	<div class="ext-buttons">
-		@if (Row.IsOther)
+		@if (Row is { IsOther: true, OnlyImports: false })
 		{
 			@* The row in the list has these as actions of the search. *@
 			<button class="b on" id="ext-add-here" data-action="" title="Its types can be used in this profile then." disabled="@IsBusy" @onclick="() => ExtensionPages.AddAsync(Work, Row, isGlobal: false)">Add to this profile</button>
@@ -180,7 +180,7 @@
 		{
 			<div class="ext-offer" @key="type.Type">
 				<span class="nm"><CardText Of="new CardSubject.Custom(type.Type, Row.Id)">@CustomText.Name(type)</CardText></span>
-				<span class="d small">@CustomText.Kind(type)@(Row.IsOther ? null : $", {ExtensionUses.Text(ExtensionUses.Of(Work.Document, Row, type.Type))}")</span>
+				<span class="d small">@CustomText.Kind(type)@(Row.IsOther || type.Category == CustomCategories.Importer ? null : $", {ExtensionUses.Text(ExtensionUses.Of(Work.Document, Row, type.Type))}")</span>
 				@if (type.Description is { Length: > 0 } about)
 				{
 					<span class="d small ext-about">@about</span>
@@ -192,7 +192,14 @@
 			<span class="d">@(Row.OffersText ?? "Nothing yet.")</span>
 		}
 	</div>
-	@if (!Row.IsOther)
+	@if (Row.Offers.Any(static type => type.Category == CustomCategories.Importer))
+	{
+		<div class="ext-group" id="ext-imports">
+			<span class="d small">It works from “Import…”. No profile needs it for that.</span>
+			<button class="b" id="ext-import" data-action="Import a file with this extension…" title="Choose a file of the other program, and make a profile of it." @onclick="App.ShowPrograms">Import a file…</button>
+		</div>
+	}
+	@if (!Row.IsOther && Row.Offers.Any(static type => type.Category != CustomCategories.Importer))
 	{
 		var uses = ExtensionUses.Of(Work.Document, Row);
 		<div class="ext-group" id="ext-uses">

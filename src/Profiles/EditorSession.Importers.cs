@@ -253,7 +253,7 @@ public sealed partial class EditorSession
 		document = document with
 		{
 			Name = string.IsNullOrWhiteSpace(document.Name) ? Path.GetFileNameWithoutExtension(name) : document.Name,
-			Origin = origin with { Script = name, ExportedAt = origin.ExportedAt ?? Services.Clock.GetUtcNow() },
+			Origin = origin with { Program = origin.Program ?? program, Script = name, ExportedAt = origin.ExportedAt ?? Services.Clock.GetUtcNow() },
 		};
 		var text = ProfileJson.Write(document);
 		lock (_ScriptGate)

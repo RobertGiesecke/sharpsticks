@@ -62,7 +62,7 @@ public static class VersionChanges
 {
 	private static readonly (string Part, string Kind)[] Kinds =
 	[
-		("name", "Profile"), ("activation", "Profile"), ("startsIn", "Profile"), ("pausedWhile", "Profile"), ("ui", "Profile"), ("layers", "Modes"), ("layerControls", "Mode switches"), ("routes", "Routes"), ("curves", "Curves"),
+		("name", "Profile"), ("activation", "Profile"), ("startsIn", "Profile"), ("pausedWhile", "Profile"), ("ui", "Profile"), (CompanionEdits.Part, "Profile"), ("layers", "Modes"), ("layerControls", "Mode switches"), ("routes", "Routes"), ("curves", "Curves"),
 		("computed", "Computed inputs"), ("readBack", "Inputs"), ("devices", "Devices"), ("outputs", "Outputs"), (ValueOutputEdits.Part, "Outputs"), ("packages", "Extensions"),
 	];
 
@@ -137,6 +137,7 @@ public static class VersionChanges
 		var subject = SubjectOf(work, part, id);
 		Place? place = part switch
 		{
+			CompanionEdits.Part => new() { Profile = work.ProfileId, Tab = EditorTab.Profile },
 			_ when id.Length == 0 => null,
 			"routes" => work.Document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route
 				? new() { Profile = work.ProfileId, Mode = route.Layer, Route = route.Id }
@@ -154,6 +155,7 @@ public static class VersionChanges
 			{
 				"name" => "This profile",
 				"packages" => id,
+				CompanionEdits.Part => CompanionEdits.Title,
 				_ => ChangeText.Of(after, before, changes[0]).Item,
 			},
 			Change = kind,
@@ -205,6 +207,11 @@ public static class VersionChanges
 				..marked.Except(marks).Select(static mark => new ChangedSetting(mark, null, string.Empty) { IsAdded = false }),
 				..marks.Except(marked).Select(static mark => new ChangedSetting(mark, null, string.Empty) { IsAdded = true }),
 			];
+		}
+
+		if (change.Path is [CompanionEdits.Part])
+		{
+			return CompanionEdits.Changes(before, after, kinds);
 		}
 
 		// Where both sides changed the steps, the three lists say it.

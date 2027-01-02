@@ -1,0 +1,74 @@
+@* What runs with the profile, in the Profile tab: a switch for each, its settings below it while it is on, and what is wrong with it. *@
+@{ var all = CompanionEdits.All(Work); }
+@if (all.IsEmpty)
+{
+	return;
+}
+<span class="d pf-top">@CompanionEdits.Title</span>
+<div class="pf-companions" id="pf-companions">
+	@foreach (var one in all)
+	{
+		<div class="pf-companion" @key="one.Key" data-companion="@one.Key">
+			<div class="pf-line">
+				<label class="pf-check" title="@TipOf(one)"><input type="checkbox" id="@one.Id" data-action="@($"{(one.On is null ? "Switch on" : "Switch off")}: {one.Text}")" data-about="" checked="@(one.On is not null)" @onchange="args => Turn(one, args.Value is true)"/>@one.Text</label>
+				@if (one.Schema is { Package: { } package })
+				{
+					<span class="d small nm"><CardText Of="new CardSubject.Custom(one.Type, package)">@CustomText.Name(one.Schema)</CardText></span>
+				}
+				@if (one is { Schema.IsNeeded: true, On: not null })
+				{
+					<span class="d small">This profile doesn’t run without it.</span>
+				}
+			</div>
+			@if (one.On is { } on)
+			{
+				var path = CompanionEdits.Path(Work.Document, on);
+				<LiveProblem Kind="SetupPartKind.Companion" Part="@one.Key"/>
+				@if (one.Schema is not { Properties.IsDefaultOrEmpty: true })
+				{
+					<CustomForm Work="Work" Type="@one.Type" Package="@one.Package" Category="@CustomCategories.Companion" Values="on.Settings" Path="@path"
+					            OnChange="(values, edit) => Work.Edit(document => CompanionEdits.Change(edit.Prepare?.Invoke(document) ?? document, one.Key, values), edit.Key)"/>
+				}
+				else
+				{
+					@foreach (var problem in Work.Problems.Where(problem => problem.Path == path || problem.Path == $"{path}.package"))
+					{
+						<ProblemLine Text="@ProblemText.Message(Work, problem)"/>
+					}
+				}
+			}
+		</div>
+	}
+</div>
+
+@code {
+	/// <summary>What was switched off on this page, so that switching it on again has its settings.</summary>
+	private readonly Dictionary<string, CompanionDto> _Before = [];
+
+	private Workspace? _For;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	protected override void OnParametersSet()
+	{
+		if (_For != Work)
+		{
+			_For = Work;
+			_Before.Clear();
+		}
+	}
+
+	private static string TipOf(CompanionSwitch one) =>
+		$"{(one.Schema?.Description is { Length: > 0 } about ? about + " " : null)}{(one.Schema is { IsNeeded: true } ? "The profile doesn’t run if this can’t work." : "The profile runs also if this can’t work.")}";
+
+	private void Turn(CompanionSwitch one, bool isOn)
+	{
+		if (one.On is { } before)
+		{
+			_Before[one.Key] = before;
+		}
+
+		Work.EndStep();
+		Work.Edit(document => isOn ? CompanionEdits.TurnOn(document, one, _Before.GetValueOrDefault(one.Key)) : CompanionEdits.TurnOff(document, one.Key));
+	}
+}

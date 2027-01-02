@@ -128,7 +128,7 @@
 				}
 			</span>
 		</button>
-		@if (row.IsOther)
+		@if (row is { IsOther: true, OnlyImports: false })
 		{
 			<span class="ext-do">
 				<button class="q" data-extension-add="@row.Id" data-action="@($"Add {row.Id} to this profile")" data-about="" data-why="something else is being done" title="Its types can be used in this profile then." disabled="@IsBusy" @onclick="() => ExtensionPages.AddAsync(Work, row, isGlobal: false)">Add to this profile</button>

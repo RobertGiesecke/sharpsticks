@@ -67,10 +67,14 @@
 				}
 				else if (_Step == Step.Import)
 				{
-					<p class="d pp-none">A script is read by SharpSticks itself, so it needs the whole path, such as C:\Scripts\my-setup.cs. A profile (JSON) or an extension (.nupkg) can also be dropped anywhere on this page.</p>
+					<p class="d pp-none">A script is read by SharpSticks itself, so it needs the whole path, such as C:\Scripts\my-setup.cs. A profile (JSON)@(ProgramNames is { } names ? $", an extension (.nupkg) or a file of {names}" : " or an extension (.nupkg)") can also be dropped anywhere on this page.</p>
+				}
+				else if (ProgramsNote is { } note)
+				{
+					<p class="d pp-none" id="picker-programs">@note</p>
 				}
 			</div>
-			<InputFile class="pp-file" id="import-file" @key="_FileRound" accept=".json" OnChange="OnFileAsync"/>
+			<InputFile class="pp-file" id="import-file" @key="_FileRound" accept="@Accepted" OnChange="OnFileAsync"/>
 		</div>
 		<span tabindex="0" @onfocus="FocusAsync"></span>
 	</div>
@@ -78,8 +82,8 @@
 @if (_IsDropping)
 {
 	<div class="pp-drop" id="import-drop-area" @ondragleave="() => { _IsDropping = false; }">
-		<span>Drop a profile (JSON) or an extension (.nupkg) here</span>
-		<InputFile id="import-drop" aria-label="Drop a profile (JSON) or an extension (.nupkg) here" OnChange="OnFileAsync"/>
+		<span>@DropText</span>
+		<InputFile id="import-drop" aria-label="@DropText" OnChange="OnFileAsync"/>
 	</div>
 }
 
@@ -98,6 +102,14 @@
 		Classes,
 		PackageId,
 		PackageScope,
+
+		// See ProfilePicker.Importers.cs.
+		Programs,
+		WhichProgram,
+		AllowImporter,
+		GetImporter,
+		WhichHardware,
+		Where,
 	}
 
 	/// <param name="Sub">What else there is to know, such as the file. It is in front of the words.</param>
@@ -171,6 +183,12 @@
 
 		/// <summary>What becomes of the script's own types. Null: not asked yet.</summary>
 		public ScriptCodeChoice? Code { get; init; }
+
+		/// <summary>Which device of this PC each one in the file of another program is. Null: none of them.</summary>
+		public ImmutableDictionary<string, string?> Hardware { get; init; } = ImmutableDictionary<string, string?>.Empty;
+
+		/// <summary>It can become a branch of the open profile too, so the app says when that is to be asked.</summary>
+		public bool AsksWhere { get; init; }
 	}
 
 	/// <param name="Package">Null: the types stay unknown.</param>
@@ -233,7 +251,7 @@
 	private bool HasField => _Step is Step.Profiles or Step.NewName or Step.CopyName or Step.Import or Step.PackageId;
 
 	/// <summary>What to type into the field.</summary>
-	private string Hint => _Step == Step.Import ? "Type the path of a C# script, or choose a file" : Title;
+	private string Hint => _Step != Step.Import ? Title : ProgramNames is { } names ? $"Type the path of a C# script or of a file of {names}, or choose a file" : "Type the path of a C# script, or choose a file";
 
 	private string Title => _Step switch
 	{
@@ -248,7 +266,7 @@
 		Step.Classes => $"{_Import!.File} has {(_Classes.Types is [var type] ? $"a type of its own: {type}" : $"types of its own: {string.Join(", ", _Classes.Types)}")}. A profile needs their code beside it, and this code runs on your PC, already while it is built. What should become of it?",
 		Step.PackageId => $"Id of the extension, such as {_Classes.Suggested}",
 		Step.PackageScope => $"Who can use {_Code.Package}?",
-		_ => string.Empty,
+		_ => ProgramTitle ?? string.Empty,
 	};
 
 	protected override void OnParametersSet()
@@ -270,14 +288,22 @@
 
 				// The first line comes when the script has been changed, and all others after that.
 				_IsScriptUpdated |= _IsUpdating && detail is not null;
-				_Working = step == IScriptImporter.Exporting ? $"Reading the setup of {ScriptName}…" : $"Building {ScriptName}…";
+				_Working = WorkingText(isReading: step == IScriptImporter.Exporting);
 				return Task.CompletedTask;
 			});
 		}));
 		_Listeners.Add(Host.On("script.exported", message =>
 		{
 			var text = message.GetProperty("text").GetString()!;
-			OnScript(() => ImportAsync(ScriptName, text));
+			OnScript(async () =>
+			{
+				// A small file can be read before the app has answered that it has begun.
+				await _Begun;
+				if (_Step == Step.Working)
+				{
+					await ImportAsync(ScriptName, text);
+				}
+			});
 		}));
 		_Listeners.Add(Host.On("script.failed", message =>
 		{
@@ -291,6 +317,9 @@
 			});
 		}));
 	}
+
+	/// <summary>Over when the app has answered that it reads the file or runs the script.</summary>
+	private Task _Begun = Task.CompletedTask;
 
 	// An answer that comes after the user has cancelled is not wanted anymore.
 	private void OnScript(Func<Task> action) => _ = InvokeAsync(async () =>
@@ -352,11 +381,7 @@
 	public const string ImportTitle = "Import a script or a profile…";
 
 	/// <summary>Opens the popup at the import, for other parts of the page.</summary>
-	public void ShowImport()
-	{
-		_ = Show(Step.Import);
-		StateHasChanged();
-	}
+	public void ShowImport() => _ = InvokeAsync(ShowImportAsync);
 
 	/// <summary>
 	/// For the outermost element of the page. A file that is dragged over it brings up the field that
@@ -370,7 +395,10 @@
 		if (args.DataTransfer?.Types?.Contains("Files") == true && !isPicture && picker() is { _IsDropping: false } found)
 		{
 			found._IsDropping = true;
+			found._Importer = null;
 			found.StateHasChanged();
+			// What it takes is on it a moment later.
+			_ = found.InvokeAsync(found.LoadImportersAsync);
 		}
 	});
 
@@ -433,7 +461,7 @@
 					() => typed.Length > 0 ? CreateAsync(typed) : Show(Step.NewName), IsNew: true));
 				if (typed.Length == 0)
 				{
-					rows.Add(new("Import…", "a C# script or a profile (JSON)", () => Show(Step.Import), IsNew: true));
+					rows.Add(new("Import…", "a C# script, a profile, or a file of another program", ShowImportAsync, IsNew: true));
 					if (Work is not null)
 					{
 						rows.Add(new("Export profile…", $"{NameOf(Work)} as a file, with its devices", async () =>
@@ -502,7 +530,12 @@
 							: (List<Row>)[],
 						new($"Import “{path}”", "C# script, needs the .NET SDK", () => ConfirmAsync(path), IsNew: true),
 					]
-					: [new("Choose a file…", "a profile (JSON)", ChooseFileAsync, IsNew: true)];
+					: PathRows(path).ToList() is { Count: > 0 } rowsOfPath ? rowsOfPath
+					:
+					[
+						new("Choose a file…", ProgramNames is { } programs ? $"a profile (JSON), or of {programs}" : "a profile (JSON)", ChooseFileAsync, IsNew: true),
+						..HasPrograms ? [new("From another program…", "an extension reads its file", ShowProgramsAsync, IsNew: true)] : (List<Row>)[],
+					];
 			case Step.ConfirmScript:
 				return
 				[
@@ -515,6 +548,7 @@
 				return
 				[
 					new($"Update {_Same.Name}", "changes arrive on their own branch, yours stay", () => SendAsync(_Import! with { Update = _Same.Id })),
+					.._Import!.AsksWhere && !ProfileIds.Comparer.Equals(_Same.Id, Work!.ProfileId) ? [new($"A branch of {NameOf(Work)}", "what you have stays as it is", () => SendAsync(_Import with { Update = Work.ProfileId }))] : (List<Row>)[],
 					new("Import as another profile", string.Empty, () => SendAsync(_Import! with { AsNew = true })),
 					new("Cancel", string.Empty, CloseAsync),
 				];
@@ -542,7 +576,7 @@
 					new("All profiles", string.Empty, () => SendAsync(_Import! with { Code = _Code with { IsGlobal = true } })),
 				];
 			default:
-				return [];
+				return ProgramRows();
 		}
 	}
 
@@ -670,6 +704,11 @@
 			return;
 		}
 
+		if (args.FileCount == 1 && !file.Name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && await TakeChosenAsync(file))
+		{
+			return;
+		}
+
 		ProfileFile? read = null;
 		string? failure = null;
 		if (args.FileCount > 1)
@@ -777,30 +816,35 @@
 	/// <param name="update">The version the script is changed to first.</param>
 	private async Task RunScriptAsync(string? update = null)
 	{
-		await Show(Step.Working);
-		_Working = $"Building {ScriptName}…";
-		_Detail = null;
+		_ProgramFile = null;
+		await BeginWorkAsync(WorkingText(isReading: false));
 		(_IsUpdating, _IsScriptUpdated) = (update is not null, false);
-		_WorkingSince = Environment.TickCount64;
-		_ = TickAsync();
-		await Try(async () => await Host.AskAsync("script.import", json =>
+		await (_Begun = Try(async () => await Host.AskAsync("script.import", json =>
 		{
 			json.WriteString("path", _Script);
 			if (update is not null)
 			{
 				json.WriteString("update", update);
 			}
-		}));
+		})));
 	}
 
-	private Task ImportAsync(string file, string text) => SendAsync(new() { File = file, Text = text });
+	private Task ImportAsync(string file, string text) => SendAsync(new() { File = file, Text = text, AsksWhere = _ProgramFile is not null && Work is not null });
 
 	/// <summary>The app stores the import, or asks something that only the user knows.</summary>
 	private Task SendAsync(ImportRequest import) => Try(async () =>
 	{
 		_Import = import;
 		var reply = await Host.AskAsync("profile.import", json => Write(json, import));
-		if (reply.TryGetProperty("existing", out var existing))
+		if (reply.TryGetProperty("which", out var which))
+		{
+			await AskHardwareAsync(which);
+		}
+		else if (reply.TryGetProperty("where", out _))
+		{
+			await Show(Step.Where);
+		}
+		else if (reply.TryGetProperty("existing", out var existing))
 		{
 			_Same = (existing.GetProperty("profile").GetString()!, existing.GetProperty("name").GetString()!);
 			await Show(Step.SameSetup);
@@ -844,6 +888,22 @@
 		json.WriteString("file", import.File);
 		json.WriteString("text", JsonEncodedText.Encode(import.Text, JavaScriptEncoder.UnsafeRelaxedJsonEscaping));
 		json.WriteBoolean("asNew", import.AsNew);
+		if (import.AsksWhere)
+		{
+			json.WriteBoolean("askWhere", true);
+		}
+
+		if (!import.Hardware.IsEmpty)
+		{
+			json.WriteStartObject("which");
+			foreach (var (id, device) in import.Hardware)
+			{
+				json.WriteString(id, device);
+			}
+
+			json.WriteEndObject();
+		}
+
 		if (import.Update is not null)
 		{
 			json.WriteString("update", import.Update);
@@ -898,7 +958,7 @@
 	/// <summary>Says what went wrong, where another file can be chosen. A typed path stays for the next try.</summary>
 	private void Fail(string? message)
 	{
-		var typed = _Step == Step.Working ? _Script : string.Empty;
+		var typed = _Step == Step.Working && _ProgramFile?.Content is null ? _Script : string.Empty;
 		_ = Show(Step.Import);
 		_Typed = typed;
 		_Error = message;

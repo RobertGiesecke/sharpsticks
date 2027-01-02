@@ -176,6 +176,10 @@ public static class ProblemPlace
 				words.Add(root.Index is { } package && document.Packages.OrEmpty() is var packages && package < packages.Length ? $"Extension {packages[package].Id}" : "Extensions");
 				AddRest(words, document, parts, 1);
 				break;
+			case CompanionEdits.Part when CompanionEdits.At(work, path) is { } companion:
+				words.Add(companion.Text);
+				AddRest(words, document, parts, 1);
+				break;
 			case "readBack":
 				words.Add(root.Index is { } mark ? $"{ReadBackMarks.Title}, {Numbered("mark", mark)}" : ReadBackMarks.Title);
 				break;

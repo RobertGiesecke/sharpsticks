@@ -121,19 +121,25 @@ else
 					}
 				</svg>
 			</button>
-			<CustomState Work="work" OnOpen="() => { _ShowProblems = !_ShowProblems; }"/>
-			<ProgramsToAllow Work="work" OnOpen="() => { _ShowProblems = !_ShowProblems; }"/>
+			<CustomState Work="work" OnOpen="() => ToggleProblems(isNotImported: false)"/>
+			<ProgramsToAllow Work="work" OnOpen="() => ToggleProblems(isNotImported: false)"/>
 			@if (NotSaved is { } notSaved)
 			{
 				<button class="q bad" id="not-saved" data-action="Show why the changes aren’t saved" data-about="@notSaved" title="@notSaved" @onclick="ToggleWhyNotSaved">Not saved</button>
 			}
-			@if (work.Problems.Length > 0 || LacksSticks)
+			@{ var others = NotImportedEdits.OthersOf(work).Length; }
+			@if (NotImported.In(work.Document).Length is > 0 and var notImported)
 			{
-				<button class="q @(ToFix > 0 ? "bad" : null)" id="to-fix" data-action="@(_ShowProblems ? "Hide problems" : "Show problems")" data-about="@ToFixText" title="@ToFixTip"
-				        @onclick="() => { _ShowProblems = !_ShowProblems; }">@ToFixText</button>
+				<button class="q" id="not-imported" data-action="@(_ShowProblems && _ShowsNotImported ? "Hide what was not imported" : "Show what was not imported")" data-about="@NotImportedEdits.Count(notImported)" title="@($"What {work.Document.Origin?.Program ?? "the other program"} has and a profile doesn’t. Click for the list.")"
+				        @onclick="() => ToggleProblems(isNotImported: true)">@NotImportedEdits.Count(notImported)</button>
+			}
+			@if (others > 0 || LacksSticks)
+			{
+				<button class="q @(ToFix > 0 ? "bad" : null)" id="to-fix" data-action="@(_ShowProblems && !_ShowsNotImported ? "Hide problems" : "Show problems")" data-about="@ToFixText" title="@ToFixTip"
+				        @onclick="() => ToggleProblems(isNotImported: false)">@ToFixText</button>
 			}
 			@* With problems the sentence is the tooltip of their count and the first line of their list: the header has no room for it. *@
-			@if (work.Problems.Length == 0 && !LacksSticks && NotSaved is null && Unsaved is { } unsaved)
+			@if (others == 0 && !LacksSticks && NotSaved is null && Unsaved is { } unsaved)
 			{
 				<span class="d nm" id="unsaved" title="@unsaved">@unsaved</span>
 			}
@@ -209,7 +215,11 @@ else
 				{
 					<p class="br-contested small" id="contested" role="status">Also being changed in another window: @_Contested.Label</p>
 				}
-				@if (_ShowProblems)
+				@if (_ShowProblems && _ShowsNotImported && !NotImported.In(work.Document).IsEmpty)
+				{
+					<NotImportedList Work="work" OnGo="GoAsync" OnClose="() => { _ShowProblems = false; }"/>
+				}
+				else if (_ShowProblems && !_ShowsNotImported)
 				{
 					<ProblemsList Work="work" Pc="@(LacksSticks ? _Pc : null)" Note="@(IsStartBlocked ? "Start is not possible until these are fixed." : Unsaved)" OnGo="GoToAsync" OnClose="() => { _ShowProblems = false; }"/>
 				}
@@ -435,7 +445,32 @@ else
 	private Tab _Tab;
 	// "auto" follows the system's setting, "light" and "dark" are the user's own choice.
 	private string _Theme = "auto";
-	private bool _ShowProblems;
+	private bool _ShowProblems
+	{
+		get;
+		set
+		{
+			field = value;
+			_ShowsNotImported = false;
+		}
+	}
+
+	/// <summary>The list in the place of the problems is the one of what wasn’t imported. Every new look at the problems is at those.</summary>
+	private bool _ShowsNotImported;
+
+	private void ToggleProblems(bool isNotImported)
+	{
+		var isShown = _ShowProblems && _ShowsNotImported == isNotImported;
+		_ShowProblems = !isShown;
+		_ShowsNotImported = !isShown && isNotImported;
+	}
+
+	private void ShowNotImported()
+	{
+		(_ShowSettings, _ShowProblems) = (false, true);
+		_ShowsNotImported = true;
+	}
+
 	private bool _Applying;
 	private StepPlace? _Step;
 	private ConditionPlace? _Condition;
@@ -457,7 +492,7 @@ else
 
 	private int ToFix => _Work!.Errors + (LacksSticks ? 1 : 0);
 
-	private string ToFixText => ToFix > 0 ? $"{ToFix} to fix" : $"{_Work!.Problems.Length} to check";
+	private string ToFixText => ToFix > 0 ? $"{ToFix} to fix" : $"{NotImportedEdits.OthersOf(_Work!).Length} to check";
 
 	/// <summary>What the problems mean for the profile, which the header has no room to say.</summary>
 	private string ToFixTip => $"{Unsaved ?? (IsStartBlocked ? "Start is not possible until these are fixed." : _Work!.Errors > 0 ? "The game runs the state before these." : LacksSticks ? "This profile can’t run until it is fixed." : "Things that may not work as expected.")} Click for the list.";
@@ -557,6 +592,7 @@ else
 				_ShowProblems = true;
 				StateHasChanged();
 			},
+			ShowPrograms = () => _Picker?.ShowPrograms(),
 		};
 		_App.Settings.Changed += OnSettingsChanged;
 		_App.Settings.CodeProgramsChanged += () => { _ = _Work?.Code?.LoadProgramsAsync(); };

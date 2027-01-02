@@ -11,7 +11,7 @@
 }
 <CustomState Work="Work" IsList="true"/>
 <ProgramsToAllow Work="Work" IsList="true"/>
-@{ var (waiting, others) = ProblemGroups.Waiting(Work.Problems, (Work.Custom?.PackagesToAgree).OrEmpty()); }
+@{ var (waiting, others) = ProblemGroups.Waiting(NotImportedEdits.OthersOf(Work), (Work.Custom?.PackagesToAgree).OrEmpty()); }
 @if (!waiting.IsEmpty)
 {
 	@* The box above says what to do. What each of them is matters only to who wants to know. *@

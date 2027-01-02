@@ -176,7 +176,7 @@ public sealed class SearchPageTests
 
 		await page.PressAsync("Escape");
 		await page.ClickAsync("#profile");
-		Assert.Contains(page.All("#picker-list .row"), static row => row.Text.Contains("Import…", StringComparison.Ordinal) && row.Text.Contains("a C# script or a profile (JSON)", StringComparison.Ordinal));
+		Assert.Contains(page.All("#picker-list .row"), static row => row.Text.Contains("Import…", StringComparison.Ordinal) && row.Text.Contains("a C# script, a profile, or a file of another program", StringComparison.Ordinal));
 	}
 
 	[Theory]

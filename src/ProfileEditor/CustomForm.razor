@@ -90,7 +90,7 @@
 	[Parameter, EditorRequired] public Action<JsonObject, CustomEdit> OnChange { get; set; } = null!;
 
 	private CustomSchema? Schema => Work.Kinds.Find(Type, Package) is { Schema: var schema } && schema.Category == Category ? schema : null;
-	private string ValuesPath => $"{Path}.{(Category == CustomCategories.Source ? "settings" : "values")}";
+	private string ValuesPath => $"{Path}.{(Category is CustomCategories.Source or CustomCategories.Companion ? "settings" : "values")}";
 	private bool IsBuilding => Work.Custom?.Status is null or CustomBuildStatus.Building;
 
 	private static string About(CustomSchema schema) => $"settings of {CustomText.Name(schema)}";

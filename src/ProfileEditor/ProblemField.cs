@@ -55,6 +55,7 @@ public static class ProblemField
 			[{ Name: "outputs" }, _, { Name: "buttonCount" }] => "device-buttons",
 			[{ Name: "outputs" }, _, { Name: "hatCount" }] => "device-hat-count",
 			[{ Name: "activation" }, { Name: "programs", Index: { } program }] => ProgramId(program),
+			[{ Name: CompanionEdits.Part, Index: { } companion }, ..] when document.Companions.OrEmpty() is var companions && companion < companions.Length => CustomText.FieldId($"{CompanionEdits.Part} {companions[companion].Key}"),
 			_ => null,
 		};
 	}

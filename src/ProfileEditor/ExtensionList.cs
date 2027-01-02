@@ -92,6 +92,9 @@ public sealed record Extension
 	/// <summary>Its types, also if none of its code was ever loaded here.</summary>
 	public ImmutableArray<CustomSchema> Offers { get; init; } = [];
 
+	/// <summary>It only reads files of other programs, which no profile needs it for.</summary>
+	public bool OnlyImports => !Offers.IsDefaultOrEmpty && Offers.All(static type => type.Category == CustomCategories.Importer);
+
 	/// <summary>Why <see cref="Offers"/> is empty. Null if that is simply all of them.</summary>
 	public string? OffersText { get; init; }
 
@@ -124,7 +127,7 @@ public sealed record Extension
 		(_, _, { } version) => $"pinned {version}",
 	};
 
-	public string ScopeText => IsOther ? "not used here" : IsGlobal ? "all profiles" : "this profile";
+	public string ScopeText => IsOther ? OnlyImports ? "importing files" : "not used here" : IsGlobal ? "all profiles" : "this profile";
 	/// <summary>Empty for one that is missing: it is nowhere.</summary>
 	public string OriginText => Missing is not null ? string.Empty : HasSource ? "code on this PC" : Script is not null ? "script" : IsRemote ? "nuget.org" : "file";
 

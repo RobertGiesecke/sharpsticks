@@ -1,7 +1,7 @@
 @* What an import has left to do. Stands on the right of the Profile tab. *@
 <div class="im-head" id="import-summary">
 	<span>
-		<span class="im-from">Imported from @(Work.Document.Origin?.Script ?? "a script")</span><br/>
+		<span class="im-from">Imported from @(Work.Document.Origin?.Script ?? "a script")@(Work.Document.Origin?.Program is { Length: > 0 } program ? $" of {program}" : null)</span><br/>
 		<span class="d" id="import-counts">@ImportInfo.Counts(Work)</span>
 	</span>
 	@if (Work.Errors == 0)
@@ -33,20 +33,31 @@
 		{
 			if (Work.Document.Curves?.GetValueOrDefault(id) is { } curve)
 			{
-				<input class="f" @key="id" data-curve="@id" data-action="Rename imported curve…" data-about="@(curve.Name ?? id)" aria-label="Name of a curve" title="The name of this curve. The script has none for it." placeholder="@id" value="@curve.Name"
+				<input class="f" @key="id" data-curve="@id" data-action="Rename imported curve…" data-about="@(curve.Name ?? id)" aria-label="Name of a curve" title="The name of this curve. It had none where it came from." placeholder="@id" value="@curve.Name"
 				       @oninput="args => Rename(id, (string?)args.Value)" @onblur="Work.EndStep"/>
 			}
 		}
 	</div>
 }
-<div class="im-title d">Not in the profile</div>
-<div class="im-part im-notes" id="import-notes">
-	@foreach (var note in Work.Document.Origin?.Notes ?? [])
-	{
-		<div>@(note.Text ?? note.Code)</div>
-	}
-	<div>Comments and variable names</div>
-</div>
+@{
+	// Those with a name have a list of their own, until they are done.
+	var notes = Work.Document.Origin?.Notes.OrEmpty().Where(static note => note.Name is null).ToList() ?? [];
+	var isScript = Work.Document.Origin?.Program is null;
+}
+@if (notes.Count > 0 || isScript)
+{
+	<div class="im-title d">Not in the profile</div>
+	<div class="im-part im-notes" id="import-notes">
+		@foreach (var note in notes)
+		{
+			<div>@(note.Text ?? note.Code)</div>
+		}
+		@if (isScript)
+		{
+			<div>Comments and variable names</div>
+		}
+	</div>
+}
 
 @code {
 	private Workspace? _For;

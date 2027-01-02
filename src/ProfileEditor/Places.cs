@@ -192,6 +192,8 @@ public static class PlaceText
 				return ($"{(States.Is(source) ? "State" : "Input")} {ComputedInputs.Name(document, source)}", Of(work, problem with { Ids = [name] }));
 			case ValueOutputEdits.Part when ValueOutputEdits.All(document) is var outputs && index >= 0 && index < outputs.Length:
 				return ($"Output {ValueOutputEdits.Name(document, outputs[index])}", Of(work, problem with { Ids = [outputs[index].Id] }));
+			case CompanionEdits.Part when CompanionEdits.At(work, path) is { } companion:
+				return ($"“{companion.Text}”", Of(work, problem));
 			case "devices" when document.Devices?.GetValueOrDefault(name) is { } device:
 				// A light in one of its pictures.
 				return ($"{PictureName(device, path)} of {device.Name ?? name}", Of(work, problem with { Ids = [name] }));
