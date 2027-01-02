@@ -2,8 +2,8 @@ namespace SharpSticks.Tests;
 
 public sealed class MovedAxisTests : AxisFeaturesFixture
 {
-	private MovedAxis ByStick => new() { MovedBy = Stick.BindAxis(Axis.X), BackToStart = Stick.BindButton(3), FullTravel = Ms(1000.0), Start = -0.5, Id = "m" };
-	private MovedAxis ByButtons => new() { More = Stick.BindButton(1), Less = Stick.BindButton(2), FullTravel = Ms(1000.0) };
+	private MovedAxis ByStick => new() { MovedBy = Stick.BindAxis(Axis.X), BackToStart = Stick.BindButton(3), PerSecond = 2.0, Start = -0.5, Id = "m" };
+	private MovedAxis ByButtons => new() { More = Stick.BindButton(1), Less = Stick.BindButton(2), PerSecond = 2.0 };
 
 	[Fact]
 	public void TheStick_IsItsSpeed_AndThenItStays()
@@ -75,7 +75,7 @@ public sealed class MovedAxisTests : AxisFeaturesFixture
 		Run(old, 400.0);
 		Move(old, 0.0);
 		Assert.Equal(0.3, X, 4);
-		using var next = Build(Options((axis with { Highest = 0.2, FullTravel = Ms(500.0), Start = 0.0 }).RouteTo(OutX)) with { KeepOutputValues = true });
+		using var next = Build(Options((axis with { Highest = 0.2, PerSecond = 4.0, Start = 0.0 }).RouteTo(OutX)) with { KeepOutputValues = true });
 		TakeOver(next, old, isOtherProcess);
 		// Only its new end moves it.
 		Assert.Equal(0.2, X, 4);
@@ -89,16 +89,16 @@ public sealed class MovedAxisTests : AxisFeaturesFixture
 		using var runtime = Build(ByStick.RouteTo(OutX));
 		Move(runtime, 1.0);
 		Run(runtime, 100.0);
-		Assert.True(runtime.LiveTuning!.TryTune("m", (ByStick with { FullTravel = Ms(2000.0), Start = 0.9 }).ForTuning()));
+		Assert.True(runtime.LiveTuning!.TryTune("m", (ByStick with { PerSecond = 1.0, Start = 0.9 }).ForTuning()));
 		Assert.Equal(-0.3, Frame(runtime), 4);
 		Assert.Equal(-0.2, Run(runtime, 100.0), 4);
-		Assert.False(runtime.LiveTuning!.TryTune("m", (ByStick with { FullTravel = TimeSpan.Zero }).ForTuning()) && Frame(runtime) != X);
+		Assert.False(runtime.LiveTuning!.TryTune("m", (ByStick with { PerSecond = 0.0 }).ForTuning()) && Frame(runtime) != X);
 	}
 
 	[Fact]
 	public void WhatCantWork_IsRefused()
 	{
-		foreach (var axis in (MovedAxis[])[new(), ByStick with { FullTravel = TimeSpan.Zero }, ByStick with { Start = 2.0 }, ByStick with { Lowest = 0.5, Highest = 0.5 }])
+		foreach (var axis in (MovedAxis[])[new(), ByStick with { PerSecond = 0.0 }, ByStick with { Start = 2.0 }, ByStick with { Lowest = 0.5, Highest = 0.5 }])
 		{
 			Assert.Throws<InvalidOperationException>(() => Build(axis.RouteTo(OutX)));
 		}

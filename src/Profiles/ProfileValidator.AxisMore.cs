@@ -31,9 +31,15 @@ public static partial class ProfileValidator
 			CheckReading(deadzone.Other, false, $"{path}.other", "deadzone");
 			CheckRange(deadzone.Inner, 0, 1, $"{path}.inner", includeMax: false);
 			CheckRange(deadzone.Outer, 0, 1, $"{path}.outer", includeMin: false);
-			if (deadzone.Inner is { } inner && inner >= (deadzone.Outer ?? 1.0) && inner < 1.0)
+			var inner = deadzone.Inner ?? RoundDeadzoneDto.UsualInner;
+			if (inner >= (deadzone.Outer ?? 1.0) && inner < 1.0)
 			{
-				Error("deadzone.order", $"{path}.outer", "The travel ends before it starts. The outer radius has to be above the inner one.");
+				Error("deadzone.order", $"{path}.outer", $"The travel ends before it starts. The outer radius has to be above the inner one, which is {Text(inner)}.");
+			}
+
+			if (RangeOf(deadzone.Other) is (0.0, _))
+			{
+				Error("deadzone.center", $"{path}.other", "This axis has no center, so there can be no circle around it. Choose the other axis of the same stick.");
 			}
 		}
 
@@ -52,7 +58,7 @@ public static partial class ProfileValidator
 				}
 			}
 
-			CheckRange(trim.PerPress, 0, 2, $"{path}.perPress");
+			CheckRange(trim.PerPress, 0, 1, $"{path}.perPress");
 			CheckRange(trim.PerSecond, 0, double.MaxValue, $"{path}.perSecond");
 			CheckDuration(trim.ChangeMs, $"{path}.changeMs");
 		}
@@ -70,8 +76,8 @@ public static partial class ProfileValidator
 				CheckTarget(less, $"{path}.{StepsRouteDto.LessPath}");
 			}
 
-			CheckRange(steps.Every, 0, 1, $"{path}.every", includeMin: false);
-			CheckRange(steps.Margin, 0, 1, $"{path}.margin", includeMax: false);
+			CheckRange(steps.Every, 0.001, 1, $"{path}.every");
+			CheckRange(steps.Margin, 0, double.MaxValue, $"{path}.margin");
 			CheckDuration(steps.PulseMs, $"{path}.pulseMs", allowZero: false);
 			CheckNamed(steps.Settings, SharedSettingTypes.Zones, $"{path}.settings");
 		}
@@ -97,9 +103,9 @@ public static partial class ProfileValidator
 		{
 			CheckRange(ends.Min, -1, 1, $"{path}.min");
 			CheckRange(ends.Max, -1, 1, $"{path}.max");
-			if (!(ends.Min < ends.Max))
+			if (!(ends.Max - ends.Min >= AxisEnds.SmallestTravel))
 			{
-				Error("axis.ends", path, "The lowest position has to be below the highest one. Measure the axis again.");
+				Error("axis.ends", path, "The highest position has to be well above the lowest one. Measure the axis again.");
 			}
 			else
 			{

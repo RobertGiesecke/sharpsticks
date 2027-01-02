@@ -68,6 +68,7 @@ internal sealed record CompiledScript
 				public ILastLayer? LastLayer { get; init; }
 				public IButtonSource? PauseWhilePressed { get; init; }
 				public ImmutableArray<IProfileCompanion> Companions { get; init; } = [];
+				public ImmutableArray<StartAxisOutput> AtStart { get; init; } = [];
 			}
 		}
 		""";
@@ -93,6 +94,7 @@ internal sealed record CompiledScript
 	public required ILastLayer? LastLayer { get; init; }
 	public required IButtonSource? PauseWhilePressed { get; init; }
 	public required ImmutableArray<IProfileCompanion> Companions { get; init; }
+	public required ImmutableArray<StartAxisOutput> AtStart { get; init; }
 	public required List<(int Id, string Name, Guid Product, Guid Instance)> Inputs { get; init; }
 	public required List<(uint Id, uint Buttons, string Axes)> Outputs { get; init; }
 
@@ -133,6 +135,7 @@ internal sealed record CompiledScript
 			LastLayer = Property<ILastLayer>("LastLayer"),
 			PauseWhilePressed = Property<IButtonSource>("PauseWhilePressed"),
 			Companions = Property<ImmutableArray<IProfileCompanion>>("Companions"),
+			AtStart = Property<ImmutableArray<StartAxisOutput>>("AtStart"),
 			Inputs = (List<(int, string, Guid, Guid)>)Field("Inputs", "All")!,
 			Outputs = (List<(uint, uint, string)>)Field("Outputs", "All")!,
 		};

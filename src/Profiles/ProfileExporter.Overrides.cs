@@ -108,6 +108,7 @@ public static partial class ProfileExporter
 				}
 			}
 
+			NoteEnds(axis);
 			var (alias, device, _) = Device(axis.DeviceId);
 			return new()
 			{
@@ -132,6 +133,14 @@ public static partial class ProfileExporter
 				if (id == deviceId)
 				{
 					axes[AxisKey(axis)] = axes.GetValueOrDefault(AxisKey(axis), new()) with { Neutral = ToNeutral(position) };
+				}
+			}
+
+			foreach (var ((id, axis), measured) in ends)
+			{
+				if (id == deviceId)
+				{
+					axes[AxisKey(axis)] = axes.GetValueOrDefault(AxisKey(axis), new()) with { Ends = new() { Min = measured.Lowest, Rest = measured.Rest, Max = measured.Highest } };
 				}
 			}
 

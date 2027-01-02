@@ -5,8 +5,9 @@ public static partial class ProfileCompiler
 {
 	private sealed partial class Compiler
 	{
+		/// <param name="curve">Its points, as they are in the profile.</param>
 		/// <param name="tuneId">Its name for live tuning, see <see cref="CurveTunes"/>. Null: its points stay as they are.</param>
-		//TODO: also for a graph, where IsLenient says that points in the wrong order must not throw. CurveTunes.With only knows numbers, not points.
-		private IAxisModifier ToPointCurve(PointCurveDto curve, string? tuneId) => throw NotBuiltYet.Of("A curve with points");
+		private PointsCurve ToPointCurve(PointCurveDto curve, string? tuneId) =>
+			IsLenient ? curve.ToDrawnCurve() : curve.ToCurve() with { Id = tuneId };
 	}
 }

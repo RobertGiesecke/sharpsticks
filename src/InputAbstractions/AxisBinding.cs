@@ -61,7 +61,7 @@ public sealed record AxisBinding(
 	{
 		get
 		{
-			var position = Math.Clamp(Neutral ?? Ends?.Stretch(Ends.Rest) ?? (Axis is Axis.Slider1 or Axis.Slider2 ? -1.0 : 0.0), -1.0, 1.0);
+			var position = Math.Clamp(Neutral ?? (Ends is { Rest: { } rest } ? Ends.Stretch(rest) : (double?)null) ?? (Axis is Axis.Slider1 or Axis.Slider2 ? -1.0 : 0.0), -1.0, 1.0);
 			var deadzone = Math.Clamp(Deadzone, 0.0, 0.99);
 			if (Mode == AxisMode.Unsigned)
 			{

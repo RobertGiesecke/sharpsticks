@@ -17,7 +17,7 @@ namespace SharpSticks.InputAbstractions;
 /// </remarks>
 public sealed record MovedAxis : IComputedAxisSource
 {
-	/// <summary>How far this is pushed is how fast the axis moves. Pushed all the way, it goes from one end to the other in <see cref="FullTravel"/>.</summary>
+	/// <summary>How far this is pushed is how fast the axis moves. Pushed all the way, it goes as far as <see cref="PerSecond"/> says.</summary>
 	public IAxisSource? MovedBy { get; init; }
 
 	/// <summary>While this is held, the axis moves up, as fast as if <see cref="MovedBy"/> was pushed all the way.</summary>
@@ -29,9 +29,8 @@ public sealed record MovedAxis : IComputedAxisSource
 	/// <summary>Puts the axis back to <see cref="Start"/> at once, and keeps it there while it is held.</summary>
 	public IButtonSource? BackToStart { get; init; }
 
-	/// <summary>How long it takes from -1 to 1 at full speed.</summary>
-	[ConfigName("fullTravelMs")]
-	public TimeSpan FullTravel { get; init; } = TimeSpan.FromSeconds(2);
+	/// <summary>How far it goes in a second at full speed. From -1 to 1 is 2, so it takes two seconds from one end to the other with 1.</summary>
+	public double PerSecond { get; init; } = 1.0;
 
 	/// <summary>Where it is at first, from -1 to 1.</summary>
 	public double Start { get; init; }
@@ -55,7 +54,7 @@ public sealed record MovedAxis : IComputedAxisSource
 		: FindFaultOfNumbers();
 
 	private string? FindFaultOfNumbers() =>
-		FullTravel <= TimeSpan.Zero ? "It needs some time to get from one end to the other."
+		!(PerSecond > 0.0 && double.IsFinite(PerSecond)) ? "It has to move by more than 0 in a second."
 		: !(Lowest >= -1.0 && Highest <= 1.0 && Lowest < Highest) ? "Its ends are from -1 to 1, and the lower one is below the higher one."
 		: !(Start >= Lowest && Start <= Highest) ? "It has to start between its ends."
 		: null;
@@ -190,7 +189,7 @@ internal sealed class MovedAxisRuntime : IRuntimeAxisSource, ISuspendableRuntime
 
 	private void UseNumbers(MovedAxis axis)
 	{
-		(_Start, _Lowest, _Highest, _PerSecond) = (axis.Start, axis.Lowest, axis.Highest, 2.0 / axis.FullTravel.TotalSeconds);
+		(_Start, _Lowest, _Highest, _PerSecond) = (axis.Start, axis.Lowest, axis.Highest, axis.PerSecond);
 		PutTo(Position);
 	}
 }

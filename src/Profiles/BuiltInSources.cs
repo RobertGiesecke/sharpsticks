@@ -95,6 +95,7 @@ public static partial class BuiltInSources
 			new() { Name = Settings.Max, Value = CustomValueKinds.AxisPosition, Required = true },
 			new() { Name = Settings.Margin, Value = CustomValueKinds.Number, Nullable = true, DefaultJson = "null", SettingsFrom = Settings.Shared, InPlaceOf = "margin" },
 			new() { Name = Settings.Shared, Value = CustomValueKinds.SharedSettings, SharedSettings = SharedSettingTypes.Zones, Nullable = true, DefaultJson = "null" },
+			new() { Name = Settings.From, Value = CustomValueKinds.Enum, Nullable = true, DefaultJson = "null", Options = [Settings.Below, Settings.Above] },
 		],
 		static values => new AxisZoneState
 		{
@@ -103,6 +104,12 @@ public static partial class BuiltInSources
 			Max = values.Get(Settings.Max).Number(),
 			Margin = values.TryGet(Settings.Margin, out var margin) && !margin.IsNull ? margin.Number() : null,
 			Settings = values.TryGet(Settings.Shared, out var shared) && !shared.IsNull ? shared.SharedSettings<ZoneSettings>() : null,
+			Entry = !values.TryGet(Settings.From, out var from) || from.IsNull ? ZoneEntry.Any : from.Text() switch
+			{
+				Settings.Below => ZoneEntry.FromBelow,
+				Settings.Above => ZoneEntry.FromAbove,
+				_ => throw from.UnknownOption(),
+			},
 		},
 		static (source, values) =>
 		{
@@ -118,6 +125,11 @@ public static partial class BuiltInSources
 			if (zone.Settings is { } shared)
 			{
 				values.Set(Settings.Shared, values.SharedSettings(shared));
+			}
+
+			if (zone.Entry != ZoneEntry.Any)
+			{
+				values.Set(Settings.From, values.Text(zone.Entry == ZoneEntry.FromBelow ? Settings.Below : Settings.Above));
 			}
 		});
 
@@ -281,6 +293,7 @@ public static partial class BuiltInSources
 		ToggleState or PressState => _ButtonState,
 		InputAbstractions.ValueAxis => _ValueAxis,
 		InputAbstractions.CenteredValueAxis => _CenteredValueAxis,
+		InputAbstractions.MovedAxis => _MovedAxis,
 		InvertedButton { Button: ProcessCondition } => _Program,
 		_ when IsExpression(source) => _Expression,
 		InvertedButton => _ButtonState,
@@ -362,9 +375,10 @@ public static partial class BuiltInSources
 		}
 
 		return points.ToImmutable();
-
-		static double? NumberIn(JsonNode? value) => value is JsonValue && CustomValueJson.ToElement(value) is { ValueKind: System.Text.Json.JsonValueKind.Number } number ? number.GetDouble() : null;
 	}
+
+	/// <summary>A setting as a number. Null if it is something else.</summary>
+	internal static double? NumberIn(JsonNode? value) => value is JsonValue && CustomValueJson.ToElement(value) is { ValueKind: System.Text.Json.JsonValueKind.Number } number ? number.GetDouble() : null;
 
 	/// <summary>What is wrong with the points of an axis that is made from a value. Null if nothing is.</summary>
 	internal static (int Index, string Problem)? FaultOf(ImmutableArray<ValueAxisPoint> points, bool isCentered) => ValueAxisPoints.FaultOf(points.AsSpan(), isCentered ? -1.0 : 0.0);

@@ -30,6 +30,7 @@ internal static class FormatGaps
 		document.Outputs?.Values.Any(static output => output.AtStart is not null) == true || HasEnds(document.Devices)
 		|| parts.Exists(static part => part is PointCurveDto or RoundDeadzoneDto or TrimDto or StepsRouteDto or ZoneDto { From: not null }
 			or MergedAxisRouteDto { Mode: > MergeMode.Multiply } or MergedAxisRouteDto { Modifier: not null } or ComputedSourceDto { Type: BuiltInSources.MovedAxis, Package: null }
+				|| part is ComputedSourceDto { Type: BuiltInSources.AxisZone, Package: null } zone && zone.Settings.ContainsKey(BuiltInSources.Settings.From)
 			|| DocumentParts.KindOf(part) is PointCurveDto.Kind or RoundDeadzoneDto.Kind or TrimDto.Kind);
 
 	/// <summary>Whether the ends of an axis were measured. Also for the library of devices.</summary>

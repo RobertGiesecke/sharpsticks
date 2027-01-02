@@ -58,6 +58,12 @@ public static partial class ProfileCompiler
 				source = axis with { Smoothing = smoothing with { Id = CurveTunes.OfAxis(id) } };
 			}
 
+			if (source is MovedAxis moved)
+			{
+				// Its name lets the next process of the profile go on from where it is.
+				source = moved with { Id = CurveTunes.OfAxis(id) };
+			}
+
 			_Computed.Add(id, source);
 			return source;
 		}

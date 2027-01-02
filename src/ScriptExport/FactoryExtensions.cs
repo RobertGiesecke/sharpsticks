@@ -38,6 +38,7 @@ public static class FactoryExtensions
 			Defaults = options.Defaults,
 			DefaultsOfThisPc = options.DefaultsOfThisPc,
 			Companions = options.Companions,
+			AtStart = options.AtStart,
 			MainLayer = options.MainLayer,
 			StartLayer = options.StartLayer,
 			LastLayer = options.LastLayer,

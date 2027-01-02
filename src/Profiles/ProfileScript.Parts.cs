@@ -592,7 +592,8 @@ public static partial class ProfileScript
 			{
 				BuiltInSources.AxisZone => Call(Setting(BuiltInSources.Settings.Axis) + ".InZone", Setting(BuiltInSources.Settings.Min), Setting(BuiltInSources.Settings.Max),
 					state.Settings.ContainsKey(BuiltInSources.Settings.Margin) ? Argument("margin", Setting(BuiltInSources.Settings.Margin)) : null,
-					state.Settings.ContainsKey(BuiltInSources.Settings.Shared) ? Argument("settings", Setting(BuiltInSources.Settings.Shared)) : null),
+					state.Settings.ContainsKey(BuiltInSources.Settings.Shared) ? Argument("settings", Setting(BuiltInSources.Settings.Shared)) : null,
+					Argument("entry", BuiltInSources.EntryOf(state).ToEntry() is { } entry ? $"{nameof(ZoneEntry)}.{entry}" : null)),
 				BuiltInSources.ValueZone => Call(Setting(BuiltInSources.Settings.Value) + ".InZone", Setting(BuiltInSources.Settings.Min), Setting(BuiltInSources.Settings.Max)),
 				BuiltInSources.Program => $"ProcessEvents.For({Setting(BuiltInSources.Settings.Program)}).{(Is(BuiltInSources.Settings.When, BuiltInSources.Settings.Running) ? "Running" : "Focused")}",
 				BuiltInSources.ButtonState => Setting(BuiltInSources.Settings.Button) + (Is(BuiltInSources.Settings.How, BuiltInSources.Settings.Toggle) ? ".Toggled()" : null),

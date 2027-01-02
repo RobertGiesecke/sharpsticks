@@ -183,7 +183,7 @@ public sealed class FormatGapsTests
 		{
 			var (routes, root) = row.Data;
 			var document = Document(routes, root);
-			if (!FormatGaps.UsesNotImported(document, DocumentParts.Of(document)) && !DocumentParts.Of(document).OfType<PressSourceDto>().Any() && !IsOnlyForOthers(document) && !HasOnlySharedSettings(document) && document.Routes is not [MergedAxisRouteDto] && !IsAboutModes(document) && !IsBuilt(routes) && !HasOnlyMacros(document))
+			if (!FormatGaps.UsesNotImported(document, DocumentParts.Of(document)) && !DocumentParts.Of(document).OfType<PressSourceDto>().Any() && !FormatGaps.UsesAxes(document, DocumentParts.Of(document)) && !IsOnlyForOthers(document) && !HasOnlySharedSettings(document) && document.Routes is not [MergedAxisRouteDto] && !IsAboutModes(document) && !IsBuilt(routes) && !HasOnlyMacros(document))
 			{
 				var exception = Assert.Throws<ProfileException>(() => ProfileCompiler.Compile(LoadedProfile.FromDocument(document), new Dictionary<string, int> { ["stick"] = 0 }, CustomTypes.All));
 				Assert.Equal("not-built", exception.Problems[0].Code);

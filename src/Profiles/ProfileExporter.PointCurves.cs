@@ -5,8 +5,7 @@ public static partial class ProfileExporter
 {
 	private sealed partial class Exporter
 	{
-		//TODO: the library's curve through points.
 		/// <returns>Null for everything else.</returns>
-		private ModifierDto? ToPoints(IAxisModifier modifier) => null;
+		private static ModifierDto? ToPoints(IAxisModifier modifier) => modifier is PointsCurve curve ? PointCurveDto.Of(curve) : null;
 	}
 }

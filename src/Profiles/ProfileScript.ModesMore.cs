@@ -36,13 +36,7 @@ public static partial class ProfileScript
 				yield return [$"Companions =\n[\n{companions}]"];
 			}
 
-			foreach (var (id, output) in _Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty)
-			{
-				foreach (var (axis, position) in output.AtStart ?? ImmutableSortedDictionary<string, double>.Empty)
-				{
-					yield return Try(() => [AtStart(id, axis, position)], $"where “{axis}” is at the start");
-				}
-			}
+			yield return [AtStart()];
 
 			if (_Document.Defaults.OrEmpty() is { IsEmpty: false } defaults)
 			{

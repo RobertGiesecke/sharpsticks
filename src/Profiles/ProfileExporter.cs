@@ -28,6 +28,8 @@ public sealed record ProfileExportSource
 
 	/// <summary>A profile always has those of the PC. Here they only count for what a layer makes of them.</summary>
 	public SettingsOfThisPc? DefaultsOfThisPc { get; init; }
+	/// <summary>Where output axes are until a route moves them.</summary>
+	public ImmutableArray<StartAxisOutput> AtStart { get; init; } = [];
 
 	/// <summary>What runs for as long as the setup does.</summary>
 	public ImmutableArray<IProfileCompanion> Companions { get; init; } = [];
@@ -87,12 +89,12 @@ public static partial class ProfileExporter
 
 	public static ExportedProfile Export(ProfileExportSource source)
 	{
-		var exporter = new Exporter(source, new());
+		var exporter = new Exporter(source, new(), new());
 		var document = exporter.Run();
-		if (exporter.Neutral.Count > 0)
+		if (exporter.Neutral.Count > 0 || exporter.Ends.Count > 0)
 		{
 			// How a route reads an axis depends on where that rests, and any other route can be the one that says it.
-			document = new Exporter(source, exporter.Neutral).Run();
+			document = new Exporter(source, exporter.Neutral, exporter.Ends).Run();
 		}
 
 		return new()
@@ -109,7 +111,7 @@ public static partial class ProfileExporter
 		public ImmutableArray<RouteReference>? Replaces { get; init; }
 	}
 
-	private sealed partial class Exporter(ProfileExportSource source, Dictionary<(int DeviceId, Axis Axis), double> neutral)
+	private sealed partial class Exporter(ProfileExportSource source, Dictionary<(int DeviceId, Axis Axis), double> neutral, Dictionary<(int DeviceId, Axis Axis), AxisEnds> ends)
 	{
 		private readonly HashSet<string> _Ids = new(ProfileIds.Comparer) { LayerDto.MainId };
 		private readonly Dictionary<string, string> _LayerIds = new(ProfileIds.Comparer) { [LayerDto.MainId] = LayerDto.MainId };
@@ -193,6 +195,10 @@ public static partial class ProfileExporter
 
 			ReadModesMore();
 			var defaults = Defaults();
+			foreach (var start in source.AtStart.OrEmpty())
+			{
+				Target(start.Output);
+			}
 
 			// Last, because everything above adds to them.
 			return ReadDirectly(WithModesMore(new()
@@ -290,7 +296,7 @@ public static partial class ProfileExporter
 		private static IEnumerable<IRoute> Expand(IRoute route) => route switch
 		{
 			// Their two outputs belong together, so a profile has them as one route too.
-			FineAxisRoute or AbsoluteRelativeAxisRoute or SplitAxisRoute => [route],
+			FineAxisRoute or AbsoluteRelativeAxisRoute or SplitAxisRoute or AxisStepsRoute => [route],
 			ICombinedRoute combined => combined.GetRoutes().SelectMany(Expand),
 			_ => [route],
 		};
@@ -366,7 +372,7 @@ public static partial class ProfileExporter
 				case SplitAxisRoute split:
 					return ToSplit(split, id, layer);
 				default:
-					return ToSteps(unit.Route, id, layer) ?? new UnsupportedRouteDto
+					return ToSteps(unit.Route, id, layer) ?? (RouteDto)new UnsupportedRouteDto
 					{
 						Id = id, Layer = layer, Description = Describe(unit.Route), Reason = Unsupported,
 					};
@@ -953,6 +959,7 @@ public static partial class ProfileExporter
 				$"relative|{Key(relative.Binding)}|{Key(relative.Options.IncreaseAxis)}|{Key(relative.Options.DecreaseAxis)}",
 			SplitAxisRoute { Options: var options } split =>
 				$"split|{Key(split.Binding)}|{(options.Lower is { } lower ? Key(lower.OutputBinding) : null)}|{(options.Upper is { } upper ? Key(upper.OutputBinding) : null)}",
+			AxisStepsRoute { Options: var options } steps => $"steps|{Key(steps.Source)}|{(options.More is { } more ? Key(more) : null)}|{(options.Less is { } less ? Key(less) : null)}",
 			_ => $"unsupported|{Describe(unit.Route)}",
 		};
 

@@ -7,8 +7,9 @@ namespace SharpSticks.Profiles;
 /// curve is named by its id among the profile's curves, a route's own modifier by <see cref="OfRoute"/>, and a curve
 /// inside another modifier by <see cref="Inside"/>. For a split axis, the name of the route stands for where it is split, and
 /// its two modifiers are inside of it as <c>lower</c> and <c>upper</c>. What an output axis or an axis from a value is smoothed with is <see cref="OfOutput"/> and <see cref="OfAxis"/>.
+/// <see cref="OfAxis"/> also stands for the numbers of an axis that stays where it is.
 /// </summary>
-public static class CurveTunes
+public static partial class CurveTunes
 {
 	/// <summary>The numbers of a split axis that can change while it runs. Not in any file: there they are in the route.</summary>
 	internal sealed record SplitNumbersDto : ModifierDto
@@ -44,7 +45,7 @@ public static class CurveTunes
 	/// <summary>The smoothing of an output axis.</summary>
 	public static string OfOutput(string output, Axis axis) => Inside(OutputPrefix + output, ControlNames.Of(axis));
 
-	/// <summary>The smoothing of an axis that is made from a value.</summary>
+	/// <summary>The smoothing of an axis that is made from a value, or the numbers of one that stays where it is.</summary>
 	/// <param name="source">Its id among the computed inputs.</param>
 	public static string OfAxis(string source) => AxisPrefix + source;
 
@@ -60,7 +61,7 @@ public static class CurveTunes
 			? chain.Steps[index]
 			: null;
 
-	/// <summary>What the id names in the document: a curve, a blended curve or a smoothing. Null if there is none, or if it is of another kind.</summary>
+	/// <summary>What the id names in the document: a curve of any kind, a smoothing, a round deadzone or a trim. Null if there is none, or if it is of another kind.</summary>
 	public static ModifierDto? Find(ProfileDocument document, string id)
 	{
 		var parts = id.Split(Separator);
@@ -72,7 +73,8 @@ public static class CurveTunes
 
 		if (parts[0].StartsWith(AxisPrefix, StringComparison.Ordinal))
 		{
-			return parts.Length == 1 && document.Computed?.GetValueOrDefault(parts[0][AxisPrefix.Length..]) is { } made ? BuiltInSources.SmoothingIn(made) : null;
+			return parts.Length > 1 || document.Computed?.GetValueOrDefault(parts[0][AxisPrefix.Length..]) is not { } made ? null
+				: BuiltInSources.IsMoved(made) ? MovedNumbersDto.Of(made) : BuiltInSources.SmoothingIn(made);
 		}
 
 		var inside = 1;
@@ -128,7 +130,7 @@ public static class CurveTunes
 		}
 
 		// A reference has the name of what it refers to.
-		return at is CurveDto or BlendedCurveDto or SmoothingDto ? at : null;
+		return at is CurveDto or BlendedCurveDto or SmoothingDto or PointCurveDto or RoundDeadzoneDto or TrimDto ? at : null;
 	}
 
 	/// <summary>The modifier with other numbers. The rest of it stays.</summary>
@@ -138,6 +140,11 @@ public static class CurveTunes
 	public static ModifierDto? With(ModifierDto modifier, IReadOnlyDictionary<string, double> values,
 		out (string Code, string Message) refusal)
 	{
+		if (modifier is PointCurveDto points)
+		{
+			return WithPoints(points, values, out refusal);
+		}
+
 		refusal = default;
 		foreach (var (name, value) in values)
 		{
@@ -155,7 +162,11 @@ public static class CurveTunes
 				"followFastMoves" => value is >= 0.0 and <= 1.0,
 				"gap" => value >= 0.0,
 				"ignoreSpikesMs" => value >= 0.0 && value <= Smoothing.LongestSpike.TotalMilliseconds,
-				"offsetDecayMs" or "leverSmoothingMs" or "overMs" or "fallingMs" or "fullTravelMs" => value is >= 0.0 and <= LongestMs,
+				"offsetDecayMs" or "leverSmoothingMs" or "overMs" or "fallingMs" or "fullTravelMs" or "changeMs" => value is >= 0.0 and <= LongestMs,
+				"inner" => value is >= 0.0 and < 1.0,
+				"outer" => value is > 0.0 and <= 1.0,
+				"perPress" => value is >= 0.0 and <= 1.0,
+				"perSecond" => modifier is MovedNumbersDto ? value > 0.0 : value >= 0.0,
 				_ => true,
 			};
 			if (!isInRange)
@@ -193,6 +204,15 @@ public static class CurveTunes
 				(SmoothingDto smoothing, "followFastMoves") => smoothing with { FollowFastMoves = value },
 				(SmoothingDto smoothing, "fallingMs") => smoothing with { FallingMs = value },
 				(SmoothingDto smoothing, "fullTravelMs") => smoothing with { FullTravelMs = value },
+				(RoundDeadzoneDto deadzone, "inner") => deadzone with { Inner = value },
+				(RoundDeadzoneDto deadzone, "outer") => deadzone with { Outer = value },
+				(TrimDto trim, "perPress") => trim with { PerPress = value },
+				(TrimDto trim, "perSecond") => trim with { PerSecond = value },
+				(TrimDto trim, "changeMs") => trim with { ChangeMs = value },
+				(MovedNumbersDto moved, "start") => moved with { Start = value },
+				(MovedNumbersDto moved, "min") => moved with { Min = value },
+				(MovedNumbersDto moved, "max") => moved with { Max = value },
+				(MovedNumbersDto moved, "perSecond") => moved with { PerSecond = value },
 				_ => (ModifierDto?)null,
 			};
 			if (changed is null)
@@ -202,6 +222,13 @@ public static class CurveTunes
 			}
 
 			modifier = changed;
+		}
+
+		// Two that only fit together both change in one message, so this comes after all of them.
+		if (FaultOf(modifier) is { } fault)
+		{
+			refusal = ("curve.value", fault);
+			return null;
 		}
 
 		return modifier;

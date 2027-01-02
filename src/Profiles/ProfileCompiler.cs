@@ -69,9 +69,12 @@ public sealed record CompiledProfile
 
 	/// <summary>The profile is paused for as long as this is on.</summary>
 	public IButtonSource? PausedWhile { get; init; }
+
+	/// <summary>Where output axes are until a route moves them.</summary>
+	public ImmutableArray<StartAxisOutput> AtStart { get; init; } = [];
 }
 
-/// <summary>A library route and the profile route it was made from. A route with zones gives one per zone.</summary>
+/// <summary>A library route and the profile route it was made from. A route with zones gives one per zone, and one for the steps of an axis one per output.</summary>
 public sealed record RouteOrigin
 {
 	public required string Id { get; init; }
@@ -201,7 +204,6 @@ public static partial class ProfileCompiler
 
 		public CompiledProfile Run()
 		{
-			CheckAtStart();
 			var layers = _Document.Layers.OrEmpty();
 			var main = layers.First(static layer => ProfileIds.IsMain(layer.Id));
 			var compiled = new CompiledProfile
@@ -242,6 +244,7 @@ public static partial class ProfileCompiler
 				UnusedStates = unusedStates,
 				WhilePaused = [..WhilePaused()],
 				SmoothedOutputs = [..SmoothedOutputs()],
+				AtStart = [..AtStart()],
 				ComputedSources =
 				[
 					.._Computed.OrderBy(static source => source.Key, StringComparer.Ordinal)
@@ -326,7 +329,7 @@ public static partial class ProfileCompiler
 			_RouteId = route.Id;
 			ImmutableArray<IConfigurableRoute> routes = [..ToUnlayeredRoutes(route)];
 			_RouteId = null;
-			_Origins.AddRange(routes.Select(inner => new RouteOrigin { Id = route.Id, Layer = route.Layer, Route = inner }));
+			_Origins.AddRange(routes.SelectMany(Reported).Select(inner => new RouteOrigin { Id = route.Id, Layer = route.Layer, Route = inner }));
 			return InLayer(route, routes);
 		}
 
@@ -683,6 +686,7 @@ public static partial class ProfileCompiler
 		{
 			null => null,
 			CurveTunes.SplitNumbersDto numbers => SplitMath.Tuned(numbers.SplitAt, numbers.Gap ?? 0.0),
+			CurveTunes.MovedNumbersDto numbers => numbers.ToAxis().ForTuning(),
 			CurveReferenceDto reference => Referenced(reference),
 			CurveDto curve => IsLenient ? ToLenientCurve(curve) : ToCurve(curve) with { Id = tuneId },
 			BlendedCurveDto blended => ToBlended(blended, tuneId),

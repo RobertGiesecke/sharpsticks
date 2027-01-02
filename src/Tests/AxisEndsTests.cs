@@ -23,6 +23,9 @@ public sealed class AxisEndsTests : IDisposable
 		var ends = new AxisEnds { Lowest = -0.8, Rest = -0.75, Highest = 0.8 };
 		Assert.False(ends.HasCenter);
 		Assert.Equal([-1.0, -0.5, 0.0, 1.0], ((double[])[-0.8, -0.4, 0.0, 0.8]).Select(travel => Math.Round(ends.Stretch(travel), 9)));
+		// The same if nobody knows where it rests.
+		var unknown = ends with { Rest = null };
+		Assert.Equal((null, -0.5), (unknown.FindFault(), Math.Round(unknown.Stretch(-0.4), 9)));
 	}
 
 	[Fact]
