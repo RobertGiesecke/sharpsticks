@@ -39,6 +39,14 @@ internal sealed partial class SetupCircles
 			}
 		}
 
+		foreach (var back in Backs)
+		{
+			if (WhyNotSwitch(back.Source, [..Choosable().Select(layer => (LayerReference)Layers[layer])], Holds.Length, isHold: false) is { } reason)
+			{
+				return reason;
+			}
+		}
+
 		for (var index = 0; index < Holds.Length; index++)
 		{
 			if (WhyNotSwitch(Holds[index].Source, [Holds[index].Layer], index, isHold: true) is { } reason)
@@ -89,7 +97,7 @@ internal sealed partial class SetupCircles
 		}
 	}
 
-	private IEnumerable<object?> AllInputs() => Routes.SelectMany(static entry => InputsOf(entry.Route)).Concat(Cycles.Select(static cycle => cycle.Source)).Concat(Holds.Select(static hold => hold.Source));
+	private IEnumerable<object?> AllInputs() => Routes.SelectMany(static entry => InputsOf(entry.Route)).Concat(Cycles.Select(static cycle => cycle.Source)).Concat(Holds.Select(static hold => hold.Source)).Concat(Backs.Select(static back => back.Source));
 
 	/// <summary>What a route is worked by. What only decides how it does it, such as the lever of a blend, is not among them.</summary>
 	private static IEnumerable<object> InputsOf(IRoute route)
@@ -110,6 +118,7 @@ internal sealed partial class SetupCircles
 	[
 		..Cycles.Where(cycle => cycle.Layers.Any(one => WithBases(LayerId(one)).Contains(layer))).Select(static cycle => cycle.Source),
 		..Holds.Where(hold => WithBases(LayerId(hold.Layer)).Contains(layer)).Select(static hold => hold.Source),
+		..Backs.Where(_ => Choosable().Any(one => WithBases(one).Contains(layer))).Select(static back => back.Source),
 	];
 
 	private static ChoosesOnlyAttribute? MarkOf(object source) => (source is ComputedAxisBinding binding ? binding.Source : source).GetType().GetCustomAttribute<ChoosesOnlyAttribute>();

@@ -47,6 +47,9 @@ internal enum ModeStepKind
 	Deactivate,
 	Cycle,
 
+	/// <summary>Back to the mode that was there before the switch.</summary>
+	Back,
+
 	/// <summary>Everything after it comes later. Also a step written by somebody else, because nobody knows how long it takes.</summary>
 	Wait,
 }
@@ -215,11 +218,11 @@ internal static class ModeCircles
 
 					if (isLater)
 					{
-						later = Apply(step, later);
+						later = Apply(step, later, from);
 					}
 					else
 					{
-						selected = Apply(step, selected);
+						selected = Apply(step, selected, from);
 					}
 				}
 
@@ -240,8 +243,9 @@ internal static class ModeCircles
 		steps.Any(static step => step.Kind != ModeStepKind.Wait);
 
 	/// <returns>What is selected after a step.</returns>
-	private static int Apply(ModeStep step, int selected) => step.Kind switch
+	private static int Apply(ModeStep step, int selected, int before) => step.Kind switch
 	{
+		ModeStepKind.Back => before,
 		ModeStepKind.Activate => step.Modes[0],
 		ModeStepKind.Deactivate => step.Modes[0] == selected ? 0 : selected,
 		// One that isn't in the list goes on with the first.

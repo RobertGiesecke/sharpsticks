@@ -11,6 +11,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	{
 		public required JoystickAxisSlot[] JoystickAxes { get; init; }
 		public required JoystickButtonSlot[] JoystickButtons { get; init; }
+
+		/// <summary>Only for a button that pauses. An unused state with a hat is not within reach.</summary>
+		public JoystickHatSlot[] JoystickHats { get; init; } = [];
+
 		public required KeySlot[] Keys { get; init; }
 		public required MouseButtonSlot[] MouseButtons { get; init; }
 		public required ConditionSlot[] Conditions { get; init; }
@@ -87,6 +91,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			ref readonly var state = ref _CurrentStates[slot.DeviceIndex];
 			var isThere = state.HasValue && _DeviceSlots[slot.DeviceIndex]!.HasButton(slot.ButtonNumber);
 			Set(slot.Slot, isThere, isThere && Nullable.GetValueRefOrDefaultRef(in state).IsButtonPressed(slot.ButtonNumber));
+		}
+
+		foreach (ref readonly var slot in unused.JoystickHats.AsSpan())
+		{
+			ref readonly var state = ref _CurrentStates[slot.DeviceIndex];
+			Set(slot.Slot, state.HasValue, state.HasValue && (Nullable.GetValueRefOrDefaultRef(in state).Hats.Bits & slot.Mask) == slot.Value);
 		}
 
 		foreach (ref readonly var slot in unused.Keys.AsSpan())

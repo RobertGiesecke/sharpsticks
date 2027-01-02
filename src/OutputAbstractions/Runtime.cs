@@ -66,6 +66,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private sealed class LayerCycleState
 	{
 		public required ButtonSourceSlot Source { get; init; }
+		/// <summary>Empty for a button that goes back to the layer before.</summary>
 		public required int[] Layers { get; init; }
 		public bool WasPressed;
 	}
@@ -171,8 +172,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			return;
 		}
 
-		_CycledLayerId = layerId;
-		_CycledLayerCause = LayerChangeCause.Macro;
+		ChooseLayer(layerId, LayerChangeCause.Macro);
 	}
 
 	void IRuntimeContext.DeactivateLayer(int layerId)
@@ -180,8 +180,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		ValidateLayerId(layerId);
 		if (_CycledLayerId == layerId && !_KeepsLayer)
 		{
-			_CycledLayerId = 0;
-			_CycledLayerCause = LayerChangeCause.Macro;
+			ChooseLayer(0, LayerChangeCause.Macro);
+		}
+	}
+
+	void IRuntimeContext.BackToPreviousLayer()
+	{
+		if (!_KeepsLayer)
+		{
+			BackToPreviousLayer(LayerChangeCause.Macro);
 		}
 	}
 
@@ -403,7 +410,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		bool opensOutsideSources = true,
 		List<IOutsideRuntimeSource>? outsideSources = null,
 		ImmutableArray<OutputRules> outputs = default,
-		SettingsSource? settings = null)
+		SettingsSource? settings = null,
+		IButtonSource? pauseWhilePressed = null)
 	{
 		// Before anything that may follow them.
 		_Settings = settings;
@@ -458,11 +466,18 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_LostIsNeutral = lostDevices == LostDevices.Neutral;
 		_LayerTable = layerTable ?? LayerRoutingTable.Build([Layer.Main], [], [], [], [], [], [], [], []);
 		_ActiveSelection = _LayerTable.Selections[0];
-		_LayerCycles = _LayerTable.Cycles.Select(cycle => new LayerCycleState
-		{
-			Source = RegisterButtonSource(cycle.Source),
-			Layers = cycle.Layers.Select(layer => _LayerTable.LayerIds[layer]).ToArray(),
-		}).ToArray();
+		_CycledLayerId = _LayerTable.Start;
+		// Before everything else, see UsePauseButton.
+		_PauseButton = pauseWhilePressed is null ? null : UsePauseButton(pauseWhilePressed);
+		_LayerCycles =
+		[
+			.._LayerTable.Cycles.Select(cycle => new LayerCycleState
+			{
+				Source = RegisterButtonSource(cycle.Source),
+				Layers = cycle.Layers.Select(layer => _LayerTable.LayerIds[layer]).ToArray(),
+			}),
+			.._LayerTable.Backs.Select(back => new LayerCycleState { Source = RegisterButtonSource(back.Source), Layers = [] }),
+		];
 		_LayerHolds = _LayerTable.Holds.Select(hold => new LayerHoldState(
 			RegisterButtonSource(hold.Source),
 			_LayerTable.LayerIds[hold.Layer], hold.Inverted)).ToArray();
@@ -1157,7 +1172,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				_DevicesChanged.Set();
 			}
 
-			if (_PauseWhen is not null || _PauseUnless is not null)
+			if (_PauseWhen is not null || _PauseUnless is not null || _PauseButton is not null)
 			{
 				RunPausing(waitHandles, cancellationToken, debugLogger);
 				return;
@@ -1209,6 +1224,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					}
 				}
 			}
+
+			KeepLastLayer();
 
 			// The process may end before anybody else writes them. Last, because it can wait for whoever reads them.
 			foreach (var message in _FailureMessages)
@@ -1469,8 +1486,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				break;
 			}
 		}
-		_CycledLayerId = layerIds[(currentIndex + 1) % layerIds.Length];
-		_CycledLayerCause = cause;
+		ChooseLayer(layerIds[(currentIndex + 1) % layerIds.Length], cause);
 	}
 
 	private void SelectLayer()
@@ -1480,7 +1496,17 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			var pressed = frame.IsButtonPressed(cycle.Source);
 			if (pressed && !cycle.WasPressed)
-				CycleLayerSelection(cycle.Layers, LayerChangeCause.Cycle);
+			{
+				if (cycle.Layers.Length == 0)
+				{
+					BackToPreviousLayer(LayerChangeCause.Cycle);
+				}
+				else
+				{
+					CycleLayerSelection(cycle.Layers, LayerChangeCause.Cycle);
+				}
+			}
+
 			cycle.WasPressed = pressed;
 		}
 

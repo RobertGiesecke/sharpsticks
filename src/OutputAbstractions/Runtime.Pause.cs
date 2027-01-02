@@ -186,7 +186,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			}
 		}
 
-		foreach (ref readonly var slot in _ComputedSlots.AsSpan())
+		foreach (ref readonly var slot in _ComputedSlots.AsSpan(LiveWhilePaused))
 		{
 			if (slot.Custom is ISuspendableRuntimeModifier computed)
 			{
@@ -296,6 +296,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			}
 		}
 
+		if (_PauseButton is { } first)
+		{
+			// A state that took over that it is on pauses before the first frame, which would move the outputs for a moment.
+			ReadPauseButton(first);
+		}
+
 		paused.Add(waitHandles[cancelIndex]);
 		var pausedHandles = paused.ToArray();
 		long? wantedSince = null;
@@ -311,15 +317,33 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			var isWanted = IsPauseWanted;
 			if (IsPaused)
 			{
-				if (!isWanted)
+				if (!isWanted && !IsPauseButtonPressed)
 				{
 					Resume(debugLogger);
+				}
+				else if (_PauseButton is { } button)
+				{
+					// Its device has to be heard, and so are all others.
+					if (WaitHandle.WaitAny(waitHandles, isWoken && !button.NeedsTime ? Timeout.Infinite : PausePollMs) == cancelIndex)
+					{
+						return;
+					}
+
+					ReadPauseButton(button);
 				}
 				else if (WaitHandle.WaitAny(pausedHandles, isWoken ? Timeout.Infinite : PausePollMs) == pausedHandles.Length - 1)
 				{
 					return;
 				}
 
+				continue;
+			}
+
+			if (IsPauseButtonPressed)
+			{
+				// Somebody has pressed it, so there is nothing to wait for.
+				wantedSince = null;
+				Pause();
 				continue;
 			}
 

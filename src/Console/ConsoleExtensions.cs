@@ -66,6 +66,15 @@ public static class ConsoleExtensions<TInputDevice, TOutputDevice>
 		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.PauseUnless"/>
 		public IConditionSource? PauseUnless { get; init; }
 
+		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.PauseWhilePressed"/>
+		public IButtonSource? PauseWhilePressed { get; init; }
+
+		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.StartLayer"/>
+		public LayerReference? StartLayer { get; init; }
+
+		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.LastLayer"/>
+		public ILastLayer? LastLayer { get; init; }
+
 		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.PauseDelay"/>
 		public TimeSpan? PauseDelay { get; init; }
 

@@ -67,6 +67,8 @@ public static class FakesRuntime
 		void IRuntimeContext.CycleLayers(ReadOnlySpan<int> layerIds) =>
 			((IRuntimeContext)_Implementation).CycleLayers(layerIds);
 
+		void IRuntimeContext.BackToPreviousLayer() => ((IRuntimeContext)_Implementation).BackToPreviousLayer();
+
 
 		FrozenDictionary<int, FakeJoystickDevice> IRuntimeContext<FakeJoystickDevice>.DevicesById =>
 			_Implementation.DevicesById;

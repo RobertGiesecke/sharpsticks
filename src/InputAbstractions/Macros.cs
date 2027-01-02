@@ -36,6 +36,9 @@ public static class Macros
 	public static IMacroAction DeactivateLayer(LayerReference layer) => new DeactivateLayerAction(layer);
 	public static IMacroAction CycleLayers(params ReadOnlySpan<LayerReference> layers) => new CycleLayersAction([..layers]);
 
+	/// <inheritdoc cref="LayerRoutingExtensions.BackToPreviousLayer"/>
+	public static IMacroAction BackToPreviousLayer() => new BackToPreviousLayerAction();
+
 	/// <summary>Synthesize a key press. <paramref name="key"/> accepts <see cref="NamedKey"/> implicitly.</summary>
 	public static IMacroAction PressKey(Key key) => new KeyAction(key, Down: true);
 
@@ -274,6 +277,26 @@ public static class Macros
 			public MacroStatus Step(MacroContext ctx)
 			{
 				runtimeContext.CycleLayers(layerIds);
+				return MacroStatus.Done;
+			}
+		}
+	}
+
+	internal sealed record BackToPreviousLayerAction : IMacroAction, IMergeableObject<BackToPreviousLayerAction>
+	{
+		public void FillOutputs(ICollection<OutputButtonBinding> outputs)
+		{
+		}
+
+		IRuntimeMacroAction IMacroAction.CreateRuntimeAction(IRuntimeContext runtimeContext) => new RuntimeAction(runtimeContext);
+
+		public BackToPreviousLayerAction Merge(MergeObjectContext context) => this;
+
+		private sealed class RuntimeAction(IRuntimeContext runtimeContext) : IRuntimeMacroAction
+		{
+			public MacroStatus Step(MacroContext ctx)
+			{
+				runtimeContext.BackToPreviousLayer();
 				return MacroStatus.Done;
 			}
 		}

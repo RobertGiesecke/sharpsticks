@@ -84,6 +84,13 @@ public static partial class RuntimeBuilder
 		public IConditionSource? PauseUnless { get; init; }
 
 		/// <summary>
+		/// Pauses the profile while this button is pressed, at once: <c>PauseWhilePressed = stick.BindButton(8).Toggled()</c> pauses with one
+		/// press and goes on with the next. Only what this button is made of is read meanwhile. It can't depend on a layer, which stays
+		/// as it is during a pause.
+		/// </summary>
+		public IButtonSource? PauseWhilePressed { get; init; }
+
+		/// <summary>
 		/// How long a reason to pause must last before the profile pauses. Focus often leaves for a moment, for
 		/// example when a notification opens. It goes on at once. 200 ms if not set.
 		/// </summary>
@@ -120,6 +127,15 @@ public static partial class RuntimeBuilder
 		/// <summary>The layer of all routes without one. It must be named like <see cref="Layer.Main"/>.</summary>
 		public Layer MainLayer { get; init; } = Layer.Main;
 		public ImmutableArray<Layer> Layers { get; init; } = [];
+
+		/// <summary>The layer that is chosen at the start, as if it had been chosen with a button. Null for the main one.</summary>
+		public LayerReference? StartLayer { get; init; }
+
+		/// <summary>
+		/// Starts in the layer that was chosen last, and keeps the one that is chosen when <see cref="Runtime{TInputDevice,TOutputDevice}.Run"/>
+		/// ends: <c>LastLayer = new LastLayerFile("flight.layer")</c>. <see cref="StartLayer"/> counts the first time, and if that layer is gone.
+		/// </summary>
+		public ILastLayer? LastLayer { get; init; }
 
 		/// <summary>
 		/// What to do about a setup that may set itself off again and again: F9 switches a layer on, and entering
@@ -184,6 +200,12 @@ public static partial class RuntimeBuilder
 		internal Func<SettingsInput, SettingsSource>? SettingsStart { get; private init; }
 	}
 
+	/// <summary>The layer that was chosen last, if it is still there, and otherwise the one that the setup names.</summary>
+	private static LayerReference? StartOf<TInputDevice, TOutputDevice>(BuildOptions<TInputDevice, TOutputDevice> options, List<Layer> layers)
+		where TInputDevice : JoystickDevice
+		where TOutputDevice : OutputDevice =>
+		options.LastLayer?.Read() is { Length: > 0 } last && layers.Exists(layer => LayerReference.LayerNameComparer.Equals(layer, last)) ? last : options.StartLayer;
+
 	/// <summary>Closes each of them, also if another one can't be closed, and empties the list.</summary>
 	internal static void CloseAll(List<IOutsideRuntimeSource> sources)
 	{
@@ -230,6 +252,7 @@ public static partial class RuntimeBuilder
 				routeGroups[index] = [];
 			var cycles = new List<LayerCycleRoute>();
 			var holds = new List<LayerHoldRoute>();
+			var backs = new List<LayerBackRoute>();
 			options = options with { Routes = RoutingEverything.Settle(options.Routes) };
 
 			// By place in options.Routes. Layer controls stay at -1: nothing can replace or block them.
@@ -257,7 +280,10 @@ public static partial class RuntimeBuilder
 					case LayerHoldRoute hold when layerId == 0:
 						holds.Add(hold);
 						break;
-					case LayerCycleRoute or LayerHoldRoute:
+					case LayerBackRoute back when layerId == 0:
+						backs.Add(back);
+						break;
+					case LayerCycleRoute or LayerHoldRoute or LayerBackRoute:
 						throw new InvalidOperationException("Layer controls must not be assigned to a layer.");
 					default:
 						routeGroups[layerId].Add(route);
@@ -307,7 +333,8 @@ public static partial class RuntimeBuilder
 				.Select(entry => new LayerRoute<AxisToScrollRoute>((AxisToScrollRoute)entry.Route, entry.LayerId, entry.Origins)).ToImmutableArray();
 			var table = LayerRoutingTable.Build(layers, layeredButtonRoutes, layeredAxisRoutes, layeredMacroRoutes,
 				layeredZoneRoutes, layeredMouseRoutes, layeredScrollRoutes, [..cycles], [..holds],
-				routeLayers is not null ? new LayerOverrides(options.Routes, routeLayers) : null);
+				routeLayers is not null ? new LayerOverrides(options.Routes, routeLayers) : null,
+				[..backs], StartOf(options, layers));
 			using var buttonToTargetRoutes = layeredButtonRoutes.Select(entry => entry.Route).ToPooledList();
 			using var axisRoutes = layeredAxisRoutes.Select(entry => entry.Route).ToPooledList();
 			using var macroRoutes = layeredMacroRoutes.Select(entry => entry.Route).ToPooledList();
@@ -449,7 +476,8 @@ public static partial class RuntimeBuilder
 				route.Source.FillDevices(referencedDeviceIds);
 				route.Modifier?.FillDevices(referencedDeviceIds);
 			}
-			foreach (var control in cycles.Select(cycle => cycle.Source).Concat(holds.Select(hold => hold.Source)))
+			foreach (var control in cycles.Select(cycle => cycle.Source).Concat(holds.Select(hold => hold.Source)).Concat(backs.Select(back => back.Source))
+				.Concat(options.PauseWhilePressed is { } pausing ? [pausing] : []))
 			{
 				ValidateButtonSource(control);
 				control.FillDevices(referencedDeviceIds);
@@ -536,7 +564,7 @@ public static partial class RuntimeBuilder
 			using var circles = new PooledList<string>();
 			var setup = new SetupCircles
 			{
-				Layers = layers, Cycles = [..cycles], Holds = [..holds], Routes = [..usedSourceRoutes], Outputs = outputs,
+				Layers = layers, Cycles = [..cycles], Holds = [..holds], Backs = [..backs], Start = table.Start, Routes = [..usedSourceRoutes], Outputs = outputs,
 				InputDevice = connectedDevicesById.GetValueOrDefault, OutputDeviceIds = [..referencedOutputDeviceIds],
 			};
 			using var missingDeviceIds = new PooledList<int>();
@@ -615,9 +643,11 @@ public static partial class RuntimeBuilder
 						options.OpensOutsideSources,
 						outsideSources,
 						outputs,
-						StartSettings(options, layers, table))
+						StartSettings(options, layers, table),
+						options.PauseWhilePressed)
 					{
 						// In the order in which a trace numbers them.
+						LastLayer = options.LastLayer,
 						Routes =
 						[
 							..layeredAxisRoutes.Select(entry => ToRuntimeRoute(RuntimeRouteKind.Axis, entry)),

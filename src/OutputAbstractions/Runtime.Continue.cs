@@ -267,6 +267,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		return new()
 		{
 			Layers = _HasActivatedInitialLayer ? [.._LayerTable.Ancestries[_CycledLayerId].Select(layerId => layerNames[layerId])] : [],
+			LayerBefore = _LayerBefore >= 0 ? layerNames[_LayerBefore] : null,
 			Positions = positions.ToImmutable(),
 			Toggles = toggles.ToImmutable(),
 			MouseSticks = mouseSticks.ToImmutable(),
@@ -331,6 +332,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 				}
 			}
 
+			_LayerBefore = handover.LayerBefore is { } before && _LayerTable.LayerIds.TryGetValue(before, out var beforeId) ? beforeId : -1;
 			if (_CycledLayerId != _ActiveLayerId)
 			{
 				SwitchTo(_CycledLayerId);
@@ -624,6 +626,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		// A chosen layer that is gone leaves its nearest layer below that is still there, down to the main one.
 		_CycledLayerId = FindNearest(old._CycledLayerId);
 		_CycledLayerCause = old._CycledLayerCause;
+		_LayerBefore = old._LayerBefore >= 0 ? Find(old._LayerBefore) ?? -1 : -1;
 		var active = Find(old._ActiveLayerId) ?? _CycledLayerId;
 		if (active != _ActiveLayerId)
 		{

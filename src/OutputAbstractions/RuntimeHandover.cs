@@ -10,6 +10,9 @@ public sealed record RuntimeHandover
 	/// <summary>The chosen layer and the layers below it by name, from the main one up. Empty before the first frame.</summary>
 	public ImmutableArray<string> Layers { get; init; } = [];
 
+	/// <summary>The layer that was chosen before that one, see <see cref="LayerRoutingExtensions.BackToPreviousLayer"/>. Null if there was none.</summary>
+	public string? LayerBefore { get; init; }
+
 	/// <summary>What modifiers kept, by <see cref="IContinuedRuntimeModifier.ContinuationKey"/>, and where the smoothed output axes are.</summary>
 	public ImmutableDictionary<string, double> Positions { get; init; } = ImmutableDictionary<string, double>.Empty;
 

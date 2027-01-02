@@ -111,6 +111,8 @@ public enum LayerChangeCause
 {
 	/// <summary>A hold began or ended.</summary>
 	Hold,
+
+	/// <summary>A button chose it: the next one, or the one before.</summary>
 	Cycle,
 	Macro,
 }

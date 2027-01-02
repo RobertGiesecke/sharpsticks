@@ -28,6 +28,9 @@ internal sealed class LayerOverrides(ImmutableArray<IConfigurableRoute> routes, 
 
 	private ImmutableArray<int>[] _Ancestries = [];
 
+	/// <summary>By layer: whether nothing below it works in it, see <see cref="Layer.TakesOverNothing"/>.</summary>
+	private bool[] _IsAlone = [];
+
 	/// <summary>By layer: which runtime routes work in it.</summary>
 	private bool[][] _Active = [];
 
@@ -86,6 +89,7 @@ internal sealed class LayerOverrides(ImmutableArray<IConfigurableRoute> routes, 
 		_Blocks = new Block[layers.Count][];
 		_Active = new bool[layers.Count][];
 		_StillHidden = new HashSet<int>[layers.Count];
+		_IsAlone = [..layers.Select(static layer => layer.TakesOverNothing)];
 		for (var layerId = 0; layerId < layers.Count; layerId++)
 		{
 			var takenOut = _TakenOut[layerId] = [];
@@ -234,8 +238,15 @@ internal sealed class LayerOverrides(ImmutableArray<IConfigurableRoute> routes, 
 		using var blocked = new PooledSet<int>();
 		var ancestry = _Ancestries[selectedLayer];
 
-		// From the main layer down, so that the nearest layer has the last word.
+		var first = 1;
 		for (var depth = 1; depth < ancestry.Length; depth++)
+		{
+			// What is below it has no part in this. Its own blocks still say where an axis stays.
+			first = _IsAlone[ancestry[depth]] ? depth : first;
+		}
+
+		// From the main layer down, so that the nearest layer has the last word.
+		for (var depth = first; depth < ancestry.Length; depth++)
 		{
 			var layerId = ancestry[depth];
 			foreach (var block in _Blocks[layerId])

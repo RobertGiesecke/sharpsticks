@@ -85,6 +85,11 @@ public interface IRuntimeContext
 
 	/// <summary>Advance the persistent selection through prepared layer IDs.</summary>
 	public void CycleLayers(ReadOnlySpan<int> layerIds);
+
+	/// <summary>Select the layer that was selected before the current one. Nothing happens if there was none.</summary>
+	public void BackToPreviousLayer()
+	{
+	}
 }
 
 public interface IRuntimeContext<TInputDevice> : IRuntimeContext

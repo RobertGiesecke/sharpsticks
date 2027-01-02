@@ -48,6 +48,10 @@ public sealed class LayerRoutingTable
 	internal FrozenDictionary<LayerReference, int> LayerIds { get; }
 	internal ImmutableArray<LayerCycleRoute> Cycles { get; }
 	internal ImmutableArray<LayerHoldRoute> Holds { get; }
+	internal ImmutableArray<LayerBackRoute> Backs { get; private init; }
+
+	/// <summary>The layer that is chosen when the runtime starts.</summary>
+	internal int Start { get; private init; }
 
 	/// <summary>For each output axis one of the axis routes that write to it. In the order of <see cref="LayerSelection.Outputs"/>.</summary>
 	internal ImmutableArray<int> AxisOutputs { get; }
@@ -81,7 +85,9 @@ public sealed class LayerRoutingTable
 		ImmutableArray<LayerRoute<AxisToScrollRoute>> scroll,
 		ImmutableArray<LayerCycleRoute> cycles,
 		ImmutableArray<LayerHoldRoute> holds,
-		LayerOverrides? overrides = null)
+		LayerOverrides? overrides = null,
+		ImmutableArray<LayerBackRoute> backs = default,
+		LayerReference? startLayer = null)
 	{
 		using var ids = new PooledDictionary<LayerReference, int>(LayerReference.LayerNameComparer);
 		for (var i = 0; i < layers.Count; i++)
@@ -162,7 +168,7 @@ public sealed class LayerRoutingTable
 			var hiddenSources = new HashSet<object>();
 			var hiddenTargets = new HashSet<object>();
 			var claimedAxes = new HashSet<object>();
-			for (var layerId = root; layerId >= 0; layerId = baseIds[layerId])
+			for (var layerId = root; layerId >= 0; layerId = layers[layerId].TakesOverNothing ? -1 : baseIds[layerId])
 			{
 				for (var index = 0; index < infos.Length; index++)
 				{
@@ -267,6 +273,8 @@ public sealed class LayerRoutingTable
 			AxisLayers = [..axes.Select(static entry => entry.LayerId)],
 			MouseLayers = [..mouse.Select(static entry => entry.LayerId)],
 			ScrollLayers = [..scroll.Select(static entry => entry.LayerId)],
+			Backs = backs.IsDefault ? [] : backs,
+			Start = startLayer is { } chosen ? Resolve(chosen) : 0,
 		};
 
 		int Resolve(LayerReference reference) => ids.TryGetValue(reference, out var id)

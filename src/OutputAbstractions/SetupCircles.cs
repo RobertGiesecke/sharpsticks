@@ -54,6 +54,16 @@ internal sealed partial class SetupCircles
 
 	public required ImmutableArray<LayerCycleRoute> Cycles { get; init; }
 	public required ImmutableArray<LayerHoldRoute> Holds { get; init; }
+	public required ImmutableArray<LayerBackRoute> Backs { get; init; }
+
+	/// <summary>The layer that is chosen at the start.</summary>
+	public required int Start { get; init; }
+
+	/// <summary>The layers that can be chosen, and not only held: one of them can be the one to go back to.</summary>
+	private IEnumerable<int> Choosable() => Routes.Select(static entry => entry.Route).OfType<ButtonMacroRoute>().SelectMany(static macro => (ImmutableArray<IMacroAction>[])[macro.OnPress, macro.OnRelease])
+		.Concat(Layers.SelectMany(static layer => (ImmutableArray<IMacroAction>[])[layer.OnActivated, layer.OnDeactivated]))
+		.SelectMany(Steps).Where(static step => step.Kind is ModeStepKind.Activate or ModeStepKind.Cycle).SelectMany(static step => step.Modes)
+		.Concat(Cycles.SelectMany(static cycle => cycle.Layers).Select(LayerId)).Append(Start).Distinct();
 
 	/// <summary>All routes with the numbers of their layers.</summary>
 	public required ImmutableArray<LayerRoute<IRoute>> Routes { get; init; }
@@ -139,6 +149,9 @@ internal sealed partial class SetupCircles
 				case Macros.CycleLayersAction cycle:
 					yield return new(ModeStepKind.Cycle, [..cycle.Layers.Select(LayerId)]);
 					break;
+				case Macros.BackToPreviousLayerAction:
+					yield return new(ModeStepKind.Back, []);
+					break;
 				case Macros.PressAction or Macros.ReleaseAction or Macros.KeyAction or Macros.MouseButtonAction
 					or Macros.ScrollAction or Macros.MoveMouseAction or Macros.MoveMouseToAction:
 					break;
@@ -183,7 +196,7 @@ internal sealed partial class SetupCircles
 
 		// Nearly all setups end here: they read nothing that they could send.
 		var sources = Routes.Select(static entry => SourceOf(entry.Route)).Concat(reads.All.Select(static read => read.Read))
-			.Concat(Cycles.Select(static cycle => cycle.Source)).Concat(Holds.Select(static hold => hold.Source))
+			.Concat(Cycles.Select(static cycle => cycle.Source)).Concat(Holds.Select(static hold => hold.Source)).Concat(Backs.Select(static back => back.Source))
 			.Concat(Outputs.SelectMany(static output => Enumerable.Range(0, output.Count).SelectMany(rule => (object?[])[output[rule].When.Value, output[rule].Along])));
 		if (!sources.Any(CanBeSent))
 		{
@@ -218,6 +231,14 @@ internal sealed partial class SetupCircles
 		foreach (var hold in Holds)
 		{
 			Switch(hold.Source, LayerId(hold.Layer));
+		}
+
+		foreach (var back in Backs)
+		{
+			foreach (var layer in Choosable())
+			{
+				Switch(back.Source, layer);
+			}
 		}
 
 		// The main one is always on, so its steps run only once.
@@ -397,6 +418,13 @@ internal sealed partial class SetupCircles
 						foreach (var layer in cycle.Layers)
 						{
 							switchLayer(LayerId(layer), true);
+						}
+
+						break;
+					case Macros.BackToPreviousLayerAction:
+						foreach (var layer in Choosable())
+						{
+							switchLayer(layer, true);
 						}
 
 						break;

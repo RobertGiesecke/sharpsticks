@@ -55,6 +55,13 @@ public sealed class Layer
 	}
 
 	/// <summary>
+	/// None of the routes of the layer that this one is based on, and of those below it, work here: only its own, and in a layer based
+	/// on this one also these. Its base layer stays active in every other way. An output axis that nothing drives then goes to its
+	/// center, unless one of <see cref="Blocks"/> says where it stays.
+	/// </summary>
+	public bool TakesOverNothing { get; init; }
+
+	/// <summary>
 	/// A button that is pressed while this layer is active, or one that is based on it. For a state that is made from several
 	/// things: <c>landing.IsActive &amp; trigger</c>.
 	/// </summary>
@@ -109,6 +116,9 @@ public sealed record LayerCycleRoute(IButtonSource Source, ImmutableArray<LayerR
 
 public sealed record LayerHoldRoute(IButtonSource Source, LayerReference Layer, bool Inverted = false) : IConfigurableRoute;
 
+/// <summary>See <see cref="LayerRoutingExtensions.BackToPreviousLayer"/>.</summary>
+public sealed record LayerBackRoute(IButtonSource Source) : IConfigurableRoute;
+
 public static class LayerRoutingExtensions
 {
 	public static LayeredRoute In(this IConfigurableRoute route, LayerReference layer) =>
@@ -119,4 +129,10 @@ public static class LayerRoutingExtensions
 
 	public static LayerHoldRoute UseLayer(this IButtonSource source, LayerReference layer, bool inverted = false) =>
 		new(source, layer, inverted);
+
+	/// <summary>
+	/// Each press goes back to the layer that was chosen before the one that is chosen now, so the next press comes back again. A layer
+	/// that is only held was never chosen. Does nothing before the first change.
+	/// </summary>
+	public static LayerBackRoute BackToPreviousLayer(this IButtonSource source) => new(source);
 }
