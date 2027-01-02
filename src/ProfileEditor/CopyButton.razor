@@ -1,0 +1,29 @@
+@* Puts a text on the clipboard, and says so. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<button class="q" id="@Id" data-action="@Action" title="@Title" @onclick="CopyAsync">@(_Copied ?? "Copy")</button>
+
+@code {
+	/// <summary>What it says after a click.</summary>
+	private string? _Copied;
+
+	[Parameter, EditorRequired] public string Text { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public string Title { get; set; } = null!;
+
+	/// <summary>Its name in the search. Empty keeps it out.</summary>
+	[Parameter] public string Action { get; set; } = string.Empty;
+
+	private async Task CopyAsync()
+	{
+		try
+		{
+			await Js.InvokeVoidAsync("navigator.clipboard.writeText", Text);
+			_Copied = "Copied";
+		}
+		catch (JSException)
+		{
+			_Copied = "The browser doesn’t allow it";
+		}
+	}
+}

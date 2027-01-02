@@ -172,7 +172,7 @@ public sealed class ProblemPlaceTests
 	}
 
 	[Fact]
-	public void ARoute_IsNamedByItsInputOutputAndMode() => Assert.Equal("Right stick · X → Unknown output · X, Main, scale", ProblemPlace.Words(Work(), "routes[0].scale"));
+	public void ARoute_IsNamedByItsInputOutputAndMode() => Assert.Equal("Right stick · X → vjoy · X, Main, scale", ProblemPlace.Words(Work(), "routes[0].scale"));
 
 	[Theory]
 	[InlineData("layers[1].onActivated[3].button", "landing", "mode=landing")]

@@ -30,7 +30,7 @@ else if (_Work is not { } work)
 		{
 			<UnreadablePage File="unread" OnUse="UseVersionAsync" OnShow="ShowUnreadFileAsync" OnOther="() => _Picker?.ShowProfiles()"/>
 		}
-		else
+		else if (!_IsStarting)
 		{
 			<p class="notice" id="empty">@(CommandFailure is null ? "There is no profile yet. Click “Open a profile” to create or import one." : "No profile is open. Click “Open a profile” to choose one.")</p>
 		}
@@ -565,6 +565,7 @@ else
 			});
 			var hello = await _Host.ConnectAsync(new($"ws://{uri.Authority}/ws"), token);
 			((IJSInProcessRuntime)Js).InvokeVoid("sessionStorage.removeItem", TokenBeforeKey);
+			_IsStarting = true;
 			_Profiles = ReadProfiles(hello);
 			_CanQuit = hello.GetProperty("canQuit").GetBoolean();
 			// The search names the settings that there are here.
@@ -589,7 +590,14 @@ else
 		{
 			_Failure = exception.Message;
 		}
+		finally
+		{
+			_IsStarting = false;
+		}
 	}
+
+	/// <summary>The list of profiles is there, and the one to show is on its way. "There is no profile" would be wrong until then.</summary>
+	private bool _IsStarting;
 
 	private const string NeedsIcon = "Open the editor from the SharpSticks icon in the tray.";
 

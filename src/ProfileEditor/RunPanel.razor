@@ -20,6 +20,10 @@
 		{
 			<PcCommand Command="@Command" Id="run"/>
 		}
+		else
+		{
+			<CopyButton Id="run-copy" Text="@(More is null ? Text : $"{Text} {More}")" Title="Copy this message, to send it to somebody."/>
+		}
 	</div>
 	<span tabindex="0" @onfocus="FocusAsync"></span>
 </div>

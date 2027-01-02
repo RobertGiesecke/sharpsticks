@@ -55,6 +55,9 @@ public sealed class CantRunPageTests
 		await page.ClickAsync("#run-text");
 		Assert.Equal($"Can’t run: {string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))}", page.Text("#run-message"));
 		Assert.False(page.Has("#run-more") || page.Has("#run-command"));
+		// To pass it on, with its lines as they came.
+		await page.ClickAsync("#run-copy");
+		Assert.Equal($"Can’t run: {text}", page.Clipboard);
 	}
 
 	[Fact]
