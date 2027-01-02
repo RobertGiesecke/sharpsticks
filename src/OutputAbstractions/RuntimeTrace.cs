@@ -27,6 +27,9 @@ public enum HeldControlKind
 
 	/// <summary>An output that was written outside of the library. In a trace, it is an <see cref="OutputButton"/> like all targets that a macro names.</summary>
 	ExtensionOutput,
+
+	/// <summary>A direction of a hat of an output device. In a trace, it is an <see cref="OutputButton"/> too.</summary>
+	OutputHat,
 }
 
 /// <summary>Something that a macro holds down.</summary>

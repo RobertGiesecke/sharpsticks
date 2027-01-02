@@ -286,6 +286,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			writer.AddHeld(target switch
 			{
 				OutputButtonTargetDto button => new(HeldControlKind.OutputButton, layout.Outputs.IndexOf(button.Output), button.Button),
+				OutputHatTargetDto hat => LiveHeldControl.OfHat(layout.Outputs.IndexOf(hat.Output), hat.Hat, hat.Direction),
 				KeyTargetDto key => new(HeldControlKind.Key, 0, key.Key.Code),
 				CustomButtonTargetDto custom => new(HeldControlKind.ExtensionOutput, 0, layout.Targets.IndexOf(custom)),
 				_ => new(HeldControlKind.MouseButton, 0, (int)((MouseButtonTargetDto)target).Button),
@@ -415,6 +416,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			ButtonTargetDto? pressed = step switch
 			{
 				PressDto press => new OutputButtonTargetDto { Output = press.Output, Button = press.Button },
+				PressHatDto press => new OutputHatTargetDto { Output = press.Output, Hat = press.Hat, Direction = press.Direction },
 				PressKeyDto press => new KeyTargetDto { Key = press.Key },
 				PressMouseButtonDto press => new MouseButtonTargetDto { Button = press.Button },
 				PressCustomDto press => press.Target,
@@ -423,6 +425,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			ButtonTargetDto? released = step switch
 			{
 				ReleaseDto release => new OutputButtonTargetDto { Output = release.Output, Button = release.Button },
+				ReleaseHatDto release => new OutputHatTargetDto { Output = release.Output, Hat = release.Hat, Direction = release.Direction },
 				ReleaseKeyDto release => new KeyTargetDto { Key = release.Key },
 				ReleaseMouseButtonDto release => new MouseButtonTargetDto { Button = release.Button },
 				ReleaseCustomDto release => release.Target,
@@ -487,7 +490,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				IsWatch = _IsWatch,
 				HasProblems = !NoData.IsEmpty || !Connections.IsEmpty,
 				Modes = [.._Layers.Select(static layer => layer.Id)],
-				Outputs = [..macros.SelectMany(static macro => HeldBy(macro.OnPress)).OfType<OutputButtonTargetDto>().Select(static button => button.Output).Distinct()],
+				Outputs = [..macros.SelectMany(static macro => HeldBy(macro.OnPress)).Select(static target => (target as OutputButtonTargetDto)?.Output ?? (target as OutputHatTargetDto)?.Output).OfType<string>().Distinct()],
 				Targets = [..macros.SelectMany(static macro => HeldBy(macro.OnPress)).OfType<CustomButtonTargetDto>().Distinct()],
 				Routes = [..routes.Where(HasValues).Select(id => new LiveRoute(id, _Routes[id] is MacroRouteDto, [..PartsOf(_Routes[id]), ..StepsOf(_Routes[id])]))],
 				Devices =

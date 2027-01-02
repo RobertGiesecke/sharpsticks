@@ -5,10 +5,10 @@ public static partial class ProfileCompiler
 {
 	private sealed partial class Compiler
 	{
-		//TODO: stick.BindHat(…).
-		private ButtonTarget ToOutputHat(OutputHatTargetDto hat) => throw NotBuiltYet.Of("A hat as an output");
+		private ButtonTarget ToOutputHat(OutputHatTargetDto hat) => Hat(hat.Output, hat.Hat, hat.Direction);
+		private IMacroAction ToPressHat(PressHatDto press) => Hat(press.Output, press.Hat, press.Direction).Press();
+		private IMacroAction ToReleaseHat(ReleaseHatDto release) => Hat(release.Output, release.Hat, release.Direction).Release();
 
-		private IMacroAction ToPressHat(PressHatDto press) => throw NotBuiltYet.Of("A step that presses a hat");
-		private IMacroAction ToReleaseHat(ReleaseHatDto release) => throw NotBuiltYet.Of("A step that releases a hat");
+		private OutputHatBinding Hat(string output, int hat, HatDirection direction) => new(OutputId(output), hat, direction);
 	}
 }

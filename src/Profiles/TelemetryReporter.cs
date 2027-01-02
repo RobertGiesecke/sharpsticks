@@ -406,6 +406,7 @@ public sealed class TelemetryReporter : IDisposable
 
 	private LiveHeldControl? HeldAs(ButtonTarget target) =>
 		target is OutputButtonBinding binding && Outputs.TryGetValue(binding.OutputDeviceId, out var output) ? new(HeldControlKind.OutputButton, _HeldOutputs.IndexOf(output), binding.ButtonNumber)
+		: target is OutputHatBinding hat && Outputs.TryGetValue(hat.OutputDeviceId, out var pushed) ? LiveHeldControl.OfHat(_HeldOutputs.IndexOf(pushed), hat.HatNumber, hat.Direction)
 		: ExtensionTargets.TryGetValue(target, out var custom) ? new(HeldControlKind.ExtensionOutput, 0, _HeldTargets.IndexOf(custom))
 		: null;
 

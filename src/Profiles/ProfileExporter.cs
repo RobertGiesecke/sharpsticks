@@ -226,6 +226,7 @@ public static partial class ProfileExporter
 			OutputMouseButton button => new ReadBackMouseButtonDto { Button = button },
 			MouseAxis axis => new ReadBackMouseAxisDto { Axis = axis },
 			OutputButtonBinding button => new ReadBackOutputButtonDto { Output = Output(button), Button = button.ButtonNumber },
+			OutputHatBinding hat => new ReadBackOutputHatDto { Output = Output(hat), Hat = hat.HatNumber, Direction = hat.Direction },
 			OutputAxisBinding axis when Target(axis) is var target => new ReadBackOutputAxisDto { Output = target.Output, Axis = target.Axis },
 			OutsideState state => new ReadBackOutsideDto { State = state.Name },
 			_ => throw new InvalidOperationException("An entry of ReadBack is empty."),
@@ -241,7 +242,8 @@ public static partial class ProfileExporter
 			// The runtime also ignores a route that is listed twice in one layer.
 			var seen = new HashSet<(string, IRoute)>();
 			var unitOf = new Dictionary<(string, IRoute), Unit>();
-			foreach (var configured in source.Routes)
+			// A whole device that is routed at once becomes the routes that it makes.
+			foreach (var configured in RoutingEverything.Settle(source.Routes))
 			{
 				var (route, layer, replaces) = configured is LayeredRoute layered
 					? (layered.Route, LayerId(layered.Layer), layered.Replaces)
@@ -527,8 +529,8 @@ public static partial class ProfileExporter
 			Macros.ActivateLayerAction activate => new ActivateLayerDto { Layer = LayerId(activate.Layer) },
 			Macros.DeactivateLayerAction deactivate => new DeactivateLayerDto { Layer = LayerId(deactivate.Layer) },
 			Macros.CycleLayersAction cycle => new CycleLayersActionDto { Layers = [..cycle.Layers.OrEmpty().Select(LayerId)] },
-			Macros.TargetAction press => OutputStep(press),
-			_ => ToHatStep(action) ?? ToMacroStep(action) ?? ToModeStep(action) ?? CustomAction(action),
+			Macros.TargetAction press => ToHatStep(press) ?? OutputStep(press),
+			_ => ToMacroStep(action) ?? ToModeStep(action) ?? CustomAction(action),
 		};
 
 		private static ScrollDirection Direction(ScrollAxis axis, int amount) => (axis, amount < 0) switch
@@ -975,6 +977,7 @@ public static partial class ProfileExporter
 		private static string Key(ButtonTarget target) => target switch
 		{
 			OutputButtonBinding button => $"{button.OutputDeviceId}.{button.ButtonNumber}",
+			OutputHatBinding hat => $"{hat.OutputDeviceId}.hat{hat.HatNumber}.{hat.Direction}",
 			KeyTarget key => $"key.{key.Key.Code}",
 			MouseButtonTarget mouse => $"mouse.{mouse.Button}",
 			ScrollTarget scroll => $"scroll.{Direction(scroll.Axis, scroll.Amount)}",

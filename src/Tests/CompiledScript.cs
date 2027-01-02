@@ -40,10 +40,10 @@ internal sealed record CompiledScript
 		public static class Outputs
 		{
 			public static List<(uint, uint, string)> All = [];
-			public static DeclaredOutputDevice Register(uint id, uint buttons, ImmutableArray<Axis> axes)
+			public static DeclaredOutputDevice Register(uint id, uint buttons, ImmutableArray<Axis> axes, uint hatCount = 0)
 			{
 				All.Add((id, buttons, string.Join(",", axes)));
-				return new(id, buttons, axes);
+				return new(id, buttons, axes) { HatCount = hatCount };
 			}
 		}
 

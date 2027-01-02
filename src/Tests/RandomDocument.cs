@@ -49,18 +49,13 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 			    "stick": { "identities": { "windows": { "productName": "Stick" }, "linux": { "productName": "Stick" } } }
 			  },
 			  "outputs": {
-			    "second": { "deviceId": 2, "buttonCount": 8, "axes": ["x", "y"] },
-			    "vjoy": { "deviceId": 1, "buttonCount": 16, "axes": ["x", "y", "z", "rx"] }
+			    "second": { "deviceId": 2, "buttonCount": 8, "hatCount": 1, "axes": ["x", "y"] },
+			    "vjoy": { "deviceId": 1, "buttonCount": 16, "hatCount": 1, "axes": ["x", "y", "z", "rx"] }
 			  },
 			  "namedSettings": { "taps": { "type": "tapTimes" }, "zones": { "type": "zoneSettings", "values": { "margin": 0.1 } }, "macros": { "type": "macroTimes" } },
 			  "curves": {}, "computed": {}, "layers": [{ "id": "main" }], "layerControls": [], "routes": [], "readBack": []
 			}
 			""")!.AsObject();
-		if (hasAll)
-		{
-			root["outputs"]!["vjoy"]!["hatCount"] = 1;
-			root["outputs"]!["second"]!["hatCount"] = 1;
-		}
 
 		var document = ProfileJson.Parse(root.ToJsonString());
 		Add(_Random.Next(4), "layers", typeof(LayerDto), _Layers);

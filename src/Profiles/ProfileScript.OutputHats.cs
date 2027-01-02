@@ -5,10 +5,14 @@ public static partial class ProfileScript
 {
 	private sealed partial class Writer
 	{
-		//TODO: output.BindHat(1, HatDirection.Up), with its name from OutputDto.HatNames, as OutputButton does it.
-		private string OutputHat(string output, int hat, HatDirection direction) => throw NotBuilt("a hat as an output");
+		private string OutputHat(string id, int hat, HatDirection direction)
+		{
+			var output = Output(id);
+			return Shared(output, ScriptDevice.Hats, string.Create(Invariant, $"{output.Inner}.BindHat({hat}, HatDirection.{direction})"),
+				NameOf(_Document.Outputs![id].HatNames, hat, direction));
+		}
 
-		//TODO: an argument of DeclaredOutputDevices.Register.
-		private static string HatCount(OutputDto output) => output.HatCount is > 0 ? throw NotBuilt("how many hats an output has") : string.Empty;
+		/// <returns>The last argument of <c>DeclaredOutputDevices.Register</c>. Empty without hats.</returns>
+		private static string HatCount(OutputDto output) => output.HatCount is > 0 and var count ? string.Create(Invariant, $", hatCount: {count}") : string.Empty;
 	}
 }

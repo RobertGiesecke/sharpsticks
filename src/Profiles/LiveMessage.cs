@@ -37,7 +37,16 @@ internal enum LiveMessageKind : byte
 /// The button of the output, the <see cref="Key.Code"/> of a key, the number of a mouse button, or the place of an output of an
 /// extension in <see cref="LiveLayout.Targets"/>.
 /// </param>
-internal readonly record struct LiveHeldControl(HeldControlKind Kind, int Output, int Number);
+internal readonly record struct LiveHeldControl(HeldControlKind Kind, int Output, int Number)
+{
+	private const int Directions = 8;
+
+	/// <summary>The hat and its direction in one number.</summary>
+	public static LiveHeldControl OfHat(int output, int hat, HatDirection direction) => new(HeldControlKind.OutputHat, output, hat * Directions + (int)direction);
+
+	/// <summary>Of an <see cref="HeldControlKind.OutputHat"/>.</summary>
+	public (int Hat, HatDirection Direction) Hat => (Number / Directions, (HatDirection)(Number % Directions));
+}
 
 /// <summary>What all messages with live values have in common.</summary>
 internal static class LiveMessage
@@ -425,8 +434,8 @@ internal ref struct LiveRoutesReader
 		_Left = _Left[size..];
 		foreach (var held in Held)
 		{
-			if (held.Kind is < HeldControlKind.OutputButton or > HeldControlKind.ExtensionOutput
-			    || held.Kind == HeldControlKind.OutputButton && held.Output >= _Layout.Outputs.Length
+			if (held.Kind is < HeldControlKind.OutputButton or > HeldControlKind.OutputHat
+			    || held.Kind is HeldControlKind.OutputButton or HeldControlKind.OutputHat && held.Output >= _Layout.Outputs.Length
 			    || held.Kind == HeldControlKind.ExtensionOutput && (held.Number < 0 || held.Number >= _Layout.Targets.Length))
 			{
 				return false;

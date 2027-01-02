@@ -371,12 +371,14 @@ public static partial class ProfileScript
 			return names?.GetValueOrDefault(key)?.Name is { Length: > 0 } name ? name : "button " + key;
 		}
 
-		private static string NameOf(ImmutableSortedDictionary<string, HatDto>? hats, HatSourceDto source)
+		private static string NameOf(ImmutableSortedDictionary<string, HatDto>? hats, HatSourceDto source) => NameOf(hats, source.Hat, source.Direction);
+
+		private static string NameOf(ImmutableSortedDictionary<string, HatDto>? hats, int number, HatDirection direction)
 		{
-			var key = source.Hat.ToString(Invariant);
+			var key = number.ToString(Invariant);
 			var hat = hats?.GetValueOrDefault(key);
-			return hat?.Directions?.GetValueOrDefault(HatDto.Key(source.Direction))?.Name is { Length: > 0 } own ? own
-				: $"{(hat?.Name is { Length: > 0 } name ? name : "hat " + key)} {source.Direction}";
+			return hat?.Directions?.GetValueOrDefault(HatDto.Key(direction))?.Name is { Length: > 0 } own ? own
+				: $"{(hat?.Name is { Length: > 0 } name ? name : "hat " + key)} {direction}";
 		}
 
 		private static string Key(Key key) => ((NamedKey)key.Code).TryGetEnumName() is { } name

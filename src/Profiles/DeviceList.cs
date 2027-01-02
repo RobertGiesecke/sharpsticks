@@ -68,6 +68,12 @@ public sealed record OutputSlot
 	public OutputSlotStatus Status { get; init; }
 	public ImmutableArray<Axis>? Axes { get; init; }
 	public int? ButtonCount { get; init; }
+
+	/// <summary>Those that a profile can push.</summary>
+	public int? HatCount { get; init; }
+
+	/// <summary>Those that only have four directions, which a profile can't push. Null for none.</summary>
+	public int? FourWayHatCount { get; init; }
 }
 
 /// <summary>What is connected to this PC. A short-lived process reads it and prints it as JSON.</summary>
@@ -112,6 +118,8 @@ public sealed record DeviceList
 				Status = statusOf?.Invoke(slot.DeviceId) ?? OutputSlotStatus.Unknown,
 				Axes = slot.Axes.OrEmpty(),
 				ButtonCount = (int)slot.ButtonCount,
+				HatCount = (int)slot.HatCount,
+				FourWayHatCount = slot.FourWayHatCount == 0 ? null : (int)slot.FourWayHatCount,
 			}),
 		],
 	};

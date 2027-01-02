@@ -555,6 +555,18 @@ public static partial class ProfileValidator
 			var targets = new HashSet<ButtonTarget>();
 			action.FillTargets(targets);
 			buttons.UnionWith(targets.OfType<OutputButtonBinding>());
+			foreach (var hat in targets.OfType<OutputHatBinding>().DistinctBy(static hat => (hat.OutputDeviceId, hat.HatNumber)))
+			{
+				if (_Outputs.Values.FirstOrDefault(output => output.DeviceId == hat.OutputDeviceId) is not { } output)
+				{
+					Error("output.unknown", path, $"'{custom.Type}' pushes a hat of output device {hat.OutputDeviceId}, which the profile doesn't have.");
+				}
+				else if (hat.HatNumber is < 1 or > OutputHatTargetDto.MaxHats || output.HatCount is >= 0 and var count && hat.HatNumber > count)
+				{
+					Error("output.hat", path, $"'{custom.Type}' pushes hat {hat.HatNumber}, which '{output.Name ?? $"output device {output.DeviceId}"}' doesn't have.");
+				}
+			}
+
 			foreach (var button in buttons)
 			{
 				if (_Outputs.Values.FirstOrDefault(output => output.DeviceId == button.OutputDeviceId) is not { } output)

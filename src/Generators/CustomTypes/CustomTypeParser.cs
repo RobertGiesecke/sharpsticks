@@ -57,6 +57,7 @@ internal sealed partial class CustomTypeParser
 		["ProcessCondition"] = ("buttonSource", ["process"]),
 		["ButtonTarget"] = ("buttonTarget", []),
 		["OutputButtonBinding"] = ("buttonTarget", ["outputButton"]),
+		["OutputHatBinding"] = ("buttonTarget", ["outputHat"]),
 		["KeyTarget"] = ("buttonTarget", ["key"]),
 		["MouseButtonTarget"] = ("buttonTarget", ["mouseButton"]),
 		["ScrollTarget"] = ("buttonTarget", ["scroll"]),

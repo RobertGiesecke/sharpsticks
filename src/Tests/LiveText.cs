@@ -121,6 +121,11 @@ internal sealed class LiveText(Action<string> add)
 							json.WriteString("output", layout.Outputs[held.Output]);
 							json.WriteNumber("button", held.Number);
 							break;
+						case HeldControlKind.OutputHat:
+							json.WriteString("output", layout.Outputs[held.Output]);
+							json.WriteNumber("hat", held.Hat.Hat);
+							json.WriteString("direction", held.Hat.Direction.ToString());
+							break;
 						case HeldControlKind.Key:
 							json.WritePropertyName("key");
 							Write(json, new Key(held.Number));

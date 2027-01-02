@@ -181,7 +181,7 @@ public sealed class FormatGapsTests
 		{
 			var (routes, root) = row.Data;
 			var document = Document(routes, root);
-			if (!FormatGaps.UsesNotImported(document, DocumentParts.Of(document)) && !DocumentParts.Of(document).OfType<PressSourceDto>().Any() && !IsOnlyForOthers(document) && !HasOnlySharedSettings(document) && document.Routes is not [MergedAxisRouteDto] && !IsAboutModes(document))
+			if (!FormatGaps.UsesNotImported(document, DocumentParts.Of(document)) && !DocumentParts.Of(document).OfType<PressSourceDto>().Any() && !IsOnlyForOthers(document) && !HasOnlySharedSettings(document) && document.Routes is not [MergedAxisRouteDto] && !IsAboutModes(document) && !IsBuilt(routes))
 			{
 				var exception = Assert.Throws<ProfileException>(() => ProfileCompiler.Compile(LoadedProfile.FromDocument(document), new Dictionary<string, int> { ["stick"] = 0 }, CustomTypes.All));
 				Assert.Equal("not-built", exception.Problems[0].Code);
@@ -194,6 +194,8 @@ public sealed class FormatGapsTests
 
 		static bool HasOnlySharedSettings(ProfileDocument document) => document.Defaults is not null || document.Layers.OrEmpty().Any(static layer => layer.Defaults is not null)
 			|| document.Routes.OrEmpty().OfType<ZonesRouteDto>().Any(static zones => zones.Zones.OrEmpty().Any(static zone => zone.Settings is not null));
+
+		static bool IsBuilt(string routes) => routes.Contains("outputHat", StringComparison.Ordinal) || routes.Contains("pressHat", StringComparison.Ordinal);
 
 		// How many hats there are, and when the app starts the profile. A computed source that nothing uses is not made either.
 		static bool IsOnlyForOthers(ProfileDocument document) => document.Activation is not null || document.Routes.OrEmpty().IsEmpty && (document.Outputs?.Values.Any(static output => output.HatCount > 0) == true || document.Computed is { IsEmpty: false });

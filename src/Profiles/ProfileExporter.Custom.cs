@@ -59,6 +59,13 @@ public static partial class ProfileExporter
 				Output(button);
 			}
 
+			var targets = new HashSet<ButtonTarget>();
+			action.FillTargets(targets);
+			foreach (var hat in targets.OfType<OutputHatBinding>())
+			{
+				Output(hat);
+			}
+
 			return new CustomActionDto { Type = kind.Schema.Type, Package = kind.Schema.Package, Values = values };
 		}
 

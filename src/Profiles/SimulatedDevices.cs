@@ -156,7 +156,9 @@ internal sealed class SimulatedSink(ImmutableSortedDictionary<string, OutputDto>
 	private readonly List<MacroActionDto> _Sent = [];
 	private readonly HashSet<(uint Device, int Button)> _Down = [];
 
-	public bool IsAnyButtonDown => _Down.Count > 0;
+	private readonly Dictionary<(uint Device, int Hat), HatDirection> _Pushed = [];
+
+	public bool IsAnyButtonDown => _Down.Count > 0 || _Pushed.Count > 0;
 
 	public void Add(MacroActionDto action) => _Sent.Add(action);
 	public void Clear() => _Sent.Clear();
@@ -178,6 +180,53 @@ internal sealed class SimulatedSink(ImmutableSortedDictionary<string, OutputDto>
 		}
 
 		Add(isPressed ? new PressDto { Output = name, Button = button } : new ReleaseDto { Output = name, Button = button });
+	}
+
+	/// <summary>A hat only tells where it is. So up that becomes up-right is right that was pressed.</summary>
+	public void SetHat(uint device, int hat, HatDirection? direction)
+	{
+		HatDirection? before = _Pushed.TryGetValue((device, hat), out var pushed) ? pushed : null;
+		if (before == direction)
+		{
+			return;
+		}
+
+		if (direction is { } now)
+		{
+			_Pushed[(device, hat)] = now;
+		}
+		else
+		{
+			_Pushed.Remove((device, hat));
+		}
+
+		if (outputs?.FirstOrDefault(output => output.Value.DeviceId == device).Key is not { } name)
+		{
+			return;
+		}
+
+		if (before is not { } from || direction is not { } to)
+		{
+			if (before is { } released)
+			{
+				Add(new ReleaseHatDto { Output = name, Hat = hat, Direction = released });
+			}
+			else if (direction is { } pressed)
+			{
+				Add(new PressHatDto { Output = name, Hat = hat, Direction = pressed });
+			}
+
+			return;
+		}
+
+		var (old, next) = (default(HatStates).With(1, from), default(HatStates).With(1, to));
+		foreach (var part in (HatDirection[])[HatDirection.Up, HatDirection.Right, HatDirection.Down, HatDirection.Left])
+		{
+			if (old.IsPressed(1, part) != next.IsPressed(1, part))
+			{
+				Add(next.IsPressed(1, part) ? new PressHatDto { Output = name, Hat = hat, Direction = part } : new ReleaseHatDto { Output = name, Hat = hat, Direction = part });
+			}
+		}
 	}
 
 	public void KeyDown(Key key) => Add(new PressKeyDto { Key = key });
@@ -215,10 +264,7 @@ internal sealed class SimulatedOutput(uint deviceId, SimulatedSink sink) : Outpu
 
 	public override void SetButtonState(int buttonNumber, bool pressed) => sink.SetButton(DeviceId, buttonNumber, pressed);
 
-	//TODO: Show it as steps of a macro, as soon as a profile can store a step for a hat.
-	public override void SetHatState(int hatNumber, HatDirection? direction)
-	{
-	}
+	public override void SetHatState(int hatNumber, HatDirection? direction) => sink.SetHat(DeviceId, hatNumber, direction);
 
 	protected override void OnDispose()
 	{

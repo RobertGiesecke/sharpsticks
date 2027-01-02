@@ -498,7 +498,7 @@ public static class ProfileRuntime
 
 		foreach (var output in profile.Document.Outputs?.Values ?? [])
 		{
-			DeclaredOutputDevices.Register(output.DeviceId, (uint)(output.ButtonCount ?? 0), output.Axes.OrEmpty());
+			DeclaredOutputDevices.Register(output.DeviceId, (uint)(output.ButtonCount ?? 0), output.Axes.OrEmpty(), (uint)(output.HatCount ?? 0));
 		}
 	}
 

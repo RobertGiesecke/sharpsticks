@@ -67,7 +67,8 @@ public sealed class FaultlessDocumentsTests(ITestOutputHelper log)
 	[Fact]
 	public void MadeUpOnes_CanBeBuiltAndRun()
 	{
-		const int count = 350;
+		// The more kinds there are, the more profiles it takes until each of them was in one.
+		const int count = 500;
 		var kinds = new HashSet<string>();
 		var refused = new Dictionary<string, int>();
 		var routes = 0;

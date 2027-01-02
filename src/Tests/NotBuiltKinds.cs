@@ -8,8 +8,6 @@ internal static class NotBuiltKinds
 	/// <summary>Kinds and settings that no made up profile has that is built and run.</summary>
 	public static readonly IReadOnlySet<string> NotRunning = new HashSet<string>
 	{
-		// Hats and the whole device.
-		"ButtonTargetDto.outputHat", "MacroActionDto.pressHat", "MacroActionDto.releaseHat", "ReadBackDto.outputHat",
 		// Axes.
 		"ModifierDto.points", "ModifierDto.roundDeadzone", "ModifierDto.trim", "RouteDto.steps", "computed.movedAxis", "ZoneDto.from",
 		// Macros.

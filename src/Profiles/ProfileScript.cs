@@ -125,11 +125,6 @@ public static partial class ProfileScript
 
 			AddNamedSettings();
 			var whole = Lines(WholeProfile(), 1);
-			foreach (var output in (_Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty).Values)
-			{
-				Try(() => [HatCount(output)], $"the number of hats of “{output.ShownName}”");
-			}
-
 			foreach (var part in NotImported.In(_Document))
 			{
 				_Notes.Add(NotImported.Text(_Document, part));
@@ -313,7 +308,7 @@ public static partial class ProfileScript
 			{
 				// On Linux the device is made with these.
 				var axes = string.Join(", ", output.Axes.OrEmpty().Select(static axis => $"Axis.{axis.ToStringFast()}"));
-				yield return (string.Create(Invariant, $"DeclaredOutputDevices.Register({output.DeviceId}, {output.ButtonCount ?? 0}, [{axes}])"), null);
+				yield return (string.Create(Invariant, $"DeclaredOutputDevices.Register({output.DeviceId}, {output.ButtonCount ?? 0}, [{axes}]{HatCount(output)})"), null);
 			}
 		}
 
