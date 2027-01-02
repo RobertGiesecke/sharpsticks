@@ -57,7 +57,7 @@ public static class ProfileExport
 			// Where it came from is over: a script that is imported there has nothing to do with this profile.
 			Origin = null,
 			Activation = profile.Activation is { Programs: { } programs } activation
-				? activation with { Programs = [..programs.Select(static program => program[(program.LastIndexOfAny(['\\', '/']) + 1)..])] }
+				? activation with { Programs = [..programs.Select(static program => ProgramNames.IsValid(program) ? program : program[(program.LastIndexOfAny(['\\', '/']) + 1)..])] }
 				: profile.Activation,
 			Packages = packages.IsEmpty ? null : [..packages.Select(static package => package with { Follow = false, Global = false })],
 			Ui = null,

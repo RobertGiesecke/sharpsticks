@@ -3,7 +3,7 @@
 	<div class="h">
 		Settings
 		<span class="d nm settings-note">of SharpSticks on this PC, for all profiles</span>
-		<span class="pf-actions"><button class="q" id="settings-close" data-action="Close the settings" title="Back to the profile. (Esc)" @onclick="OnClose">Close</button></span>
+		<span class="pf-actions"><button class="q" id="settings-log" data-action="" title="What SharpSticks and the running profile have said." @onclick="OnLog">Show the log</button><button class="q" id="settings-close" data-action="Close the settings" title="Back to the profile. (Esc)" @onclick="OnClose">Close</button></span>
 	</div>
 	<div class="settings-body">
 		@* Each section is one setting, or one group of them, with a heading that the search finds. Add new ones here. Two columns side by side where the window has the room, the second below the first where it doesn't. *@
@@ -30,6 +30,19 @@
 					</div>
 				}
 			}
+			@if (Commands.Automation() is { } starting)
+			{
+				<div class="settings-line">
+					<label for="settings-fallback">When no program fits</label>
+					<select class="f" id="settings-fallback" data-action="Choose the profile for when no program fits…" title="The profile that runs while no program of any profile does. It stops as soon as one of them starts." value="@Fallback(starting)" @onchange="args => Commands.WhenNoProgramFits((string?)args.Value is { Length: > 0 } chosen ? chosen : null)">
+						<option value="">Run nothing</option>
+						@foreach (var profile in Commands.Profiles())
+						{
+							<option value="@profile.Id">@profile.Name</option>
+						}
+					</select>
+				</div>
+			}
 			<SettingsSound/>
 			@if (Commands.Automation() is { IsAutomatic: false })
 			{
@@ -52,9 +65,13 @@
 @code {
 	[CascadingParameter] public StartCommands Commands { get; set; } = null!;
 	[Parameter] public EventCallback OnClose { get; set; }
+	[Parameter] public EventCallback OnLog { get; set; }
 
 	/// <summary>Stays below the settings while they are scrolled.</summary>
 	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	/// <summary>Empty for none, and for one that is gone.</summary>
+	private string Fallback(AutomationInfo automation) => automation.WhenNoProgramFits is { } id && IsListed(id) ? id : string.Empty;
 
 	/// <summary>Without those of profiles that are gone. Their order comes back with them.</summary>
 	private ImmutableArray<ProfileOrder> Orders(AutomationInfo automation) =>

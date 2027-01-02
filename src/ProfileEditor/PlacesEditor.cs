@@ -649,7 +649,7 @@ public partial class Editor
 		}
 
 		// In a window above the settings, it only closes that window.
-		if (args.Key == "Escape" && _ShowSettings && ModeDom.IsFrom(Js, "#settings, #settings *, #frame, body"))
+		if (args.Key == "Escape" && _ShowSettings && ModeDom.IsFrom(Js, "#settings, #settings *, #log, #log *, #print, #print *, #frame, body"))
 		{
 			CloseSettings();
 			return;
@@ -1096,7 +1096,18 @@ public partial class Editor
 		}
 
 		yield return Do("Add route…", $"to {ModeTree.Name(work.Layer)}", AddRoute, "Insert");
-		yield return Do(_ShowSettings ? "Close the settings" : "Settings", "of SharpSticks, for all profiles: which profile goes first", _ShowSettings ? CloseSettings : ShowSettings);
+		yield return Do(Shows(OverPage.Settings) ? "Close the settings" : "Settings", "of SharpSticks, for all profiles: which profile goes first", Shows(OverPage.Settings) ? CloseSettings : ShowSettings);
+		yield return Do("Print…", "a cheat sheet: the pictures of the devices and a list for each mode, also as a PDF", ShowPrint);
+		yield return Do("Show the log", "what SharpSticks and the running profile have said", ShowLog);
+		if (_Automation is not null)
+		{
+			yield return Do("Settings: when no program fits", "the profile that runs while no program of any profile does", () =>
+			{
+				ShowSettings();
+				_FocusNext = () => ModeDom.ArriveAt(Js, "settings-fallback");
+			});
+		}
+
 		yield return Do("Settings: sound", "when two profiles want to run and one has to be chosen", () => ShowSettingsAt("settings-order"));
 		if (_App.Settings.Current is { StartsAtLogin: not null })
 		{

@@ -38,6 +38,9 @@ internal sealed class MadeUpRuns : IProfilePrograms, IProfileStatus, IProfileCon
 	public ImmutableArray<ListedProgram> Programs() => [];
 	public void SetOrder(string first, string second, bool remember) => throw new NotSupportedException();
 	public void ForgetOrder(string one, string other) => throw new NotSupportedException();
+	public string? WhenNoProgramFits { get; private set; }
+	public void SetWhenNoProgramFits(string? profileId) => WhenNoProgramFits = profileId;
+
 	public void Automatic() => Asked.Add("automatic");
 
 	public void EditorFocus(object editor, string? profileId)

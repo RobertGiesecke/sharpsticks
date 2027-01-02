@@ -14,7 +14,7 @@ internal interface IProgramWatch : IDisposable
 	/// <summary>Something that <see cref="IsRunning"/> or <see cref="IsFocused"/> says may have changed. Raised on any thread.</summary>
 	event Action? Changed;
 
-	/// <summary>The programs to follow from now on, by file name.</summary>
+	/// <summary>The programs to follow from now on, as the profiles name them.</summary>
 	void Watch(IReadOnlyCollection<string> programs);
 
 	/// <summary>Only known for a program that is followed.</summary>
@@ -203,7 +203,7 @@ internal sealed class HostProgramWatch(IHostInputFactory? host) : IProgramWatch
 
 /// <summary>
 /// Programs that only a file says are running, to look at the page and to check it: SHARPSTICKS_PROGRAMS_FILE names a
-/// JSON file such as <c>{ "running": ["Game.exe"], "focused": "Game.exe", "focusKnown": true }</c>, which is read
+/// JSON file such as <c>{ "running": ["bin/Game.exe"], "focused": "Game.exe", "focusKnown": true }</c>, which is read
 /// again whenever it changes.
 /// </summary>
 internal sealed class SimulatedPrograms : IProgramWatch
@@ -250,7 +250,7 @@ internal sealed class SimulatedPrograms : IProgramWatch
 		lock (_Gate)
 		{
 			// One in front runs, also if the file forgets to say so.
-			return _Focused is { } focused && ProgramNames.AreEqual(focused, program) || _Running.Any(running => ProgramNames.AreEqual(running, program));
+			return _Focused is { } focused && ProgramNames.IsMeant(program, focused) || _Running.Any(running => ProgramNames.IsMeant(program, running));
 		}
 	}
 
@@ -258,7 +258,7 @@ internal sealed class SimulatedPrograms : IProgramWatch
 	{
 		lock (_Gate)
 		{
-			return _Focused is { } focused && ProgramNames.AreEqual(focused, program);
+			return _Focused is { } focused && ProgramNames.IsMeant(program, focused);
 		}
 	}
 
@@ -266,7 +266,7 @@ internal sealed class SimulatedPrograms : IProgramWatch
 	{
 		lock (_Gate)
 		{
-			return _Running;
+			return [.._Running.Select(static path => path[(path.LastIndexOfAny(['/', '\\']) + 1)..])];
 		}
 	}
 

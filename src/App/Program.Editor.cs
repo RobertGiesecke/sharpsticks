@@ -15,10 +15,21 @@ internal static partial class Program
 		var run = SimulatedTelemetry.SimulatesRun || programs is not null
 			? new SimulatedRun(catalog, startsFirst: programs is null) { WhyNot = () => madeUpPc?.WhyNot }
 			: null;
+		var log = new AppLog();
+		using var keeper = new LogKeeper(log).WithErrorOutput();
+		if (run is not null)
+		{
+			keeper.With(run);
+		}
+
 		// Programs that a file names start and pause what only pretends to run, to look at the page.
 		using var automation = programs is null ? null : new ProfileAutomation(catalog.Read, run!, programs, new AppSettingsFile(AppSettingsFile.DefaultPath))
 		{
-			Say = Console.WriteLine,
+			Say = message =>
+			{
+				Console.WriteLine(message);
+				log.Add(null, message);
+			},
 			CanMakeSticks = () => madeUpPc is not { CanMakeSticks: false },
 		};
 		if (madeUpPc is not null && automation is not null)
@@ -27,6 +38,10 @@ internal static partial class Program
 		}
 
 		using var address = new EditorAddress(EditorAddress.PathOf(EditorAddress.Command));
+		var connections = new ConnectionStore();
+		var secrets = new LogSecrets(address, ConnectionFile.DefaultPath);
+		connections.Changed += () => secrets.All();
+		log.Secrets = secrets.All;
 		var pictures = new PictureFiles(catalog.Folder);
 		var sent = new SentPackages(SentPackages.DefaultFolder);
 		var store = new ProfileStore(catalog, () => run?.Current) { Pictures = pictures, Paused = () => run?.Paused ?? [], Starts = path => run?.StartsOf(path) ?? 0 };
@@ -77,8 +92,9 @@ internal static partial class Program
 			// A made-up one is a PC with Linux.
 			IsLinux = madeUpPc is not null || OperatingSystem.IsLinux(),
 			Pc = (IPcSetup?)madeUpPc ?? PcSetup.OnThisPc(store.Settings),
-			Connections = new ConnectionStore(),
 			Defaults = new DefaultsStore(),
+			Connections = connections,
+			Log = log,
 			// Only when asked for: this is mostly used to work on the page, which must not touch the devices of a running game.
 			Devices = devices,
 			Listener = (IInputListener?)simulatedListener ?? listener,

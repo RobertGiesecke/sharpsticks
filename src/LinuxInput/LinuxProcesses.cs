@@ -88,7 +88,7 @@ internal static class ProcessNames
 	/// </summary>
 	public static bool Matches(in ProcessFacts facts, ProcessCondition condition)
 	{
-		if (FileOf(facts) is { Length: > 0 } file && condition.Matches(file))
+		if (PathOf(facts) is { Length: > 0 } file && condition.Matches(file))
 		{
 			return true;
 		}
@@ -99,7 +99,8 @@ internal static class ProcessNames
 		}
 
 		var name = facts.ShortName.AsSpan();
-		if (name.IsEmpty)
+		// The short name says nothing about a folder.
+		if (name.IsEmpty || condition.HasFolder)
 		{
 			return false;
 		}
@@ -120,7 +121,7 @@ internal static class ProcessNames
 	{
 		if (WindowsProgram(facts) is { Length: > 0 } windows)
 		{
-			return windows;
+			return FileName(windows);
 		}
 
 		if (FileOf(facts) is { Length: > 0 } file)
@@ -132,15 +133,16 @@ internal static class ProcessNames
 		return facts.CommandLine.Length == 0 ? default : facts.ShortName;
 	}
 
-	private static ReadOnlySpan<char> FileOf(in ProcessFacts facts)
+	private static ReadOnlySpan<char> PathOf(in ProcessFacts facts)
 	{
 		var path = facts.Executable.AsSpan();
 		// The file was replaced while it runs, as after an update.
-		path = path.EndsWith(Deleted, StringComparison.Ordinal) ? path[..^Deleted.Length] : path;
-		return FileName(path);
+		return path.EndsWith(Deleted, StringComparison.Ordinal) ? path[..^Deleted.Length] : path;
 	}
 
-	/// <summary>The .exe that Wine runs in this process. Empty for any other process.</summary>
+	private static ReadOnlySpan<char> FileOf(in ProcessFacts facts) => FileName(PathOf(facts));
+
+	/// <summary>The .exe, as its command line has it, that Wine runs in this process. Empty for any other process.</summary>
 	private static ReadOnlySpan<char> WindowsProgram(in ProcessFacts facts)
 	{
 		var isWine = FileOf(facts).StartsWith("wine", StringComparison.OrdinalIgnoreCase)
@@ -149,9 +151,9 @@ internal static class ProcessNames
 		for (var index = 0; !rest.IsEmpty; index++)
 		{
 			var end = rest.IndexOf('\0');
-			var argument = FileName(end < 0 ? rest : rest[..end]);
+			var argument = end < 0 ? rest : rest[..end];
 			rest = end < 0 ? default : rest[(end + 1)..];
-			if (argument.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && argument.Length > 4)
+			if (argument.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && FileName(argument).Length > 4)
 			{
 				return argument;
 			}

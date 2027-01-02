@@ -58,6 +58,11 @@
 		<OrderQuestion Id="@($"pf-ask-{other.Id}")" Profiles="[Profile.Id, other.Id]" Text="@($"{Profile.Name} and {other.Name} both start with {program}. Which one goes first?")"/>
 	}
 }
+@if (Commands.Automation()?.WhenNoProgramFits is { } fallback && ProfileIds.Comparer.Equals(fallback, Work.ProfileId))
+{
+	<span></span>
+	<div id="pf-fallback">Also runs while no program of any profile does. <button class="q" id="pf-fallback-settings" title="Choose another profile for that, or none, in the settings of SharpSticks." @onclick="Commands.ShowSettings">Change</button></div>
+}
 @if (!Orders.IsEmpty)
 {
 	<span class="d pf-top">Order</span>
@@ -131,7 +136,7 @@
 					continue;
 				}
 
-				if (Programs.FirstOrDefault(program => other.Programs.Any(theirs => ProgramNames.AreEqual(theirs, program))) is { } shared)
+				if (Programs.FirstOrDefault(program => other.Programs.Any(theirs => ProgramNames.CanBeSame(theirs, program))) is { } shared)
 				{
 					yield return (other, shared);
 				}

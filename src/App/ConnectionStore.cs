@@ -9,6 +9,9 @@ internal sealed class ConnectionStore(string? path = null) : IEditorConnections
 	private readonly string _Path = path ?? ConnectionFile.DefaultPath;
 	private readonly Lock _Gate = new();
 
+	/// <summary>Another connection, setting or passphrase is stored.</summary>
+	public event Action? Changed;
+
 	public StoredConnections Read()
 	{
 		lock (_Gate)
@@ -43,5 +46,7 @@ internal sealed class ConnectionStore(string? path = null) : IEditorConnections
 				});
 			}
 		}
+
+		Changed?.Invoke();
 	}
 }

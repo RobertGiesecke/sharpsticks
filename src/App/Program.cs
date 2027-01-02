@@ -229,6 +229,9 @@ internal static partial class Program
 			ReleaseExtensions = OutputRelease.RunAsync,
 		};
 
+		var log = new AppLog();
+		// Only the editor shows it.
+		using var keeper = EditorFeature.IsIncluded && options.HasEditor ? new LogKeeper(log).WithErrorOutput().With(supervisor) : null;
 		var store = new ProfileStore(catalog, () => supervisor.Running)
 		{
 			GlobalsOf = builds.GlobalsOf, Paused = () => supervisor.Paused, Starts = supervisor.StartsOf,
@@ -247,6 +250,7 @@ internal static partial class Program
 			Say = message =>
 			{
 				Console.WriteLine(message);
+				log.Add(null, message);
 				if (notify is not null)
 				{
 					notify(message);
@@ -266,7 +270,7 @@ internal static partial class Program
 		// Written out here: the compiler leaves out what only the other branch uses.
 		if (EditorFeature.IsIncluded)
 		{
-			var forEditor = new AppEditor(catalog, store, supervisor, automation, custom, builds, login, options) { Quit = quit is null ? null : quit.Begin };
+			var forEditor = new AppEditor(catalog, store, supervisor, automation, custom, builds, login, options, log) { Quit = quit is null ? null : quit.Begin };
 			(news, parts, createEditor) = (forEditor, forEditor, forEditor.CreatePage);
 		}
 		else

@@ -129,6 +129,10 @@ public static class ConnectionFile
 
 	public static string ToJson(StoredConnections connections) => JsonSerializer.Serialize(connections, ConnectionJsonContext.Default.StoredConnections);
 
+	/// <summary>All that are secret, for a log that must not have them. One that can't be read here can't get into it either.</summary>
+	public static IEnumerable<string> SecretsIn(StoredConnections connections) =>
+		connections.Connections.OrEmpty().SelectMany(static connection => connection.Secrets?.Values ?? []).Select(SecretProtection.TryOpen).OfType<string>();
+
 	/// <summary>Its settings with the secrets among them. One that can't be read here is missing.</summary>
 	internal static JsonObject WholeSettings(StoredConnection connection)
 	{

@@ -38,6 +38,12 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 	/// <summary>Stopped by hand while their program runs. They stay stopped until it has ended, or until "Automatic".</summary>
 	private readonly HashSet<string> _Stopped = new(StringComparer.OrdinalIgnoreCase);
 
+	/// <summary>
+	/// The profile for when no program fits was stopped by hand. It stays so until a program of a profile has run, until "Automatic",
+	/// or until it is chosen anew.
+	/// </summary>
+	private bool _IsFallbackStopped;
+
 	/// <summary>Why a profile didn't start. It isn't tried again before its file has changed.</summary>
 	private readonly Dictionary<string, string> _Blocked = new(StringComparer.OrdinalIgnoreCase);
 
@@ -170,6 +176,7 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 			}
 
 			_Manual = profileId;
+			_IsFallbackStopped &= !IsFallback(profileId);
 			_Stopped.Remove(profileId);
 			_Blocked.Remove(profileId);
 			_Obstacles.Remove(profileId);
@@ -190,6 +197,7 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 			if ((profileId ?? _Manual ?? runs.Running?.Id ?? runs.Paused.FirstOrDefault()?.Id) is { } stopped)
 			{
 				_Stopped.Add(stopped);
+				_IsFallbackStopped |= IsFallback(stopped);
 				if (StringComparer.OrdinalIgnoreCase.Equals(_Replaced, stopped))
 				{
 					_Replaced = null;
@@ -214,6 +222,7 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		lock (_Gate)
 		{
 			_Stopped.UnionWith(_Profiles.Where(profile => (profile.Activation?.Programs ?? []).Any(programs.IsRunning)).Select(static profile => profile.Id!));
+			_IsFallbackStopped = true;
 			_Manual = null;
 			_Replaced = null;
 		}
@@ -228,6 +237,7 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 			_Manual = null;
 			_Replaced = null;
 			_Stopped.Clear();
+			_IsFallbackStopped = false;
 		}
 
 		Look();
@@ -304,6 +314,20 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		Look();
 	}
 
+	public string? WhenNoProgramFits => settings.Read().WhenNoProgramFits;
+
+	public void SetWhenNoProgramFits(string? profileId)
+	{
+		lock (_Gate)
+		{
+			_IsFallbackStopped = false;
+		}
+
+		settings.Change(document => document with { WhenNoProgramFits = profileId });
+	}
+
+	private bool IsFallback(string profileId) => StringComparer.OrdinalIgnoreCase.Equals(WhenNoProgramFits, profileId);
+
 	// ---- What the editor and the tray show ------------------------------------------------------
 
 	public bool FocusKnown => programs.FocusKnown;
@@ -341,7 +365,7 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		var named = _Profiles.SelectMany(static profile => profile.Activation?.Programs ?? [])
 			.Where(name => !running.Any(program => ProgramNames.AreEqual(program, name)))
 			.DistinctBy(ProgramNames.Key, StringComparer.OrdinalIgnoreCase);
-		return [..running.Select(static name => new ListedProgram(name, true)), ..named.Select(static name => new ListedProgram(name, false))];
+		return [..running.Select(static name => new ListedProgram(name, true)), ..named.Select(name => new ListedProgram(name, programs.IsRunning(name)))];
 	}
 
 	// ---- Deciding ------------------------------------------------------------------------------
@@ -651,10 +675,10 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		public ImmutableArray<string> Asking { get; init; } = [];
 	}
 
-	/// <param name="RunsFor">The program of the profile that runs, the one in front if there is one.</param>
+	/// <param name="RunsFor">The program of the profile that runs, the one in front if there is one. Null for the one that runs because no program fits.</param>
 	/// <param name="IsInFront">It would run now: its program is in front, or it doesn't pause, or its editor is in front.</param>
 	/// <param name="IsEditorOnly">Only its editor is in front.</param>
-	private sealed record Candidate(ProfileEntry Entry, string RunsFor, bool IsInFront, bool IsEditorOnly)
+	private sealed record Candidate(ProfileEntry Entry, string? RunsFor, bool IsInFront, bool IsEditorOnly)
 	{
 		public string Id => Entry.Id!;
 	}
@@ -665,6 +689,22 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		var statuses = ImmutableDictionary.CreateBuilder<string, ProfileRunStatus>(StringComparer.OrdinalIgnoreCase);
 		var current = runs.Running;
 		var candidates = Candidates(statuses);
+		if (candidates.Count > 0)
+		{
+			_IsFallbackStopped = false;
+		}
+		else if (Fallback() is { } fallback)
+		{
+			if (_IsFallbackStopped)
+			{
+				statuses[fallback.Id!] = ProfileRunStatus.Stopped;
+			}
+			else
+			{
+				candidates.Add(new(fallback, null, IsInFront: true, IsEditorOnly: false));
+			}
+		}
+
 		var kept = candidates.Select(static candidate => candidate.Id).ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
 		var allInFront = candidates.Where(static candidate => candidate.IsInFront).Select(static candidate => candidate.Id).ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
 		if (_Manual is { } manualId)
@@ -768,6 +808,11 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 			entry.IsSameAs(current) || runs.Paused.Any(entry.IsSameAs) ? ProfileRunState.Paused : ProfileRunState.Queued;
 	}
 
+	/// <summary>The profile for when no program fits. Null if there is none, if it is gone, or if it can't run as it is. Under the gate.</summary>
+	private ProfileEntry? Fallback() => WhenNoProgramFits is { } wanted && !_Blocked.ContainsKey(wanted)
+		? _Profiles.FirstOrDefault(profile => StringComparer.OrdinalIgnoreCase.Equals(profile.Id, wanted))
+		: null;
+
 	/// <summary>The profiles that may run or be paused, because a program of theirs is running. Under the gate.</summary>
 	/// <param name="statuses">Gets those of all others.</param>
 	private List<Candidate> Candidates(ImmutableDictionary<string, ProfileRunStatus>.Builder statuses)
@@ -787,7 +832,11 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 			if (names.FirstOrDefault(programs.IsRunning) is not { } up)
 			{
 				_Stopped.Remove(id);
-				_Obstacles.Remove(id);
+				if (!IsFallback(id))
+				{
+					_Obstacles.Remove(id);
+				}
+
 				statuses[id] = new() { State = ProfileRunState.Waiting, Program = names[0] };
 				continue;
 			}

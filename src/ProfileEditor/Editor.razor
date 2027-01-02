@@ -59,7 +59,7 @@ else
 				@StepButtons
 				<button class="b @(_ShowHistory ? "on" : null)" id="history-open" aria-label="History" data-action="Show the history of places…" aria-expanded="@(_ShowHistory ? "true" : "false")" title="Choose a place to go back or forward to (Alt+Down)" @onclick="OpenHistory"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5L7 9L11 5" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
 			</div>
-			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Unreadable="_Unreadable" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)" OnShowSettings="ShowSettings" OnSaveVersion="AskForVersion" OnExportProfile="() => ExportProfileAsync(work.Document)" OnExport="() => ExportScriptAsync(work.Document)" OnPackage="package => OfferPackageAsync(work, package)" QuitText="@QuitText" OnQuit="QuitAsync"/>
+			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Unreadable="_Unreadable" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)" OnShowSettings="ShowSettings" OnSaveVersion="AskForVersion" OnExportProfile="() => ExportProfileAsync(work.Document)" OnExport="() => ExportScriptAsync(work.Document)" OnPackage="package => OfferPackageAsync(work, package)" OnPrint="ShowPrint" QuitText="@QuitText" OnQuit="QuitAsync"/>
 			@if (OpenProfile is { } listed)
 			{
 				<BranchPicker @ref="_Branches" Work="work" Profile="listed"/>
@@ -154,7 +154,18 @@ else
 		<ThisPcBlock Pc="_Pc" Page="(_Tab, _ShowSettings, work.ProfileId)" OnGone="StateHasChanged"/>
 		@if (_ShowSettings)
 		{
-			<SettingsPage OnClose="CloseSettings">@NoticesNow</SettingsPage>
+			@switch (_Over)
+			{
+				case OverPage.Log:
+					<LogPage Host="_Host!" OnClose="CloseSettings">@NoticesNow</LogPage>
+					break;
+				case OverPage.Print:
+					<PrintPage Work="work" Name="@(OpenProfile?.Name ?? "Profile")" OnClose="CloseSettings">@NoticesNow</PrintPage>
+					break;
+				default:
+					<SettingsPage OnClose="CloseSettings" OnLog="ShowLog">@NoticesNow</SettingsPage>
+					break;
+			}
 		}
 		<div class="body @(_ShowSettings ? "off" : null) @(_Modes.IsHidden ? "no-modes" : null)" id="@DetailsSplit.RowId">
 			<ModePane @ref="_ModePane" Work="work" IsHidden="_Modes.IsHidden" OnHide="HideModes" IsRunning="@(Word == "running" && ShowsRunning)" PausedMode="@(ShowsRunning ? StartText.PausedMode(OpenProfile) : null)"/>
@@ -640,7 +651,11 @@ else
 		var browser = (IJSInProcessRuntime)Js;
 		var (place, token) = PlaceUrl.Read(uri.Fragment);
 		// The icon next to the clock opens the settings this way.
-		_ShowSettings |= uri.Fragment.TrimStart('#').Split('&').Contains("page=settings");
+		if (uri.Fragment.TrimStart('#').Split('&').Contains("page=settings"))
+		{
+			(_ShowSettings, _Over) = (true, OverPage.Settings);
+		}
+
 		var kept = browser.Invoke<string?>("localStorage.getItem", TokenKey);
 		if (token is null)
 		{

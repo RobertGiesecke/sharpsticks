@@ -1,0 +1,6 @@
+/* What SharpSticks and the running profile have said. */
+.ss .log-body { display: block; }
+.ss .log-body:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
+.ss .log-row { display: grid; grid-template-columns: max-content minmax(80px, 160px) minmax(0, 1fr); gap: 0 12px; padding: 2px 0; border-bottom: 1px solid var(--line); }
+.ss .log-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss .log-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

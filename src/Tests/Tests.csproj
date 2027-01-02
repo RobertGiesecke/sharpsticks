@@ -49,6 +49,7 @@
         <Compile Include="..\DirectInput\ReadFailureText.cs" LinkBase="DirectInput" />
         <Compile Include="..\DirectInput\WindowsProcessWatcher.cs" LinkBase="DirectInput" />
         <Compile Include="..\DirectInput\WindowsDeviceParts.cs" LinkBase="DirectInput" />
+        <Compile Include="..\DirectInput\XInput.cs;..\DirectInput\XInputSlots.cs;..\DirectInput\XboxTriggers.cs" LinkBase="DirectInput" />
         <EmbeddedResource Include="..\Generators\included-files\GenerateDeviceInfosAttribute.cs" LogicalName="GenerateDeviceInfosAttribute.cs" />
     </ItemGroup>
 
@@ -66,6 +67,7 @@
     <ItemGroup>
         <Compile Include="..\App\CustomCode.cs;..\App\CustomCode.Scripts.cs;..\App\CustomCodeTemplate.cs;..\App\CustomCodeTemplate.Scripts.cs;..\App\CodePrograms.cs;..\App\CodeSearch.cs;..\App\Windows\ShortcutFile.cs;..\App\Windows\WindowsPrograms.cs;..\App\CustomCommand.Run.cs;..\App\ExtensionFile.cs;..\App\NuGetFeed.cs;..\App\ContentPolicy.cs;..\App\PackageFiles.cs;..\App\PackageDescription.cs;..\App\PackageNewsFile.cs;..\App\PackageOffers.cs;..\App\SourceReferences.cs" LinkBase="App" />
         <Compile Include="..\App\ProgramShelf.cs;..\App\VersionPrograms.cs;..\App\SettingsForEditor.cs;..\App\BuildTools.cs;..\App\ConsoleRunnerHost.cs;..\App\FirstStart.cs;..\App\SetupCommand.cs;..\App\CommandNames.cs;..\App\PcSetup.cs;..\App\EditorQuit.cs" LinkBase="App" />
+    <Compile Include="..\App\LogKeeper.cs" LinkBase="App" />
         <Compile Include="..\App\CustomCodeFiles\*.cs" LinkBase="CustomCodeFiles" />
         <EmbeddedResource Include="..\App\CustomCodeFiles\*" LogicalName="CustomCodeFiles/%(Filename)%(Extension)" />
     </ItemGroup>

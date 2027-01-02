@@ -250,6 +250,7 @@ internal sealed class EditorPage : IAsyncDisposable
 
 	/// <inheritdoc cref="FakeBrowser.Reloads"/>
 	public int Reloads => _Browser.Reloads;
+	public int Prints => _Browser.Prints;
 
 	/// <summary>The field's whole text is selected.</summary>
 	public bool IsSelected(string selector) => One(selector).Path == _Browser.Selected;

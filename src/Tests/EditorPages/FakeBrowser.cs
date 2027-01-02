@@ -91,6 +91,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	/// <summary>How often the page has loaded itself again.</summary>
 	public int Reloads { get; private set; }
 
+	/// <summary>How often the page has asked for the window of the browser for printing.</summary>
+	public int Prints { get; private set; }
+
 	public string? Clipboard { get; private set; }
 
 	/// <summary>Adds what Blazor's own tree doesn't have.</summary>
@@ -217,6 +220,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 				_Session.Remove((string)args[0]!);
 				return null;
 			case "history.replaceState":
+				return null;
+			case "print":
+				Prints++;
 				return null;
 			case "navigator.clipboard.writeText":
 				Clipboard = (string)args[0]!;

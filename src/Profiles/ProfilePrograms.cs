@@ -123,6 +123,11 @@ public interface IProfilePrograms
 	/// <summary>The next time both want to run, the user is asked again.</summary>
 	void ForgetOrder(string one, string other);
 
+	/// <summary>The id of the profile that runs while no program of any profile does. Null: none. It can be one that is gone.</summary>
+	string? WhenNoProgramFits { get; }
+
+	void SetWhenNoProgramFits(string? profileId);
+
 	/// <summary>Programs start and stop the profiles again, after one was started or stopped by hand.</summary>
 	void Automatic();
 
@@ -140,6 +145,9 @@ public sealed record AppSettingsDocument
 {
 	/// <summary>Which of two profiles goes first when both want to run.</summary>
 	public ImmutableArray<ProfileOrder>? Order { get; init; }
+
+	/// <summary>The id of the profile that runs while no program of any profile does. Null: none.</summary>
+	public string? WhenNoProgramFits { get; init; }
 }
 
 public interface IAppSettings

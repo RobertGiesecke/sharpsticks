@@ -225,6 +225,7 @@
 
 	/// <summary>The open profile is wanted as a C# script.</summary>
 	[Parameter] public EventCallback OnExport { get; set; }
+	[Parameter] public EventCallback OnPrint { get; set; }
 
 	/// <summary>The user has dropped the file of an extension. Gets the file as the app finds it, or why it isn't sent, see <see cref="PackageSender"/>.</summary>
 	[Parameter] public EventCallback<(ChosenPackage? Sent, string? Problem)> OnPackage { get; set; }
@@ -444,6 +445,11 @@
 						{
 							await CloseAsync();
 							await OnExport.InvokeAsync();
+						}, IsNew: true));
+						rows.Add(new("Print…", "the devices with what each control does, and a list for each mode", async () =>
+						{
+							await CloseAsync();
+							await OnPrint.InvokeAsync();
 						}, IsNew: true));
 					}
 				}

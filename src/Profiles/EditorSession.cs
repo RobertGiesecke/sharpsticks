@@ -488,6 +488,7 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 					"profile.run" => Run(root, id),
 					"profile.activation" => SetActivation(root, id),
 					"profile.precedence" => SetPrecedence(root, id),
+					"profiles.whenNoProgramFits" => SetWhenNoProgramFits(root, id),
 					"processes.get" => GetProcesses(id),
 					"editor.focus" => EditorFocus(root, id),
 					"profile.open" => OpenProfile(root, id),
@@ -501,7 +502,7 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 					"versions.squash" => SquashVersions(root, id),
 					_ => Telemetry(type, root, id) ?? Devices(type, root, id) ?? Profiles(type, root, id) ?? Custom(type, root, id)
 					     ?? Builds(type, root, id) ?? BranchRequest(type, root, id) ?? Places(type, root, id) ?? Listen(type, root, id)
-					     ?? VersionPrograms(type, root, id) ?? Tuning(type, root, id) ?? Testing(type, root, id) ?? Settings(type, root, id) ?? Connections(type, root, id) ?? Defaults(type, root, id) ?? Key(type, root, id) ?? Setup(type, root, id) ?? Quit(type, id)
+					     ?? VersionPrograms(type, root, id) ?? Tuning(type, root, id) ?? Testing(type, root, id) ?? Settings(type, root, id) ?? Connections(type, root, id) ?? Defaults(type, root, id) ?? Key(type, root, id) ?? Setup(type, root, id) ?? Log(type, id) ?? Quit(type, id)
 					     ?? Error(id, "request.unknown", $"There is no request '{type}'."),
 				};
 			}

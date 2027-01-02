@@ -44,6 +44,9 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	/// <summary>What the profile that runs says about its devices: its id and a message for the editor.</summary>
 	public event Action<string, string>? Reported;
 
+	/// <summary>A line that the process of a profile has written to its error output. Raised on any thread.</summary>
+	public event Action<ProfileEntry, string>? Wrote;
+
 	public bool IsRunning(string profileId) => FindProcess(profileId) is { Started.IsCompletedSuccessfully: true, Ended.IsCompleted: false };
 
 	public void Assign(string profileId, string alias, Guid instanceGuid) => FindProcess(profileId)?.Assign(alias, instanceGuid);
@@ -1115,6 +1118,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			NoteTaken = isWatch ? null : message => NoteTaken(entry, profile.Document, message),
 			// One that is only watched says nothing: the app looks at the devices itself then.
 			ReportDevice = isWatch ? null : message => Reported?.Invoke(profile.Document.Id, message),
+			Wrote = isWatch ? null : line => Wrote?.Invoke(entry, line),
 		};
 
 	/// <param name="entry">The profile.</param>
@@ -1706,6 +1710,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			var lines = new Queue<string>();
 			while (await process.Errors.ReadLineAsync().ConfigureAwait(false) is { } line)
 			{
+				Wrote?.Invoke(line);
 				if (lines.Count == ErrorLinesToKeep)
 				{
 					lines.Dequeue();
@@ -1720,6 +1725,9 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		public required TimeSpan KillTimeout { get; init; }
 
 		Task IWatchProcess.StopAsync() => EndAsync(_WatchStopTimeout, KillTimeout);
+
+		/// <summary>Gets each line of its error output.</summary>
+		public Action<string>? Wrote { get; init; }
 
 		/// <summary>Gets what the process says about its devices.</summary>
 		public Action<string>? ReportDevice { get; init; }

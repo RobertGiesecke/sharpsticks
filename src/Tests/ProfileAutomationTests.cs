@@ -18,8 +18,8 @@ public sealed class ProfileAutomationTests : IDisposable
 		public IReadOnlyCollection<string> Watched { get; private set; } = [];
 
 		public void Watch(IReadOnlyCollection<string> programs) => Watched = programs;
-		public bool IsRunning(string program) => _Running.Contains(ProgramNames.Key(program));
-		public bool IsFocused(string program) => _Focused is not null && ProgramNames.AreEqual(_Focused, program);
+		public bool IsRunning(string program) => _Running.Any(running => ProgramNames.IsMeant(program, running));
+		public bool IsFocused(string program) => _Focused is not null && ProgramNames.IsMeant(program, _Focused);
 		public ImmutableArray<string> Running() => [.._Running.Select(static name => name + ".exe")];
 
 		public void Start(string program, bool focus = true)
@@ -273,6 +273,68 @@ public sealed class ProfileAutomationTests : IDisposable
 		Settle();
 		Assert.Equal((ProfileRunState.Blocked, "Pitch.cs(3): ; expected"), (State("black"), _Automation.StatusOf("black").Reason));
 		Assert.Empty(_Runs.Log);
+	}
+
+	[Fact]
+	public void WhenNoProgramFits_TheChosenProfileRuns_AndMakesRoomForOneWithAProgram()
+	{
+		_Automation.SetWhenNoProgramFits("HAND");
+		Begin();
+		Assert.Equal(["start hand"], _Runs.Log);
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		Assert.Equal((ProfileRunState.Running, ProfileRunState.Stopped), (State("black"), State("hand")));
+
+		// Its program runs, it is only not in front. So it is paused, and the other one doesn't come back.
+		_Programs.Focus("browser.exe");
+		_Clock.Advance(TimeSpan.FromMinutes(1));
+		Settle();
+		Assert.Equal((ProfileRunState.Paused, ProfileRunState.Stopped), (State("black"), State("hand")));
+		_Programs.End("InTheBlack.exe");
+		Settle();
+		Settle();
+		Assert.Equal((ProfileRunState.Running, true), (State("hand"), _Automation.IsAutomatic));
+		_Automation.SetWhenNoProgramFits(null);
+		Settle();
+		Assert.Null(_Runs.Running);
+	}
+
+	[Fact]
+	public void TheProfileForNoProgram_StoppedByHand_StaysSo_UntilAProgramHasRun()
+	{
+		_Automation.SetWhenNoProgramFits("hand");
+		Begin();
+		_Automation.StopByHandAsync().GetAwaiter().GetResult();
+		Settle();
+		Assert.Null(_Runs.Running);
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		Assert.Equal(ProfileRunState.Running, State("black"));
+		_Programs.End("InTheBlack.exe");
+		Settle();
+		Settle();
+		Assert.Equal(ProfileRunState.Running, State("hand"));
+	}
+
+	[Fact]
+	public void AProfileForNoProgram_ThatIsGone_DoesNoHarm()
+	{
+		_Automation.SetWhenNoProgramFits("gone");
+		Begin();
+		Assert.Null(_Runs.Running);
+	}
+
+	[Fact]
+	public void AProgramWithAFolder_FitsOnlyThere()
+	{
+		Add("one", "one/Game.exe");
+		Begin();
+		_Programs.Start("C:\\two\\Game.exe");
+		Settle();
+		Assert.Null(_Runs.Running);
+		_Programs.Start("C:\\Games\\one\\Game.exe");
+		Settle();
+		Assert.Equal(ProfileRunState.Running, State("one"));
 	}
 
 	[Fact]

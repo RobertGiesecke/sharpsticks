@@ -210,8 +210,7 @@ internal sealed unsafe partial class WindowsProcessWatcher
 				var exe = MemoryMarshal.CreateReadOnlySpanFromNullTerminated(entry.ExeFile);
 				foreach (var condition in _Conditions)
 				{
-					if (condition.Source.Kind == ProcessConditionKind.Running && !condition.Found
-					                                                          && condition.Source.Matches(exe))
+					if (condition.Source.Kind == ProcessConditionKind.Running && !condition.Found && IsNamed(condition.Source, exe, entry.ProcessId))
 					{
 						condition.Found = true;
 						// 0 for one that belongs to somebody with more rights, such as the guard of a game.
@@ -224,6 +223,24 @@ internal sealed unsafe partial class WindowsProcessWatcher
 		{
 			CloseHandle(snapshot);
 		}
+	}
+
+	/// <param name="condition">What is looked for.</param>
+	/// <param name="exe">Its file name. The list of processes has no more.</param>
+	/// <param name="processId">Asked for the whole path, but only if the file name is right.</param>
+	private bool IsNamed(ProcessCondition condition, ReadOnlySpan<char> exe, uint processId)
+	{
+		if (!condition.HasFolder)
+		{
+			return condition.Matches(exe);
+		}
+
+		var name = condition.ProcessName.AsSpan();
+		name = name[(name.LastIndexOfAny('/', '\\') + 1)..];
+		return TrimExe(name).Equals(TrimExe(exe), StringComparison.OrdinalIgnoreCase) && condition.Matches(GetExecutable(processId));
+
+		static ReadOnlySpan<char> TrimExe(ReadOnlySpan<char> name) =>
+			name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
 	}
 
 	/// <summary>The file names of all processes, each once, in the order of the alphabet.</summary>
@@ -268,11 +285,18 @@ internal sealed unsafe partial class WindowsProcessWatcher
 
 		uint processId;
 		GetWindowThreadProcessId(window, &processId);
-		if (processId == 0)
+		if (processId == 0 || GetExecutable(processId) is not { IsEmpty: false } path)
 		{
 			return default;
 		}
 
+		id = processId;
+		return path;
+	}
+
+	/// <summary>The whole path of the file a process runs. Empty if Windows doesn't say it. Only valid until the next call.</summary>
+	private ReadOnlySpan<char> GetExecutable(uint processId)
+	{
 		var process = OpenProcess(ProcessQueryLimitedInformation, false, processId);
 		if (process == 0)
 		{
@@ -290,8 +314,7 @@ internal sealed unsafe partial class WindowsProcessWatcher
 				}
 			}
 
-			id = processId;
-			return Path.GetFileName(_ImagePath.AsSpan(0, (int)length));
+			return _ImagePath.AsSpan(0, (int)length);
 		}
 		finally
 		{

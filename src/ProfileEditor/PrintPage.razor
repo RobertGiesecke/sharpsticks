@@ -1,0 +1,263 @@
+@* The profile as a sheet to keep beside the keyboard: the pictures of the devices with what their controls do, and a list for each mode. It is paper on the screen too, so it looks the same as what comes out of the printer. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IAsyncDisposable
+<div class="settings-page print-page" id="print">
+	<div class="h">
+		Print
+		<span class="d nm settings-note">the browser can also save it as a PDF</span>
+		<span class="pf-actions">
+			<label>Pictures
+				<select class="f" id="print-mode" data-action="Choose which mode the printed pictures show…" title="What the labels on the pictures say. The lists are always of all modes." value="@_Shown" @onchange="args => Choose((string)args.Value!)">
+					@if (_Modes.Length > 1)
+					{
+						<option value="@Each">of each mode</option>
+					}
+					@foreach (var mode in _Modes)
+					{
+						<option value="@mode.Layer.Id">of @mode.Name</option>
+					}
+					<option value="@None">none</option>
+				</select>
+			</label>
+			<label class="print-all" title="Labels for the controls without a route, too."><input id="print-all" type="checkbox" data-action="@(_IsAll ? "Print only controls with a route" : "Print controls without a route too")" checked="@_IsAll" @onchange="args => ChooseAll(args.Value is true)"/> Controls without a route</label>
+			<button class="b" id="print-go" disabled="@_IsLoading" data-why="the pictures are being loaded" data-action="Print the sheet…" title="Opens the window of the browser for printing." @onclick="Print">Print…</button>
+			<button class="q" id="print-close" data-action="Close the sheet for printing" title="Back to the profile. (Esc)" @onclick="OnClose">Close</button>
+		</span>
+	</div>
+	<div class="settings-body print-body">
+		<article class="print-paper" aria-label="@Name">
+			<h1>@Name</h1>
+			@foreach (var (mode, pictures) in _Pictures)
+			{
+				@foreach (var picture in pictures)
+				{
+					<figure class="print-picture" data-device="@picture.Device" @key="(mode, picture.Picture.Id, picture.Device)">
+						<figcaption>@picture.Title@(_Modes.Length > 1 ? $", mode {ModeName(mode)}" : null)</figcaption>
+						<div class="print-drawing" style="@Size(picture.Height)">
+							<svg width="@PrintSheet.Width" height="@picture.Height" aria-hidden="true">
+								@if (_Urls.GetValueOrDefault(picture.Picture.File) is { } url)
+								{
+									var at = picture.Placed.Picture;
+									<g><image href="@url" x="@N(at.X)" y="@N(at.Y)" width="@N(at.Width)" height="@N(at.Height)" preserveAspectRatio="none"></image></g>
+								}
+								@for (var index = 0; index < picture.Labels.Length; index++)
+								{
+									var (label, placed) = (picture.Labels[index], picture.Placed.Labels[index]);
+									<g class="print-zone">
+										@for (var number = 0; number < label.Zones.Length; number++)
+										{
+											var zone = label.Zones[number];
+											@if (zone.Arc is not null)
+											{
+												<path class="around" d="@Arrow(label, number)" transform="@OnPicture(picture.Placed.Picture)"></path>
+												<path class="arrow" d="@Arrow(label, number)" transform="@OnPicture(picture.Placed.Picture)"></path>
+											}
+											else
+											{
+												<polygon class="around" points="@PrintSheet.Outline(zone, picture.Placed.Picture)"></polygon>
+												<polygon points="@PrintSheet.Outline(zone, picture.Placed.Picture)"></polygon>
+											}
+										}
+										@if (placed.HasPlace)
+										{
+											<path class="around" d="@Lines(placed)"></path>
+											<path class="print-line" d="@Lines(placed)"></path>
+										}
+									</g>
+								}
+							</svg>
+							@for (var index = 0; index < picture.Labels.Length; index++)
+							{
+								var (label, placed) = (picture.Labels[index], picture.Placed.Labels[index]);
+								if (placed is { HasPlace: true, IsShown: true })
+								{
+									<div class="print-label @(placed.IsLeft ? "left" : null) @(label.IsRouted ? null : "d")" style="@Place(placed.Rect)">
+										<b>@label.Name</b>
+										@foreach (var line in label.Lines)
+										{
+											<span>@PrintLabel.TextOf(line, placed.Rect.Width)</span>
+										}
+									</div>
+								}
+							}
+						</div>
+						@if (picture.Placed.Hidden is > 0 and var hidden)
+						{
+							<p class="d">@(hidden == 1 ? "1 label has no room here. The lists have it." : $"{hidden} labels have no room here. The lists have them.")</p>
+						}
+						@if (_Missing.Contains(picture.Picture.File))
+						{
+							<p class="d">The picture is missing on this PC.</p>
+						}
+					</figure>
+				}
+			}
+			@if (_Pictures.Length > 0 && _Pictures.All(static set => set.Pictures.IsEmpty))
+			{
+				<p class="d" id="print-no-pictures">No device of this profile has a picture yet. Add one on the tab “Inputs”.</p>
+			}
+			@foreach (var mode in _Modes)
+			{
+				<section class="print-mode" data-mode="@mode.Layer.Id" @key="mode.Layer.Id">
+					<h2>@mode.Name@if (mode.How is { } how)
+						{
+							<span class="d"> @how</span>
+						}
+					</h2>
+					@if (mode.Rows.IsEmpty)
+					{
+						<p class="d">@(mode.Else is null ? "No routes yet." : "No routes of its own.")</p>
+					}
+					else
+					{
+						<table>
+							<thead><tr><th>Device</th><th>Control</th><th>Does</th></tr></thead>
+							<tbody>
+							@{
+								string? before = null;
+							}
+							@foreach (var row in mode.Rows)
+							{
+								<tr><td>@(row.Device == before ? null : row.Device)</td><td>@row.Input</td><td>@row.Does</td></tr>
+								before = row.Device;
+							}
+							</tbody>
+						</table>
+					}
+					@if (mode.Else is { } other)
+					{
+						<p class="d">@other</p>
+					}
+				</section>
+			}
+		</article>
+	</div>
+	@ChildContent
+</div>
+
+@code {
+	private const string Each = "*";
+	private const string None = "-";
+	private string _Shown = LayerDto.MainId;
+	private bool _IsAll;
+	private ImmutableArray<PrintMode> _Modes = [];
+	private ImmutableArray<(string Mode, ImmutableArray<PrintPicture> Pictures)> _Pictures = [];
+	private (ProfileDocument Document, CustomBuildState? Custom, string Shown, bool IsAll)? _Built;
+	private readonly Dictionary<string, string> _Urls = [];
+	private readonly HashSet<string> _Missing = [];
+	private readonly HashSet<string> _Asked = [];
+	private IJSObjectReference? _Module;
+	private bool _IsLoading = true;
+	private bool _IsGone;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string Name { get; set; } = null!;
+	[Parameter] public EventCallback OnClose { get; set; }
+
+	/// <summary>Stays below the sheet while it is scrolled, and is not printed.</summary>
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	protected override void OnParametersSet() => Build();
+
+	private void Build()
+	{
+		var now = (Work.Document, Work.Custom, _Shown, _IsAll);
+		if (_Built == now)
+		{
+			return;
+		}
+
+		_Modes = PrintSheet.Modes(Work);
+		if (_Shown is not (Each or None) && !_Modes.Any(mode => ProfileIds.Comparer.Equals(mode.Layer.Id, _Shown)))
+		{
+			_Shown = _Modes[0].Layer.Id;
+		}
+
+		_Built = now with { Item3 = _Shown };
+		_Pictures = _Shown == None ? [] : [.._Modes.Where(mode => _Shown == Each || ProfileIds.Comparer.Equals(mode.Layer.Id, _Shown)).Select(mode => (mode.Layer.Id, PrintSheet.Pictures(Work, mode.Layer.Id, _IsAll)))];
+		_IsLoading = Files.Any(file => !_Asked.Contains(file));
+	}
+
+	private IEnumerable<string> Files => _Pictures.SelectMany(static set => set.Pictures).Select(static picture => picture.Picture.File).Distinct();
+
+	private void Choose(string shown)
+	{
+		_Shown = shown;
+		Build();
+	}
+
+	private void ChooseAll(bool isAll)
+	{
+		_IsAll = isAll;
+		Build();
+	}
+
+	private string ModeName(string id) => _Modes.First(mode => mode.Layer.Id == id).Name;
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (firstRender)
+		{
+			ModeDom.Focus(Js, "print-go");
+			var module = await Js.InvokeAsync<IJSObjectReference>("import", "./pictures.js");
+			if (_IsGone)
+			{
+				await module.DisposeAsync();
+				return;
+			}
+
+			_Module = module;
+		}
+
+		if (_Module is not { } script || !_IsLoading)
+		{
+			return;
+		}
+
+		foreach (var file in Files.Where(_Asked.Add).ToList())
+		{
+			if (await script.InvokeAsync<string?>("show", file) is { Length: > 0 } url)
+			{
+				_Urls[file] = url;
+			}
+			else
+			{
+				_Missing.Add(file);
+			}
+
+			if (_IsGone)
+			{
+				return;
+			}
+		}
+
+		if (_IsLoading)
+		{
+			_IsLoading = Files.Any(file => !_Urls.ContainsKey(file) && !_Missing.Contains(file));
+			StateHasChanged();
+		}
+	}
+
+	// The browser waits until its window is closed, and the page with it.
+	private void Print() => ((IJSInProcessRuntime)Js).InvokeVoid("print");
+
+	private static string N(double number) => number.ToString("0.##", CultureInfo.InvariantCulture);
+	private static string Size(double height) => $"width:{N(PrintSheet.Width)}px;height:{N(height)}px";
+	private static string Place(LabelRect rect) => $"left:{N(rect.X)}px;top:{N(rect.Y)}px;width:{N(rect.Width)}px;height:{N(rect.Height)}px";
+	private static string Arrow(PrintLabel label, int number) => AxisArcs.Path(AxisArcs.Whole(label.Zones[number], label.Heads.IsEmpty ? null : label.Heads[number]));
+	private static string OnPicture(LabelRect picture) => $"translate({N(picture.X)} {N(picture.Y)}) scale({(picture.Width / AxisArcs.Units).ToString("0.#####", CultureInfo.InvariantCulture)})";
+
+	private static string Lines(PlacedLabel placed) => string.Concat(new[] { placed }.Concat(placed.Others.IsDefault ? [] : placed.Others).Where(static one => one.HasLine)
+		.SelectMany(static one => one.Outside.Concat(one.Pieces)).Select(static piece => $"M{N(piece.From.X)} {N(piece.From.Y)}L{N(piece.To.X)} {N(piece.To.Y)}"));
+
+	public async ValueTask DisposeAsync()
+	{
+		_IsGone = true;
+		if (_Module is { } module)
+		{
+			_Module = null;
+			await module.DisposeAsync();
+		}
+	}
+}

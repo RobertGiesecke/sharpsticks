@@ -281,7 +281,7 @@ public sealed record ActivationDto
 	{
 		foreach (var program in Programs.OrEmpty())
 		{
-			if (ProgramNames.Fits(program, fileName))
+			if (ProgramNames.IsMeant(program, fileName))
 			{
 				return true;
 			}
@@ -297,20 +297,21 @@ public static class ProgramNames
 	public static bool AreEqual(string one, string other) =>
 		Key(one).Equals(Key(other), StringComparison.OrdinalIgnoreCase);
 
-	/// <summary>Whether a program is only meant in a folder.</summary>
-	public static bool HasFolder(string name) => name.AsSpan().IndexOfAny('/', '\\') >= 0;
+	/// <summary>Whether it says in which folder the program is, as <c>bin/Game.exe</c> does. Then it is another one than <c>Game.exe</c>.</summary>
+	public static bool HasFolder(string name) => name.AsSpan().ContainsAny('/', '\\');
 
-	/// <param name="program">As a profile has it: a file name, or one with the end of its folder.</param>
-	/// <param name="running">The program that runs, with its whole path or without.</param>
-	public static bool Fits(string program, string running)
+	/// <summary>Whether a program that runs, by its file name or its whole path, is the one that is named.</summary>
+	public static bool IsMeant(string name, string running) =>
+		new ProcessCondition { ProcessName = Key(name), Kind = ProcessConditionKind.Running }.Matches(running);
+
+	/// <summary>Whether one program can be both: they are equal, or only one of them says more about its folder.</summary>
+	public static bool CanBeSame(string one, string other) => IsMeant(one, Key(other)) || IsMeant(other, Key(one));
+
+	/// <summary>A file name, or folders and a file name, and no place on a drive.</summary>
+	public static bool IsValid(string name)
 	{
-		var (wanted, found) = (Key(program), Key(running));
-		if (!HasFolder(wanted))
-		{
-			return found[(found.LastIndexOf('/') + 1)..].Equals(wanted, StringComparison.OrdinalIgnoreCase);
-		}
-
-		return found.EndsWith(wanted, StringComparison.OrdinalIgnoreCase) && (found.Length == wanted.Length || found[^(wanted.Length + 1)] == '/');
+		var parts = name.Trim().Split('/', '\\');
+		return !name.Contains(':') && parts.All(static part => part.Trim() is not ("" or "." or ".."));
 	}
 
 	/// <summary>What two names of the same program have in common.</summary>

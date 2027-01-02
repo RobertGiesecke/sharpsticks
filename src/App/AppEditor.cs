@@ -27,7 +27,8 @@ internal sealed class AppEditor : IProfileNews, IDisposable
 	/// <param name="builds">Builds it.</param>
 	/// <param name="login">Start at login, for the settings page.</param>
 	/// <param name="options">How the app was started.</param>
-	public AppEditor(ProfileCatalog catalog, ProfileStore store, ProfileSupervisor supervisor, ProfileAutomation automation, CustomCode custom, CustomBuilds builds, IStartAtLogin login, TrayOptions options)
+	/// <param name="log">What was said so far, and what comes.</param>
+	public AppEditor(ProfileCatalog catalog, ProfileStore store, ProfileSupervisor supervisor, ProfileAutomation automation, CustomCode custom, CustomBuilds builds, IStartAtLogin login, TrayOptions options, AppLog log)
 	{
 		(_Store, _Supervisor, _Automation) = (store, supervisor, automation);
 		var feed = Own(new NuGetFeed());
@@ -36,6 +37,10 @@ internal sealed class AppEditor : IProfileNews, IDisposable
 		var simulatedListener = Own(SimulatedListener.FromEnvironment());
 		var listener = Own(ListenProcess.Of(Environment.ProcessPath!));
 		_Address = options.HasEditor ? Own(new EditorAddress(EditorAddress.PathOf(EditorAddress.App))) : null;
+		var connections = new ConnectionStore();
+		var secrets = new LogSecrets(_Address, ConnectionFile.DefaultPath);
+		connections.Changed += () => secrets.All();
+		log.Secrets = secrets.All;
 		store.Pictures = _Pictures = new(catalog.Folder);
 		var telemetry = new TelemetryHub(store.Revision);
 		supervisor.ReportTo(telemetry, store.FindWatched);
@@ -59,8 +64,9 @@ internal sealed class AppEditor : IProfileNews, IDisposable
 			VersionPrograms = new VersionPrograms(builds, store, CodePrograms.Show),
 			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, login),
 			Pc = PcSetup.OnThisPc(store.Settings, automation.Look),
-			Connections = new ConnectionStore(),
 			Defaults = new DefaultsStore(),
+			Connections = connections,
+			Log = log,
 			Devices = DeviceSources.FromFile() ?? DeviceSources.FromChild(Environment.ProcessPath!, outputs),
 			Listener = (IInputListener?)simulatedListener ?? listener,
 			Key = _Address is { IsKept: true } ? _Address : null,

@@ -123,6 +123,11 @@ public sealed partial class EditorSession
 		json.WriteStartObject("automation");
 		json.WriteBoolean("automatic", programs.IsAutomatic);
 		json.WriteBoolean("focusKnown", programs.FocusKnown);
+		if (programs.WhenNoProgramFits is { } fallback)
+		{
+			json.WriteString("whenNoProgramFits", fallback);
+		}
+
 		json.WriteStartArray("asking");
 		foreach (var profileId in programs.Asking)
 		{
@@ -216,6 +221,24 @@ public sealed partial class EditorSession
 			programs.SetOrder(first, second, !root.TryGetProperty("remember", out var remember) || remember.ValueKind != JsonValueKind.False);
 		}
 
+		return Reply(id, WriteProfiles);
+	}
+
+	/// <summary>Without a profile, none runs then.</summary>
+	private string SetWhenNoProgramFits(JsonElement root, long? id)
+	{
+		if (Services.Programs is not { } programs)
+		{
+			return Error(id, "run.unavailable", "Programs start no profiles here.");
+		}
+
+		var profileId = Text(root, "profile");
+		if (profileId is not null && !store.List().Any(profile => ProfileIds.Comparer.Equals(profile.Id, profileId)))
+		{
+			return Error(id, "profile.unknown", "This profile is gone.");
+		}
+
+		programs.SetWhenNoProgramFits(profileId);
 		return Reply(id, WriteProfiles);
 	}
 

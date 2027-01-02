@@ -46,7 +46,9 @@ internal static class FormatGaps
 		document.StartsIn is not null || document.PausedWhile is not null || !document.Companions.OrEmpty().IsEmpty
 		|| document.Layers.OrEmpty().Any(static layer => layer.TakesOverNothing is not null)
 		|| document.Activation?.Programs.OrEmpty().Any(ProgramNames.HasFolder) == true
-		|| parts.Exists(static part => part is PreviousLayerActionDto or PreviousLayerDto || DocumentParts.KindOf(part) == PreviousLayerActionDto.Kind);
+		|| parts.Exists(static part => part is PreviousLayerActionDto or PreviousLayerDto || DocumentParts.KindOf(part) == PreviousLayerActionDto.Kind
+			|| part is ProcessSourceDto { Program: { } program } && ProgramNames.HasFolder(program)
+			|| DocumentParts.KindOf(part) == ProcessSourceDto.Kind && ((JsonObject)part)["program"] is JsonValue named && named.TryGetValue<string>(out var name) && ProgramNames.HasFolder(name));
 
 	/// <summary>See <see cref="SharedSettingsDto"/>.</summary>
 	public static bool UsesSharedSettings(ProfileDocument document, List<object> parts) =>

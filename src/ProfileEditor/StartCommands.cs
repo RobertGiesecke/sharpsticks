@@ -18,7 +18,10 @@ public sealed record AutomationInfo(bool IsAutomatic, bool FocusKnown, Immutable
 		[
 			..automation.GetProperty("orders").EnumerateArray().Select(static order =>
 				new ProfileOrder { First = order.GetProperty("first").GetString()!, Second = order.GetProperty("second").GetString()! }),
-		]);
+		]) { WhenNoProgramFits = Text(automation, "whenNoProgramFits") };
+
+	/// <summary>The id of the profile that runs while no program of any profile does. Null: none.</summary>
+	public string? WhenNoProgramFits { get; init; }
 
 	public static ProfileRunStatus Status(JsonElement profile) => new()
 	{
@@ -71,6 +74,9 @@ public sealed record StartCommands
 	/// <summary>The next time both want to run, the app asks.</summary>
 	public required Func<string, string, Task> Forget { get; init; }
 
+	/// <summary>The profile that runs while no program of any profile does. Null: none.</summary>
+	public required Func<string?, Task> WhenNoProgramFits { get; init; }
+
 	/// <summary>Programs start and stop the profiles again.</summary>
 	public required Func<Task> Automatic { get; init; }
 
@@ -78,14 +84,14 @@ public sealed record StartCommands
 
 	/// <summary>The card of a program in a list of them.</summary>
 	public CardSubject CardOf(string program, bool isRunning) => new CardSubject.Program(program, isRunning,
-		string.Join(", ", Profiles().Where(profile => profile.Programs.Any(theirs => ProgramNames.AreEqual(theirs, program))).Select(static profile => profile.Name)));
+		string.Join(", ", Profiles().Where(profile => profile.Programs.Any(theirs => ProgramNames.CanBeSame(theirs, program))).Select(static profile => profile.Name)));
 
 	/// <summary>The card of an order of two profiles.</summary>
 	public CardSubject CardOf(ProfileOrder order)
 	{
 		var second = Profiles().FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, order.Second))?.Programs ?? [];
 		var shared = Profiles().FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, order.First))?.Programs
-			.Where(program => second.Any(theirs => ProgramNames.AreEqual(theirs, program)));
+			.Where(program => second.Any(theirs => ProgramNames.CanBeSame(theirs, program)));
 		return new CardSubject.Order(NameOf(order.First), NameOf(order.Second), string.Join(", ", shared ?? []));
 	}
 
@@ -221,10 +227,23 @@ public static class StartText
 	public static StoredProfile? RunsInstead(IEnumerable<StoredProfile> profiles, string profileId) =>
 		profiles.FirstOrDefault(other => Word(other) == "running" && !ProfileIds.Comparer.Equals(other.Id, profileId));
 
-	/// <summary>The file name as the user means it: a program without an ending is an .exe.</summary>
+	/// <summary>
+	/// The program as the user means it: one without an ending is an .exe. Of a whole path, as one copies it, the last folder stays:
+	/// the others can be different on each PC.
+	/// </summary>
 	public static string Program(string typed)
 	{
-		var name = typed.Trim();
+		var name = typed.Trim().Trim('"').Replace('\\', '/');
+		if (name.Contains(':') || name.StartsWith('/'))
+		{
+			name = string.Join('/', name.Split('/', StringSplitOptions.RemoveEmptyEntries).Where(static part => !part.Contains(':')).TakeLast(2));
+		}
+
+		if (name.Length > 0 && !ProgramNames.IsValid(name))
+		{
+			return string.Empty;
+		}
+
 		return name.Length == 0 || Path.HasExtension(name) ? name : name + ".exe";
 	}
 
@@ -235,7 +254,7 @@ public static class StartText
 	public static PickerPage Picker(ImmutableArray<ListedProgram> programs, ImmutableArray<string> has, Action<string> choose) => new()
 	{
 		Title = "Which program? Choose a running one or type its file name",
-		Hint = "Type the file name of the program, such as Game.exe",
+		Hint = "Type the file name, such as Game.exe, or bin/Game.exe for only the one in that folder",
 		Items =
 		[
 			..programs.Where(program => !has.Any(name => ProgramNames.AreEqual(name, program.Name))).Select(program => new PickerItem

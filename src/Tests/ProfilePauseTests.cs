@@ -27,6 +27,28 @@ public sealed class ProfilePauseTests
 			Problems(WithActivation(Json(ButtonRoute), """ "programs": ["Game.exe", "C:\\Games\\Game.exe", "game"] """)));
 
 	[Fact]
+	public void Programs_CanHaveAFolder_ButNotAWholePath()
+	{
+		Assert.Empty(Problems(WithActivation(Json(ButtonRoute), """ "programs": ["bin/Game.exe", "other\\Game.exe"] """)));
+		Assert.Equal(["program.duplicate @ activation.programs[1]", "program.name @ activation.programs[2]"],
+			Problems(WithActivation(Json(ButtonRoute), """ "programs": ["bin/Game.exe", "BIN\\game", "bin//Game.exe"] """)));
+	}
+
+	[Theory]
+	[InlineData("bin/game.exe", @"C:\Games\Bin\Game.exe", true)]
+	[InlineData(@"bin\game", "/home/me/bin/game", true)]
+	[InlineData("bin/game.exe", @"C:\Games\cabin\Game.exe", false)]
+	[InlineData("bin/game.exe", @"C:\Games\Game.exe", false)]
+	[InlineData("bin/game.exe", "Game.exe", false)]
+	[InlineData("game.exe", @"C:\Games\Bin\Game.exe", true)]
+	[InlineData("game.exe", @"C:\Games\Bin\OtherGame.exe", false)]
+	public void AProgram_WithAFolder_IsOnlyTheOneThere(string asked, string executable, bool fits)
+	{
+		Assert.Equal(fits, ProcessEvents.For(asked).Running.Matches(executable));
+		Assert.Equal(fits, ProgramNames.IsMeant(asked, executable));
+	}
+
+	[Fact]
 	public void Activation_KnowsItsPrograms()
 	{
 		var activation = ProfileJson.Parse(WithActivation(Json(ButtonRoute), """ "programs": ["Game.exe"] """)).Activation!;

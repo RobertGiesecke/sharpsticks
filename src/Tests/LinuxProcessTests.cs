@@ -110,9 +110,18 @@ public sealed class LinuxProcessTests : IDisposable
 	public void ANativeProgram_IsFoundByItsFile_WithOrWithoutExe(string asked, bool expected) =>
 		Assert.Equal(expected, ProcessNames.Matches(_Native, Running(asked)));
 
+	[Theory]
+	[InlineData("games/Game", true)]
+	[InlineData(@"me\games\Game.exe", true)]
+	[InlineData("bin/Game", false)]
+	public void ANativeProgram_WithAFolder_IsOnlyTheOneThere(string asked, bool expected) =>
+		Assert.Equal(expected, ProcessNames.Matches(_Native, Running(asked)));
+
 	[Fact]
 	public void AProgramUnderWine_IsFoundByTheExeOfItsCommandLine()
 	{
+		Assert.True(ProcessNames.Matches(_UnderWine, Running("infinity battlescape/Infinity Battlescape.exe")));
+		Assert.False(ProcessNames.Matches(_UnderWine, Running("bin/Infinity Battlescape.exe")));
 		Assert.True(ProcessNames.Matches(_UnderWine, Running("Infinity Battlescape.exe")));
 		Assert.True(ProcessNames.Matches(_UnderWine, Running("infinity battlescape")));
 		Assert.False(ProcessNames.Matches(_UnderWine, Running("Battlescape.exe")));

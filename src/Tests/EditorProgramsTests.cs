@@ -49,6 +49,13 @@ public sealed class EditorProgramsTests : IDisposable
 		public ProfileRunStatus StatusOf(string profileId) => Statuses.GetValueOrDefault(profileId, ProfileRunStatus.Stopped);
 		public void SetOrder(string first, string second, bool remember) => Log.Add($"{first} before {second}{(remember ? string.Empty : " once")}");
 		public void ForgetOrder(string one, string other) => Log.Add($"forget {one} {other}");
+		public string? WhenNoProgramFits { get; private set; }
+
+		public void SetWhenNoProgramFits(string? profileId)
+		{
+			WhenNoProgramFits = profileId;
+			Log.Add($"none fits {profileId ?? "nothing"}");
+		}
 		public void Automatic() => Log.Add("automatic");
 
 		public void EditorFocus(object editor, string? profileId)
@@ -163,6 +170,16 @@ public sealed class EditorProgramsTests : IDisposable
 		Assert.True(saved.GetProperty("stored").GetBoolean());
 		Assert.Equal("Changed", InFile.Name);
 		Assert.Equal(2, InFile.Activation!.Programs!.Value.Length);
+	}
+
+	[Fact]
+	public void TheProfileForNoProgram_IsChosen_AndTold()
+	{
+		var page = NewPage();
+		Assert.False(page.Ask("profiles.get").GetProperty("automation").TryGetProperty("whenNoProgramFits", out _));
+		Assert.Equal("test", page.Ask("profiles.whenNoProgramFits").GetProperty("automation").GetProperty("whenNoProgramFits").GetString());
+		Assert.False(page.Ask("profiles.whenNoProgramFits", ("profile", null)).GetProperty("automation").TryGetProperty("whenNoProgramFits", out _));
+		Assert.Equal(["none fits test", "none fits nothing"], _Programs.Log);
 	}
 
 	[Fact]

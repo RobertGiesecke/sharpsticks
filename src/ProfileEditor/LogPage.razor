@@ -1,0 +1,113 @@
+@* What SharpSticks and the running profile have said. The newest is at the top. *@
+@implements IDisposable
+@inject TimeProvider Clock
+<div class="settings-page" id="log">
+	<div class="h">
+		Log
+		<span class="d nm settings-note">since SharpSticks was started, it is in no file</span>
+		<span class="pf-actions">
+			@if (!_Entries.IsEmpty)
+			{
+				<CopyButton Id="log-copy" Text="@LogLines.Whole(_Entries, _Dropped)" Title="Copies all of it as text, the oldest first." Action="Copy the log"/>
+			}
+			<button class="q" id="log-close" data-action="Close the log" title="Back to the profile. (Esc)" @onclick="OnClose">Close</button>
+		</span>
+	</div>
+	<div class="settings-body log-body" tabindex="0" aria-label="Log">
+		@if (_Trouble is { } trouble)
+		{
+			<p class="d" id="log-none">@trouble</p>
+		}
+		else if (_Entries.IsEmpty)
+		{
+			<p class="d" id="log-none">@(_IsRead ? "Nothing has been said yet. What a running profile writes, and what goes wrong, is shown here." : "Loading…")</p>
+		}
+		else
+		{
+			@foreach (var entry in _Entries.Reverse())
+			{
+				<div class="log-row" @key="entry.Number">
+					<time class="m d" datetime="@entry.At.ToString("O", CultureInfo.InvariantCulture)" title="@entry.At.ToLocalTime().ToString("F", CultureInfo.CurrentCulture)">@LogLines.Time(entry.At, Clock.GetLocalNow())</time>
+					<span class="d log-source">@(entry.Source ?? "SharpSticks")</span>
+					<span class="log-text">@entry.Text@if (entry.Times > 1)
+						{
+							<span class="d"> @entry.Times times</span>
+						}
+					</span>
+				</div>
+			}
+			@if (_Dropped > 0)
+			{
+				<p class="d" id="log-dropped">@(_Dropped == 1 ? "1 older line is gone." : $"{_Dropped} older lines are gone.")</p>
+			}
+		}
+	</div>
+	@ChildContent
+</div>
+
+@code {
+	/// <summary>Something can be said many times a second, and nobody reads faster than this.</summary>
+	private static readonly TimeSpan _Wait = TimeSpan.FromMilliseconds(300);
+
+	private ImmutableArray<LogLine> _Entries = [];
+	private long _Dropped;
+	private bool _IsRead;
+	private bool _IsGone;
+	private bool _IsReading;
+	private string? _Trouble;
+	private IDisposable? _Listening;
+
+	[Parameter, EditorRequired] public HostConnection Host { get; set; } = null!;
+	[Parameter] public EventCallback OnClose { get; set; }
+
+	/// <summary>Stays below the log while it is scrolled.</summary>
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	protected override async Task OnInitializedAsync()
+	{
+		_Listening = Host.On("log.changed", message => { _ = ReadLaterAsync(); });
+		await ReadAsync();
+	}
+
+	private async Task ReadLaterAsync()
+	{
+		if (_IsReading)
+		{
+			return;
+		}
+
+		_IsReading = true;
+		await Task.Delay(_Wait, Clock);
+		_IsReading = false;
+		if (!_IsGone)
+		{
+			await ReadAsync();
+			StateHasChanged();
+		}
+	}
+
+	private async Task ReadAsync()
+	{
+		try
+		{
+			var reply = await Host.AskAsync("log.get");
+			(_Dropped, _Entries, _Trouble) = (reply.GetProperty("dropped").GetInt64(), LogLines.Read(reply), null);
+		}
+		catch (HostException exception)
+		{
+			_Trouble = exception.Message;
+		}
+		catch (Exception exception) when (exception is System.Net.WebSockets.WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+			// The connection is gone, which the page says by itself. What was read stays.
+		}
+
+		_IsRead = true;
+	}
+
+	public void Dispose()
+	{
+		_IsGone = true;
+		_Listening?.Dispose();
+	}
+}

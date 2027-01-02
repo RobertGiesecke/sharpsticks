@@ -41,6 +41,9 @@ public sealed record EditorServices
 	/// <summary>The programs with a version of a profile in them.</summary>
 	public IVersionPrograms? VersionPrograms { get; init; }
 
+	/// <summary>What the app and the running profile have said. Without it, the page has no log.</summary>
+	public AppLog? Log { get; init; }
+
 	/// <summary>The settings of the app. Without them, the page shows none.</summary>
 	public IEditorSettings? Settings { get; init; }
 

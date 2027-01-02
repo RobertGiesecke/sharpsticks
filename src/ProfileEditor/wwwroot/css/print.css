@@ -1,0 +1,41 @@
+/* The sheet for printing. It is white with dark text in every theme, because that is how it comes out of the printer. */
+.ss .print-body { display: block; background: var(--up); padding: 16px; }
+.ss .print-page .pf-actions label { display: flex; gap: 6px; align-items: center; }
+.ss .print-page .pf-actions input { margin: 0; }
+.ss .print-paper { --bg: #fff; --pane: #fff; --up: #eef1f3; --line: #b9c2c9; --tx: #14181b; --dim: #4a545d; color-scheme: light; box-sizing: content-box; width: 700px; margin: 0 auto; padding: 24px; background: #fff; color: var(--tx); box-shadow: 0 0 0 1px var(--line); }
+.ss .print-paper h1 { font-size: 20px; line-height: 26px; font-weight: 600; margin: 0 0 8px; }
+.ss .print-paper h2 { font-size: 15px; line-height: 20px; font-weight: 600; margin: 20px 0 4px; }
+.ss .print-paper h2 .d { font-size: 13px; font-weight: 400; }
+.ss .print-paper p { margin: 4px 0; }
+.ss .print-picture { margin: 0 0 16px; break-inside: avoid; }
+.ss .print-picture figcaption { font-weight: 600; }
+.ss .print-drawing { position: relative; }
+.ss .print-drawing svg { display: block; overflow: visible; }
+.ss .print-zone polygon, .ss .print-zone path { fill: none; stroke: #14181b; stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.ss .print-zone .arrow { fill: #fff; fill-opacity: .85; }
+.ss .print-zone .around { stroke: #fff; stroke-width: 3.6; }
+.ss .print-label { position: absolute; display: flex; flex-direction: column; padding: 1px 4px; box-sizing: border-box; font-size: 11px; line-height: 13px; white-space: nowrap; overflow: hidden; }
+.ss .print-label.left { text-align: right; }
+.ss .print-label > * { overflow: hidden; text-overflow: ellipsis; }
+.ss .print-label b { font-weight: 600; flex: none; }
+.ss .print-paper table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.ss .print-paper th { text-align: left; font-weight: 400; color: var(--dim); border-bottom: 1px solid var(--tx); }
+.ss .print-paper td { border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.ss .print-paper th, .ss .print-paper td { padding: 2px 8px 2px 0; }
+.ss .print-paper :is(th, td):nth-child(1) { width: 26%; }
+.ss .print-paper :is(th, td):nth-child(2) { width: 30%; }
+
+@media print {
+	@page { margin: 12mm; }
+	html:has(#print), html:has(#print) body, html:has(#print) #app { background: #fff; height: auto; }
+	.ss.frame:has(> #print) { display: block; height: auto; min-height: 0; min-width: 0; overflow: visible; background: #fff; }
+	.ss.frame:has(> #print) > :not(#print), .ss .print-page > :not(.print-body) { display: none; }
+	.ss .print-page, .ss .print-body { display: block; overflow: visible; padding: 0; background: none; }
+	.ss .print-paper { padding: 0; margin: 0; box-shadow: none; print-color-adjust: exact; }
+	/* A heading stays with what is below it, and a route on one page. The lists begin on a page of their own after the pictures. */
+	.ss .print-paper h1, .ss .print-paper h2, .ss .print-picture figcaption { break-after: avoid; }
+	.ss .print-paper tr { break-inside: avoid; }
+	.ss .print-paper thead { display: table-header-group; }
+	.ss .print-picture + .print-mode { break-before: page; }
+	.ss .print-picture + .print-mode h2 { margin-top: 0; }
+}

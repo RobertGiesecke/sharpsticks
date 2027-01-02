@@ -1,6 +1,6 @@
 namespace SharpSticks.Profiles;
 
-// What is in ModesMore.cs, and programs with a folder.
+// What is in ModesMore.cs.
 public static partial class ProfileValidator
 {
 	private sealed partial class Walker
@@ -51,19 +51,6 @@ public static partial class ProfileValidator
 			else if (layer.Blocks.OrEmpty().Any(static block => block.Route is null))
 			{
 				Warning("takes-nothing.blocks", $"{path}.blocks", $"'{NameOf(layer)}' takes over nothing, so it doesn't have to block anything.");
-			}
-		}
-
-		/// <summary>In what starts a profile, a program can have the end of its folder. Everywhere else it is only a name.</summary>
-		private void CheckStartingProgram(string program, string path)
-		{
-			if (!ProgramNames.HasFolder(program))
-			{
-				CheckProgram(program, path);
-			}
-			else if (program.Contains(':') || ProgramNames.Key(program).Split('/').Any(static part => part.Trim() is "" or "." or ".."))
-			{
-				Error("program.name", path, "A program is a file name such as Game.exe, or that with the folders right before it, such as bin/Game.exe.");
 			}
 		}
 	}

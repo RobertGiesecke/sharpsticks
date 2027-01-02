@@ -218,7 +218,7 @@ public static partial class ProfileValidator
 
 			for (var index = 0; index < programs.Length; index++)
 			{
-				CheckStartingProgram(programs[index], $"activation.programs[{index}]");
+				CheckProgram(programs[index], $"activation.programs[{index}]");
 				for (var earlier = 0; earlier < index; earlier++)
 				{
 					if (ProgramNames.AreEqual(programs[earlier], programs[index]))
@@ -232,9 +232,9 @@ public static partial class ProfileValidator
 
 		private void CheckProgram(string program, string path)
 		{
-			if (string.IsNullOrWhiteSpace(program) || program.AsSpan().IndexOfAny("/\\") >= 0)
+			if (!ProgramNames.IsValid(program))
 			{
-				Error("program.name", path, "A program is a file name without a path, such as Game.exe.");
+				Error("program.name", path, "A program is a file name such as Game.exe, or the last folders and the file name, such as bin/Game.exe.");
 			}
 		}
 

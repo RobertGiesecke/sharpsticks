@@ -29,6 +29,7 @@ public partial class Editor
 		Forget = (first, second) => PrecedenceAsync(first, second, static json => json.WriteBoolean("forget", true)),
 		Automatic = AutomaticAsync,
 		ShowSettings = () => ShowSettingsAt("settings-order"),
+		WhenNoProgramFits = WhenNoProgramFitsAsync,
 	};
 
 	/// <summary>What the header says in place of "Running" and "Not running". Null if one of those is right.</summary>
@@ -164,13 +165,7 @@ public partial class Editor
 		}
 	}
 
-	private void ShowSettings()
-	{
-		_Cards.Close();
-		_Arriving = null;
-		_ShowSettings = true;
-		StateHasChanged();
-	}
+	private void ShowSettings() => ShowOver(OverPage.Settings);
 
 	private void CloseSettings()
 	{
@@ -252,6 +247,16 @@ public partial class Editor
 			write(json);
 		})));
 
+	/// <param name="profileId">The profile to run then. Null for none.</param>
+	private Task WhenNoProgramFitsAsync(string? profileId) => Try(async () =>
+		TakeProfiles(await _Host!.AskAsync("profiles.whenNoProgramFits", json =>
+		{
+			if (profileId is not null)
+			{
+				json.WriteString("profile", profileId);
+			}
+		})));
+
 	private Task AutomaticAsync() => Try(async () =>
 		await _Host!.AskAsync("profile.run", static json => json.WriteString("mode", "automatic")));
 
@@ -272,7 +277,7 @@ public partial class Editor
 			return;
 		}
 
-		if (_IsInFront && _FocusTold is not { IsFocused: true } && _ShowSettings)
+		if (_IsInFront && _FocusTold is not { IsFocused: true } && Shows(OverPage.Settings))
 		{
 			// The menu of the icon next to the clock has some of the settings too, and was perhaps just used.
 			_ = _App.Settings.ReloadAsync();
