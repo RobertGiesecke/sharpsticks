@@ -243,6 +243,11 @@ public abstract class CustomBuildTestBase : IDisposable
 
 		public Task<ScriptProcessResult> RunAsync(ScriptProcessCommand command, CancellationToken cancellation)
 		{
+			if (command.Arguments is ["--list-sdks"])
+			{
+				return Task.FromResult(new ScriptProcessResult { Output = ["11.0.100 [sdk]"] });
+			}
+
 			Commands.Enqueue(command);
 			if (IsSource(command))
 			{

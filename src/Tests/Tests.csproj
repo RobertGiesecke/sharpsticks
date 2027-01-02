@@ -63,7 +63,7 @@
     <!-- The solutions for the user's own code. Their example files are compiled and run here too, so that they fit the library. -->
     <ItemGroup>
         <Compile Include="..\App\CustomCode.cs;..\App\CustomCode.Scripts.cs;..\App\CustomCodeTemplate.cs;..\App\CustomCodeTemplate.Scripts.cs;..\App\CodePrograms.cs;..\App\CodeSearch.cs;..\App\Windows\ShortcutFile.cs;..\App\Windows\WindowsPrograms.cs;..\App\CustomCommand.Run.cs;..\App\ExtensionFile.cs;..\App\NuGetFeed.cs;..\App\ContentPolicy.cs;..\App\PackageFiles.cs;..\App\PackageDescription.cs;..\App\PackageNewsFile.cs;..\App\PackageOffers.cs;..\App\SourceReferences.cs" LinkBase="App" />
-        <Compile Include="..\App\ProgramShelf.cs;..\App\VersionPrograms.cs;..\App\SettingsForEditor.cs;..\App\BuildTools.cs;..\App\ConsoleRunnerHost.cs;..\App\FirstStart.cs;..\App\SetupCommand.cs" LinkBase="App" />
+        <Compile Include="..\App\ProgramShelf.cs;..\App\VersionPrograms.cs;..\App\SettingsForEditor.cs;..\App\BuildTools.cs;..\App\ConsoleRunnerHost.cs;..\App\FirstStart.cs;..\App\SetupCommand.cs;..\App\PcSetup.cs" LinkBase="App" />
         <Compile Include="..\App\CustomCodeFiles\*.cs" LinkBase="CustomCodeFiles" />
         <EmbeddedResource Include="..\App\CustomCodeFiles\*" LogicalName="CustomCodeFiles/%(Filename)%(Extension)" />
     </ItemGroup>

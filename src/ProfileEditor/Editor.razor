@@ -24,6 +24,7 @@ else if (_Work is not { } work)
 			}
 			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Unreadable="_Unreadable" Shown="_Unread" OnOpen="OpenProfileAsync"/>
 		</header>
+		<ThisPcBlock Pc="_Pc" Page="_Unread"/>
 		@* What went wrong is a notice here too, as everywhere. The page itself says what there is to do. *@
 		@if (_Unread is { } unread)
 		{
@@ -141,6 +142,7 @@ else
 			}
 		</header>
 		<ConflictBar @key="work" Work="work" SharedName="@BranchName(OpenProfile, work.Conflict?.Shared ?? string.Empty)" OnUse="change => Take([change.Theirs])"/>
+		<ThisPcBlock Pc="_Pc" Page="(_Tab, _ShowSettings, work.ProfileId)" OnGone="StateHasChanged"/>
 		@if (_ShowSettings)
 		{
 			<SettingsPage OnClose="CloseSettings">@NoticesNow</SettingsPage>
@@ -283,6 +285,7 @@ else
 	private ControlCards _Cards = null!;
 	private PointerMoves _Pointer = null!;
 	private LiveScope? _Live;
+	private ThisPc _Pc = null!;
 
 	/// <summary>What happened, at the bottom right. Every pane can add to it.</summary>
 	private Notices _Notices = null!;
@@ -484,6 +487,7 @@ else
 		_OnDrag = ProfilePicker.WhenDragged(() => _Picker);
 		_BranchCommands = NewBranchCommands();
 		_Start = NewStartCommands();
+		_Pc = new((type, write) => _Host!.AskAsync(type, write));
 		_App = new(new((type, write) => _Host!.AskAsync(type, write)), TryAndSayAsync, ShowSettingsAt, TakeKey)
 		{
 			ShowProblems = () =>
@@ -548,6 +552,7 @@ else
 			_Profiles = ReadProfiles(hello);
 			// The search names the settings that there are here.
 			_ = _App.Settings.LoadAsync();
+			_ = _Pc.LoadAsync();
 
 			// Before any profile: one that uses a shared device file is shown with the devices of that file.
 			Shared.Load(await _Host.AskAsync("deviceFiles.get"));

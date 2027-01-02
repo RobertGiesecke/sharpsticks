@@ -44,6 +44,9 @@ public sealed record EditorServices
 	/// <summary>The settings of the app. Without them, the page shows none.</summary>
 	public IEditorSettings? Settings { get; init; }
 
+	/// <summary>What has to be done once on this PC. Null where there is nothing, such as on Windows.</summary>
+	public IPcSetup? Pc { get; init; }
+
 	/// <summary>The settings that several parts of an extension share. Without them, the page shows none.</summary>
 	public IEditorConnections? Connections { get; init; }
 

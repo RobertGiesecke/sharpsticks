@@ -486,6 +486,7 @@ public partial class Editor
 
 		// The app only tells a page that has asked since it is connected.
 		_ = _App.Settings.ReloadProgramsAsync();
+		_ = _Pc.LoadAsync();
 		if (_Work is not { } work)
 		{
 			return;

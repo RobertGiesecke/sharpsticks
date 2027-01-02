@@ -45,7 +45,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 ### New: profiles and the tray app
 
 - Profiles are JSON files in `~/sharpsticks/profiles`. The tray app runs one at a time, and also works from a terminal. On Linux its menu is shown in the terminal, or the editor opens if there is none.
-- On Linux, the app says at the start what is missing on the PC, and `sharpsticks setup` allows virtual sticks. `setup uinput` in a script does the same. It no longer adds you to the group `input`, whose members can read every keyboard.
+- On Linux, the app says at the start what is missing on the PC, and `sharpsticks setup` allows virtual sticks. The editor shows it too, with a button that sets it up. `setup uinput` in a script does the same. It no longer adds you to the group `input`, whose members can read every keyboard.
 - `sharpsticks run` says which devices it waits for, and when they come and go.
 - A device of which a profile only has the name is found, if only one connected device is called so.
 - The app can start when you log in. Its menu has a switch for that, and on Windows the Settings page has it too.

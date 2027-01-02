@@ -30,6 +30,9 @@ internal sealed record HostSettings
 	/// <summary>Whether nuget.org is asked for newer versions of the extensions that are from there, see <see cref="PackageNews"/>.</summary>
 	public bool LooksForNewer { get; init; } = true;
 
+	/// <summary>Whether the start of the app and the editor say that the .NET SDK isn't there. What needs it says so anyway.</summary>
+	public bool SaysSdkIsMissing { get; init; } = true;
+
 	/// <summary>How many programs with a version in them stay for each profile, see <see cref="ProgramShelf"/>.</summary>
 	public int KeptPrograms { get; init; } = 30;
 

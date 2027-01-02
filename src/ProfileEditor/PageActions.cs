@@ -25,7 +25,7 @@ public static class PageActions
 	// From the closest to what is selected to what is always there.
 	private static readonly (string Within, bool IsHere)[] Areas =
 	[
-		("#frame aside", true), ("#frame main", true), ("#frame nav", true), ("#frame > .br-bar, #frame > .br-changes", false), ("#frame > .settings-page", false), ("#frame > .toasts", false), ("#frame > header", false),
+		("#frame aside", true), ("#frame main", true), ("#frame nav", true), ("#frame > .br-bar, #frame > .br-changes", false), ("#frame > .pc", false), ("#frame > .settings-page", false), ("#frame > .toasts", false), ("#frame > header", false),
 	];
 
 	public static List<SearchItem> Of(IJSRuntime js)

@@ -214,6 +214,7 @@ internal static class Program
 			VersionPrograms = simulatedBuilds is null ? new VersionPrograms(builds, store, CodePrograms.Show) : simulatedBuilds.ProgramsOf(store),
 			// This run is not the one that would start at login. A file can stand in for it, to look at the page.
 			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, StartAtLoginFile.FromEnvironment()),
+			Pc = (IPcSetup?)SimulatedPcSetup.FromEnvironment() ?? PcSetup.OnThisPc(store.Settings),
 			Connections = new ConnectionStore(),
 			// Only when asked for: this is mostly used to work on the page, which must not touch the devices of a running game.
 			Devices = devices,
@@ -362,6 +363,7 @@ internal static class Program
 			VersionPrograms = new VersionPrograms(builds, store, CodePrograms.Show),
 			//TODO: on Linux too, with the AutostartEntry that the terminal menu has. It waits for a Linux desktop to try it on.
 			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, login),
+			Pc = PcSetup.OnThisPc(store.Settings),
 			Connections = new ConnectionStore(),
 			Devices = DeviceSources.FromFile() ?? DeviceSources.FromChild(Environment.ProcessPath!, runningOutputs),
 			Listener = (IInputListener?)simulatedListener ?? listener,
@@ -397,7 +399,7 @@ internal static class Program
 		}
 		else
 		{
-			var first = FirstStart.OnThisPc();
+			var first = FirstStart.OnThisPc(store.Settings.Current.SaysSdkIsMissing);
 			if (first is not null)
 			{
 				// First, because without it no profile can start.

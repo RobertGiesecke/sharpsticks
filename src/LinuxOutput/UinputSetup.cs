@@ -45,6 +45,20 @@ internal sealed record SetupOptions
 	}
 }
 
+/// <summary>How the setup has ended.</summary>
+internal enum SetupOutcome
+{
+	Done,
+
+	/// <summary>Nobody has entered the password.</summary>
+	Refused,
+
+	Failed,
+
+	/// <summary>All is in place, but it doesn't work before the next start of the PC.</summary>
+	NeedsRestart,
+}
+
 /// <summary>
 /// Allows the user who is logged in to make virtual devices on Linux, with one rule for udev. Steam and others bring the same rule, and
 /// then there is nothing to do. What runs as root is only the fixed text in here.
@@ -76,6 +90,9 @@ internal sealed class UinputSetup(ISetupSystem system, string program)
 	/// <param name="Input">A line that it reads.</param>
 	private sealed record Step(string Program, ImmutableArray<string> Arguments, string? Input = null)
 	{
+		/// <summary>It changes the files. Without it, the others are of no use. Those only save a restart.</summary>
+		public bool IsNeeded => Program is "mkdir" or "tee" or "rm";
+
 		/// <param name="rights">The program that gives it the rights of root. Empty if it has them.</param>
 		public string ToText(string rights)
 		{
@@ -162,6 +179,33 @@ internal sealed class UinputSetup(ISetupSystem system, string program)
 		return Apply(steps, output);
 	}
 
+	private const string WindowProgram = "pkexec";
+
+	/// <summary>Whether the system can ask for the password in a window of its own.</summary>
+	public bool HasWindow => system.Find(WindowProgram) is not null;
+
+	/// <summary>
+	/// For the editor, where the click was the yes. The system asks once for the password, so all steps are one script. This program
+	/// itself never runs as root: its file belongs to the user, and whoever changes that would get the rights of root.
+	/// </summary>
+	public SetupOutcome ApplyInWindow()
+	{
+		if (IsReady)
+		{
+			return SetupOutcome.Done;
+		}
+
+		var script = string.Join('\n', Install.Select(static step => $"{step.ToText(string.Empty)} || {(step.IsNeeded ? "exit 1" : ":")}"));
+		// Without the option, it would ask in the terminal that the app was perhaps started from.
+		return system.Run(WindowProgram, ["--disable-internal-agent", "/bin/sh", "-c", script], null) switch
+		{
+			0 => IsReady ? SetupOutcome.Done : SetupOutcome.NeedsRestart,
+			// The window was closed.
+			126 => SetupOutcome.Refused,
+			_ => SetupOutcome.Failed,
+		};
+	}
+
 	private int Apply(ImmutableArray<Step> steps, TextWriter output)
 	{
 		if (!Do(steps, output))
@@ -239,7 +283,7 @@ internal sealed class UinputSetup(ISetupSystem system, string program)
 		return false;
 	}
 
-	/// <returns>False if the first step fails, which changes the files. What follows only saves a restart.</returns>
+	/// <returns>False if a needed step fails. The ones after it are left out then.</returns>
 	private bool Do(ImmutableArray<Step> steps, TextWriter output)
 	{
 		var rights = Rights!;
@@ -247,7 +291,7 @@ internal sealed class UinputSetup(ISetupSystem system, string program)
 		{
 			var input = step.Input is null ? null : step.Input + "\n";
 			var exitCode = rights.Length == 0 ? system.Run(step.Program, step.Arguments, input) : system.Run(rights, [step.Program, ..step.Arguments], input);
-			if (exitCode != 0 && step.Program is "mkdir" or "tee" or "rm")
+			if (exitCode != 0 && step.IsNeeded)
 			{
 				output.WriteLine($"That didn't work: {step.ToText(rights)}");
 				return false;

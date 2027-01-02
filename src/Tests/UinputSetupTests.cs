@@ -164,6 +164,41 @@ public sealed class UinputSetupTests
 		Assert.DoesNotContain("sudo", output.ToString());
 	}
 
+	[Fact]
+	public void WithAWindow_ItIsOneScript_OfTheSameSteps()
+	{
+		_System.Programs.Add("pkexec");
+		_System.Files.Add(UinputSetup.OldRuleFile);
+		Assert.True(_System.Setup.HasWindow);
+		Assert.Equal(SetupOutcome.Done, _System.Setup.ApplyInWindow());
+		Assert.Equal(string.Join('\n',
+		[
+			$"pkexec --disable-internal-agent /bin/sh -c echo '{Rule}' | tee /etc/udev/rules.d/70-sharpsticks-uinput.rules || exit 1",
+			"rm -f /etc/udev/rules.d/99-sharpsticks-uinput.rules || exit 1",
+			"modprobe uinput || :",
+			"udevadm control --reload-rules || :",
+			"udevadm trigger --sysname-match=uinput || :",
+			"udevadm settle || :",
+		]), Assert.Single(_System.Ran));
+
+		// Nobody is asked for a password without a reason.
+		Assert.Equal(SetupOutcome.Done, _System.Setup.ApplyInWindow());
+		Assert.Single(_System.Ran);
+	}
+
+	[Theory]
+	[InlineData(126, nameof(SetupOutcome.Refused))]
+	[InlineData(127, nameof(SetupOutcome.Failed))]
+	[InlineData(1, nameof(SetupOutcome.Failed))]
+	[InlineData(-1, nameof(SetupOutcome.Failed))]
+	public void WithAWindow_ItSaysHowItEnded(int exitCode, string expected)
+	{
+		Assert.False(_System.Setup.HasWindow);
+		_System.Failures["pkexec"] = exitCode;
+		Assert.Equal(expected, _System.Setup.ApplyInWindow().ToString());
+		Assert.False(_System.IsWritable);
+	}
+
 	[Theory]
 	[InlineData("--check", "--yes")]
 	[InlineData("--check", "--remove")]

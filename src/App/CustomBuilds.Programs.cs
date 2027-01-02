@@ -54,7 +54,7 @@ internal sealed partial class CustomBuilds
 	public Action<string> Say { get; init; } = Console.Error.WriteLine;
 
 	/// <summary>Whether anything can be built on this PC.</summary>
-	public bool HasSdk => processes.FindDotnet() is not null;
+	public Func<CancellationToken, Task<bool>> HasSdk { get; init; } = new BuildTools(processes).HasSdkAsync;
 
 	/// <summary>The programs of a profile have changed. Gets its id. Raised on any thread.</summary>
 	public event Action<string>? ProgramsChanged;

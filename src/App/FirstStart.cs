@@ -14,8 +14,9 @@ internal sealed class FirstStart(ISetupSystem system, UinputSetup setup, Func<Ca
 	/// <summary>Not a command: few distributions have version 11 in their packages.</summary>
 	public const string SdkPage = "https://learn.microsoft.com/dotnet/core/install/linux";
 
+	/// <param name="saysSdk">See <see cref="HostSettings.SaysSdkIsMissing"/>.</param>
 	/// <returns>Null on other systems.</returns>
-	public static FirstStart? OnThisPc()
+	public static FirstStart? OnThisPc(bool saysSdk = true)
 	{
 		if (!OperatingSystem.IsLinux())
 		{
@@ -23,7 +24,7 @@ internal sealed class FirstStart(ISetupSystem system, UinputSetup setup, Func<Ca
 		}
 
 		var system = new LinuxSetupSystem();
-		return new(system, new(system, Environment.ProcessPath!), new BuildTools(new ScriptProcessRunner()).HasSdkAsync);
+		return new(system, new(system, Environment.ProcessPath!), saysSdk ? new BuildTools(new ScriptProcessRunner()).HasSdkAsync : static _ => Task.FromResult(true));
 	}
 
 	/// <summary>For commands that only look. They ask nothing, because scripts use them.</summary>

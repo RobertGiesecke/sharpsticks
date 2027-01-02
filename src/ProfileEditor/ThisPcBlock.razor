@@ -1,0 +1,114 @@
+@* What this PC lacks for SharpSticks, above the lists, for as long as something is missing. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IDisposable
+@if (Pc.IsShown)
+{
+	<section class="pc" id="this-pc" aria-labelledby="this-pc-title">
+		<h2 id="this-pc-title">This PC</h2>
+		<div class="pc-lines">
+			@if (Pc.IsDone)
+			{
+				<p id="pc-done" role="status">SharpSticks can make virtual sticks now.</p>
+			}
+			else if (Pc.Now is { CanMakeSticks: false } now)
+			{
+				<div class="pc-line" id="pc-sticks">
+					<p><b>SharpSticks can’t make virtual sticks yet.</b> Your profiles can’t run until it may. This adds one rule to this PC and needs your password.</p>
+					@if (now.CanSetUp)
+					{
+						<span class="pc-do">
+							<button class="b" id="pc-set-up" data-action="Set up virtual sticks on this PC" data-why="the system asks for your password" disabled="@Pc.IsSettingUp"
+							        title="Add the rule. A window of your system asks for your password." @onclick="Pc.SetUpAsync">@(Pc.IsSettingUp ? "Waiting for your password…" : "Set up")</button>
+							<button class="q" id="pc-show-command" data-action="@(Pc.ShowsCommand ? "Hide the command that sets up virtual sticks" : "Show the command that sets up virtual sticks")" aria-expanded="@(Pc.ShowsCommand ? "true" : "false")"
+							        title="Do the same in a terminal." @onclick="Pc.ToggleCommand">@(Pc.ShowsCommand ? "Hide the command" : "Show the command")</button>
+						</span>
+					}
+				</div>
+				@if (Pc.ShowsCommand || !now.CanSetUp)
+				{
+					<div class="pc-line pc-command">
+						<span class="d">Run this in a terminal:</span>
+						<code class="m" id="pc-command">@now.Command</code>
+						<button class="q" id="pc-copy" data-action="Copy the command that sets up virtual sticks" title="Copy the command." @onclick="() => CopyAsync(now.Command)">@(_Copied ?? "Copy")</button>
+					</div>
+				}
+			}
+			@if (Pc.Now is { LacksSdk: true } lacking)
+			{
+				<div class="pc-line" id="pc-sdk">
+					<p><b>The .NET 11 SDK isn’t installed.</b> Your profiles run without it. You need it for extensions and for your own code.</p>
+					<span class="pc-do">
+						<a class="q" id="pc-sdk-how" href="@lacking.SdkPage" target="_blank" rel="noreferrer" title="Open Microsoft’s page about it in a new tab.">How to install it</a>
+						<button class="q" id="pc-sdk-look" data-action="Look for the .NET SDK again" title="Look for it after you have installed it." @onclick="Pc.LookAgainAsync">Look again</button>
+						<button class="q" id="pc-sdk-later" data-action="Stop saying that the .NET SDK is missing" title="Hide this. The settings still say it, and so does what needs the SDK." @onclick="Pc.PutOffSdkAsync">Not now</button>
+					</span>
+				</div>
+			}
+			@if (Pc.Problem is { } problem)
+			{
+				<p class="bad" id="pc-problem" role="alert">@problem</p>
+			}
+		</div>
+	</section>
+}
+
+@code {
+	private object? _Page;
+
+	/// <summary>What "Copy" says after a click.</summary>
+	private string? _Copied;
+
+	private bool _WasShown;
+
+	[Parameter, EditorRequired] public ThisPc Pc { get; set; } = null!;
+
+	/// <summary>What is shown below. When it is another one, nobody has to read anymore that the setup is done.</summary>
+	[Parameter] public object? Page { get; set; }
+
+	/// <summary>The block is gone, perhaps with the button that had the focus.</summary>
+	[Parameter] public EventCallback OnGone { get; set; }
+
+	protected override void OnInitialized() => Pc.Changed += OnChanged;
+
+	protected override void OnParametersSet()
+	{
+		if (_Page is not null && !_Page.Equals(Page))
+		{
+			Pc.Leave();
+		}
+
+		_Page = Page;
+	}
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		var isGone = _WasShown && !Pc.IsShown;
+		_WasShown = Pc.IsShown;
+		if (isGone)
+		{
+			await OnGone.InvokeAsync();
+		}
+	}
+
+	private void OnChanged()
+	{
+		_Copied = null;
+		InvokeAsync(StateHasChanged);
+	}
+
+	private async Task CopyAsync(string command)
+	{
+		try
+		{
+			await Js.InvokeVoidAsync("navigator.clipboard.writeText", command);
+			_Copied = "Copied";
+		}
+		catch (JSException)
+		{
+			_Copied = "The browser doesn’t allow it";
+		}
+	}
+
+	public void Dispose() => Pc.Changed -= OnChanged;
+}

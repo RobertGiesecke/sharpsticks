@@ -44,6 +44,13 @@ internal sealed class FakeSetupSystem : ISetupSystem
 			return exitCode;
 		}
 
+		if (program == "pkexec")
+		{
+			// What the one script does, as far as it matters here.
+			Files.Add(UinputSetup.RuleFile);
+			IsWritable = WorksAtOnce;
+		}
+
 		switch (program)
 		{
 			case "tee":
