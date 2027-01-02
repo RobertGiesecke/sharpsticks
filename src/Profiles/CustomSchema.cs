@@ -543,7 +543,7 @@ public sealed record CustomSettingSchema
 
 	/// <summary>
 	/// What the property of a device has in the code: one of <see cref="CustomHeldValues"/>, or null for an
-	/// <see cref="InputDeviceRef"/> or <see cref="OutputDeviceRef"/>.
+	/// <see cref="InputDeviceRef"/> or <see cref="OutputDeviceRef"/>. For a duration, <see cref="CustomHeldValues.Number"/> is milliseconds, and null a <see cref="TimeSpan"/>.
 	/// </summary>
 	public string? Holds { get; init; }
 

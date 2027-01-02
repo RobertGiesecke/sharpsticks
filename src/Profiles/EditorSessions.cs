@@ -29,7 +29,7 @@ public sealed record FolderChanges
 /// Whoever changes a profile's stored text, its branches or a draft holds <see cref="Gate"/> from the look at the
 /// current state to the last event. So all editors get the events in the order of the changes.
 /// </remarks>
-public sealed class EditorSessions
+public sealed partial class EditorSessions
 {
 	private readonly List<EditorSession> _Open = [];
 	private readonly Dictionary<string, long> _Serials = new(ProfileIds.Comparer);
@@ -121,6 +121,8 @@ public sealed class EditorSessions
 			{
 				EditorSession.TellDeviceFile(this, store, name, null);
 			}
+
+			NoticeDefaults(store);
 		}
 	}
 

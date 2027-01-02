@@ -42,12 +42,20 @@ public sealed partial class EditorSession
 				return Error(id, "revision.stale", "The running profile is another state than the one this page shows.");
 			}
 
-			if (CurveTunes.Find(state.Read(), curve) is not { } current)
+			if (SettingTunes.IsFor(curve))
+			{
+				var running = LoadedProfile.FromDocument(state.Read(), store.ReadDeviceFile) with { DefaultsOfThisPc = DefaultsOfThisPc() };
+				if (SettingTunes.With(running, curve, values, Services.Builds?.Get(running).Kinds ?? CustomKinds.Empty, out var why) is null)
+				{
+					return Error(id, why.Code, why.Message);
+				}
+			}
+			else if (CurveTunes.Find(state.Read(), curve) is not { } current)
 			{
 				return Error(id, "curve.unknown", $"The running profile has no curve '{curve}' that can be changed while it runs.");
 			}
 
-			if (CurveTunes.With(current, values, out var refusal) is null)
+			else if (CurveTunes.With(current, values, out var refusal) is null)
 			{
 				return Error(id, refusal.Code, refusal.Message);
 			}

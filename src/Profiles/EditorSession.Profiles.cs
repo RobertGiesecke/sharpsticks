@@ -196,7 +196,7 @@ public sealed partial class EditorSession
 			return Error(id, "request.invalid", "profile.script needs a document.");
 		}
 
-		var profile = LoadedProfile.FromDocument(ProfileJson.Parse(element.GetRawText()), store.ReadDeviceFile);
+		var profile = LoadedProfile.FromDocument(ProfileJson.Parse(element.GetRawText()), store.ReadDeviceFile) with { DefaultsOfThisPc = DefaultsOfThisPc() };
 		var script = ProfileScript.Export(profile, Services.Builds?.Get(profile).Kinds, folderOf: Services.PackageFolder);
 		return Reply(id, json =>
 		{

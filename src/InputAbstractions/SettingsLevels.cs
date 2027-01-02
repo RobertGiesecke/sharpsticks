@@ -187,6 +187,9 @@ internal abstract class LayerSettings
 	/// <param name="below">What the layer would have without it.</param>
 	public abstract SharedSettings Apply(SharedSettings below);
 
+	/// <summary>The finished records of this type for each layer, for whoever wants to see what one has changed.</summary>
+	public abstract ImmutableArray<SharedSettings> AllOf(SettingsInput input);
+
 	/// <summary>Makes the levels of a setup that has one of these.</summary>
 	public abstract Func<SettingsInput, SettingsSource> Start { get; }
 }
@@ -197,6 +200,7 @@ internal sealed class GivenLayerSettings<T>(T given) : LayerSettings where T : S
 	public override SharedSettings Given => given;
 	public override Func<SettingsInput, SettingsSource> Start => SettingsLevels.Start;
 	public override SharedSettings Apply(SharedSettings below) => given.Over((T)below);
+	public override ImmutableArray<SharedSettings> AllOf(SettingsInput input) => [..new SettingsLevels(input).Of<T>()];
 }
 
 internal sealed class ChangedLayerSettings<T>(Func<T, T> change) : LayerSettings where T : SharedSettings<T>, new()
@@ -204,4 +208,5 @@ internal sealed class ChangedLayerSettings<T>(Func<T, T> change) : LayerSettings
 	public override Type Type => typeof(T);
 	public override Func<SettingsInput, SettingsSource> Start => SettingsLevels.Start;
 	public override SharedSettings Apply(SharedSettings below) => change((T)below);
+	public override ImmutableArray<SharedSettings> AllOf(SettingsInput input) => [..new SettingsLevels(input).Of<T>()];
 }

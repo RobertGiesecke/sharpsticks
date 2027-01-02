@@ -123,6 +123,7 @@ public static partial class ProfileScript
 				Try(() => [Curve(id)], $"the curve “{id}”");
 			}
 
+			AddNamedSettings();
 			var whole = Lines(WholeProfile(), 1);
 			foreach (var output in (_Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty).Values)
 			{
@@ -136,8 +137,9 @@ public static partial class ProfileScript
 
 			var script = new StringBuilder();
 			AppendHeader(script);
+			Section(script, string.Concat(_Shared.Where(static shared => shared.IsBeforeDevices).Select(static shared => $"var {shared.Variable} = {shared.Expression};\n")));
 			AppendDevices(script);
-			Section(script, string.Concat(_Shared.Where(static shared => shared.Variable is not null).Select(static shared => $"var {shared.Variable} = {shared.Expression};\n")));
+			Section(script, string.Concat(_Shared.Where(static shared => shared.Variable is not null && !shared.IsBeforeDevices).Select(static shared => $"var {shared.Variable} = {shared.Expression};\n")));
 			Section(script, Grouped(StatesVariable, _Shared.Where(static shared => shared.Member is not null).Select(static shared => (shared.Member!, shared.Variable ?? shared.Expression))));
 			Section(script, layers);
 			script.Append("\nBuildAndRunAsConsole(new()\n{\n\tName = ").Append(ScriptNames.Literal(profile.Name)).Append(",\n");
@@ -363,7 +365,7 @@ public static partial class ProfileScript
 				[blocks.Length > 0 ? $"Blocks =\n[\n{Lines(blocks, 1)}]" : null],
 				..Actions(layer),
 			], 1);
-			return start + (body.Length > 0 ? $"\n{{\n{body}}}" : null);
+			return start + (body.Length > 0 ? $"\n{{\n{body}}}" : null) + DefaultsOf(layer);
 		}
 
 		private string? MainLayer(LayerDto layer)

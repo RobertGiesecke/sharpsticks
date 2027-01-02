@@ -97,7 +97,7 @@ public enum CompareSign
 /// <remarks>
 /// A value counts as it was measured, in its own unit: <c>speed &gt; 200</c>. It changes back 1 % of the other number past it, and at once if
 /// it <see cref="IComputedValueSource.IsWhole"/>. The axis counts as it is read, from 0 to 1 or from -1 to 1. So that it doesn't flicker, it changes back only
-/// <see cref="Margin"/> past the number, or halfway to the end of the axis if that is nearer. For another margin, take <see cref="StateExtensions.InZone(IAxisSource, double, double, double?, ZoneEntry)"/>.
+/// <see cref="Margin"/> past the number, or halfway to the end of the axis if that is nearer. For another margin, take <see cref="StateExtensions.InZone(IAxisSource, double, double, double?, ZoneEntry, ZoneSettings?)"/>.
 /// </remarks>
 public sealed record ComparedState : IButtonSource
 {

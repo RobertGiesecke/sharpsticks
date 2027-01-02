@@ -100,6 +100,8 @@ internal sealed class ProfileCatalog(string folder)
 		}
 
 		var files = FileReplacements.List(folder, ".json", SearchOption.TopDirectoryOnly, List);
+		// Also one that is broken, which would look like a profile.
+		files.RemoveAll(static file => Path.GetFileName(file).Equals(DefaultsFile.FileName, StringComparison.OrdinalIgnoreCase));
 		var listed = files.ToHashSet(StringComparer.OrdinalIgnoreCase);
 		foreach (var (path, _) in _Known)
 		{

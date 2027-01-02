@@ -23,6 +23,12 @@ public sealed record ProfileExportSource
 	/// <summary>The output axes that are smoothed.</summary>
 	public ImmutableArray<SmoothedAxisOutput> SmoothedOutputs { get; init; } = [];
 
+	/// <summary>Settings that are set once for the whole setup.</summary>
+	public ImmutableArray<SharedSettings> Defaults { get; init; } = [];
+
+	/// <summary>A profile always has those of the PC. Here they only count for what a layer makes of them.</summary>
+	public SettingsOfThisPc? DefaultsOfThisPc { get; init; }
+
 	/// <summary>Only its actions count.</summary>
 	public Layer? MainLayer { get; init; }
 
@@ -173,6 +179,8 @@ public static partial class ProfileExporter
 				_Smoothed[Target(smoothed.Output)] = smoothed.Smoothing;
 			}
 
+			var defaults = Defaults();
+
 			// Last, because everything above adds to them.
 			return ReadDirectly(WithModesMore(new()
 			{
@@ -192,6 +200,8 @@ public static partial class ProfileExporter
 				Outputs = _Outputs.ToImmutableSortedDictionary(static o => o.Value.Id, o => ToOutput(o.Key, o.Value.Names)),
 				Curves = _Curves.Count > 0 ? _Curves.ToImmutable() : null,
 				Computed = _Computed.Count > 0 ? _Computed.ToImmutable() : null,
+				Defaults = defaults,
+				NamedSettings = _NamedSettings.Count > 0 ? _NamedSettings.ToImmutable() : null,
 				Layers = layers,
 				LayerControls = layerControls.Length > 0 ? layerControls : null,
 				Routes = routes,
@@ -358,6 +368,7 @@ public static partial class ProfileExporter
 			Mode = Unless(zone.Mode, AxisZoneTriggerMode.Hold),
 			// Without pulses the duration has no effect.
 			PulseMs = zone.Mode == AxisZoneTriggerMode.Pulse ? zone.PulseDuration?.TotalMilliseconds : null,
+			Settings = ChosenSettings(zone.Settings),
 		};
 
 		private FineAxisRouteDto ToFineAxis(FineAxisRoute route, string id, string layer)
@@ -456,6 +467,7 @@ public static partial class ProfileExporter
 			Blocks = layer.Blocks.IsDefaultOrEmpty ? null : [..layer.Blocks.SelectMany(block => ToBlocks(block, LayerId(layer)))],
 			OnActivated = Actions(layer.OnActivated),
 			OnDeactivated = Actions(layer.OnDeactivated),
+			Defaults = DefaultsOf(layer),
 		}, layer);
 
 		private LayerControlDto ToControl(IConfigurableRoute control)

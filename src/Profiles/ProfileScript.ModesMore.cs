@@ -37,10 +37,17 @@ public static partial class ProfileScript
 				}
 			}
 
-			//TODO: the values themselves at each use, or defaults of the script.
-			if (!_Document.Defaults.OrEmpty().IsEmpty || _Document.NamedSettings is { IsEmpty: false } || _Document.Layers.OrEmpty().Any(static layer => !layer.Defaults.OrEmpty().IsEmpty))
+			if (_Document.Defaults.OrEmpty() is { IsEmpty: false } defaults)
 			{
-				yield return Try(() => throw NotBuilt("settings that are set once"), "what the profile and its modes set for everything");
+				string[] written = [..defaults.SelectMany(one => Try(() => [Default(one)], $"what the profile sets once for “{one.Type}”")).OfType<string>()];
+				var found = written.Where(static text => !text.StartsWith("//", StringComparison.Ordinal)).ToArray();
+				yield return [..written.Except(found), found.Length == 0 ? null : Setting("Defaults", List(found))];
+			}
+
+			if (profile.DefaultsOfThisPc?.Defaults.OrEmpty() is { IsEmpty: false } ofThisPc
+			    && SharedSettingUses.Of(_Document, customTypes).Any(use => ofThisPc.Any(one => one.IsFor(use.Kind.Schema.Type, use.Kind.Schema.Package))))
+			{
+				yield return ["// What the app has for all profiles on this PC. Without this line, the script does the same on every PC.", "DefaultsOfThisPc = SharedSettings.ReadThisPc()"];
 			}
 		}
 	}

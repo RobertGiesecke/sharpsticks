@@ -59,6 +59,17 @@ public sealed record EditorServices
 	/// <summary>The settings that several parts of an extension share. Without them, the page shows none.</summary>
 	public IEditorConnections? Connections { get; init; }
 
+	/// <summary>What the user has set for all profiles. Without it, the page shows none.</summary>
+	public IEditorDefaults? Defaults
+	{
+		get;
+		init
+		{
+			field = value;
+			Sessions.Defaults = value;
+		}
+	}
+
 	/// <summary>The key in the editor's address, where it is kept from one start to the next. Without it, the page has no settings for it.</summary>
 	public IEditorKey? Key { get; init; }
 

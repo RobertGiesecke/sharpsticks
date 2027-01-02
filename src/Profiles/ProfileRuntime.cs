@@ -22,7 +22,7 @@ public sealed record ProfileDeviceEvent
 }
 
 /// <summary>A profile that is ready to run in this process.</summary>
-public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
+public sealed partial class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	where TInputDevice : JoystickDevice
 	where TOutputDevice : OutputDevice
 {
@@ -66,7 +66,7 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 
 		lock (other._Tuned)
 		{
-			if (other._Tuned.Count > 0)
+			if (other._Tuned.Count > 0 || other._TunedSettings is not null)
 			{
 				return false;
 			}
@@ -98,6 +98,11 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 		if (CompileTuned is not { } compile || Document is not { } document || _Runtime is not ITunableRuntime tunable)
 		{
 			return false;
+		}
+
+		if (SettingTunes.IsFor(curveId))
+		{
+			return TryTuneSettings(tunable, curveId, values);
 		}
 
 		lock (_Tuned)
@@ -588,6 +593,9 @@ public static class ProfileRuntime
 			Source = kept is not null ? profile : null,
 			CompileTest = isWatch || customTypes?.Any(static kind => kind.Schema.Category == CustomCategories.ValueOutput) != true ? null : (output, value) => ProfileCompiler.CompileTest(profile, deviceIds, customTypes, output, value),
 			CompileOffers = customTypes?.Any(OfferedEntries.HasAny) != true ? null : packages => ProfileCompiler.CompileOffers(profile, deviceIds, customTypes, packages),
+			CompileSettings = isTunable ? changed => ProfileCompiler.CompileSettings(changed, deviceIds, customTypes) : null,
+			Settings = isTunable ? profile : null,
+			KnownTypes = customTypes ?? CustomKinds.Empty,
 			CompileTuned = isTunable ? (id, modifier) => ProfileCompiler.CompileTuned(profile, deviceIds, customTypes, id, modifier) : null,
 			OwnedInputs = kept is not null ? [..used] : [],
 			Inputs = inputs,

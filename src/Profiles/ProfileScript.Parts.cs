@@ -107,6 +107,7 @@ public static partial class ProfileScript
 				Setting("Inverted", zone.Inverted),
 				Option("Mode", zone.Mode),
 				Duration("PulseDuration", zone.PulseMs),
+				Setting("Settings", ChosenSettings(zone.Settings)),
 				Entry(zone));
 			return Call(Source(source, hasRouteSettings: true) + ".RouteWhenInRange", ScriptNames.Number(zone.Min), ScriptNames.Number(zone.Max),
 				Target(target), options.Length > 0 ? "new()" + options : null);
@@ -503,6 +504,9 @@ public static partial class ProfileScript
 
 			/// <summary>What everything calls a zone that is at its device.</summary>
 			public string? Reference { get; init; }
+
+			/// <summary>It uses nothing else, and something at a device may use it.</summary>
+			public bool IsBeforeDevices { get; init; }
 		}
 
 		private readonly ScriptNames _StateNames = new();
@@ -584,7 +588,8 @@ public static partial class ProfileScript
 			return state.Type switch
 			{
 				BuiltInSources.AxisZone => Call(Setting(BuiltInSources.Settings.Axis) + ".InZone", Setting(BuiltInSources.Settings.Min), Setting(BuiltInSources.Settings.Max),
-					state.Settings.ContainsKey(BuiltInSources.Settings.Margin) ? Argument("margin", Setting(BuiltInSources.Settings.Margin)) : null),
+					state.Settings.ContainsKey(BuiltInSources.Settings.Margin) ? Argument("margin", Setting(BuiltInSources.Settings.Margin)) : null,
+					state.Settings.ContainsKey(BuiltInSources.Settings.Shared) ? Argument("settings", Setting(BuiltInSources.Settings.Shared)) : null),
 				BuiltInSources.ValueZone => Call(Setting(BuiltInSources.Settings.Value) + ".InZone", Setting(BuiltInSources.Settings.Min), Setting(BuiltInSources.Settings.Max)),
 				BuiltInSources.Program => $"ProcessEvents.For({Setting(BuiltInSources.Settings.Program)}).{(Is(BuiltInSources.Settings.When, BuiltInSources.Settings.Running) ? "Running" : "Focused")}",
 				BuiltInSources.ButtonState => Setting(BuiltInSources.Settings.Button) + (Is(BuiltInSources.Settings.How, BuiltInSources.Settings.Toggle) ? ".Toggled()" : null),
@@ -643,6 +648,7 @@ public static partial class ProfileScript
 				{
 					Expression = expression,
 					Member = isState && zone is null ? _StateNames.Member(name, "State") : null,
+					IsBeforeDevices = kind == SettingsKind,
 					Reference = zone is var (device, axis) ? device.AddZone(axis, name, expression[axis.Length..], _Names) : null,
 				};
 				if (zone is null)
@@ -724,17 +730,7 @@ public static partial class ProfileScript
 				throw new NotWrittenException($"The code of “{custom.Type}” is not known here.");
 			}
 
-			var type = schema.Code ?? ScriptNames.Pascal(custom.Type[(custom.Type.LastIndexOf('.') + 1)..], "CustomType");
-			if (custom.Package is null)
-			{
-				_Notes.Add($"Add the class with [DeriveConfig({ScriptNames.Literal(custom.Type)})] to this script. It is called {type} here{(schema.Code is null ? ", and its properties like its settings" : null)}.");
-			}
-			else if (schema.Code is null)
-			{
-				_Notes.Add($"“{custom.Type}” is taken as the class {type} of the package {custom.Package}, and its properties as called like its settings. Where they aren't, change it here.");
-			}
-
-			return Create(type, custom.Values.Where(value => schema.Find(value.Key)?.Value != CustomValueKinds.Connection).Select(value =>
+			return Create(TypeOf(schema, custom.Type, custom.Package), custom.Values.Where(value => schema.Find(value.Key)?.Value != CustomValueKinds.Connection).Select(value =>
 			{
 				var setting = schema.Find(value.Key) ?? throw new NotWrittenException($"“{custom.Type}” has no setting “{value.Key}”.");
 				try
@@ -746,6 +742,22 @@ public static partial class ProfileScript
 					throw new NotWrittenException($"“{value.Key}” of “{custom.Type}” has a value that doesn’t fit.");
 				}
 			}).Concat(ConnectionsOf(schema, custom)));
+		}
+
+		/// <summary>The class of a type that isn't the library's own. What has to be done for it is a note.</summary>
+		private string TypeOf(CustomSchema schema, string name, string? package)
+		{
+			var type = schema.Code ?? ScriptNames.Pascal(name[(name.LastIndexOf('.') + 1)..], "CustomType");
+			if (package is null)
+			{
+				_Notes.Add($"Add the class with [DeriveConfig({ScriptNames.Literal(name)})] to this script. It is called {type} here{(schema.Code is null ? ", and its properties like its settings" : null)}.");
+			}
+			else if (schema.Code is null)
+			{
+				_Notes.Add($"“{name}” is taken as the class {type} of the package {package}, and its properties as called like its settings. Where they aren't, change it here.");
+			}
+
+			return type;
 		}
 
 		private string ValueOutput(ValueOutputDto output)
@@ -819,6 +831,7 @@ public static partial class ProfileScript
 		private string Single(CustomSettingSchema setting, JsonElement json) => setting.Value switch
 		{
 			CustomValueKinds.Boolean => json.GetBoolean() ? "true" : "false",
+			CustomValueKinds.Duration when setting.Holds == CustomHeldValues.Number => ScriptNames.Number(json.GetDouble()),
 			CustomValueKinds.Duration => ScriptNames.Duration(json.GetDouble()),
 			CustomValueKinds.Text or CustomValueKinds.Process => ScriptNames.Literal(Text(json)),
 			CustomValueKinds.Enum => EnumValue(setting, Text(json)),
@@ -834,6 +847,7 @@ public static partial class ProfileScript
 			CustomValueKinds.MacroAction => Action(CustomValueJson.Read(json, ProfileJsonContext.Default.MacroActionDto)),
 			CustomValueKinds.AxisSource or CustomValueKinds.ValueSource => ModifierAxis(CustomValueJson.Read(json, ProfileJsonContext.Default.AxisSourceDto)),
 			CustomValueKinds.ButtonSource => Source(CustomValueJson.Read(json, ProfileJsonContext.Default.ButtonSourceDto)),
+			CustomValueKinds.SharedSettings => ChosenSettings(Text(json))!,
 			CustomValueKinds.Parts => Parts(setting, json),
 			CustomValueKinds.ButtonTarget => Target(CustomValueJson.Read(json, ProfileJsonContext.Default.ButtonTargetDto)),
 			// Every other kind is a number, also one that a newer library added. Anything else throws.

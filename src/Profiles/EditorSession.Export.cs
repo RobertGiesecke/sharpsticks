@@ -40,6 +40,8 @@ public sealed partial class EditorSession
 			}
 		}
 
+		// Before the packages: what is set for all profiles of this PC can be for a type from one of them.
+		document = SharedSettingUses.WithThisPc(document, DefaultsOfThisPc(), KindsOf(document) ?? CustomKinds.Empty);
 		var packages = PackagesOf(document);
 		var exported = ProfileExport.ForAnotherPc(document, library, packages);
 		var pictures = ProfileExport.PicturesOf(exported).Select(name => (Name: name, Size: Services.PictureSize?.Invoke(name))).Where(static picture => picture.Size is not null).ToArray();

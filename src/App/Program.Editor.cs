@@ -78,6 +78,7 @@ internal static partial class Program
 			IsLinux = madeUpPc is not null || OperatingSystem.IsLinux(),
 			Pc = (IPcSetup?)madeUpPc ?? PcSetup.OnThisPc(store.Settings),
 			Connections = new ConnectionStore(),
+			Defaults = new DefaultsStore(),
 			// Only when asked for: this is mostly used to work on the page, which must not touch the devices of a running game.
 			Devices = devices,
 			Listener = (IInputListener?)simulatedListener ?? listener,
@@ -97,6 +98,7 @@ internal static partial class Program
 				}
 			},
 		};
+		services.Sessions.DefaultsChanged += profile => control?.RestartIfRunning(profile);
 		if (automation is not null)
 		{
 			services.Sessions.FileChanged += automation.FileChanged;

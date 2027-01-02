@@ -71,7 +71,7 @@ public static class BuiltInSharedSettings
 	private static double Number(CustomReader values, string name, double usual) => values.TryGet(name, out var value) ? value.Number() : usual;
 
 	private static CustomSettingSchema Time(string name, string label, double usual, string description) =>
-		new() { Name = name, Value = CustomValueKinds.Duration, Label = label, Description = description, DefaultJson = Json(usual), Min = 0 };
+		new() { Name = name, Value = CustomValueKinds.Duration, Label = label, Description = description, DefaultJson = Json(usual), Min = 0, Holds = CustomHeldValues.Number };
 
 	private static CustomSettingSchema Share(string name, string label, double usual, string description) =>
 		new() { Name = name, Value = CustomValueKinds.Ratio, Label = label, Description = description, DefaultJson = Json(usual), Min = 0, Max = 1 };

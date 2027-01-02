@@ -141,7 +141,7 @@ public static class FactoryExtensions
 
 		internal static RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> CopyOptions(
 			ConsoleExtensions<TInputDevice, TOutputDevice>.BuildOptions o,
-			PooledList<TInputDevice>? joystickDevices) => new()
+			PooledList<TInputDevice>? joystickDevices) => o.WithSettings(new()
 		{
 			Name = o.Name,
 			DebugLogger = o.DebugLogger,
@@ -162,7 +162,7 @@ public static class FactoryExtensions
 			SmoothedOutputs = o.SmoothedOutputs,
 			AtStart = o.AtStart,
 			MainLayer = o.MainLayer ?? Layer.Main,
-		};
+		});
 
 
 		[OverloadResolutionPriority(2)]

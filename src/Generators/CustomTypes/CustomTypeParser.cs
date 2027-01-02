@@ -958,7 +958,7 @@ internal sealed partial class CustomTypeParser
 			case SpecialType.System_Double:
 				return meaning is "InRange" or "ChooseFrom" ? Limited(Create("number", "{0}.Number()", "writer.Number({0})") with { FromNumber = "{0}" })
 					: meaning is null || NumberAttributes.Contains(meaning)
-					? Range(property, attribute, Create(meaning is null ? "number" : CamelCase(meaning), "{0}.Number()", "writer.Number({0})") with { FromNumber = "{0}" })
+					? Range(property, attribute, Create(meaning is null ? "number" : CamelCase(meaning), "{0}.Number()", "writer.Number({0})") with { FromNumber = "{0}", Holds = meaning == "Duration" ? "number" : null })
 					: Wrong();
 			case SpecialType.System_Int32:
 				return meaning switch

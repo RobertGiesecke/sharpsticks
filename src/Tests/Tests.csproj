@@ -25,7 +25,7 @@
 
     <!-- The parts of the tray app that need neither a window nor native calls. The app itself is a program and can't be referenced. -->
     <ItemGroup>
-        <Compile Include="..\App\FileTexts.cs;..\App\ProfileCatalog.cs;..\App\ProfileFolderWatcher.cs;..\App\ProfileStore.cs;..\App\ProfileStore.Branches.cs;..\App\ProfileStore.Places.cs;..\App\ProfileStore.DeviceFiles.cs;..\App\ProfileStore.Copies.cs;..\App\ProfileStore.Renew.cs;..\App\ProfileStore.Library.cs;..\App\SafeWrite.cs;..\App\ConnectionStore.cs;..\App\ScriptImporter.cs;..\App\ScriptImportProcess.cs;..\App\ScriptUpdate.cs" LinkBase="App" />
+        <Compile Include="..\App\FileTexts.cs;..\App\ProfileCatalog.cs;..\App\ProfileFolderWatcher.cs;..\App\ProfileStore.cs;..\App\ProfileStore.Branches.cs;..\App\ProfileStore.Places.cs;..\App\ProfileStore.DeviceFiles.cs;..\App\ProfileStore.Copies.cs;..\App\ProfileStore.Renew.cs;..\App\ProfileStore.Library.cs;..\App\SafeWrite.cs;..\App\ConnectionStore.cs;..\App\DefaultsStore.cs;..\App\ScriptImporter.cs;..\App\ScriptImportProcess.cs;..\App\ScriptUpdate.cs" LinkBase="App" />
     </ItemGroup>
 
     <ItemGroup>

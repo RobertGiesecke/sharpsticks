@@ -29,7 +29,7 @@ internal sealed partial class ScriptNames
 		"HatDirection", "Keyboard", "Layer", "LayerBlock", "MacroReentry", "MergeMode", "Mouse", "MouseAxis", "MouseAxisMode", "MouseDirection", "MouseScrollUnit",
 		"NamedKey", "OperatingSystem", "OutputMouseButton", "ProcessEvents", "ScrollAxis", "ScrollDirection", "ScrollTarget", "TimeSpan", "WhenButtonPressedStateful",
 		"ActivateLayer", "BuildAndRunAsConsole", "CycleLayers", "DeactivateLayer", "MoveMouse", "MoveMouseTo", "PressKey", "PressMouseButton", "ReleaseKey",
-		"ReleaseMouseButton", "Scroll", "WaitFor",
+		"ReleaseMouseButton", "Scroll", "WaitFor", "MacroTimes", "SharedSettings", "TapTimes", "ZoneSettings",
 	];
 
 	// What a tuple or an object without a class has already.

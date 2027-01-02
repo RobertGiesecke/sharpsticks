@@ -60,6 +60,7 @@ internal sealed class AppEditor : IProfileNews, IDisposable
 			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, login),
 			Pc = PcSetup.OnThisPc(store.Settings, automation.Look),
 			Connections = new ConnectionStore(),
+			Defaults = new DefaultsStore(),
 			Devices = DeviceSources.FromFile() ?? DeviceSources.FromChild(Environment.ProcessPath!, outputs),
 			Listener = (IInputListener?)simulatedListener ?? listener,
 			Key = _Address is { IsKept: true } ? _Address : null,
@@ -93,6 +94,12 @@ internal sealed class AppEditor : IProfileNews, IDisposable
 	{
 		add => _Services.Sessions.ListChanged += value;
 		remove => _Services.Sessions.ListChanged -= value;
+	}
+
+	public event Action<string>? DefaultsChanged
+	{
+		add => _Services.Sessions.DefaultsChanged += value;
+		remove => _Services.Sessions.DefaultsChanged -= value;
 	}
 
 	public void Look() => _Services.Sessions.NoticeFiles(_Store);

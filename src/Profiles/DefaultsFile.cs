@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace SharpSticks.Profiles;
@@ -8,10 +9,33 @@ public sealed record StoredDefaults
 {
 	public int FormatVersion { get; init; } = SettingsFile.CurrentVersion;
 
+	/// <summary>Not a profile, although it is in the same folder.</summary>
+	public string FileKind { get; init; } = DefaultsFile.Kind;
+
 	/// <summary>One for each type. They name no <see cref="DefaultSettingsDto.Named"/>, because those belong to a profile.</summary>
 	public ImmutableArray<DefaultSettingsDto> Defaults { get; init; } = [];
 
 	public static StoredDefaults Empty { get; } = new();
+
+	public DefaultSettingsDto? Find(string type, string? package) => Defaults.OrEmpty().FirstOrDefault(one => one.IsFor(type, package));
+
+	/// <summary>The same with another value. Null takes it away, so that the usual one counts again.</summary>
+	public StoredDefaults With(string type, string? package, string setting, JsonNode? value)
+	{
+		var found = Find(type, package);
+		var values = found?.Values?.DeepClone().AsObject() ?? [];
+		if (value is null)
+		{
+			values.Remove(setting);
+		}
+		else
+		{
+			values[setting] = value.DeepClone();
+		}
+
+		var rest = Defaults.OrEmpty().RemoveAll(one => one.IsFor(type, package));
+		return this with { Defaults = values.Count == 0 ? rest : rest.Add((found ?? new() { Type = type, Package = package }) with { Values = values }) };
+	}
 
 	public bool Equals(StoredDefaults? other) => other is not null && FormatVersion == other.FormatVersion && Defaults.OrEmpty().SequenceEqual(other.Defaults.OrEmpty());
 	public override int GetHashCode() => Defaults.OrEmpty().Length;
@@ -24,6 +48,8 @@ public sealed record StoredDefaults
 public static class DefaultsFile
 {
 	public const string FileName = SettingsFile.FileName;
+
+	internal const string Kind = "defaults";
 
 	/// <inheritdoc cref="SettingsFile.PathVariable"/>
 	public const string PathVariable = SettingsFile.PathVariable;
@@ -79,6 +105,16 @@ public static class DefaultsFile
 			return profile;
 		}
 	}
+}
+
+/// <summary>The defaults of this PC, for the editor.</summary>
+public interface IEditorDefaults
+{
+	/// <exception cref="ProfileException">They can't be read.</exception>
+	StoredDefaults Read();
+
+	/// <exception cref="ProfileException">They can't be read or stored. A file that can't be read is not overwritten.</exception>
+	void Change(Func<StoredDefaults, StoredDefaults> change);
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,

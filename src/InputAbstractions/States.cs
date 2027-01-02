@@ -2,7 +2,7 @@ namespace SharpSticks.InputAbstractions;
 
 /// <summary>
 /// A button that is pressed while an axis is between two positions. Make one with
-/// <see cref="StateExtensions.InZone(IAxisSource, double, double, double?, ZoneEntry)"/>. Entering the zone is the press, leaving it the release.
+/// <see cref="StateExtensions.InZone(IAxisSource, double, double, double?, ZoneEntry, ZoneSettings?)"/>. Entering the zone is the press, leaving it the release.
 /// </summary>
 /// <remarks>While the axis is unavailable, the button is too, inverted or not.</remarks>
 public sealed record AxisZoneState : IButtonSource
@@ -81,8 +81,9 @@ public static class StateExtensions
 	/// <param name="max">The upper edge.</param>
 	/// <param name="margin">See <see cref="AxisZoneState.Margin"/>.</param>
 	/// <param name="entry">From which side it has to come.</param>
-	public static AxisZoneState InZone(this IAxisSource axis, double min, double max, double? margin = null, ZoneEntry entry = ZoneEntry.Any) =>
-		new() { Axis = axis, Min = min, Max = max, Margin = margin, Entry = entry };
+	/// <param name="settings">See <see cref="AxisZoneState.Settings"/>.</param>
+	public static AxisZoneState InZone(this IAxisSource axis, double min, double max, double? margin = null, ZoneEntry entry = ZoneEntry.Any, ZoneSettings? settings = null) =>
+		new() { Axis = axis, Min = min, Max = max, Margin = margin, Entry = entry, Settings = settings };
 
 	/// <summary>Pressed while the value is from <paramref name="min"/> to <paramref name="max"/>, in its own unit. Both belong to the zone.</summary>
 	/// <remarks>It lets go a little outside, see <see cref="ComparedState.ValueMargin"/>. Whole numbers need no such margin.</remarks>

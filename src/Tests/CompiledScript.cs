@@ -62,6 +62,8 @@ internal sealed record CompiledScript
 				public ImmutableArray<OutputRules> Outputs { get; init; } = [];
 				public ImmutableArray<PausedAxisOutput> WhilePaused { get; init; } = [];
 				public ImmutableArray<SmoothedAxisOutput> SmoothedOutputs { get; init; } = [];
+				public ImmutableArray<SharedSettings> Defaults { get; init; } = [];
+				public SettingsOfThisPc? DefaultsOfThisPc { get; init; }
 			}
 		}
 		""";
@@ -81,6 +83,8 @@ internal sealed record CompiledScript
 	public required ImmutableArray<OutputRules> Shown { get; init; }
 	public required ImmutableArray<PausedAxisOutput> WhilePaused { get; init; }
 	public required ImmutableArray<SmoothedAxisOutput> SmoothedOutputs { get; init; }
+	public required ImmutableArray<SharedSettings> Defaults { get; init; }
+	public required SettingsOfThisPc? DefaultsOfThisPc { get; init; }
 	public required List<(int Id, string Name, Guid Product, Guid Instance)> Inputs { get; init; }
 	public required List<(uint Id, uint Buttons, string Axes)> Outputs { get; init; }
 
@@ -115,6 +119,8 @@ internal sealed record CompiledScript
 			Shown = Property<ImmutableArray<OutputRules>>("Outputs"),
 			WhilePaused = Property<ImmutableArray<PausedAxisOutput>>("WhilePaused"),
 			SmoothedOutputs = Property<ImmutableArray<SmoothedAxisOutput>>("SmoothedOutputs"),
+			Defaults = Property<ImmutableArray<SharedSettings>>("Defaults"),
+			DefaultsOfThisPc = Property<SettingsOfThisPc>("DefaultsOfThisPc"),
 			Inputs = (List<(int, string, Guid, Guid)>)Field("Inputs", "All")!,
 			Outputs = (List<(uint, uint, string)>)Field("Outputs", "All")!,
 		};

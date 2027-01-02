@@ -78,6 +78,38 @@ public static class ConsoleExtensions<TInputDevice, TOutputDevice>
 		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.AtStart"/>
 		public ImmutableArray<StartAxisOutput> AtStart { get; init; } = [];
 
+		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.Defaults"/>
+		public ImmutableArray<SharedSettings> Defaults
+		{
+			get;
+			init
+			{
+				field = value;
+				_TakeSettings = TakeSettings;
+			}
+		} = [];
+
+		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.DefaultsOfThisPc"/>
+		public SettingsOfThisPc? DefaultsOfThisPc
+		{
+			get;
+			init
+			{
+				field = value;
+				_TakeSettings = TakeSettings;
+			}
+		}
+
+		// Only a script that sets one of the two refers to what puts them together, so all others stay as small as they are.
+		private readonly Func<ImmutableArray<SharedSettings>, SettingsOfThisPc?, RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice>, RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice>>? _TakeSettings = null;
+
+		private static RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> TakeSettings(
+			ImmutableArray<SharedSettings> defaults, SettingsOfThisPc? ofThisPc, RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> options) =>
+			options with { Defaults = defaults, DefaultsOfThisPc = ofThisPc };
+
+		internal RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> WithSettings(RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> options) =>
+			_TakeSettings?.Invoke(Defaults, DefaultsOfThisPc, options) ?? options;
+
 		/// <summary>Only for its actions, such as those that run at the start. Its name stays the one of <see cref="Layer.Main"/>.</summary>
 		public Layer? MainLayer { get; init; }
 
