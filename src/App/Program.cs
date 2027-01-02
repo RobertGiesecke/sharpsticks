@@ -22,6 +22,12 @@ internal static class Program
 			ParentConsole.Attach();
 		}
 
+		if (WrongSystem() is { } message)
+		{
+			Console.Error.WriteLine(message);
+			return Failure;
+		}
+
 		switch (args)
 		{
 			// Only on its own. As a path, it would be a strange name for a profile.
@@ -85,6 +91,18 @@ internal static class Program
 		                            With --profile <file>, that profile uses it. With --global, all profiles do
 		sharpsticks remove-link     Remove the link sharpsticks: from Windows, before you delete SharpSticks
 		""";
+
+	/// <summary>It would start, and find no device without saying why.</summary>
+	private static string? WrongSystem()
+	{
+#if WINDOWS
+		return OperatingSystem.IsWindows() ? null : "This SharpSticks was built for Windows. It can't read or make any device here. Build it with -r linux-x64.";
+#elif LINUX
+		return OperatingSystem.IsLinux() ? null : "This SharpSticks was built for Linux. It can't read or make any device here. Build it with -r win-x64.";
+#else
+		return null;
+#endif
+	}
 
 	private static int RemoveLink()
 	{

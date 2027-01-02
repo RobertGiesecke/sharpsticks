@@ -1,6 +1,6 @@
 <Project>
     <Choose>
-        <When Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+        <When Condition="$(RuntimeIdentifier.StartsWith('win')) or '$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">
             <PropertyGroup>
                 <PlatformDefaultOutputDeviceTypeName>VJoyDevice</PlatformDefaultOutputDeviceTypeName>
                 <PlatformDefaultOutputDeviceFullTypeName>SharpSticks.VJoy.$(PlatformDefaultOutputDeviceTypeName)</PlatformDefaultOutputDeviceFullTypeName>
@@ -8,7 +8,7 @@
                 <PlatformDefaultOutputDeviceFactoryFullTypeName>SharpSticks.VJoy.$(PlatformDefaultOutputDeviceFactoryTypeName)</PlatformDefaultOutputDeviceFactoryFullTypeName>
             </PropertyGroup>
         </When>
-        <When Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+        <When Condition="$(RuntimeIdentifier.StartsWith('linux')) or '$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">
             <PropertyGroup>
                 <PlatformDefaultOutputDeviceTypeName>LinuxOutputDevice</PlatformDefaultOutputDeviceTypeName>
                 <PlatformDefaultOutputDeviceFullTypeName>SharpSticks.LinuxOutput.$(PlatformDefaultOutputDeviceTypeName)</PlatformDefaultOutputDeviceFullTypeName>
