@@ -260,6 +260,14 @@ internal static class ImportPairing
 			}
 		}
 
+		foreach (var difference in Items((root["origin"] as JsonObject)?["differences"]))
+		{
+			if (difference["route"] is { } about)
+			{
+				difference["route"] = New(about.GetValue<string>());
+			}
+		}
+
 		string New(string id) => names.GetValueOrDefault(id) ?? id;
 	}
 

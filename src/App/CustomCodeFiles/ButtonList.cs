@@ -47,6 +47,7 @@ public sealed record ButtonList : IProfileImporter
 			Outputs = ImmutableSortedDictionary<string, OutputDto>.Empty.Add(Output, new() { DeviceId = 1 }),
 			Layers = [new() { Id = "main" }],
 			Routes = routes.ToImmutable(),
+			Origin = new() { Differences = [new() { Text = "A button stays pressed as long as you hold it. The other program only taps it.", Output = Output }] },
 		};
 
 		// The list doesn't say which stick it is for. If there is only one, it is most likely that.

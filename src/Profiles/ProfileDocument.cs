@@ -214,7 +214,11 @@ public sealed record OriginDto
 	/// <summary>A key of <see cref="DeviceDto.Identities"/>.</summary>
 	public string? Os { get; init; }
 
+	/// <summary>What of it the profile doesn't have.</summary>
 	public ImmutableArray<OriginNoteDto>? Notes { get; init; }
+
+	/// <summary>What the profile has, but does differently than the other program.</summary>
+	public ImmutableArray<OriginDifferenceDto>? Differences { get; init; }
 }
 
 /// <summary>

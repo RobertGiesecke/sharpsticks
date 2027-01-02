@@ -86,6 +86,10 @@ else
 	</div>
 	<VersionMerged Work="Work" Host="Host" Version="version"/>
 	@Differences("No differences.")
+	@if (version.IsImport && View.Document is { } imported)
+	{
+		<WorksDifferently Work="Work" Document="imported" OnGo="OnGo"/>
+	}
 }
 
 @code {

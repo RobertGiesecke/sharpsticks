@@ -36,6 +36,12 @@ public sealed class SettingWordsTests
 		["OriginDto.program"] = Origin,
 		["OriginNoteDto.name"] = Origin,
 		["OriginNoteDto.layer"] = Origin,
+		["OriginDto.differences"] = Origin,
+		["OriginDifferenceDto.text"] = Origin,
+		["OriginDifferenceDto.route"] = Origin,
+		["OriginDifferenceDto.layer"] = Origin,
+		["OriginDifferenceDto.output"] = Origin,
+		["OriginDifferenceDto.device"] = Origin,
 	};
 
 	private const string Origin = "What the import noted about the script. It changes nothing.";

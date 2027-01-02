@@ -28,6 +28,7 @@ public static class ProfileVersions
 				About = version.TryGetProperty("about", out var about) ? about.GetString() : null,
 				IsAutomatic = version.GetProperty("kind").GetString() == VersionInfo.Automatic,
 				Runs = version.TryGetProperty("runs", out _),
+				IsImport = version.TryGetProperty("import", out _),
 			}),
 		];
 	}

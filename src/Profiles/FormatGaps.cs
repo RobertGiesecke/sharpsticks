@@ -56,8 +56,8 @@ internal static class FormatGaps
 		!document.Defaults.OrEmpty().IsEmpty || document.NamedSettings is { IsEmpty: false } || document.Layers.OrEmpty().Any(static layer => !layer.Defaults.OrEmpty().IsEmpty)
 		|| parts.Exists(static part => part is ZoneDto { Settings: not null });
 
-	/// <summary>What an importer couldn't take over, see <see cref="IUnsupportedDto.Why"/>.</summary>
+	/// <summary>What an importer couldn't take over, see <see cref="IUnsupportedDto.Why"/>, and what works differently here.</summary>
 	public static bool UsesNotImported(ProfileDocument document, List<object> parts) =>
-		document.Origin is { Program: not null } || document.Origin?.Notes.OrEmpty().Any(static note => note.Name is not null || note.Layer is not null) == true
+		document.Origin is { Program: not null } or { Differences: not null } || document.Origin?.Notes.OrEmpty().Any(static note => note.Name is not null || note.Layer is not null) == true
 		|| parts.Exists(static part => part is IUnsupportedDto { Why: not null } or UnsupportedRouteDto { Axis: not null } or UnsupportedRouteDto { Button: not null });
 }

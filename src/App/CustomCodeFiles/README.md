@@ -526,6 +526,8 @@ It runs in a program of its own, which ends after one file. It may take its time
 
 **Lose nothing without a word.** What the other program has and a profile can't have belongs into the profile as "not imported", with the reason. The editor then lists it until the user has dealt with it.
 
+**Say what works differently.** What the profile has, but does in another way than the other program, goes into the `Differences` of its `Origin`, as a sentence like the one above, and with what it is about: a `Route`, a `Layer`, an `Output` or a `Device` by its id, or none for the whole profile. The editor shows these notes after the import, and again with the version that the import has saved. The user has nothing to do for them, so don't use them for something that is missing.
+
 **Ask about the devices.** Return an `AskedDevice` for each device of the profile, and the editor asks "Which device is …?". It doesn't ask if the profile has the `InstanceGuid` of a connected device, and it remembers the answer for the next file, by the `Key` that you give.
 
 If you publish it, add the tag `sharpsticks-import` to `PackageTags`. The editor then finds it under "From another program…".

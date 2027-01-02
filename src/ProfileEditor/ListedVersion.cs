@@ -22,6 +22,9 @@ public sealed record ListedVersion
 	/// <summary>The game runs it now.</summary>
 	public bool Runs { get; init; }
 
+	/// <summary>An import has saved it, so it is what the importer has made of the file.</summary>
+	public bool IsImport { get; init; }
+
 	/// <summary>Null for one whose branch was removed. It then belongs to all.</summary>
 	public string? Branch { get; init; }
 

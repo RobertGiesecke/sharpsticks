@@ -18,6 +18,7 @@ public sealed class ButtonListTests
 		Assert.Equal("Flying", profile.Name);
 		Assert.Equal([5, 10], profile.Routes!.Value.Cast<ButtonRouteDto>().Select(static route => ((OutputButtonTargetDto)route.Target).Button));
 		Assert.Equal("stick", Assert.Single(result.Devices).Alias);
+		Assert.Equal("virtualStick", Assert.Single(profile.Origin!.Differences!.Value).Output);
 	}
 
 	[Fact]

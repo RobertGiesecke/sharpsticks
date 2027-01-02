@@ -594,6 +594,8 @@ public sealed partial class CustomCodeTests : IDisposable
 			"Extensions", "Tests", "Steps", "MouseAssist", "ButtonAxis", "NowRunning", "StickCurve", "StatusColor", "Delay", "Device", "NaN", "TState", "TValue", "TimeSpan",
 			"ImmutableArray", "KeyNotFoundException", "IDisposable", "Assert.Equal", "Globals.Extensions", "NuGet.Config",
 			"SharpSticks.Testing", "System.ComponentModel", "Ms", "All", "Thread.Sleep", "Console.WriteLine", "PackageId", "PackageTags", "Version", "IsAotCompatible", "Title", "Description",
+			// What an importer writes into the profile.
+			"Origin", "Differences", "Route",
 			"SharpSticks", "Acme.SharpSticks.ButtonBox",
 			// Generated, and in SharpSticks.Console, which this project doesn't use.
 			"CustomTypes", "CustomTypes.All", "CustomTypes.TryGet", "CustomTypes.Exports", "BuildAndRunAsConsole",

@@ -100,6 +100,7 @@ public sealed class FormatGapsTests
 		{ "", """ "activation": { "programs": ["bin/game.exe"] } """ },
 		{ """{ "kind": "unsupported", "id": "r", "layer": "main", "description": "Chain", "reason": "chain", "why": "There is no such thing here." }""", null },
 		{ "", """ "origin": { "program": "Other program", "notes": [{ "code": "merge", "name": "Merge", "text": "There is no such thing here.", "layer": "main" }] } """ },
+		{ "", """ "origin": { "program": "Other program", "differences": [{ "text": "It is slower here.", "layer": "main" }, { "text": "Everything is different." }] } """ },
 	};
 
 	[Theory]

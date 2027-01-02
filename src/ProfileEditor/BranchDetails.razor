@@ -123,6 +123,10 @@ else
 		</ChangedItems>
 	}
 }
+@if (Version is { IsImport: true } && State is { } imported)
+{
+	<WorksDifferently Work="Work" Document="imported.Theirs" OnGo="OnGo"/>
+}
 
 @code {
 	private bool _AsksToRemove;

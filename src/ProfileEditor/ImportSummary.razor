@@ -29,6 +29,7 @@
 		</div>
 	}
 }
+<WorksDifferently Work="Work" Document="Work.Document" OnGo="OnGoTo"/>
 @if (_Curves.Count > 0)
 {
 	<div class="im-title d">Curves, named after what they are used for</div>
@@ -68,6 +69,9 @@
 
 	/// <summary>The user wants to see where a problem is.</summary>
 	[Parameter] public EventCallback<ProfileProblem> OnGo { get; set; }
+
+	/// <summary>The user wants to see what works differently here.</summary>
+	[Parameter] public EventCallback<Place> OnGoTo { get; set; }
 
 	/// <summary>The user wants to see what the profile doesn’t have.</summary>
 	[Parameter] public EventCallback OnShowNotImported { get; set; }

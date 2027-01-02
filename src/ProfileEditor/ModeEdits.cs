@@ -99,7 +99,7 @@ public static class ModeEdits
 		}
 
 		// Modes below that override or block its routes do that to the ones these had replaced.
-		document = ValueOutputEdits.WithoutMode(OverrideReferences.WithoutRoutesOf(document, id), id);
+		document = OriginDifferences.WithoutMode(ValueOutputEdits.WithoutMode(OverrideReferences.WithoutRoutesOf(document, id), id), id);
 		layers = Layers(document);
 
 		// In a circle the parent of the deleted mode can be the child itself.

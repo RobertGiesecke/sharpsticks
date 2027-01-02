@@ -54,7 +54,7 @@ public sealed record ProfileImportResult
 	/// <summary>
 	/// The profile as JSON in UTF-8, as the app stores it. SharpSticks.Profiles writes it from a <c>ProfileDocument</c>. What the other
 	/// program has and the profile can't have belongs into it as "not imported", with the reason, so that nothing is lost without a word.
-	/// Empty if there is none.
+	/// What it has but does differently goes into the <c>Differences</c> of its <c>Origin</c>, as notes for the user. Empty if there is none.
 	/// </summary>
 	public ReadOnlyMemory<byte> Profile { get; init; }
 

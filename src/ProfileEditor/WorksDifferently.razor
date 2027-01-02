@@ -1,0 +1,33 @@
+@* What an import has noted about parts that work differently here than in the other program. Only to read, so nothing of it is counted. *@
+@{ var all = OriginDifferences.In(Document); }
+@if (!all.IsEmpty)
+{
+	<div class="im-title d" title="@($"These parts were imported, but don’t do quite the same as in {Document.Origin?.Program ?? "the other program"}.")">Works differently</div>
+	<div id="works-differently">
+		@foreach (var difference in all)
+		{
+			var place = DifferencePlace.Of(Work, difference);
+			<div class="with-links problem-line ni-line">
+				<a class="row problem" href="@Cards?.Href(place)" draggable="false" data-action="" title="@(place is null ? null : "Go to what it is about.")" @onclick="args => FollowAsync(args, place)">
+					@if (DifferencePlace.Words(Document, difference) is { } words)
+					{
+						<span class="problem-place">@words</span>
+					}
+					<span class="small d problem-why">@difference.Text</span>
+				</a>
+			</div>
+		}
+	</div>
+}
+
+@code {
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The state that has the notes: the open profile, or a version.</summary>
+	[Parameter, EditorRequired] public ProfileDocument Document { get; set; } = null!;
+
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+
+	private Task FollowAsync(MouseEventArgs args, Place? place) => place is null || Cards is null ? Task.CompletedTask : Cards.FollowAsync(args, () => OnGo.InvokeAsync(place));
+}

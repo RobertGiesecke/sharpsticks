@@ -1002,6 +1002,11 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 					json.WriteBoolean("canRestore", true);
 				}
 
+				if (info?.Import is not null)
+				{
+					json.WriteBoolean("import", true);
+				}
+
 				json.WriteString("kind", info?.Kind ?? "applied");
 				if (info?.Name is { } name)
 				{

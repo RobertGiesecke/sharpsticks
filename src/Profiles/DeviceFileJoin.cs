@@ -176,7 +176,8 @@ public static class DeviceFileJoin
 			return profile;
 		}
 
-		var json = JsonNode.Parse(ProfileJson.Write(profile))!;
+		// Not in the walk, which also counts what uses a device. A note uses none.
+		var json = JsonNode.Parse(ProfileJson.Write(OriginDifferences.WithDevices(profile, renamed)))!;
 		Walk(json, kinds, value => renamed.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Key, value)) is { Key: not null } entry ? entry.Value : null);
 		return ProfileJson.Parse(json.ToJsonString());
 	}

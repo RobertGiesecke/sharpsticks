@@ -250,7 +250,7 @@ else
 				{
 					if (PaneSelection.Of(work).Version is null && ImportInfo.IsOpen(work))
 					{
-						<ImportSummary Work="work" OnGo="GoToAsync" OnShowNotImported="ShowNotImported"/>
+						<ImportSummary Work="work" OnGo="GoToAsync" OnGoTo="GoAsync" OnShowNotImported="ShowNotImported"/>
 					}
 					<VersionDetails Work="work" Host="_Host!" Profile="OpenProfile" IsRunning="IsRunning && ShowsRunning" IsPaused="@(Word == "paused")" Flush="SaveDraftAsync" OnTake="TakeOverAsync" OnGo="GoAsync" OnWentBack="SayOwnDevices"/>
 				}
