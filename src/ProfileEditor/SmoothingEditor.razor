@@ -1,0 +1,155 @@
+@* The settings of a smoothing, wherever it is: in a route, on an output axis, or on an axis that is made from a value. *@
+@{
+	var falling = Dials[3];
+	var travel = Dials[4];
+}
+<div class="smoothing" id="@($"smoothing{Key}")">
+	<SmoothingGraph Smoothing="Smoothing" Follow="Follow" Read="Read" IdEnd="@Key" Of="@Of"/>
+	<div class="smooth-dials">
+		@Row(Dials[0])
+		@Row(Dials[1])
+		@Row(Dials[2])
+	</div>
+	<div class="smooth-more">
+		<AdvancedSettings Id="@($"smooth-advanced{Key}")" Type="smoothing" Of="@Of" ReadOnly="ReadOnly" Fields="[Field(falling), Field(travel)]">
+			<div class="smooth-dials">
+				@Row(falling)
+				@Row(travel)
+			</div>
+		</AdvancedSettings>
+		<span class="d small smooth-jump" id="@($"smooth-jump{Key}")" title="From one end to the other. The softer it is, the later the output gets there.">@Jump</span>
+	</div>
+	@if (HasTuneSwitch && TuneId is not null && !ReadOnly && Values is { IsRunning: true } running)
+	{
+		<TuneSwitch Tuning="running.Tuning" IdEnd="@Key"/>
+	}
+</div>
+
+@code {
+	private const int LongestJump = 2600;
+
+	/// <summary>One setting with a slider and a field.</summary>
+	/// <param name="Setting">Its name in a profile.</param>
+	/// <param name="Unit">Of the number on the page.</param>
+	/// <param name="Most">Where the slider ends. The field also takes more, where that makes sense.</param>
+	/// <param name="Value">The number on the page, also if the profile doesn't say it.</param>
+	/// <param name="With">The same settings with another number. Null is the usual one.</param>
+	private sealed record Dial(string Setting, string Label, string Unit, double Most, double Step, Func<SmoothingDto, double> Value, Func<SmoothingDto, double?, SmoothingDto> With)
+	{
+		public double Limit { get; init; } = 3_600_000.0;
+
+		/// <summary>Whether the profile says something else than usual. Only for those that can go back to that.</summary>
+		public Func<SmoothingDto, bool>? IsSet { get; init; }
+	}
+
+	private static double OverOf(SmoothingDto smoothing) => smoothing.OverMs ?? SmoothingFields.Usual.Over.TotalMilliseconds;
+
+	private static readonly ImmutableArray<Dial> Dials =
+	[
+		new("ignoreSpikesMs", "Ignore spikes up to", "ms", 200, 4, static now => now.IgnoreSpikesMs ?? 0.0, static (now, value) => now with { IgnoreSpikesMs = Unless(value, 0.0) }) { Limit = 200.0 },
+		new("overMs", "Smooth over", "ms", 1000, 5, OverOf, static (now, value) => now with { OverMs = Unless(value, SmoothingFields.Usual.Over.TotalMilliseconds) }),
+		new("followFastMoves", "Follow fast moves", "%", 100, 5, static now => Math.Round((now.FollowFastMoves ?? 0.0) * 100.0, 6), static (now, value) => now with { FollowFastMoves = Unless(value / 100.0, 0.0) }) { Limit = 100.0 },
+		new("fallingMs", "Smooth when falling", "ms", 2000, 5, static now => now.FallingMs ?? OverOf(now), static (now, value) => now with { FallingMs = value }) { IsSet = static now => now.FallingMs is not null },
+		new("fullTravelMs", "Full travel takes", "ms", 5000, 50, static now => now.FullTravelMs ?? 0.0, static (now, value) => now with { FullTravelMs = Unless(value, 0.0) }) { IsSet = static now => now.FullTravelMs is > 0.0 },
+	];
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public SmoothingDto Smoothing { get; set; } = null!;
+
+	/// <summary>What the ids of the elements end with.</summary>
+	[Parameter] public string Key { get; set; } = string.Empty;
+
+	/// <summary>For the search: which smoothing it is, with a space before it.</summary>
+	[Parameter] public string? Of { get; set; }
+
+	/// <inheritdoc cref="SmoothingGraph.Follow"/>
+	[Parameter] public ImmutableArray<string> Follow { get; set; } = [];
+
+	/// <inheritdoc cref="SmoothingGraph.Read"/>
+	[Parameter] public Func<LiveValues, double?> Read { get; set; } = static _ => null;
+
+	/// <summary>The names that the running profile has for it, see <see cref="CurveTunes"/>. Null if it can't be changed while that runs.</summary>
+	[Parameter] public IReadOnlyList<string>? TuneId { get; set; }
+
+	/// <summary>Shows the switch for that here. In a route it is below all of its modifiers.</summary>
+	[Parameter] public bool HasTuneSwitch { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Other settings, and the name of the one that was changed. That is the same for all changes of one drag.</summary>
+	[Parameter, EditorRequired] public EventCallback<(SmoothingDto Smoothing, string Setting)> OnChange { get; set; }
+
+	private string Jump
+	{
+		get
+		{
+			var up = SmoothingPreview.JumpMs(Smoothing, LongestJump) is { } ms ? string.Create(CultureInfo.InvariantCulture, $"90% of a jump arrives after {ms} ms") : "A jump takes longer than 2.6 s";
+			return Smoothing.FallingMs is null ? $"{up}."
+				: SmoothingPreview.JumpMs(Smoothing, LongestJump, isDown: true) is { } down ? string.Create(CultureInfo.InvariantCulture, $"{up}, on the way down after {down} ms.")
+				: $"{up}, on the way down longer than 2.6 s.";
+		}
+	}
+
+	private string TipOf(Dial dial) => dial.Setting switch
+	{
+		"ignoreSpikesMs" => "A change that is over again within this time never comes through. " + (Smoothing.IgnoreSpikesMs is > 0.0 and var spikes && SmoothingPreview.JumpMs(new() { IgnoreSpikesMs = spikes, OverMs = 0.0 }, 1000) is { } late
+			? string.Create(CultureInfo.InvariantCulture, $"Everything else comes {late} ms later.")
+			: "Everything else comes a little later than this time."),
+		"overMs" => "How softly it follows. After this time about a third of the way is left, after three times as long almost nothing.",
+		"followFastMoves" => "How much less it smooths while it moves fast: calm when held still, and quick when moved. At 100% a fast move isn’t smoothed at all.",
+		"fallingMs" => "Another time for the way down, such as a light that goes on at once and fades away.",
+		_ => "It never moves faster than from one end to the other in this time. 0: no limit.",
+	};
+
+	private static double? Unless(double? value, double usual) => value == usual ? null : value;
+
+	private string IdOf(Dial dial) => SmoothingFields.Find(dial.Setting)!.Value.Id + Key;
+
+	private AdvancedField Field(Dial dial) => new(IdOf(dial), SmoothingFields.Find(dial.Setting)!.Value.Field.Label)
+	{
+		IsExact = true, Also = [$"{IdOf(dial)}-slide"], Action = $"Edit {char.ToLowerInvariant(dial.Label[0])}{dial.Label[1..]}{Of}", Changed = dial.IsSet!(Smoothing) ? DetailsText.Number(dial.Value(Smoothing)) : null,
+	};
+
+	private RenderFragment Row(Dial dial) => @<text>
+		@{
+			var (id, tip, value) = (IdOf(dial), TipOf(dial), dial.Value(Smoothing));
+		}
+		<label for="@id" class="d" title="@tip">@dial.Label</label>
+		<input type="range" id="@($"{id}-slide")" data-action="" aria-label="@dial.Label" title="@tip" min="0" max="@DetailsText.Number(dial.Most)" step="@DetailsText.Number(dial.Step)" disabled="@ReadOnly"
+		       @bind:get="DetailsText.Number(Math.Min(value, dial.Most))" @bind:set="text => SlideAsync(dial, text)" @bind:event="oninput" @onchange="Work.EndStep"/>
+		<DetailsNumber @key="dial.Setting" Id="@id" IsBare="true" Label="@dial.Label" Action="@($"Edit {char.ToLowerInvariant(dial.Label[0])}{dial.Label[1..]}{Of}")" Tip="@tip" Value="value" Step="dial.Step" Min="0" Max="dial.Limit" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="number => SetAsync(dial, number)"/>
+		@if (dial.IsSet?.Invoke(Smoothing) == true && !ReadOnly)
+		{
+			<button type="button" class="q" id="@($"{id}-usual")" title="Back to the usual value." aria-label="@($"{dial.Label}: back to the usual value")" @onclick="() => ResetAsync(dial)">×</button>
+		}
+		else
+		{
+			<span class="d small">@dial.Unit</span>
+		}
+	</text>;
+
+	private Task SlideAsync(Dial dial, string? text) =>
+		double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value != Math.Min(dial.Value(Smoothing), dial.Most) ? SetAsync(dial, value) : Task.CompletedTask;
+
+	private async Task ResetAsync(Dial dial)
+	{
+		await SetAsync(dial, null);
+		Work.EndStep();
+	}
+
+	private async Task SetAsync(Dial dial, double? value)
+	{
+		var changed = dial.With(Smoothing, value);
+		if (TuneId is { } ids && Values is { IsRunning: true, Tuning: { IsOn: true } tuning })
+		{
+			foreach (var id in ids)
+			{
+				tuning.Send(Work.ProfileId, Work.Revision, id, changed);
+			}
+		}
+
+		await OnChange.InvokeAsync((changed, dial.Setting));
+	}
+}

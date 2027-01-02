@@ -1,0 +1,80 @@
+@* The smoothing of an output axis, in its details in the Outputs tab. *@
+@{
+	var smoothing = Smoothings.Of(Work.Document, Target);
+	var together = Smoothings.Together(Work.Document, Target);
+	var others = together[1..];
+	var text = new RouteText(Work.Document);
+}
+@if (smoothing is null)
+{
+	<div class="va-line"><button type="button" class="b" id="smooth-output" data-action="Smooth this output" title="Softens what this output does, whatever drives it, also the jump when a mode switches." @onclick="() => Set(together, new())">Smooth this output</button></div>
+	@if (others.Any(other => Smoothings.Of(Work.Document, other) is not null))
+	{
+		<p class="small bad" id="smooth-differ">@Names(text, others) is smoothed and this output isn’t, so the two don’t add up while they move. <button type="button" class="q" id="smooth-same" title="Give this output the same smoothing." @onclick="() => Set(together, others.Select(other => Smoothings.Of(Work.Document, other)).First(static known => known is not null))">Smooth both the same</button></p>
+	}
+}
+else
+{
+	<section class="smooth-output" id="smooth-output-settings" aria-label="Smoothing of this output" data-about="@text.Target(Target).Full">
+		<div class="va-line"><span class="nm">@SmoothingFields.Name</span>
+			<button type="button" class="q va-right" id="smooth-remove" data-action="Stop smoothing this output" title="@(others.IsEmpty ? "The output follows at once again." : "Both outputs follow at once again.")" @onclick="() => Remove(together)">Remove smoothing</button></div>
+		<SmoothingEditor @key="Target" Work="Work" Smoothing="smoothing" Key="-output" HasTuneSwitch="true" Of=" of this output" Follow="_Routes.Ids" Read="Comes" TuneId="[..together.Select(static target => CurveTunes.OfOutput(target.Output, target.Axis))]"
+		                 OnChange="change => Work.Edit(document => Smoothings.With(document, together, change.Smoothing), KeyOf(change.Setting))"/>
+		@if (!others.IsEmpty)
+		{
+			if (others.All(other => Smoothings.AreSame(Smoothings.Of(Work.Document, other), smoothing)))
+			{
+				<p class="d small" id="smooth-both">@Names(text, others) has the same smoothing, because the two belong to one fine axis. A change here changes both.</p>
+			}
+			else
+			{
+				<p class="small bad" id="smooth-differ">@Names(text, others) @(others.All(other => Smoothings.Of(Work.Document, other) is null) ? "isn’t smoothed" : "is smoothed in another way"), so the two don’t add up while they move. <button type="button" class="q" id="smooth-same" title="Give the other output this smoothing as well." @onclick="() => Set(together, smoothing)">Smooth both the same</button></p>
+			}
+		}
+	</section>
+}
+
+@code {
+	private OutputRoutes _Routes = null!;
+	private (ProfileDocument, AxisTargetDto)? _Of;
+	private string? _Focus;
+
+	[Inject] private Microsoft.JSInterop.IJSRuntime Js { get; set; } = null!;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public AxisTargetDto Target { get; set; } = null!;
+
+	protected override void OnParametersSet()
+	{
+		if (_Of != (Work.Document, Target))
+		{
+			_Of = (Work.Document, Target);
+			_Routes = new(Work, Target);
+		}
+	}
+
+	private double? Comes(LiveValues values) => (_Routes.Wanted(values) + 1.0) / 2.0;
+
+	private static string Names(RouteText text, ImmutableArray<AxisTargetDto> targets) => string.Join(" and ", targets.Select(target => text.Target(target).Name));
+
+	private void Set(ImmutableArray<AxisTargetDto> targets, SmoothingDto? smoothing)
+	{
+		Work.EndStep();
+		Work.Edit(document => Smoothings.With(document, targets, smoothing));
+		// The button that was pressed is gone.
+		_Focus = smoothing is null ? "smooth-output" : "smooth-over-output";
+	}
+
+	private string KeyOf(string setting) => $"smoothing.{setting}:{Target.Output}/{Target.Axis}";
+
+	private void Remove(ImmutableArray<AxisTargetDto> targets) => Set(targets, null);
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_Focus is { } id)
+		{
+			_Focus = null;
+			ModeDom.Focus(Js, id);
+		}
+	}
+}

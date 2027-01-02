@@ -85,6 +85,10 @@ else
 		{
 			<WhilePaused @key="(target.Output, target.Axis)" Work="Work" Target="target"/>
 		}
+		@if (IsOutputs && line.Control is AxisTargetDto smoothed)
+		{
+			<SmoothedOutput @key="@($"smoothed {smoothed.Output} {smoothed.Axis}")" Work="Work" Target="smoothed"/>
+		}
 		@if (!IsOutputs)
 		{
 			<InputGroup @key="line.Origin" Work="Work" Line="line" OnGo="OnGo"/>

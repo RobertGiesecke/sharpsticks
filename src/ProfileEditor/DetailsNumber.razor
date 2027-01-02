@@ -1,12 +1,19 @@
 @* A number with its label above it. What is typed counts at once, so that a graph or a bar above the field follows. *@
 @implements IDisposable
+@if (IsBare)
+{
+	@Input
+	return;
+}
 <label title="@Tip">
 	<span class="d small">@Label</span>
-	<input id="@Id" class="f m" type="number" data-action="@Action" step="@N(Step)" min="@N(Min)" max="@N(Max)" placeholder="@(N(Usual) ?? Empty)" disabled="@ReadOnly" aria-invalid="@Fields?.Invalid(Id)"
-	       @bind:get="_Typed ?? N(Value)" @bind:set="Type" @bind:event="oninput" @onchange="FinishAsync" @onblur="LeaveAsync"/>
+	@Input
 </label>
 
 @code {
+	private RenderFragment Input => @<input id="@Id" class="f m" type="number" data-action="@Action" step="@N(Step)" min="@N(Min)" max="@N(Max)" placeholder="@(N(Usual) ?? Empty)" disabled="@ReadOnly" title="@(IsBare ? Tip : null)" aria-label="@(IsBare ? Label : null)" aria-invalid="@Fields?.Invalid(Id)"
+	       @bind:get="_Typed ?? N(Value)" @bind:set="Type" @bind:event="oninput" @onchange="FinishAsync" @onblur="LeaveAsync"/>;
+
 	// The text while somebody types. The field keeps it as it is, because "0.10" on the way to "0.105" is the same
 	// number as "0.1", and putting that in its place would take away what was typed.
 	private string? _Typed;
@@ -18,6 +25,9 @@
 	[CascadingParameter] public ProblemFields? Fields { get; set; }
 
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	/// <summary>Only the field. Its label is elsewhere.</summary>
+	[Parameter] public bool IsBare { get; set; }
+
 	[Parameter, EditorRequired] public string Label { get; set; } = null!;
 
 	/// <summary>What the search calls the field, if "Edit" with its label doesn't say it.</summary>

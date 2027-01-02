@@ -67,6 +67,30 @@ public sealed class LiveTuning(HostConnection host)
 			.Add("max", numbers.Max).Add("exponent", numbers.Exponent).Add("linearShare", numbers.LinearShare).Add("saturation", numbers.Saturation));
 	}
 
+	/// <summary>The same for a smoothing. What the profile doesn't say is sent as what it means, because the running one can have another number there.</summary>
+	public void Send(string profileId, int revision, string smoothingId, SmoothingDto smoothing)
+	{
+		var over = smoothing.OverMs ?? SmoothingFields.Usual.Over.TotalMilliseconds;
+		Send(profileId, revision, smoothingId, ImmutableDictionary<string, double>.Empty
+			.Add("ignoreSpikesMs", smoothing.IgnoreSpikesMs ?? 0.0).Add("overMs", over).Add("followFastMoves", smoothing.FollowFastMoves ?? 0.0)
+			.Add("fallingMs", smoothing.FallingMs ?? over).Add("fullTravelMs", smoothing.FullTravelMs ?? 0.0));
+	}
+
+	/// <summary>The name that the running profile has for a modifier at a place in the file, such as <c>routes[0].modifier.steps[1]</c>. Null if it has none there.</summary>
+	public static string? IdAt(ProfileDocument document, string path)
+	{
+		var parts = path.Split('.');
+		var (id, from) = parts switch
+		{
+			["curves", var shared, ..] => (shared, 2),
+			[var route, "modifier", ..] when route.StartsWith("routes[", StringComparison.Ordinal) && Number(route) is { } index && index < document.Routes.OrEmpty().Length => (CurveTunes.OfRoute(document.Routes!.Value[index].Id), 2),
+			_ => (null, 0),
+		};
+		return id is null ? null : parts[from..].Aggregate(id, static (inside, part) => part.StartsWith("steps[", StringComparison.Ordinal) && Number(part) is { } step ? CurveTunes.InsideStep(inside, step) : CurveTunes.Inside(inside, part));
+
+		static int? Number(string part) => part.IndexOf('[') is >= 0 and var at && int.TryParse(part.AsSpan(at + 1, part.Length - at - 2), out var number) ? number : null;
+	}
+
 	/// <summary>Sends the number of a blend that was changed, if this is switched on. Its other ones may wait for Apply.</summary>
 	/// <param name="blendId">From <see cref="IdOf(string,DetailsShape)"/>.</param>
 	public void Send(string profileId, int revision, string blendId, BlendEdit edit)

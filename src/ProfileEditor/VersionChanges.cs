@@ -226,7 +226,7 @@ public static class VersionChanges
 		}
 
 		// Each axis has a choice of its own. One line for the output would read as if all of them had changed.
-		if (change.Path is ["outputs", _, "whilePaused"])
+		if (change.Path is ["outputs", _, "whilePaused" or "smoothed"])
 		{
 			return ProfileDiff.Compare(change.Path, JsonNode.Parse(change.Before ?? "{}"), JsonNode.Parse(change.After ?? "{}"))
 				.Where(axis => !ChangeText.IsSame(before, after, axis, axis.Path)).Select(axis => Setting(before, after, origin, axis, kinds));

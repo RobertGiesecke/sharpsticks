@@ -101,6 +101,11 @@ internal sealed class LiveRun : IProfileTelemetry
 		Output = isActive ? output ?? value : null,
 	};
 
+	/// <summary>An axis whose output is smoothed.</summary>
+	/// <param name="value">Where the input is.</param>
+	/// <param name="position">Where the output is by now.</param>
+	public static RouteSample Smoothed(double value, double position) => Axis(value) with { Position = position };
+
 	public static RouteSample Button(bool isPressed, bool isActive = true) =>
 		new() { Active = isActive, Available = true, Normalized = isPressed ? 1.0 : 0.0, Output = isActive ? isPressed ? 1.0 : 0.0 : null };
 

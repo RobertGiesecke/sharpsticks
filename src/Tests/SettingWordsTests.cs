@@ -24,6 +24,7 @@ public sealed class SettingWordsTests
 		["CurveDto.autoName"] = MadeUp,
 		["CurveReferenceDto.autoName"] = MadeUp,
 		["BlendedCurveDto.autoName"] = MadeUp,
+		["SmoothingDto.autoName"] = MadeUp,
 		["WhenPressedDto.autoName"] = MadeUp,
 		["AxisValueDto.autoName"] = MadeUp,
 		["ModifierChainDto.autoName"] = MadeUp,

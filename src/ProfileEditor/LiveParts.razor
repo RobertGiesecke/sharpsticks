@@ -5,7 +5,7 @@
 	<div class="stages parts" id="live-parts" title="What the running profile sends to each output right now.">
 		@foreach (var part in live.Parts)
 		{
-			<div><div class="d small">@Name(part.Target)</div><div class="m live" data-part="@part.Target">@(part is { Active: true, Output: { } value } ? OutputText(value) : "–")</div></div>
+			<div><div class="d small">@Name(part.Target)</div><div class="m live" data-part="@part.Target">@(part.Active && (part.Position ?? part.Output) is { } value ? OutputText(value) : "–")</div></div>
 		}
 	</div>
 }

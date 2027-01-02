@@ -817,6 +817,10 @@ public sealed record CardFacts
 				}
 
 				break;
+			case SmoothingDto smoothing:
+				yield return new("Kind", SmoothingFields.Name);
+				yield return new("Settings", SmoothingFields.Say(smoothing));
+				break;
 			case WhenPressedDto pressed:
 				yield return new("Kind", "Changes while a button is held");
 				yield return new("Button", string.Join(", ", pressed.Buttons.OrEmpty().Select(button => text.Source(button).Full)));

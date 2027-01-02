@@ -245,6 +245,10 @@ public sealed record ChangeText(string Item, string Setting)
 				return $"{AxisWord(named)}, name";
 			case ["outputs", _, "buttonNames", var numbered]:
 				return $"Button {numbered}, name";
+			case ["outputs", _, "smoothed"]:
+				return SmoothingFields.Name;
+			case ["outputs", _, "smoothed", var smoothed, .. var number]:
+				return $"{AxisWord(smoothed)}, {Lower(number is [var setting] && SmoothingFields.Find(setting) is { } dial ? dial.Field.Label : SmoothingFields.Name)}";
 			case ["outputs", _, "whilePaused"]:
 				return PausedText.Label;
 			case ["outputs", _, "whilePaused", var paused, ..]:
@@ -433,6 +437,8 @@ public sealed record ChangeText(string Item, string Setting)
 			["devices", _, "identities", var system, .. var fact] when fact is [] or ["productName"] => device?.Identities?.GetValueOrDefault(system)?.ProductName ?? NoDevice,
 			["outputs", _, "axisNames"] => List(output?.AxisNames?.Values ?? []),
 			["outputs", _, "buttonNames"] => List(output?.ButtonNames?.Values ?? []),
+			["outputs", _, "smoothed"] => output?.Smoothed is { IsEmpty: false } smoothed ? string.Join(", ", smoothed.Select(static axis => $"{AxisWord(axis.Key)}: {SmoothingFields.Say(axis.Value)}")) : SmoothingFields.Say(null),
+			["outputs", _, "smoothed", var axis] => SmoothingFields.Say(output?.Smoothed?.GetValueOrDefault(axis)),
 			["outputs", _, "whilePaused"] => output?.WhilePaused is { IsEmpty: false } paused ? string.Join(", ", paused.Select(static axis => $"{AxisWord(axis.Key)}: {PausedText.Of(axis.Value)}")) : PausedText.Of(null),
 			["outputs", _, "whilePaused", var axis, ..] => PausedText.Of(output?.WhilePaused?.GetValueOrDefault(axis)),
 			_ => null,

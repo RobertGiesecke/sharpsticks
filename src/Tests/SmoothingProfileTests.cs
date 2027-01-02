@@ -39,8 +39,8 @@ public sealed class SmoothingProfileTests
 	[Theory]
 	[InlineData("{}", "new Smoothing()", ".Smoothed()")]
 	[InlineData("""{ "overMs": 80 }""", "new Smoothing { Over = TimeSpan.FromMilliseconds(80) }", ".Smoothed(over: TimeSpan.FromMilliseconds(80))")]
-	[InlineData(All, "new Smoothing { IgnoreSpikes = TimeSpan.FromMilliseconds(20), Over = TimeSpan.FromMilliseconds(80), FollowFastMoves = 0.5, Falling = TimeSpan.FromMilliseconds(300), FullTravel = TimeSpan.FromSeconds(1) }",
-		".Smoothed(over: TimeSpan.FromMilliseconds(80), ignoreSpikes: TimeSpan.FromMilliseconds(20), followFastMoves: 0.5, falling: TimeSpan.FromMilliseconds(300), fullTravel: TimeSpan.FromSeconds(1))")]
+	[InlineData(All, "new Smoothing { IgnoreSpikes = TimeSpan.FromMilliseconds(20), Over = TimeSpan.FromMilliseconds(80), FollowFastMoves = 0.5, Falling = TimeSpan.FromMilliseconds(300), FullTravel = TimeSpan.FromMilliseconds(1000) }",
+		".Smoothed(over: TimeSpan.FromMilliseconds(80), ignoreSpikes: TimeSpan.FromMilliseconds(20), followFastMoves: 0.5, falling: TimeSpan.FromMilliseconds(300), fullTravel: TimeSpan.FromMilliseconds(1000))")]
 	public void ItIsTheSame_InAProfile_InAScript_AndAfterAnImport(string smoothing, string step, string call)
 	{
 		var expected = smoothing == All ? _All : smoothing == "{}" ? new() : new Smoothing { Over = TimeSpan.FromMilliseconds(80) };
@@ -123,7 +123,7 @@ public sealed class SmoothingProfileTests
 		// As it is compiled, each has the name by which it is found.
 		var compiled = ProfileCompiler.Compile(profile, new Dictionary<string, int> { ["stick"] = 0 }, CustomTypes.All, isTunable: true);
 		var axes = compiled.Routes.Cast<AxisRoute>().ToArray();
-		Assert.Equal<string?>(ids, (string?[])[
+		Assert.Equal(ids.AsEnumerable(), (string?[])[
 			Assert.IsType<Smoothing>(Assert.IsType<ModifierChain>(axes[0].Modifier).Steps[1]).Id,
 			compiled.SmoothedOutputs[0].Smoothing.Id,
 			Assert.IsType<ValueAxis>(axes[1].Source).Smoothing!.Id,

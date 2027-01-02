@@ -621,7 +621,8 @@ public static partial class ProfileCompiler
 			CurveReferenceDto reference => Referenced(reference),
 			CurveDto curve => IsLenient ? ToLenientCurve(curve) : ToCurve(curve) with { Id = tuneId },
 			BlendedCurveDto blended => ToBlended(blended, tuneId),
-			SmoothingDto smoothing => smoothing.ToSmoothing(tuneId),
+			// A graph has no time. It shows where the output ends up, and that is where it would be without this.
+			SmoothingDto smoothing => IsLenient ? ToLenientCurve(new()) : smoothing.ToSmoothing(tuneId),
 			WhenPressedDto whenPressed => new WhenButtonPressedAxisModifier
 			{
 				Buttons = HasStandIns ? [..whenPressed.Buttons.Select(static button => new SimulatedButton(button))] : [..whenPressed.Buttons.Select(Source)],

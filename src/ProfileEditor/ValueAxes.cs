@@ -68,6 +68,20 @@ internal static class ValueAxes
 		return axis with { Settings = settings };
 	}
 
+	/// <param name="axis">The axis.</param>
+	/// <param name="smoothing">Null for none.</param>
+	public static ComputedSourceDto WithSmoothing(ComputedSourceDto axis, SmoothingDto? smoothing)
+	{
+		var settings = axis.Settings.DeepClone().AsObject();
+		settings.Remove(BuiltInSources.Settings.Smoothing);
+		if (smoothing is not null)
+		{
+			settings[BuiltInSources.Settings.Smoothing] = BuiltInSources.ToJson(smoothing);
+		}
+
+		return axis with { Settings = settings };
+	}
+
 	/// <summary>The other kind of axis, with the same numbers in the same places between its ends.</summary>
 	public static ComputedSourceDto WithKind(ComputedSourceDto axis, ImmutableArray<ValueAxisPoint> points, bool isCentered)
 	{

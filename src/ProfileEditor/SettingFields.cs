@@ -153,6 +153,7 @@ public static class SettingFields
 	public static readonly TextField StateProgram = new("Program", "none");
 	public static readonly OptionField ProgramWhen = new("True", [(StateSetting.Focused, "while it is in front"), (StateSetting.Running, "while it runs")]);
 	public static readonly PointsField AxisPoints = new("Points");
+	public static readonly SmoothingField AxisSmoothing = new(SmoothingFields.Name);
 	public static readonly OptionField ButtonHow = new("True", [(StateSetting.Toggle, "switched on and off by each press"), (StateSetting.Held, "while it is held")]);
 
 	// ---- Modes -----------------------------------------------------------------------------------
@@ -312,6 +313,11 @@ public static class SettingFields
 		Add<BlendedCurveDto>(nameof(BlendedCurveDto.RestThreshold), AtRestUpTo);
 		Add<BlendedCurveDto>(nameof(BlendedCurveDto.OffsetDecayMs), FadeTime);
 		Add<BlendedCurveDto>(nameof(BlendedCurveDto.FactorCurve), new ItemField<BlendedCurveDto>(LeverCurve, static (document, blend) => blend.FactorCurve is { } curve ? Name(document, curve) : "none"));
+		Add<SmoothingDto>(nameof(SmoothingDto.IgnoreSpikesMs), SmoothingFields.Spikes);
+		Add<SmoothingDto>(nameof(SmoothingDto.OverMs), SmoothingFields.Over);
+		Add<SmoothingDto>(nameof(SmoothingDto.FollowFastMoves), SmoothingFields.Follow);
+		Add<SmoothingDto>(nameof(SmoothingDto.FallingMs), SmoothingFields.Falling);
+		Add<SmoothingDto>(nameof(SmoothingDto.FullTravelMs), SmoothingFields.FullTravel);
 		Add<WhenPressedDto>(nameof(WhenPressedDto.Stateful), BlendFields.HoldsOnButton);
 		Add<WhenPressedDto>(nameof(WhenPressedDto.Buttons), new ItemField<WhenPressedDto>("Only while", static (document, pressed) => pressed.Buttons.OrEmpty() is { IsEmpty: false } buttons ? string.Join(" or ", buttons.Select(button => Name(document, button))) : "a button"));
 		Add<WhenPressedDto>(nameof(WhenPressedDto.Pressed), new ItemField<WhenPressedDto>(WhileHeld, static (document, pressed) => Name(document, ModifierStages.WhenHeld(pressed))));
@@ -420,6 +426,7 @@ public static class SettingFields
 		(BuiltInSources.Program, StateSetting.When) => ProgramWhen,
 		(BuiltInSources.ButtonState, StateSetting.How) => ButtonHow,
 		(BuiltInSources.ValueAxis or BuiltInSources.CenteredValueAxis, StateSetting.Points) => AxisPoints,
+		(BuiltInSources.ValueAxis or BuiltInSources.CenteredValueAxis, StateSetting.Smoothing) => AxisSmoothing,
 		_ => null,
 	};
 

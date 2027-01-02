@@ -173,3 +173,21 @@
 .ss .va-place { text-align: right; padding-right: 6px; }
 .ss .va-at { text-align: center; }
 .ss .va-points .q { padding: 0; }
+/* A smoothing, see SmoothingEditor.razor. */
+.ss .smoothing { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 0 12px; }
+.ss .smooth-output .smoothing { padding: 0; }
+.ss .smooth-output .tune { margin-left: 0; margin-right: 0; padding-left: 0; }
+.ss .smoothed-line { margin: 0; padding: 4px 12px; text-align: right; }
+.ss .smoothed-line .q, .ss #smooth-same { padding: 0; }
+.ss .smooth-output { display: flex; flex-direction: column; margin-top: 8px; outline: none; }
+.ss .smooth-dials { display: grid; grid-template-columns: 124px minmax(0, 1fr) 62px 20px; gap: 6px 8px; align-items: center; }
+.ss .smooth-dials > label { white-space: nowrap; }
+.ss .smooth-dials input { width: 100%; min-width: 0; }
+.ss .smooth-dials .q { padding: 0; }
+.ss .smooth-more { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.ss .smooth-more > .smooth-dials { order: 1; flex: 1 0 100%; padding-bottom: 6px; }
+.ss .smooth-jump { margin-left: auto; }
+.ss .smooth-plot { touch-action: auto; }
+.ss aside .joined.many > .b { border-radius: 0; margin-left: -1px; padding: 0 7px; }
+.ss aside .joined.many > .b:first-child { border-radius: 3px 0 0 3px; margin-left: 0; }
+.ss aside .joined.many > .b:last-child { border-radius: 0 3px 3px 0; }

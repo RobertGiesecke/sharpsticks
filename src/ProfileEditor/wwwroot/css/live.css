@@ -2,6 +2,8 @@
 .ss .live-bar { position: relative; overflow: hidden; }
 /* Moved by a transform, so that the browser doesn't lay out the list again for every value. */
 .ss .live-bar > i { position: absolute; inset: 0; background: var(--live); transform-origin: 0 0; }
+/* Where a route wants a smoothed output to be. */
+.ss .live-bar > .live-wanted { position: absolute; inset: 0; border-left: 1px solid currentColor; }
 .ss .live-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--rest-line); background: var(--rest); justify-self: center; }
 .ss .live-dot.lit { background: var(--live); border-color: var(--live); }
 /* The marks of a picker and of the search lie over their rows, see ListMarks.razor. The heights are those of a row and of a heading in pickers.css and search.css. */

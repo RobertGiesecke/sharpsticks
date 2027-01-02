@@ -353,6 +353,19 @@ public static class BuiltInSources
 	/// <summary>How an axis that is made from a value is smoothed. Null if it isn't, or as in <see cref="AxisIn"/>.</summary>
 	public static SmoothingDto? SmoothingIn(ComputedSourceDto axis) => IsAxis(axis) ? Read(axis, Settings.Smoothing, ProfileJsonContext.Default.SmoothingDto) : null;
 
+	/// <summary>The same from the setting alone. Null if it is something else.</summary>
+	public static SmoothingDto? ToSmoothing(JsonNode setting)
+	{
+		try
+		{
+			return System.Text.Json.JsonSerializer.Deserialize(setting, ProfileJsonContext.Default.SmoothingDto);
+		}
+		catch (System.Text.Json.JsonException)
+		{
+			return null;
+		}
+	}
+
 	/// <summary>As a profile has it.</summary>
 	public static JsonNode ToJson(SmoothingDto smoothing) => System.Text.Json.JsonSerializer.SerializeToNode(smoothing, ProfileJsonContext.Default.SmoothingDto)!;
 

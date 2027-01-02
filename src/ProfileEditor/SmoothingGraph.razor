@@ -1,0 +1,186 @@
+@* What goes into a smoothing and what comes out of it, over three seconds: of what really came in, or of something made up. *@
+@using System.Text
+@inherits LivePart
+@{
+	var shown = Shown;
+}
+<div class="va-line smooth-try"><span class="d small">Try it on</span>
+	<span class="joined many va-right" role="group" aria-label="What to try the smoothing on">
+		@foreach (var (signal, name, tip) in SmoothingSignals.All)
+		{
+			<button type="button" class="b @(shown == signal ? "on" : null)" id="@($"smooth-{signal.ToString().ToLowerInvariant()}-try{IdEnd}")" aria-pressed="@(shown == signal ? "true" : "false")" title="@tip" data-action="@(shown == signal ? "" : $"Try the smoothing on: {name.ToLowerInvariant()}{Of}")" @onclick="() => Show(signal)">@name</button>
+		}
+	</span></div>
+<svg class="va-plot smooth-plot" id="@($"smooth-graph{IdEnd}")" viewBox="0 0 388 134" role="img" aria-label="What comes in and what goes out, over 3 seconds">
+	<path d="M12 12H376M12 62H376M12 112H376" stroke="var(--line)"/>
+	@if (_In.Length > 0)
+	{
+		<path id="@($"smooth-in{IdEnd}")" d="@_In" stroke="var(--dim)" stroke-width="1" fill="none"/>
+		<path id="@($"smooth-out{IdEnd}")" d="@_Out" stroke="var(--ac)" stroke-width="2" fill="none"/>
+	}
+	else
+	{
+		<g id="@($"smooth-nothing{IdEnd}")"><text x="194" y="58" font-size="12" text-anchor="middle" fill="var(--dim)">Nothing has come in yet.</text></g>
+	}
+	@if (shown == SmoothingSignal.Spikes)
+	{
+		@for (var spike = 0; spike < SmoothingSignals.Spikes; spike++)
+		{
+			<g><text x="@SpikeAt(spike)" y="106" font-size="11" text-anchor="middle" fill="var(--dim)">@(SmoothingSignals.SpikeMs(spike)) ms</text></g>
+		}
+	}
+	<text x="12" y="128" font-size="11" fill="var(--dim)">gray: comes in, blue: goes out</text>
+	<text x="376" y="128" font-size="11" text-anchor="end" fill="var(--dim)">3 s</text>
+</svg>
+
+@code {
+	/// <summary>More than the page gets in three seconds.</summary>
+	private const int Most = 512;
+
+	/// <summary>After a change of the settings, what came in stays for this long, so that one sees what the change does.</summary>
+	private static readonly TimeSpan _HoldFor = TimeSpan.FromSeconds(5);
+
+	/// <summary>While nothing new comes in, what came before still moves on to the left.</summary>
+	private static readonly TimeSpan _Refresh = TimeSpan.FromMilliseconds(50);
+
+	private static readonly TimeSpan _Length = TimeSpan.FromMilliseconds(SmoothingSignals.LengthMs);
+
+	// What came in and when, the newest at _Next - 1.
+	private readonly (long Time, double Value)[] _History = new (long, double)[Most];
+	private int _Next;
+	private int _Count;
+
+	private readonly double[] _Values = new double[SmoothingSignals.Count];
+	private readonly double[] _Results = new double[SmoothingSignals.Count];
+	private SmoothingSignal? _Chosen;
+	private (SmoothingSignal Signal, SmoothingDto Smoothing)? _Made;
+	private SmoothingDto? _Known;
+	private string? _Source;
+	private long? _ChangedAt;
+	private string _In = string.Empty;
+	private string _Out = string.Empty;
+
+	[Parameter, EditorRequired] public SmoothingDto Smoothing { get; set; } = null!;
+
+	/// <summary>The live values that <see cref="Read"/> looks at: of routes by their ids, of controls by <see cref="LiveControl.Key"/>.</summary>
+	[Parameter] public ImmutableArray<string> Follow { get; set; } = [];
+
+	/// <summary>What comes in now, from 0 at one end to 1 at the other. Null if nobody knows.</summary>
+	[Parameter, EditorRequired] public Func<LiveValues, double?> Read { get; set; } = null!;
+
+	[Parameter] public string IdEnd { get; set; } = string.Empty;
+
+	/// <summary>For the search: which smoothing it is, with a space before it.</summary>
+	[Parameter] public string? Of { get; set; }
+
+	private SmoothingSignal Shown => _Chosen ?? (_Count > 0 ? SmoothingSignal.Last : SmoothingSignal.Jump);
+
+	protected override string? Key => Follow.OrEmpty() is [var first, ..] ? first : null;
+	protected override ImmutableArray<string> MoreKeys => Follow.OrEmpty().Length > 1 ? Follow[1..] : [];
+
+	protected override void OnParametersSet()
+	{
+		if (_Source != Key)
+		{
+			(_Source, _Count, _Next, _ChangedAt, _Known) = (Key, 0, 0, null, null);
+		}
+
+		if (_Known is not null && _Known != Smoothing)
+		{
+			_ChangedAt = Clock.GetTimestamp();
+		}
+
+		_Known = Smoothing;
+		base.OnParametersSet();
+	}
+
+	private void Show(SmoothingSignal signal)
+	{
+		// Also for the one that is shown: then it goes on at once.
+		(_Chosen, _ChangedAt) = (signal, null);
+		Update();
+	}
+
+	protected override bool Update()
+	{
+		var before = (_In, _Out, Shown);
+		var now = Clock.GetTimestamp();
+		if (Values is { } values && Read(values) is { } value && double.IsFinite(value) && (_Count == 0 || _History[(_Next + Most - 1) % Most].Value != value))
+		{
+			_History[_Next] = (now, Math.Clamp(value, 0.0, 1.0));
+			_Next = (_Next + 1) % Most;
+			_Count = Math.Min(_Count + 1, Most);
+		}
+
+		if (Shown == SmoothingSignal.Last)
+		{
+			if (_ChangedAt is { } changed && Clock.GetElapsedTime(changed, now) is var since && since < _HoldFor && _In.Length > 0)
+			{
+				RefreshAfter(_HoldFor - since);
+			}
+			else
+			{
+				_ChangedAt = null;
+				FillFromHistory(now);
+				// Until nothing but the value of now is left.
+				if (_Count > 1 && Clock.GetElapsedTime(_History[(_Next + Most - 1) % Most].Time, now) < _Length)
+				{
+					RefreshAfter(_Refresh);
+				}
+			}
+		}
+		else if (_Made == (Shown, Smoothing))
+		{
+			return before != (_In, _Out, Shown);
+		}
+		else
+		{
+			SmoothingSignals.Fill(Shown, _Values);
+		}
+
+		_Made = (Shown, Smoothing);
+		SmoothingPreview.Run(Smoothing, _Values, SmoothingSignals.StepMs, _Results);
+		(_In, _Out) = (Line(_Values), Line(_Results));
+		return before != (_In, _Out, Shown);
+	}
+
+	private void FillFromHistory(long now)
+	{
+		var at = (_Next + Most - _Count) % Most;
+		var left = _Count;
+		var value = double.NaN;
+		for (var index = 0; index < _Values.Length; index++)
+		{
+			var age = SmoothingSignals.LengthMs - index * SmoothingSignals.StepMs;
+			while (left > 0 && Clock.GetElapsedTime(_History[at].Time, now).TotalMilliseconds >= age)
+			{
+				value = _History[at].Value;
+				at = (at + 1) % Most;
+				left--;
+			}
+
+			_Values[index] = value;
+		}
+	}
+
+	private static string SpikeAt(int spike) => (12.0 + (SmoothingSignals.SpikeStart(spike) + SmoothingSignals.SpikeMs(spike) / 2.0) * 364.0 / SmoothingSignals.LengthMs).ToString("0.#", CultureInfo.InvariantCulture);
+
+	private static string Line(ReadOnlySpan<double> values)
+	{
+		var line = new StringBuilder();
+		for (var index = 0; index < values.Length; index++)
+		{
+			var value = values[index];
+			// A level part needs only its two ends.
+			if (double.IsNaN(value) || line.Length > 0 && index < values.Length - 1 && value == values[index - 1] && value == values[index + 1])
+			{
+				continue;
+			}
+
+			var (x, y) = (12.0 + index * 364.0 / (values.Length - 1), 112.0 - value * 100.0);
+			line.Append(line.Length == 0 ? "M" : "L").Append(x.ToString("0.#", CultureInfo.InvariantCulture)).Append(' ').Append(y.ToString("0.##", CultureInfo.InvariantCulture));
+		}
+
+		return line.ToString();
+	}
+}

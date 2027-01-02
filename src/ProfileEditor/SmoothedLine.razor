@@ -1,0 +1,12 @@
+@* Below the values of a route: what the game receives comes later than what the route wants, and where that is set. *@
+@foreach (var target in Targets)
+{
+	<p class="d small smoothed-line" @key="target"><ControlLink Class="q" End="new RouteText(Work.Document).Target(target)" Text="@(Targets.Length > 1 ? $"{new RouteText(Work.Document).Target(target).Name} is smoothed at the output" : "Smoothed at the output")" IsWhole="true"/></p>
+}
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public RouteDto Route { get; set; } = null!;
+
+	private AxisTargetDto[] Targets => [..RouteSources.AxisOutputs(Route).Where(target => Smoothings.Of(Work.Document, target) is not null)];
+}

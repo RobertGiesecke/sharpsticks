@@ -55,6 +55,7 @@
 			}
 		</div>
 		<LiveStages RouteId="@id" Preview="preview" Simulated="stages" OutputText="DetailsText.Live" OutputTip="What the game receives: both inputs combined."/>
+		<SmoothedLine Work="Work" Route="merged"/>
 		@if (source is not null)
 		{
 			<BlendSliders Work="Work" RouteId="@id" Preview="preview" Modifier="shown.Modifier" Value="stages.Raw" OnValue="value => OnRaw(source, value)" Raw="Raw" OnRaw="OnRaw"/>
@@ -82,7 +83,12 @@
 		              Modifier="fine.Modifier" Path="@ModifierStages.Path(document, fine, string.Empty)" OnView="StateHasChanged" Label="Curve"
 		              OnInput="change => Simulate(source, change.Value, fine.Scale, fine.Offset, change.Fine)"
 		              Get="now => ModifierIn(now, id, string.Empty)" Put="(changed, modifier) => RouteModifier.Replace(changed, id, route => ModifierStages.Set(route, string.Empty, modifier))"/>
+		@if (Values is { IsRunning: true } tuned && !ReadOnly && ModifierStages.CanTune(document, fine.Modifier))
+		{
+			<TuneSwitch Tuning="tuned.Tuning"/>
+		}
 		<FineStages RouteId="@liveId" Preview="preview" Work="Work" Fine="fine" Stages="stages" Inputs="View.Inputs" Running="running" Pulled="pulled" IsUnknown="isUnknown"/>
+		<SmoothedLine Work="Work" Route="fine"/>
 		@if (source is not null)
 		{
 			<LiveSwitch RouteId="@liveId" Preview="preview">
@@ -191,6 +197,7 @@
 			: "The input says where the value of the game should be. One output is pushed to raise the value and the other to lower it, until the value is there.")</p>
 		<LiveTarget RouteId="@liveId" Raw="isUnknown ? double.NaN : raw" Normalized="normalized" Target="value => Target(relative, value)"/>
 		<LiveParts RouteId="@liveId" OutputText="DetailsText.Live"/>
+		<SmoothedLine Work="Work" Route="relative"/>
 		@if (source is not null)
 		{
 			<LiveSwitch RouteId="@liveId" Preview="preview"><DetailsSimulate Value="raw" OnChange="value => OnRaw(source, value)"/></LiveSwitch>

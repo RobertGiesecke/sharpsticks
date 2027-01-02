@@ -1,6 +1,6 @@
 @* The mark at the start of a row, from the live values of a route: where its input or its output is now. *@
 @inherits LivePart
-<LiveMark Class="@Class" IsButton="IsButton" IsHat="Hat is not null" Hat="Hat" Style="@_Style"/>
+<LiveMark Class="@Class" IsButton="IsButton" IsHat="Hat is not null" Hat="Hat" Style="@_Style" Wanted="@_WantedStyle"/>
 
 @code {
 	private enum Shape
@@ -26,7 +26,11 @@
 	// The second output of a route with two, by the name the running profile reports it with.
 	private string? _Part;
 	private string? _Style;
-	private (string? Style, bool IsButton, HatDirection? Hat)? _Drawn;
+
+	// Where the route wants a smoothed output to be, while that isn't there yet.
+	private double? _Wanted;
+	private string? _WantedStyle;
+	private (string? Style, string? Wanted, bool IsButton, HatDirection? Hat)? _Drawn;
 
 	/// <summary>The class of the bar in its pane.</summary>
 	[Parameter] public string? Class { get; set; }
@@ -71,13 +75,14 @@
 	}
 
 	// The lists draw all their rows on every key.
-	protected override bool ShouldRender() => (_Style, IsButton, Hat) != _Drawn;
+	protected override bool ShouldRender() => (_Style, _WantedStyle, IsButton, Hat) != _Drawn;
 
-	protected override void OnAfterRender(bool firstRender) => _Drawn = (_Style, IsButton, Hat);
+	protected override void OnAfterRender(bool firstRender) => _Drawn = (_Style, _WantedStyle, IsButton, Hat);
 
 	protected override bool Update()
 	{
-		var before = _Style;
+		var before = (_Style, _WantedStyle);
+		_Wanted = null;
 		if (_Axis is var (axis, key, known) && Values!.Controls.SeenAtRest(key) is var seen && seen != known)
 		{
 			_Axis = (axis, key, seen);
@@ -89,7 +94,8 @@
 			Shape.Switch => ShowsPress(value != 0.0) ? LiveMark.Lit : null,
 			_ => OfAxis(value, _Rest),
 		};
-		return _Style != before;
+		_WantedStyle = _Wanted is { } wanted ? LiveMark.At(wanted) : null;
+		return (_Style, _WantedStyle) != before;
 	}
 
 	/// <param name="value">-1 to 1.</param>
@@ -123,7 +129,7 @@
 		if (_Part is { } target)
 		{
 			// A profile that runs since before the page knew of the outputs reports the first one as the route's.
-			return sample.Part(target) is { } part ? part.Active ? part.Output : null : target is "coarse" or "increase" ? sample.Output : null;
+			return sample.Part(target) is { } part ? part.Active ? Really(part.Position, part.Output) : null : target is "coarse" or "increase" ? sample.Output : null;
 		}
 
 		if (_Zone is var (zones, zone, source))
@@ -142,7 +148,17 @@
 			return isPressed ? 1.0 : 0.0;
 		}
 
-		return sample.Output;
+		return Really(sample.Position, sample.Output);
+	}
+
+	private double? Really(double? position, double? wanted)
+	{
+		if (position is not null && wanted is not null)
+		{
+			_Wanted = wanted;
+		}
+
+		return position ?? wanted;
 	}
 
 	// The track is 50 pixels wide, so finer steps can't be seen and needn't be drawn.

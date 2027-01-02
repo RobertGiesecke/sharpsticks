@@ -17,6 +17,9 @@ public sealed class LiveOutput
 	public double? Scaled { get; internal set; }
 	public double? Modified { get; internal set; }
 	public double? Output { get; internal set; }
+
+	/// <inheritdoc cref="LiveSample.Position"/>
+	public double? Position { get; internal set; }
 }
 
 /// <summary>What one of several modifiers of a route does that apply one after the other.</summary>
@@ -74,6 +77,9 @@ public sealed class LiveSample
 	public double? Modified { get; private set; }
 	public double? Output { get; private set; }
 
+	/// <summary>Where the output really is, if it is smoothed and doesn't have what the route wants. Otherwise null.</summary>
+	public double? Position { get; private set; }
+
 	/// <summary>The share of the precision curve in a blended curve.</summary>
 	public double? Blend { get; private set; }
 
@@ -109,6 +115,7 @@ public sealed class LiveSample
 		(Active, Available, _IsWatch) = (sample.Active, sample.Available, layout.IsWatch);
 		(_Raw, _RawMin, _RawMax) = (sample.Raw, sample.RawMin, sample.RawMax);
 		(Normalized, Scaled, Modified, Output, Blend) = (sample.Normalized, sample.Scaled, sample.Modified, sample.Output, sample.Blend);
+		Position = sample.Position;
 		var route = layout.Routes[message.Index];
 		if (route.IsMacro)
 		{
@@ -143,7 +150,7 @@ public sealed class LiveSample
 				_Parts.Add(part);
 			}
 
-			(part.Active, part.Scaled, part.Modified, part.Output) = (values.Active, values.Scaled, values.Modified, values.Output);
+			(part.Active, part.Scaled, part.Modified, part.Output, part.Position) = (values.Active, values.Scaled, values.Modified, values.Output, values.Position);
 		}
 	}
 

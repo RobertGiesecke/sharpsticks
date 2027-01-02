@@ -4,7 +4,7 @@
 	// A route that is off in the live mode sends nothing, so its output has no value.
 	var idle = LiveIdle.Of(Idle, Sample);
 	var (raw, normalized, scaled, curved, output) = Sample is { IsLive: true } live
-		? Preview?.Stages(live) ?? new(Known(live.Raw), Known(live.Normalized), Known(live.Scaled), Known(live.Modified), Known(live.Output))
+		? Preview?.Stages(live) ?? new(Known(live.Raw), Known(live.Normalized), Known(live.Scaled), Known(live.Modified), Known(live.Position ?? live.Output))
 		: idle is { } off ? off with { Output = double.NaN }
 		: Simulated;
 }
@@ -60,7 +60,7 @@
 	/// <summary>What there is to say about the simulated input. The running profile doesn't tell it.</summary>
 	[Parameter] public RenderFragment? ChildContent { get; set; }
 
-	private double ValueOf(End end) => Sample is { IsLive: true } live ? live.Part(end.Part) is { Active: true } part ? Known(part.Output) : double.NaN : end.Simulated;
+	private double ValueOf(End end) => Sample is { IsLive: true } live ? live.Part(end.Part) is { Active: true } part ? Known(part.Position ?? part.Output) : double.NaN : end.Simulated;
 
 	private static double Known(double? value) => value ?? double.NaN;
 }

@@ -13,7 +13,8 @@ public sealed class ValueAxisPageTests
 		{ "type": "demo.value", "category": "source", "output": "value", "package": "Demo.Game", "label": "Demo Game value", "properties": [{ "name": "field", "value": "text", "required": true }],
 		  "entries": [
 		    { "name": "CrimeStat", "group": "You", "values": { "field": "crime" }, "number": { "whole": true, "from": 0, "to": 5 } },
-		    { "name": "Temperature", "group": "Flight", "values": { "field": "warm" }, "number": { "unit": "°C", "from": -2, "to": 12 } }] }
+		    { "name": "Temperature", "group": "Flight", "values": { "field": "warm" }, "number": { "unit": "°C", "from": -2, "to": 12 } },
+		    { "name": "Height", "group": "Flight", "values": { "field": "height" }, "number": { "unit": "m", "from": 0, "to": 200 } }] }
 		""";
 
 	private const string Values = """ "crime": { "type": "demo.value", "package": "Demo.Game", "name": "Crime", "settings": { "field": "crime" } }, "warm": { "type": "demo.value", "package": "Demo.Game", "name": "Warmth", "settings": { "field": "warm" } } """;
@@ -57,6 +58,40 @@ public sealed class ValueAxisPageTests
 		Assert.Contains("Crime axis", page.Text("aside"), StringComparison.Ordinal);
 		Assert.DoesNotContain("Not used in any mode.", page.Text("aside"), StringComparison.Ordinal);
 		Assert.False(page.Has("#to-fix"));
+	}
+
+	[Fact]
+	public async Task AnAxis_IsSmoothed_AndTheGraphShowsItsPlace()
+	{
+		var (page, run) = await OpenAsync(Axis(BuiltInSources.ValueAxis, Plain));
+		await using var closes = page;
+		await page.ClickAsync("#smooth-axis");
+		await page.EnterAsync("#smooth-over-axis", "400");
+		await page.UntilAsync(() => BuiltInSources.SmoothingIn(Made(page)) is { OverMs: 400 });
+		Assert.Equal([new(0, 0), new(10, 1)], Points(page));
+		run.MoveComputed("warm", 0);
+		await page.PassAsync(500);
+		run.MoveComputed("warm", 10);
+		await page.PassAsync(6000);
+		run.MoveComputed("warm", 5);
+		await page.PassAsync(100);
+		Assert.EndsWith(" 62", page.One("#smooth-in-axis")["d"], StringComparison.Ordinal);
+
+		await page.ClickAsync("#smooth-remove");
+		await page.UntilAsync(() => BuiltInSources.SmoothingIn(Made(page)) is null);
+		Assert.False(page.Has("#to-fix"));
+	}
+
+	[Fact]
+	public async Task OnThePageOfTheExtension_AValueBecomesAnAxis_ThatIsShownThen()
+	{
+		var (page, _) = await OpenAsync(select: "CRIME");
+		await using var closes = page;
+		await page.ClickAsync(page.All("[data-device]").Single(static device => device.Text.StartsWith("Demo", StringComparison.Ordinal)));
+		await page.ClickAsync(page.All("main .row.ctl").First(static row => row.Text.Contains("Height", StringComparison.Ordinal)));
+		await page.ClickAsync("#reported-axis");
+		await page.UntilAsync(() => page.Has("#value-axis") && page.Host.Edited("numbers").Computed!.Values.Any(BuiltInSources.IsAxis));
+		Assert.Contains("Height", page.One("#computed-name").Value, StringComparison.Ordinal);
 	}
 
 	[Fact]

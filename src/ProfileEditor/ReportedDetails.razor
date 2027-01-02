@@ -17,7 +17,10 @@
 		}
 		if (added.TrueForAll(ReportedThings.IsDirect))
 		{
-			<div class="reported-one"><span class="d">@(added.Count == 0 ? "Not in this profile" : "Not a state of its own")</span>@AddButton(single, true)</div>
+			<div class="reported-one"><span class="d">@(added.Count == 0 ? "Not in this profile" : "Not a state of its own")</span>@AddButton(single, true)@if (single.IsValue)
+				{
+					<button class="q" id="reported-axis" data-action="@($"Make an axis from “{single.Offer.Text}”")" title="A new input: an axis that follows this value. You choose which numbers are its ends." @onclick="() => MakeAxisAsync(single)">Make an axis</button>
+				}</div>
 		}
 		else
 		{
@@ -88,6 +91,17 @@
 
 	private RenderFragment AddButton(ReportedValue value, bool isFirst) =>
 		@<button class="q" id="@(isFirst ? First : null)" data-action="@($"Add “{value.Offer.Text}” to the profile")" title="@(value.IsValue ? "Adds it as a value that expressions can compare." : value.IsNumber ? "Adds it as an axis that routes and curves can read." : "Adds it as a state that modes, routes and rules can use.")" @onclick="() => Add(value)">Add</button>;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	private Task MakeAxisAsync(ReportedValue value)
+	{
+		var made = ValueAxes.New(Work, DirectOffers.Pick(Work.Document, value.Offer) ?? ComputedInputs.New(Work.Document, value.Offer, string.Empty));
+		Work.EndStep();
+		Work.Edit(made.Apply);
+		CardSubject? axis = new RouteText(Work.Document).Source((AxisSourceDto)made.Value);
+		return Cards is not null && axis is not null ? Cards.GoAsync(axis) : Task.CompletedTask;
+	}
 
 	// The list stays where it is: whoever adds one state often wants the next one too.
 	private void Add(ReportedValue value)

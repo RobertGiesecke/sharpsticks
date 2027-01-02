@@ -20,6 +20,10 @@ else
 	<span class="live-bar @Class" aria-hidden="true">@if (Style is not null)
 		{
 			<i style="@Style"></i>
+			@if (Wanted is not null)
+			{
+				<b class="live-wanted" style="@Wanted"></b>
+			}
 		}</span>
 }
 
@@ -35,6 +39,12 @@ else
 
 	/// <summary>What fills the bar, see <see cref="LiveBar.OfAxis"/>, or <see cref="Lit"/>. Null if nothing does.</summary>
 	[Parameter, EditorRequired] public string? Style { get; set; }
+
+	/// <summary>A thin line in the bar, see <see cref="At"/>: where a route wants a smoothed output to be. Null for none.</summary>
+	[Parameter] public string? Wanted { get; set; }
+
+	/// <param name="value">-1 to 1.</param>
+	internal static string At(double value) => string.Create(CultureInfo.InvariantCulture, $"transform:translateX({Math.Round(Math.Clamp((value + 1.0) / 2.0, 0.0, 0.97) * 200.0) / 2.0}%)");
 
 	/// <summary>The ring of a hat in place of the dot. See <see cref="Endpoint.Points"/>.</summary>
 	[Parameter] public bool IsHat { get; set; }

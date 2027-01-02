@@ -398,6 +398,34 @@ public static class ModifierStages
 	public static WhenPressedDto WithSide(WhenPressedDto pressed, bool held, ModifierDto? side) =>
 		held ? pressed with { Pressed = side ?? new CurveDto() } : pressed with { NotPressed = side };
 
+	/// <summary>Whether a modifier has something in it whose numbers can be changed while the profile runs.</summary>
+	public static bool CanTune(ProfileDocument document, ModifierDto? modifier, int depth = 0)
+	{
+		return depth <= 8 && Resolve(document, modifier).Modifier switch
+		{
+			CurveDto or BlendedCurveDto or SmoothingDto => true,
+			WhenPressedDto pressed => In(pressed.Pressed) || In(pressed.NotPressed),
+			AxisValueDto axis => In(axis.Modifier),
+			ModifierChainDto chain => chain.Steps.OrEmpty().Any(In),
+			_ => false,
+		};
+
+		bool In(ModifierDto? inner) => CanTune(document, inner, depth + 1);
+	}
+
+	/// <summary>The entry of the lists of modifiers that does <see cref="Smoothed"/>.</summary>
+	public const string AddSmoothing = "+smooth";
+
+	/// <summary>What is there, and then a smoothing. A straight line doesn't stay in front of it.</summary>
+	/// <param name="current">As it is in its place: a shared one stays shared.</param>
+	/// <returns>The modifier, and which of its steps the smoothing is. 0 if it is no list.</returns>
+	public static (ModifierDto Modifier, int Step) Smoothed(ModifierDto? current) => current switch
+	{
+		null or CurveDto when current is null || current == new CurveDto() => (new SmoothingDto(), 0),
+		ModifierChainDto { Name: null } chain => (chain with { Steps = chain.Steps.OrEmpty().Add(new SmoothingDto()) }, chain.Steps.OrEmpty().Length),
+		_ => (new ModifierChainDto { Steps = [current, new SmoothingDto()] }, 1),
+	};
+
 	/// <summary>The value of another axis in place of what comes in.</summary>
 	public static AxisValueDto ValueOf(AxisSourceDto source) => new() { Source = source };
 
@@ -425,6 +453,7 @@ public static class ModifierStages
 		CurveDto curve => curve.Name ?? "Own curve",
 		CurveReferenceDto reference => document.Curves?.GetValueOrDefault(reference.Curve) is { } shared ? SharedModifiers.Name(document, shared) : "Missing curve",
 		BlendedCurveDto blend => blend.Name ?? "Own blend",
+		SmoothingDto smoothing => smoothing.Name ?? SmoothingFields.Name,
 		WhenPressedDto pressed => pressed.Name ?? $"Only while {Buttons(pressed, text)}",
 		AxisValueDto other => other.Name ?? $"Value of {text.Source(other.Source).Name}",
 		ModifierChainDto => RouteModifier.Shape(document, modifier),

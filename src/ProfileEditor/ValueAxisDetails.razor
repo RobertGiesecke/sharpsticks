@@ -73,6 +73,19 @@
 		</div>
 		<div class="va-line"><button type="button" class="q va-add" id="value-axis-add" title="Bends the line: another number with its place on the axis." data-action="Add a point to this axis" data-why="@(isSound ? "there is no number left between the others" : "something is wrong with the numbers")" disabled="@(more is null)" @onclick="() => Set(more!.Value)">Add point</button><span class="d small va-right">Without data it rests at 0.</span></div>
 	}
+	@if (BuiltInSources.SmoothingIn(Source) is { } smoothing)
+	{
+		<section class="smooth-output" id="@SmoothingId" tabindex="-1" aria-label="Smoothing of this axis">
+			<div class="va-line"><span class="nm">@SmoothingFields.Name</span>
+				<button type="button" class="q va-right" id="smooth-remove" data-action="Stop smoothing this axis" title="The axis follows the value at once again." @onclick="() => Smooth(null)">Remove smoothing</button></div>
+			<SmoothingEditor Work="Work" Smoothing="smoothing" Key="-axis" HasTuneSwitch="true" Of=" of this axis" Follow="_Follow" Read="ComesIn" TuneId="[CurveTunes.OfAxis(Id)]"
+			                 OnChange="change => Change(axis => ValueAxes.WithSmoothing(axis, change.Smoothing), SmoothingKey(change.Setting))"/>
+		</section>
+	}
+	else
+	{
+		<div class="va-line"><button type="button" class="b" id="smooth-axis" data-action="Smooth this axis" title="A value of a game often comes only a few times per second, and then the axis jumps. This lets it glide there." @onclick="() => Smooth(new())">Smooth this axis</button></div>
+	}
 	@foreach (var problem in problems)
 	{
 		<span class="small bad" @key="problem">@ProblemText.Message(Work, problem)</span>
@@ -96,6 +109,40 @@
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;
 	[Parameter, EditorRequired] public ComputedSourceDto Source { get; set; } = null!;
+
+	private AxisPlace _Place;
+	private ImmutableArray<string> _Follow = [];
+
+	private string SmoothingId => CustomText.FieldId($"{Path}.settings.{BuiltInSources.Settings.Smoothing}");
+
+	protected override void OnParametersSet()
+	{
+		if (BuiltInSources.AxisIn(Source) is { } value)
+		{
+			_Place = new(Work, value);
+			_Follow = _Place.Key is { } key ? [key] : [];
+		}
+		else
+		{
+			_Follow = [];
+		}
+	}
+
+	/// <summary>Where the axis would be without the smoothing, from one end to the other.</summary>
+	private double? ComesIn(LiveValues values) =>
+		_Follow.IsEmpty || _Place.Read(values) is not { } number || BuiltInSources.PointsIn(Source) is not { IsEmpty: false } points || BuiltInSources.FaultOf(points, ValueAxes.IsCentered(Source)) is not null ? null
+		: BuiltInSources.PlaceOf(points, number) is var place && ValueAxes.IsCentered(Source) ? (place + 1.0) / 2.0 : place;
+
+	private string SmoothingKey(string setting) => $"smoothing.{setting}:{Id}";
+
+	private async Task Smooth(SmoothingDto? smoothing)
+	{
+		Work.EndStep();
+		Change(axis => ValueAxes.WithSmoothing(axis, smoothing));
+		// The button that was pressed is gone.
+		await Task.Yield();
+		ModeDom.Focus(Js, smoothing is null ? "smooth-axis" : "smooth-over-axis");
+	}
 
 	private string Path => ComputedInputs.Path(Id);
 	private string ValueId => CustomText.FieldId($"{Path}.settings.{BuiltInSources.Settings.Value}");

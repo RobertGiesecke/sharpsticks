@@ -257,6 +257,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			Modified = Rounded(sample.Modified),
 			Output = Rounded(sample.Output),
 			Blend = Rounded(sample.Blend),
+			Position = Rounded(sample.Position),
 		});
 		foreach (var name in layout.Routes[place].Parts)
 		{
@@ -375,6 +376,9 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		public double? Modified { get; init; }
 		public double? Output { get; init; }
 		public double? Blend { get; init; }
+
+		/// <summary>Where a smoothed output is. Null if it is where the route wants it.</summary>
+		public double? Position { get; init; }
 
 		/// <summary>For a macro: what it holds down.</summary>
 		public ImmutableArray<ButtonTargetDto>? Held { get; init; }
@@ -839,7 +843,24 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		// Only for the library's usual values.
 		private static readonly FineAxisOptions _FineAxis = new() { CoarseAxis = default!, FineAxis = default!, FineAxisScale = 1.0 };
 
-		public Sample? At(string routeId, int layer, double seconds)
+		/// <summary>Where a smoothed output is, from where it should have been during the last second and a half.</summary>
+		private static double Smoothed(SmoothingDto smoothing, Func<double, double> wanted)
+		{
+			const int Count = 76;
+			const double Step = 0.02;
+			Span<double> comes = stackalloc double[Count];
+			Span<double> goes = stackalloc double[Count];
+			for (var index = 0; index < Count; index++)
+			{
+				comes[index] = (wanted((Count - 1 - index) * Step) + 1.0) / 2.0;
+			}
+
+			SmoothingPreview.Run(smoothing, comes, Step * 1000.0, goes);
+			return goes[^1] * 2.0 - 1.0;
+		}
+
+		/// <param name="isWantedOnly">Without where a smoothed output is.</param>
+		public Sample? At(string routeId, int layer, double seconds, bool isWantedOnly = false)
 		{
 			if (!_Routes.TryGetValue(routeId, out var route))
 			{
@@ -863,7 +884,10 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					ImmutableArray<ButtonTargetDto> held = input.Normalized is > 0 ? HeldBy(macro.OnPress) : [];
 					return input with { Output = null, Held = held };
 				case AxisRouteDto axis:
-					return Axis(axis.Source, axis.Scale ?? 1.0, axis.Offset ?? 0.0, axis.Modifier);
+					var wanted = Axis(axis.Source, axis.Scale ?? 1.0, axis.Offset ?? 0.0, axis.Modifier);
+					return isActive && !isWantedOnly && Smoothings.Of(_Document, axis.Target) is { } smoothing && wanted.Output is not null
+						? wanted with { Position = Smoothed(smoothing, before => At(routeId, layer, seconds - before, isWantedOnly: true)?.Output ?? 0.0) }
+						: wanted;
 				case AxisToMouseRouteDto mouse:
 					return Axis(mouse.Source, 1.0, 0.0, mouse.Modifier);
 				case AxisToScrollRouteDto scroll:
@@ -963,6 +987,13 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				var scaled = normalized * scale + offset;
 				double? blend = null;
 				var modified = Apply(modifier, scaled, seconds, ref blend, 0);
+				var all = ModifierChains.StepsThatRun(_Document, modifier);
+				if (isActive && !isWantedOnly && all.Any(static step => step is SmoothingDto))
+				{
+					modified = Through(all, all.Length, ScaledAt, seconds, isExact: true);
+				}
+
+				double ScaledAt(double at) => Normalized(Read(source), at) * scale + offset;
 				return new()
 				{
 					Active = isActive,
@@ -973,29 +1004,51 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					Modified = isActive ? modified : null,
 					Output = isActive ? Math.Clamp(modified, -1.0, 1.0) : null,
 					Blend = isActive ? blend : null,
-					Steps = isActive ? Steps(modifier, scaled) : default,
+					Steps = isActive ? Steps(all, ScaledAt) : default,
 				};
 			}
 
-			Steps Steps(ModifierDto? modifier, double value)
+			Steps Steps(ImmutableArray<ModifierDto> steps, Func<double, double> input)
 			{
-				var steps = ModifierChains.StepsThatRun(_Document, modifier);
 				if (steps.Length < 2)
 				{
 					return default;
 				}
 
+				var value = input(seconds);
 				var samples = ImmutableArray.CreateBuilder<StepSample>(steps.Length);
-				foreach (var step in steps)
+				foreach (var (index, step) in steps.Index())
 				{
 					double? blend = null;
 					var result = Apply(step, value, seconds, ref blend, 0);
+					if (step is SmoothingDto)
+					{
+						result = Through(steps, index + 1, input, seconds, isExact: !isWantedOnly);
+					}
+
 					samples.Add(new(value, result, blend));
 					value = result;
 				}
 
 				return new(samples.MoveToImmutable());
 			}
+		}
+
+		/// <summary>What comes out of the first steps of a list.</summary>
+		/// <param name="input">What goes in at a time.</param>
+		/// <param name="isExact">Otherwise a smoothing lets the value through: what came before it only has to be about right.</param>
+		private double Through(ImmutableArray<ModifierDto> steps, int count, Func<double, double> input, double seconds, bool isExact)
+		{
+			var value = input(seconds);
+			for (var index = 0; index < count; index++)
+			{
+				double? blend = null;
+				var before = index;
+				value = isExact && steps[index] is SmoothingDto smoothing ? Smoothed(smoothing, ago => Through(steps, before, input, seconds - ago, isExact: false))
+					: Apply(steps[index], value, seconds, ref blend, 0);
+			}
+
+			return value;
 		}
 
 		// Each kind of modifier the page can draw. The others let the value through.
@@ -1294,6 +1347,11 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			    && BuiltInSources.PointsIn(axisOf) is { } points && BuiltInSources.FaultOf(points, isCentered: !IsUncentered(made)) is null)
 			{
 				var place = BuiltInSources.PlaceOf(points, Normalized(behind, seconds));
+				if (BuiltInSources.SmoothingIn(axisOf) is { } smoothing)
+				{
+					place = Smoothed(smoothing, ago => BuiltInSources.PlaceOf(points, Normalized(behind, seconds - ago)));
+				}
+
 				value = IsUncentered(made) ? place * 2.0 - 1.0 : place;
 			}
 

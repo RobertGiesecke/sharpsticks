@@ -28,6 +28,10 @@
 			{
 				<option value="@Own">@ModifierStages.Name(document, Modifier, text)</option>
 			}
+			@if (sharedId is not null || node is not SmoothingDto)
+			{
+				<option value="@ModifierStages.AddSmoothing" title="@SmoothingFields.Tip">@SmoothingFields.Name</option>
+			}
 			@foreach (var entry in entries.Where(static entry => !entry.IsUnused))
 			{
 				<option value="@(Shared + entry.Id)" title="@entry.UsesText">@entry.Name</option>
@@ -240,6 +244,11 @@
 			}
 		</div>
 		break;
+	case SmoothingDto smoothing:
+		<SmoothingEditor @key="(RouteId, Key)" Work="Work" Smoothing="smoothing" Key="@Key" Of="@of" ReadOnly="ReadOnly" Follow="[RouteId]" Read="ComesIn"
+		                 TuneId="@(LiveTuning.IdAt(document, basePath) is { } tuneId ? [tuneId] : null)"
+		                 OnChange="change => Work.Edit(profile => PutNode(profile, sharedId, change.Smoothing), SmoothingKey(change.Setting, sharedId))"/>
+		break;
 	case CustomModifierDto custom:
 		var kind = Work.Kinds.Find(custom.Type, custom.Package);
 		@if (kind is not null && !HidesGraph)
@@ -278,6 +287,7 @@
 	private PickerDialog _Dialog = null!;
 
 	[CascadingParameter] public ControlCards? Cards { get; set; }
+	[CascadingParameter] public LiveValues? Values { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public string RouteId { get; set; } = null!;
@@ -411,6 +421,11 @@
 
 	private void SetCurve(string? sharedId, CurveDto curve, string key)
 	{
+		if (Values is { IsRunning: true, Tuning: { IsOn: true } tuning } && LiveTuning.IdAt(Work.Document, sharedId is null ? Path : $"curves.{sharedId}") is { } tuneId)
+		{
+			tuning.Send(Work.ProfileId, Work.Revision, tuneId, curve);
+		}
+
 		if (sharedId is not null)
 		{
 			Work.Edit(document => DetailsCurves.WithShared(document, sharedId, curve), $"{key}:{sharedId}");
@@ -421,6 +436,10 @@
 			Work.Edit(document => Put(document, curve == new CurveDto() ? null : curve), $"{key}:{RouteId}:{Key}");
 		}
 	}
+
+	private double? ComesIn(LiveValues values) => Flow?.At(values.Of(RouteId)) is { } now && double.IsFinite(now.Input) ? (now.Input + 1.0) / 2.0 : null;
+
+	private string SmoothingKey(string setting, string? sharedId) => $"smoothing.{setting}:{sharedId ?? $"{RouteId}:{Key}"}";
 
 	private AxisSourceDto Ranged(AxisSourceDto source) =>
 		source is DeviceAxisSourceDto axis && RouteReading.KnownRange(Work.Document, axis) is { } known ? known : source;
@@ -448,6 +467,23 @@
 				break;
 			case Line:
 				Replace(null);
+				break;
+			case ModifierStages.AddSmoothing:
+				// A step of a list becomes one itself. Anywhere else what is there stays, with the smoothing after it.
+				if (IsStep)
+				{
+					Replace(new SmoothingDto());
+					break;
+				}
+
+				var (smoothed, step) = ModifierStages.Smoothed(current);
+				if (step > 0)
+				{
+					View.SelectStep(Key, step);
+					View.AllSteps.Remove(Key);
+				}
+
+				Replace(smoothed);
 				break;
 			case AddWhile:
 				_Dialog.Open(Button(picked => Work.Edit(document => Put(picked.Apply(document), ModifierStages.WhileHeld(current, (ButtonSourceDto)picked.Value)))));

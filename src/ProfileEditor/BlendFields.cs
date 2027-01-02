@@ -38,9 +38,11 @@ public static class BlendFields
 		(BlendedCurveDto, "restThreshold") => (SettingFields.AtRestUpTo, "blend-rest"),
 		(BlendedCurveDto, "offsetDecayMs") => (SettingFields.FadeTime, "blend-fade-time"),
 		(WhenPressedDto, "stateful") => (HoldsOnButton, "stage-hold"),
+		(SmoothingDto, _) => SmoothingFields.Find(setting),
 		_ => null,
 	};
 
 	/// <summary>Whether a setting can be one of these, without looking for what has it.</summary>
-	internal static bool IsName(string setting) => setting is "stateful" or "offsetFadeStart" or "offsetFadeEnd" or "leverSmoothingMs" or "factorLow" or "factorHigh" or "restThreshold" or "offsetDecayMs";
+	internal static bool IsName(string setting) => setting is "stateful" or "offsetFadeStart" or "offsetFadeEnd" or "leverSmoothingMs" or "factorLow" or "factorHigh" or "restThreshold" or "offsetDecayMs"
+		|| SmoothingFields.Find(setting) is not null;
 }

@@ -178,6 +178,7 @@ else
 					<option value="@Own">@(shape.Blend is { } ownBlend ? ownBlend.Name ?? "Own blend" : curve.Name ?? "Own curve")</option>
 				}
 				@SharedOptions(entries)
+				@SmoothingOption
 				@StageOptions
 				@CustomOptions
 				@UnusedOptions(entries)
@@ -234,6 +235,7 @@ else
 						<option value="@Own">@(curve.Name ?? "Own curve")</option>
 					}
 					@SharedOptions(curves)
+					@SmoothingOption
 					@StageOptions
 					@CustomOptions
 					@UnusedOptions(curves)
@@ -305,6 +307,7 @@ else
 					<option value="@CustomKey(custom.Type, custom.Package)">@CustomText.Name(custom.Type)</option>
 				}
 				@SharedOptions(entries)
+				@SmoothingOption
 				@StageOptions
 				@CustomOptions
 				@UnusedOptions(entries)
@@ -344,6 +347,10 @@ else
 					<option value="@Own">@ModifierStages.Name(document, kept, text)</option>
 				}
 				@SharedOptions(entries)
+				@if (kept is not SmoothingDto)
+				{
+					@SmoothingOption
+				}
 				@StageOptions
 				@CustomOptions
 				@UnusedOptions(entries)
@@ -360,6 +367,10 @@ else
 		              OnInput="change => Simulate(route, RouteReading.Source(document, route, Work.Kinds)!, change.Value, change.Fine)"
 		              Get="now => now.Routes.OrEmpty().FirstOrDefault(other => other.Id == route.Id) is { } current ? RouteModifier.Get(current) : null"
 		              Put="(changed, modifier) => RouteModifier.Replace(changed, route.Id, current => RouteModifier.Set(current, modifier))"/>
+		@if (Values is { IsRunning: true } tuned && !isInherited && ModifierStages.CanTune(document, kept))
+		{
+			<TuneSwitch Tuning="tuned.Tuning"/>
+		}
 	}
 	@if (shape?.Blend is null)
 	{
@@ -369,6 +380,7 @@ else
 	<PickerDialog @ref="_Dialog"/>
 	<LiveStages RouteId="@liveId" Preview="preview" Idle="idle" Computed="source is ComputedAxisSourceDto ? RouteReading.Source(document, route, Work.Kinds) as DeviceAxisSourceDto : null" Simulated="lacksInput && !IsMoved(source) ? AxisStages.Unknown : stages with { Curved = curved, Output = result }" OutputText="value => Result(route, value)"
 	            OutputTip="@(route is AxisToScrollRouteDto ? "What the game receives, in notches per second." : "What the game receives.")"/>
+	<SmoothedLine Work="Work" Route="route"/>
 	<BlendSliders Work="Work" RouteId="@liveId" Preview="preview" ShowsIdle="true" Modifier="RouteModifier.Get(route)" Value="stages.Raw" OnValue="value => { _Raw[DetailsInput.Key(source)] = value; }"
 	              Raw="Raw" OnRaw="(moved, value) => { _Raw[DetailsInput.Key(moved)] = value; StateHasChanged(); }"
 	              Holds="blended is not null" Factor="lever" OnFactor="@(shape?.Blend is null ? null : value => { _Raw[LeverKey(route)] = value; StateHasChanged(); })"/>
@@ -785,7 +797,9 @@ else
 	/// <summary>Whether the choice was one of the custom entries, which is then done.</summary>
 	private bool PickCustom(string routeId, string? value) =>
 		PickSpecial(value, Work.Document.Routes.OrEmpty().FirstOrDefault(route => route.Id == routeId) is { } route ? RouteModifier.Get(route) : null,
-			(document, modifier) => RouteModifier.Replace(document, routeId, current => RouteModifier.Set(current, modifier)));
+			(document, modifier) => RouteModifier.Replace(document, routeId, current => RouteModifier.Set(current, modifier)), string.Empty);
+
+	private static RenderFragment SmoothingOption => @<option value="@ModifierStages.AddSmoothing" title="@SmoothingFields.Tip">@SmoothingFields.Name</option>;
 
 	// The entries of the list that put a modifier around the one that is there.
 	private static RenderFragment StageOptions => @<optgroup label="With a modifier inside">
@@ -797,8 +811,22 @@ else
 	/// <param name="value">The entry.</param>
 	/// <param name="current">What is in the place now.</param>
 	/// <param name="put">Puts another modifier in the place.</param>
-	private bool PickSpecial(string? value, ModifierDto? current, Func<ProfileDocument, ModifierDto?, ProfileDocument> put)
+	/// <param name="key">The place, as <see cref="StageView"/> knows it.</param>
+	private bool PickSpecial(string? value, ModifierDto? current, Func<ProfileDocument, ModifierDto?, ProfileDocument> put, string key)
 	{
+		if (value == ModifierStages.AddSmoothing)
+		{
+			var (smoothed, step) = ModifierStages.Smoothed(current);
+			if (step > 0)
+			{
+				_View.SelectStep(key, step);
+				_View.AllSteps.Remove(key);
+			}
+
+			Work.Edit(document => put(document, smoothed));
+			return true;
+		}
+
 		if (value == AddWhile)
 		{
 			_Dialog.Open(PickerControls.Input(Work, "Only while which button is held?", static control => control is ButtonSourceDto, picked =>
@@ -994,7 +1022,7 @@ else
 	private void PickSide(string routeId, DetailsShape shape, bool precision, string? value)
 	{
 		var side = precision ? shape.Blend!.Precision : shape.Blend!.Normal;
-		if (value is null or Own || PickSpecial(value, side, (document, modifier) => DetailsCurves.WithSide(document, routeId, shape, precision, modifier)))
+		if (value is null or Own || PickSpecial(value, side, (document, modifier) => DetailsCurves.WithSide(document, routeId, shape, precision, modifier), precision ? ModifierStages.PrecisionKey : ModifierStages.NormalKey))
 		{
 			return;
 		}

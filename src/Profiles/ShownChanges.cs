@@ -187,7 +187,7 @@ public static partial class ShownChanges
 	internal static bool IsHidden(ProfileDocument before, ProfileDocument after, ProfileChange change, ImmutableArray<string> old)
 	{
 		var path = change.Path;
-		if (path is ["origin", ..] or [Devices, _, "identities", _, "lastSeen"])
+		if (path is ["origin", ..] or [Devices, _, "identities", _, "lastSeen"] or ["outputs", _, "smoothed", _, "autoName"])
 		{
 			return true;
 		}

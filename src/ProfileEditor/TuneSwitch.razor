@@ -1,15 +1,18 @@
-@* "Tune while running": the switch under a curve, shown while the profile runs. *@
+@* "Tune while running": the switch under a curve or a smoothing, shown while the profile runs. *@
 @implements IDisposable
-<label class="check tune" id="tune-line" data-sent="@Tuning.Sent" title="Send the numbers of a curve to the running profile while you change them, so that you feel the curve in the game. Nothing is stored until Apply."><input id="tune" type="checkbox" data-action="@(Tuning.IsOn ? "Stop tuning while running" : "Tune while running")" checked="@Tuning.IsOn" @onchange="args => Tuning.Switch(args.Value is true)"/>Tune while running</label>
+<label class="check tune" id="@($"tune-line{IdEnd}")" data-sent="@Tuning.Sent" title="Send the numbers to the running profile while you change them, so that you feel it in the game. Nothing is stored until Apply."><input id="@($"tune{IdEnd}")" type="checkbox" data-action="@(Tuning.IsOn ? "Stop tuning while running" : "Tune while running")" checked="@Tuning.IsOn" @onchange="args => Tuning.Switch(args.Value is true)"/>Tune while running</label>
 @if (Tuning.IsOn && Tuning.Refusal is { } refusal)
 {
-	<p class="d note" id="tune-note">@refusal</p>
+	<p class="d note" id="@($"tune-note{IdEnd}")">@refusal</p>
 }
 
 @code {
 	private LiveTuning? _Followed;
 
 	[Parameter, EditorRequired] public LiveTuning Tuning { get; set; } = null!;
+
+	/// <summary>What the ids end with. The details of an output can have one, and the route below them another.</summary>
+	[Parameter] public string? IdEnd { get; set; }
 
 	protected override void OnParametersSet()
 	{

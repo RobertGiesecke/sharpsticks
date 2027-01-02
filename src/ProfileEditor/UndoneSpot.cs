@@ -409,6 +409,11 @@ public sealed record UndoneSpot
 				["buttonCount"] => new() { Place = place, Field = "device-buttons" },
 				["axisNames", var name] when Enum.TryParse<Axis>(name, ignoreCase: true, out var axis) => OfName(EditorTab.Outputs, ControlsModel.DeviceGroup(id), ControlsModel.Label(axis)),
 				["buttonNames", var name] when int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var button) => OfName(EditorTab.Outputs, ControlsModel.DeviceGroup(id), ControlsModel.ButtonLabel(button)),
+				["smoothed", var name, .. var number] when ControlNames.TryParseAxis(name, out var smoothed) => new()
+				{
+					Place = _Blank with { Tab = EditorTab.Outputs, Group = ControlsModel.DeviceGroup(id), Origin = ControlsModel.Label(smoothed) },
+					Field = number is [var setting, ..] && SmoothingFields.Find(setting) is { } found ? $"{found.Id}-output" : _Now.Outputs[id].SmoothingOf(smoothed) is null ? "smooth-output" : "smooth-over-output",
+				},
 				_ => new() { Place = place },
 			};
 		}

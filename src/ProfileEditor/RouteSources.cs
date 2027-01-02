@@ -51,6 +51,10 @@ public static class RouteSources
 		_ => [],
 	};
 
+	/// <summary>The axes of virtual devices that a route drives.</summary>
+	public static IEnumerable<AxisTargetDto> AxisOutputs(RouteDto route) =>
+		(route is AxisRouteDto axis ? [axis.Target] : Outputs(route).Select(static output => output.Target)).Distinct();
+
 	public static RouteDto SetOutput(RouteDto route, int index, AxisTargetDto target) => (route, index) switch
 	{
 		(MergedAxisRouteDto merged, _) => merged with { Target = target },

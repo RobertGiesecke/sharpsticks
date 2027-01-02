@@ -1085,6 +1085,7 @@ public static class RouteModifier
 			var shared => Shape(document, shared),
 		},
 		BlendedCurveDto => "Blended",
+		SmoothingDto => modifier.Name ?? SmoothingFields.Name,
 		WhenPressedDto or AxisValueDto => ModifierStages.Name(document, modifier, new(document)),
 		ModifierChainDto chain => chain.Name ?? Steps(chain, step => Part(document, step)),
 		CustomModifierDto custom => custom.Name ?? CustomText.Name(custom.Type),

@@ -352,6 +352,7 @@ public static class SearchItems
 	{
 		CurveDto plain => string.Create(CultureInfo.InvariantCulture, $"max {plain.Max ?? 1.0:0.##}, exponent {plain.Exponent ?? 1.0:0.##}"),
 		BlendedCurveDto => "blended",
+		SmoothingDto => "smoothing",
 		WhenPressedDto => "only while a button is held",
 		AxisValueDto => "value of another axis",
 		ModifierChainDto chain => chain.Steps.OrEmpty().Length is var count && count == 1 ? "1 step" : string.Create(CultureInfo.InvariantCulture, $"{count} steps"),

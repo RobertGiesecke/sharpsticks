@@ -381,6 +381,7 @@ public static class ProblemPlace
 			"buttonCount" => "number of buttons",
 			"buttonNames" => $"name of button {control}",
 			"axisNames" => $"name of axis {AxisWords(control)}",
+			"smoothed" => $"smoothing of axis {AxisWords(control)}",
 			"whilePaused" => $"axis {AxisWords(control)} while paused",
 			var other => Setting(other),
 		});
