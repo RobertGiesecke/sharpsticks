@@ -30,6 +30,12 @@ public sealed class SettingWordsTests
 		["ModifierChainDto.autoName"] = MadeUp,
 		["CustomModifierDto.autoName"] = MadeUp,
 		["UnsupportedModifierDto.autoName"] = MadeUp,
+		["PointCurveDto.autoName"] = MadeUp,
+		["RoundDeadzoneDto.autoName"] = MadeUp,
+		["TrimDto.autoName"] = MadeUp,
+		["OriginDto.program"] = Origin,
+		["OriginNoteDto.name"] = Origin,
+		["OriginNoteDto.layer"] = Origin,
 	};
 
 	private const string Origin = "What the import noted about the script. It changes nothing.";
@@ -118,9 +124,10 @@ public sealed class SettingWordsTests
 		var faults = ProfileSettings.All.Where(static setting => !IsInComparison(setting)).Select(static setting => (setting.Name, Text: Faults(setting).FirstOrDefault())).Where(static setting => setting.Text is not null)
 			.DistinctBy(static setting => setting.Name).ToList();
 
-		Assert.Equal(string.Empty, string.Join("\n", faults.Where(static setting => !_WithoutWords.ContainsKey(setting.Name)).Select(static setting => $"{setting.Name}: {setting.Text}")));
+		var unknown = string.Join("\n", faults.Where(static setting => !_WithoutWords.ContainsKey(setting.Name) && !NotBuiltKinds.WithoutWords.Contains(setting.Name)).Select(static setting => $"{setting.Name}: {setting.Text}"));
+		Assert.True(unknown.Length == 0, unknown);
 		// One that has words now doesn't belong on the list anymore.
-		Assert.Equal([], _WithoutWords.Keys.Except(faults.Select(static setting => setting.Name)));
+		Assert.Equal([], _WithoutWords.Keys.Concat(NotBuiltKinds.WithoutWords).Except(faults.Select(static setting => setting.Name)));
 	}
 
 	[Fact]
@@ -128,7 +135,8 @@ public sealed class SettingWordsTests
 	{
 		var hidden = ProfileSettings.All.GroupBy(static setting => setting.Name).Where(static group => !group.Any(IsShown)).Select(static group => group.Key).ToList();
 
-		Assert.Equal([], hidden.Except(_NotShown.Keys));
-		Assert.Equal([], _NotShown.Keys.Except(hidden));
+		var unknown = string.Join("\n", hidden.Except(_NotShown.Keys).Except(NotBuiltKinds.NotCompared));
+		Assert.True(unknown.Length == 0, unknown);
+		Assert.Equal([], _NotShown.Keys.Concat(NotBuiltKinds.NotCompared).Except(hidden));
 	}
 }

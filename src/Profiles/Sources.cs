@@ -75,6 +75,7 @@ public sealed record ComputedAxisSourceDto : AxisSourceDto
 [JsonDerivedType(typeof(RangeSourceDto), RangeSourceDto.Kind)]
 [JsonDerivedType(typeof(LayerSourceDto), LayerSourceDto.Kind)]
 [JsonDerivedType(typeof(NotSourceDto), NotSourceDto.Kind)]
+[JsonDerivedType(typeof(PressSourceDto), PressSourceDto.Kind)]
 [JsonDerivedType(typeof(UnsupportedButtonSourceDto), UnsupportedKind.Discriminator)]
 public abstract record ButtonSourceDto;
 
@@ -216,6 +217,8 @@ public sealed record AxisTargetDto
 [JsonDerivedType(typeof(KeyTargetDto), "key")]
 [JsonDerivedType(typeof(MouseButtonTargetDto), "mouseButton")]
 [JsonDerivedType(typeof(ScrollTargetDto), "scroll")]
+[JsonDerivedType(typeof(OutputHatTargetDto), OutputHatTargetDto.Kind)]
+[JsonDerivedType(typeof(MouseMoveTargetDto), MouseMoveTargetDto.Kind)]
 [JsonDerivedType(typeof(CustomButtonTargetDto), CustomButtonTargetDto.Kind)]
 [JsonDerivedType(typeof(UnsupportedButtonTargetDto), UnsupportedKind.Discriminator)]
 public abstract record ButtonTargetDto;
@@ -273,6 +276,7 @@ public sealed record CustomButtonTargetDto : ButtonTargetDto, ICustomDto
 [JsonDerivedType(typeof(ReadBackMouseAxisDto), "mouseAxis")]
 [JsonDerivedType(typeof(ReadBackOutputButtonDto), "outputButton")]
 [JsonDerivedType(typeof(ReadBackOutputAxisDto), "outputAxis")]
+[JsonDerivedType(typeof(ReadBackOutputHatDto), OutputHatTargetDto.Kind)]
 [JsonDerivedType(typeof(ReadBackOutsideDto), "outside")]
 public abstract record ReadBackDto;
 

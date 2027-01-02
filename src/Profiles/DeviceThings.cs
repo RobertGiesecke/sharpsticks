@@ -5,7 +5,7 @@ namespace SharpSticks.Profiles;
 
 /// <summary>
 /// A device in the pieces that a profile takes from the library or has itself, each of them whole: its name, the name
-/// of each input, where each axis rests, each group, each picture with its zones, its identity on each system, and
+/// of each input, where each axis rests and how far it goes, each group, each picture with its zones, its identity on each system, and
 /// each other entry of the page's data.
 /// </summary>
 /// <remarks>
@@ -17,6 +17,7 @@ internal sealed class DeviceThings
 {
 	public const string Name = "name";
 	public const string Neutral = "neutral";
+	public const string Ends = "ends";
 	public const string PicturesPrefix = "ui.pictures.";
 
 	/// <summary>
@@ -298,7 +299,7 @@ internal sealed class DeviceThings
 
 	// The order of the properties of DeviceDto, so that a text with nulls is as the serializer would write it.
 	private static readonly string[] _Properties = ["from", "ignored", "name", "identities", "axes", "buttons", "hats", "groups", "ui"];
-	private static readonly string[] _ControlProperties = [Name, Neutral, "directions"];
+	private static readonly string[] _ControlProperties = [Name, Neutral, Ends, "directions"];
 
 	/// <summary>Puts a piece where it is in the file.</summary>
 	/// <param name="value">Null writes null: the profile has removed it. A picture is in a list, so its place is marked.</param>
@@ -376,7 +377,7 @@ internal sealed class DeviceThings
 		return kind switch
 		{
 			Name => key.Length == 0,
-			"axes" => key.Length > 0 && part is Name or Neutral,
+			"axes" => key.Length > 0 && part is Name or Neutral or Ends,
 			"hats" => key.Length > 0 && part.Length > 0,
 			"buttons" or "identities" or "groups" or "ui" => key.Length > 0,
 			_ => false,
@@ -443,7 +444,7 @@ internal sealed class DeviceThings
 
 						foreach (var (part, setting) in control)
 						{
-							if (part is Name or Neutral)
+							if (part is Name or Neutral or Ends)
 							{
 								yield return ($"{property}.{axis}.{part}", Marked(setting));
 							}

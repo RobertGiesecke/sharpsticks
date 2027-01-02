@@ -136,7 +136,7 @@ internal sealed class ModifierSearch(string kind, Func<ModifierDto, bool> isOne)
 	{
 		foreach (var action in actions.OrEmpty())
 		{
-			if (action is CustomActionDto custom && IsIn(custom.Values))
+			if (action is ICustomDto custom && IsIn(custom.Values))
 			{
 				return true;
 			}

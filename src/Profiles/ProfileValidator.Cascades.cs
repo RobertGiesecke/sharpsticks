@@ -92,6 +92,7 @@ public static partial class ProfileValidator
 						case CycleLayersActionDto cycle:
 							yield return new(ModeStepKind.Cycle, [..cycle.Layers.Select(Number)]);
 							break;
+						//TODO: PreviousLayerActionDto. Which mode that is depends on what was active, so a circle through it isn't found.
 						case WaitDto or CustomActionDto:
 							yield return new(ModeStepKind.Wait, []);
 							break;
@@ -116,6 +117,10 @@ public static partial class ProfileValidator
 						break;
 					case NotSourceDto not:
 						Add(not.Source, !isOff);
+						break;
+					// On and off together with what it is around, only later. All other ways to press need a new press.
+					case PressSourceDto { How: PressHow.HeldFor } press:
+						Add(press.Source, isOff);
 						break;
 					case GroupSourceDto group:
 						foreach (var one in group.Parts.OrEmpty())
@@ -213,8 +218,9 @@ public static partial class ProfileValidator
 			static bool SendsInput(RouteDto route) => route switch
 			{
 				AxisToMouseRouteDto or AxisToScrollRouteDto => true,
-				ButtonRouteDto button => button.Target is not (OutputButtonTargetDto or CustomButtonTargetDto),
-				ZonesRouteDto zones => zones.Bound.Any(static zone => zone.Target is not (OutputButtonTargetDto or CustomButtonTargetDto)),
+				ButtonRouteDto button => button.Target is not (OutputButtonTargetDto or OutputHatTargetDto or CustomButtonTargetDto),
+				ZonesRouteDto zones => zones.Bound.Any(static zone => zone.Target is not (OutputButtonTargetDto or OutputHatTargetDto or CustomButtonTargetDto)),
+				StepsRouteDto steps => ((ButtonTargetDto?[])[steps.More, steps.Less]).Any(static target => target is not (null or OutputButtonTargetDto or OutputHatTargetDto or CustomButtonTargetDto)),
 				MacroRouteDto macro => macro.OnPress.OrEmpty().Any(IsInput) || macro.OnRelease.OrEmpty().Any(IsInput),
 				_ => false,
 			};
@@ -265,6 +271,7 @@ public static partial class ProfileValidator
 			KeySourceDto key => CircleControl.Of(key.Key),
 			MouseButtonSourceDto button => CircleControl.Of((OutputMouseButton)button.Button.Index),
 			DeviceButtonSourceDto button when OutputOf(button.Device) is { } output => OutputControl(output, button.Button),
+			HatSourceDto hat when OutputOf(hat.Device) is { } output => HatControl(output, hat.Hat, hat.Direction),
 			_ => null,
 		};
 
@@ -273,6 +280,14 @@ public static partial class ProfileValidator
 			MouseAxisSourceDto mouse => CircleControl.Of(mouse.Axis),
 			DeviceAxisSourceDto axis when OutputOf(axis.Device) is { } output => OutputControl(output, axis.Axis),
 			_ => null,
+		};
+
+		/// <summary>Also for a target that is several controls at once.</summary>
+		private IEnumerable<CircleControl> AllSentBy(ButtonTargetDto target) => target switch
+		{
+			OutputHatTargetDto hat => HatControls(hat.Output, hat.Hat, hat.Direction),
+			MouseMoveTargetDto move => MouseControls(move),
+			_ => SentBy(target) is { } control ? [control] : [],
 		};
 
 		private CircleControl? SentBy(ButtonTargetDto target) => target switch
@@ -292,6 +307,16 @@ public static partial class ProfileValidator
 			{
 				case PressDto press:
 					yield return OutputControl(press.Output, press.Button);
+					break;
+				case PressHatDto hat:
+					foreach (var control in HatControls(hat.Output, hat.Hat, hat.Direction))
+					{
+						yield return control;
+					}
+
+					break;
+				case MoveAxisDto move:
+					yield return OutputControl(move.Output, move.Axis);
 					break;
 				case PressKeyDto key:
 					yield return CircleControl.Of(key.Key);
@@ -347,6 +372,9 @@ public static partial class ProfileValidator
 				case ReadBackOutputAxisDto axis:
 					CheckTarget(new AxisTargetDto { Output = axis.Output, Axis = axis.Axis }, path);
 					return OutputControl(axis.Output, axis.Axis);
+				case ReadBackOutputHatDto hat:
+					CheckOutputHat(hat.Output, hat.Hat, hat.Direction, path);
+					return HatControl(hat.Output, hat.Hat, hat.Direction);
 				default:
 					return null;
 			}
@@ -480,6 +508,8 @@ public static partial class ProfileValidator
 				var sources = route switch
 				{
 					ButtonRouteDto button => SourcesOf(button.Source),
+					// Its outputs have other names than "target".
+					StepsRouteDto steps => ReadsOf(ToJson(steps.Source)),
 					// Everything it reads, with its modifiers. What it writes to has another shape, except for these.
 					_ => ReadsOf(JsonSerializer.SerializeToElement(route, ProfileJsonContext.Default.RouteDto), isRoute: true),
 				};
@@ -528,10 +558,12 @@ public static partial class ProfileValidator
 			{
 				switch (route)
 				{
-					case ButtonRouteDto button when walker.SentBy(button.Target) is { } control:
-						return [control];
+					case ButtonRouteDto button:
+						return walker.AllSentBy(button.Target);
 					case ZonesRouteDto zones:
-						return zones.Bound.Select(zone => walker.SentBy(zone.Target!)).OfType<CircleControl>();
+						return zones.Bound.SelectMany(zone => walker.AllSentBy(zone.Target!));
+					case StepsRouteDto steps:
+						return ((ButtonTargetDto?[])[steps.More, steps.Less]).OfType<ButtonTargetDto>().SelectMany(walker.AllSentBy);
 					case AxisToMouseRouteDto mouse:
 						return [CircleControl.Of(mouse.Direction)];
 					case AxisToScrollRouteDto scroll when CircleControl.Of(scroll.Axis) is { } wheel:
@@ -636,7 +668,7 @@ public static partial class ProfileValidator
 						case LayerSourceDto.Kind when StringIn(element, "layer") is { } layer && !ProfileIds.IsMain(layer) && walker.ModeOf(layer) is >= 0 and var mode:
 							reads.Add(_Modes[mode]);
 							break;
-						case "key" or "mouseButton" or "button" when Read(ProfileJsonContext.Default.ButtonSourceDto) is { } button && walker.ReadBy(button) is { } control:
+						case "key" or "mouseButton" or "button" or "hat" when Read(ProfileJsonContext.Default.ButtonSourceDto) is { } button && walker.ReadBy(button) is { } control:
 							reads.Add(check.AddControl(control));
 							break;
 						case "axis" or "mouseAxis" when Read(ProfileJsonContext.Default.AxisSourceDto) is { } axis && walker.ReadBy(axis) is { } control:

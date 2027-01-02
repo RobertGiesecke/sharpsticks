@@ -64,6 +64,7 @@ public sealed record ChangeText(string Item, string Setting)
 		{
 			HoldLayerDto hold => ModeTree.Name(layers, hold.Layer),
 			CycleLayersDto cycle => string.Join(", ", cycle.Layers.Select(layer => ModeTree.Name(layers, layer))),
+			PreviousLayerDto => "the mode before",
 			_ => string.Empty,
 		};
 		return $"{new RouteText(document).Source(control.Source).Full} → {modes}";

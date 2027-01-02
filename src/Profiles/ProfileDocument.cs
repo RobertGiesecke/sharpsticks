@@ -54,10 +54,16 @@ public sealed record ProfileDocument
 	public const int SplitFormatVersion = 14;
 
 	/// <summary>
+	/// The version of a file with one of many things that came together: ways to press a button, hats as outputs, curves with points, more steps
+	/// of macros, shared settings and so on. <see cref="FormatGaps"/> knows them all.
+	/// </summary>
+	public const int GapsFormatVersion = 15;
+
+	/// <summary>
 	/// A file with a higher version is refused. A profile is written with the lowest version that has everything in it,
 	/// so an app from before can still open all the others.
 	/// </summary>
-	public const int NewestFormatVersion = SplitFormatVersion;
+	public const int NewestFormatVersion = GapsFormatVersion;
 
 	public required int FormatVersion { get; init; }
 
@@ -70,6 +76,15 @@ public sealed record ProfileDocument
 	public OriginDto? Origin { get; init; }
 
 	public ActivationDto? Activation { get; init; }
+
+	/// <summary>Not set: in the main mode.</summary>
+	public StartsInDto? StartsIn { get; init; }
+
+	/// <summary>The profile is paused for as long as this is on. It can be an expression.</summary>
+	public ButtonSourceDto? PausedWhile { get; init; }
+
+	/// <summary>Extensions that run together with the profile.</summary>
+	public ImmutableArray<CompanionDto>? Companions { get; init; }
 
 	/// <summary>NuGet packages with custom types that the profile uses.</summary>
 	public ImmutableArray<PackageDto>? Packages { get; init; }
@@ -93,6 +108,12 @@ public sealed record ProfileDocument
 
 	/// <summary>Shared modifiers, used through <see cref="CurveReferenceDto"/>.</summary>
 	public ImmutableSortedDictionary<string, ModifierDto>? Curves { get; init; }
+
+	/// <summary>Shared settings for the whole profile, one for each type. See <see cref="SharedSettingsDto"/> for what counts first.</summary>
+	public ImmutableArray<DefaultSettingsDto>? Defaults { get; init; }
+
+	/// <summary>Shared settings with a name. Whoever uses them has the id.</summary>
+	public ImmutableSortedDictionary<string, NamedSettingsDto>? NamedSettings { get; init; }
 
 	/// <summary>
 	/// Axes and buttons that are worked out from other inputs, used through <see cref="ComputedAxisSourceDto"/>
@@ -178,9 +199,12 @@ public sealed record PackageDto
 	internal bool Is(string id) => ProfileIds.Comparer.Equals(Id, id);
 }
 
-/// <summary>The script a profile was exported from.</summary>
+/// <summary>The script that a profile was exported from, or the file of another program that it was imported from.</summary>
 public sealed record OriginDto
 {
+	/// <summary>The other program, as its users call it. Null for a script.</summary>
+	public string? Program { get; init; }
+
 	/// <summary>The file name only: a path contains the user's name.</summary>
 	public string? Script { get; init; }
 
@@ -193,11 +217,22 @@ public sealed record OriginDto
 	public ImmutableArray<OriginNoteDto>? Notes { get; init; }
 }
 
-/// <summary>Something about the script that the profile doesn't contain.</summary>
+/// <summary>
+/// Something about the script or the file that the profile doesn't contain, and that is at no route and no step of it. For those there is
+/// <see cref="UnsupportedRouteDto"/> and <see cref="UnsupportedActionDto"/>.
+/// </summary>
 public sealed record OriginNoteDto
 {
 	public required string Code { get; init; }
+
+	/// <summary>What it is, for a script. For another program it is the reason, as a sentence.</summary>
 	public string? Text { get; init; }
+
+	/// <summary>What the other program calls it. Only there.</summary>
+	public string? Name { get; init; }
+
+	/// <summary>The id of the mode that it belongs to. Null: to the whole profile.</summary>
+	public string? Layer { get; init; }
 }
 
 /// <summary>Input devices shared between profiles.</summary>
@@ -220,7 +255,10 @@ public enum UnfocusedBehavior
 /// <summary>Which programs start the profile. It belongs to the profile, not to a branch or a version of it.</summary>
 public sealed record ActivationDto
 {
-	/// <summary>File names. Any of them running is enough. None: the profile only starts by hand.</summary>
+	/// <summary>
+	/// File names. Any of them running is enough. None: the profile only starts by hand. One can have the end of its folder, such as
+	/// <c>bin/game.exe</c>, and then only fits there. Such a profile has <see cref="ProfileDocument.GapsFormatVersion"/>.
+	/// </summary>
 	public ImmutableArray<string>? Programs { get; init; }
 
 	/// <summary>Not set: <see cref="UnfocusedBehavior.Pause"/>.</summary>
@@ -238,11 +276,12 @@ public sealed record ActivationDto
 	public bool Pauses => HasPrograms && WhenUnfocused != UnfocusedBehavior.KeepRunning;
 
 	/// <summary>Whether <paramref name="fileName"/> is one of the programs: upper and lower case are equal, and ".exe" may be left out.</summary>
+	/// <param name="fileName">With its folder, if that is known. Without it, a program that is only meant in one folder doesn't fit.</param>
 	public bool Names(string fileName)
 	{
 		foreach (var program in Programs.OrEmpty())
 		{
-			if (ProgramNames.AreEqual(program, fileName))
+			if (ProgramNames.Fits(program, fileName))
 			{
 				return true;
 			}
@@ -258,10 +297,26 @@ public static class ProgramNames
 	public static bool AreEqual(string one, string other) =>
 		Key(one).Equals(Key(other), StringComparison.OrdinalIgnoreCase);
 
+	/// <summary>Whether a program is only meant in a folder.</summary>
+	public static bool HasFolder(string name) => name.AsSpan().IndexOfAny('/', '\\') >= 0;
+
+	/// <param name="program">As a profile has it: a file name, or one with the end of its folder.</param>
+	/// <param name="running">The program that runs, with its whole path or without.</param>
+	public static bool Fits(string program, string running)
+	{
+		var (wanted, found) = (Key(program), Key(running));
+		if (!HasFolder(wanted))
+		{
+			return found[(found.LastIndexOf('/') + 1)..].Equals(wanted, StringComparison.OrdinalIgnoreCase);
+		}
+
+		return found.EndsWith(wanted, StringComparison.OrdinalIgnoreCase) && (found.Length == wanted.Length || found[^(wanted.Length + 1)] == '/');
+	}
+
 	/// <summary>What two names of the same program have in common.</summary>
 	public static string Key(string name)
 	{
-		var trimmed = name.Trim();
+		var trimmed = name.Trim().Replace('\\', '/');
 		return trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? trimmed[..^4] : trimmed;
 	}
 }
@@ -335,6 +390,9 @@ public sealed record DeviceAxisDto
 {
 	public string? Name { get; init; }
 	public NeutralDto? Neutral { get; init; }
+
+	/// <summary>How far it really goes. Not set: from end to end.</summary>
+	public AxisEndsDto? Ends { get; init; }
 }
 
 public enum NeutralKind
@@ -399,8 +457,18 @@ public sealed record OutputDto
 	public ImmutableArray<Axis>? Axes { get; init; }
 
 	public int? ButtonCount { get; init; }
+
+	/// <summary>From 0 to <see cref="OutputHatTargetDto.MaxHats"/>. Not set: nobody has said it, and only those in use are known.</summary>
+	public int? HatCount { get; init; }
+
 	public ImmutableSortedDictionary<string, string>? AxisNames { get; init; }
 	public ImmutableSortedDictionary<string, string>? ButtonNames { get; init; }
+
+	/// <summary>By the number of the hat, from 1.</summary>
+	public ImmutableSortedDictionary<string, HatDto>? HatNames { get; init; }
+
+	/// <summary>By axis, from -1 to 1: where it is from the start until a route moves it.</summary>
+	public ImmutableSortedDictionary<string, double>? AtStart { get; init; }
 
 	/// <summary>What a virtual device is called before anybody has given it a name. It says nothing of the system, because a profile can go from one to another.</summary>
 	/// <param name="deviceId">Its <see cref="DeviceId"/>.</param>

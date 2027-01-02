@@ -136,6 +136,12 @@ public static class ModeSteps
 			MouseButtonTargetDto mouse => new PressMouseButtonDto { Button = mouse.Button },
 			ScrollTargetDto scroll => new ScrollDto { Direction = scroll.Direction, Amount = scroll.Amount, Unit = scroll.Unit },
 			CustomButtonTargetDto custom => new PressCustomDto { Type = custom.Type, Package = custom.Package, Values = custom.Values },
+			OutputHatTargetDto hat => new PressHatDto { Output = hat.Output, Hat = hat.Hat, Direction = hat.Direction },
+			// A step moves the mouse once, so this is how far the steady movement gets in a tenth of a second.
+			MouseMoveTargetDto move when move.Direction * Math.PI / 180.0 is var angle => new MoveMouseDto
+			{
+				Dx = (int)Math.Round(Math.Sin(angle) * move.Speed * 0.1), Dy = (int)Math.Round(-Math.Cos(angle) * move.Speed * 0.1),
+			},
 			UnsupportedButtonTargetDto unsupported => new UnsupportedActionDto { Description = unsupported.Description, Reason = unsupported.Reason },
 			_ => throw new ArgumentException("Not an output.", nameof(target)),
 		};
@@ -203,6 +209,8 @@ public static class ModeSteps
 		ReleaseKeyDto release => (new PressKeyDto { Key = release.Key }, release),
 		PressMouseButtonDto press => (press, new ReleaseMouseButtonDto { Button = press.Button }),
 		ReleaseMouseButtonDto release => (new PressMouseButtonDto { Button = release.Button }, release),
+		PressHatDto press => (press, new ReleaseHatDto { Output = press.Output, Hat = press.Hat, Direction = press.Direction }),
+		ReleaseHatDto release => (new PressHatDto { Output = release.Output, Hat = release.Hat, Direction = release.Direction }, release),
 		PressCustomDto press => (press, new ReleaseCustomDto { Type = press.Type, Package = press.Package, Values = press.Values }),
 		ReleaseCustomDto release => (new PressCustomDto { Type = release.Type, Package = release.Package, Values = release.Values }, release),
 		_ => null,

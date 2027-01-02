@@ -160,6 +160,14 @@ public sealed class RouteText(ProfileDocument document)
 			AbsoluteRelativeRouteDto relative => ("Absolute from relative", Source(relative.Source),
 				Both(Target(relative.Increase), Target(relative.Decrease), ", ")),
 			SplitAxisRouteDto split => ("Split axis", Source(split.Source), Halves(split)),
+			StepsRouteDto steps => ("Steps", Source(steps.Source), steps switch
+			{
+				{ More: { } more, Less: { } less } => Both(Target(more), Target(less), ", "),
+				{ More: { } more } => Target(more),
+				{ Less: { } less } => Target(less),
+				_ => Endpoint.Plain(NoOutput),
+			}),
+			IUnsupportedDto { Why: not null } unsupported => ("Not imported", Endpoint.Plain(unsupported.Description), Endpoint.Plain(string.Empty)),
 			IUnsupportedDto unsupported => ("Not supported", Endpoint.Plain(unsupported.Description), Endpoint.Plain(string.Empty)),
 			_ => (route.GetType().Name, Endpoint.Plain(string.Empty), Endpoint.Plain(string.Empty)),
 		};
@@ -273,6 +281,7 @@ public sealed class RouteText(ProfileDocument document)
 			FineAxisRouteDto fine => [Target(fine.Coarse), Target(fine.Fine)],
 			AbsoluteRelativeRouteDto relative => [Target(relative.Increase), Target(relative.Decrease)],
 			SplitAxisRouteDto split => RouteSources.AxisOutputs(split).Select(Target),
+			StepsRouteDto steps => ((ButtonTargetDto?[])[steps.More, steps.Less]).OfType<ButtonTargetDto>().Select(Target),
 			MacroRouteDto { Name: null } or IUnsupportedDto => [],
 			_ => [(line ?? Line(route)).Output],
 		};
@@ -317,6 +326,9 @@ public sealed class RouteText(ProfileDocument document)
 				return Computed(computed.Source, computed);
 			case ExpressionSourceDto expression:
 				return Endpoint.Plain(ExpressionText.Describe(document, expression));
+			case PressSourceDto press:
+				var (pressedButton, how) = (Source(press.Source), NewKinds.Name(press.How));
+				return new($"{pressedButton.Name}, {how}", pressedButton.Group, $"{pressedButton.Origin}, {how}", pressedButton.IsNamed);
 			case IUnsupportedDto unsupported:
 				return Endpoint.Plain(unsupported.Description);
 			default:
@@ -339,7 +351,7 @@ public sealed class RouteText(ProfileDocument document)
 	{
 		{ Axis: { } axis } => device with
 		{
-			Axes = Set(device.Axes, Key(axis), current => (current ?? new()) with { Name = to }, static axis => axis.Neutral is null),
+			Axes = Set(device.Axes, Key(axis), current => (current ?? new()) with { Name = to }, static axis => axis is { Neutral: null, Ends: null }),
 		},
 		{ Button: { } button } => device with { Buttons = Set(device.Buttons, Key(button), _ => new() { Name = to }, static _ => true) },
 		{ Hat: { } hat, Direction: { } direction } => device with
@@ -427,6 +439,13 @@ public sealed class RouteText(ProfileDocument document)
 				return new($"{mouse.Button} mouse button", "Mouse", $"Mouse, {mouse.Button} button", IsNamed: true) { Control = mouse };
 			case ScrollTargetDto scroll:
 				return new($"Scroll {scroll.Direction}", "Mouse", $"Mouse wheel, {scroll.Direction}", IsNamed: true) { Control = scroll };
+			case OutputHatTargetDto hat:
+				var word = HatName(hat.Hat, hat.Direction);
+				var given = OutputOf(hat.Output)?.HatNames?.GetValueOrDefault(Key(hat.Hat))?.Directions?.GetValueOrDefault(HatDto.Key(hat.Direction))?.Name;
+				return new(given ?? word, Output(hat.Output), $"{Output(hat.Output)}, {word}", given is not null);
+			case MouseMoveTargetDto move:
+				var towards = string.Create(CultureInfo.InvariantCulture, $"Move mouse towards {move.Direction:0.#}°");
+				return new(towards, "Mouse", $"Mouse, {towards}", IsNamed: true);
 			case CustomButtonTargetDto custom:
 				return new(CustomNames.OfOutput(document, custom), custom.Package ?? OwnCode, CustomNames.OfOutput(document, custom), IsNamed: true) { Control = custom };
 			case IUnsupportedDto unsupported:
@@ -460,7 +479,7 @@ public sealed class RouteText(ProfileDocument document)
 		PressCustomDto press => ("Press", Target(press.Target).Name),
 		ReleaseCustomDto release => ("Release", Target(release.Target).Name),
 		CustomActionDto custom => (CustomText.Name(custom.Type), string.Empty),
-		_ => (action.GetType().Name, string.Empty),
+		_ => NewKinds.Step(action, this) ?? (action.GetType().Name, string.Empty),
 	};
 
 	/// <summary>Everything that a macro can hold down could be taken for one of these: the named buttons of the outputs, and what the steps of the macros press.</summary>
@@ -482,6 +501,9 @@ public sealed class RouteText(ProfileDocument document)
 		PressCustomDto press => Target(press.Target),
 		ReleaseCustomDto release => Target(release.Target),
 		ScrollDto scroll => Target(new ScrollTargetDto { Direction = scroll.Direction }),
+		PressHatDto hat => Target(new OutputHatTargetDto { Output = hat.Output, Hat = hat.Hat, Direction = hat.Direction }),
+		ReleaseHatDto hat => Target(new OutputHatTargetDto { Output = hat.Output, Hat = hat.Hat, Direction = hat.Direction }),
+		MoveAxisDto move => Target(new AxisTargetDto { Output = move.Output, Axis = move.Axis }),
 		MoveMouseDto or MoveMouseToDto => Both(Mouse(MouseDirection.X), Mouse(MouseDirection.Y), " / "),
 		_ => null,
 	};

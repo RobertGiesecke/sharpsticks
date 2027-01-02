@@ -36,8 +36,13 @@ public static class ImportInfo
 		var why = problem.Code == "unsupported" && problem.Message.LastIndexOf('\'') is > 1 and var end
 			? $"{problem.Message[1..end]} was not imported"
 			: problem.Message;
-		return (ProblemPlace.Words(work, problem.Path), why);
+		return (NoteOf(work.Document, problem) is { } note ? note.Layer is { } mode ? ModeTree.Name(work.Document.Layers.OrEmpty(), mode) : "Whole profile"
+			: ProblemPlace.Words(work, problem.Path), why);
 	}
+
+	/// <summary>What an importer noted for a mode or the whole profile, which has no place on the page that it belongs to. Null for everything else.</summary>
+	private static NotImportedPart? NoteOf(ProfileDocument document, ProfileProblem problem) =>
+		problem.Code != NotImported.Code || !problem.Path.StartsWith("origin.", StringComparison.Ordinal) ? null : NotImported.In(document).FirstOrDefault(part => part.Path == problem.Path);
 
 	private static string Count(int number, string what) => $"{number} {what}{(number == 1 ? string.Empty : "s")}";
 }

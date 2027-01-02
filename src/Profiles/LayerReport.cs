@@ -59,10 +59,10 @@ public sealed record LayerReport
 	private sealed record Part(RouteStatus Status, object? Source, object? Target, bool IsExclusive)
 	{
 		/// <summary>A zone without an output is no route in the runtime, so it hides none.</summary>
-		public bool SendsNothing => Status is { Zone.Target: null } or { Zone: null, Route: SplitAxisRouteDto { Lower.Target: null, Upper.Target: null } };
+		public bool SendsNothing => Status is { Zone.Target: null } || Status is { Zone: null, Route: not ZonesRouteDto } && Status.Route.SendsNothing();
 	}
 
-	/// <summary>The layer itself first, the main layer last.</summary>
+	/// <summary>The layer itself first, the main layer last. It ends at one that takes over nothing.</summary>
 	public required ImmutableArray<LayerDto> Ancestry { get; init; }
 
 	/// <summary>The routes of the layer and of all it is based on, the nearest layer first.</summary>
@@ -254,6 +254,7 @@ public sealed record LayerReport
 		public IEnumerable<HideReason> Of(TKey? key) => key is not null && _Reasons.TryGetValue(key, out var reasons) ? reasons : [];
 	}
 
+	/// <summary>Whose routes a mode uses. One that takes over nothing is active together with its base, but has none of it.</summary>
 	private static ImmutableArray<LayerDto> Ancestors(ImmutableArray<LayerDto> layers, LayerDto layer)
 	{
 		var ancestry = ImmutableArray.CreateBuilder<LayerDto>();
@@ -261,7 +262,7 @@ public sealed record LayerReport
 		{
 			ancestry.Add(current);
 			var parent = current.Base ?? LayerDto.MainId;
-			current = ProfileIds.IsMain(current.Id)
+			current = ProfileIds.IsMain(current.Id) || current.TakesOverNothing == true
 				? null
 				: layers.FirstOrDefault(other => ProfileIds.Comparer.Equals(other.Id, parent));
 		}
@@ -279,6 +280,8 @@ public sealed record LayerReport
 			AxisToMouseRouteDto mouse => [Of(keys.KeyOf(mouse.Source), mouse.Direction)],
 			AxisToScrollRouteDto scroll => [Of(keys.KeyOf(scroll.Source), (scroll.Axis, scroll.Unit ?? MouseScrollUnit.Notch))],
 			MacroRouteDto macro => [Of(keys.KeyOf(macro.Source), null)],
+			StepsRouteDto steps when steps.SendsNothing() => [Of(keys.KeyOf(steps.Source), null)],
+			StepsRouteDto steps => [..((ButtonTargetDto?[])[steps.More, steps.Less]).OfType<ButtonTargetDto>().Select(target => Of(keys.KeyOf(steps.Source), KeyOf(target)))],
 			// Only the first input counts as the route's input.
 			MergedAxisRouteDto merged => [ToAxis(keys.KeyOf(merged.First.Source), merged.Target)],
 			FineAxisRouteDto fine => [ToAxis(keys.KeyOf(fine.Source), fine.Coarse), ToAxis(keys.KeyOf(fine.Source), fine.Fine)],
@@ -316,6 +319,8 @@ public sealed record LayerReport
 
 		public object KeyOf(ButtonSourceDto source) => BuiltInSources.Resolve(source, computed) switch
 		{
+			// Another way to press the same button is another input: a tap doesn't hide a route of the button itself.
+			PressSourceDto press => (press.How, press.Ms, press.PulseMs, press.Settings, KeyOf(press.Source)),
 			DeviceButtonSourceDto button => button with { Device = ProfileIds.Normalize(button.Device) },
 			HatSourceDto hat => hat with { Device = ProfileIds.Normalize(hat.Device) },
 			ProcessSourceDto process => process with { Program = process.Program.Trim() },
@@ -386,6 +391,7 @@ public sealed record LayerReport
 	private static object KeyOf(ButtonTargetDto target) => target switch
 	{
 		OutputButtonTargetDto button => button with { Output = ProfileIds.Normalize(button.Output) },
+		OutputHatTargetDto hat => hat with { Output = ProfileIds.Normalize(hat.Output) },
 		ScrollTargetDto scroll => scroll with { Amount = scroll.Amount ?? 1, Unit = scroll.Unit ?? MouseScrollUnit.Notch },
 		_ => target,
 	};

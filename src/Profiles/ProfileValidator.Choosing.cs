@@ -70,6 +70,7 @@ public static partial class ProfileValidator
 			FineAxisRouteDto fine => [("source", ToJson(fine.Source))],
 			AbsoluteRelativeRouteDto relative => [("source", ToJson(relative.Source))],
 			SplitAxisRouteDto split => [("source", ToJson(split.Source))],
+			StepsRouteDto steps => [("source", ToJson(steps.Source))],
 			MergedAxisRouteDto merged => [("first.source", ToJson(merged.First.Source)), ("second.source", ToJson(merged.Second.Source))],
 			_ => [],
 		};

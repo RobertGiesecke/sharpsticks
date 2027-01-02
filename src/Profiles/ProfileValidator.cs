@@ -53,6 +53,9 @@ public static partial class ProfileValidator
 			CheckCurves();
 			CheckComputedSources();
 			CheckLayerControls();
+			CheckModesMore();
+			CheckSharedSettings();
+			CheckNotImported();
 			for (var index = 0; index < _Routes.Length; index++)
 			{
 				CheckRoute(_Routes[index], $"routes[{index}]");
@@ -90,7 +93,7 @@ public static partial class ProfileValidator
 				// Ids contain neither dots nor brackets, so the key ends at the next one.
 				var keyEnd = rest.IndexOfAny('.', '[');
 				var key = (keyEnd < 0 ? rest : rest[..keyEnd]).ToString();
-				return path.AsSpan(0, end) is "curves" or "computed" or "devices" or "outputs" && key.Length > 0 ? [key] : [];
+				return path.AsSpan(0, end) is "curves" or "computed" or "devices" or "outputs" or "namedSettings" && key.Length > 0 ? [key] : [];
 			}
 
 			var close = rest.IndexOf(']');
@@ -113,10 +116,19 @@ public static partial class ProfileValidator
 
 		private void CheckSupported(object? dto, string path)
 		{
-			if (dto is IUnsupportedDto unsupported)
+			// What an importer only noted is no error, see CheckNotImported.
+			if (dto is IUnsupportedDto { Why: null } unsupported)
 			{
 				Error("unsupported", path,
 					$"'{unsupported.Description}' could not be exported from the script. Replace or delete it.");
+			}
+		}
+
+		private void CheckNotImported()
+		{
+			foreach (var part in NotImported.In(_Document))
+			{
+				Warning(NotImported.Code, part.Path, NotImported.Text(_Document, part));
 			}
 		}
 
@@ -139,6 +151,11 @@ public static partial class ProfileValidator
 			foreach (var id in _Computed.Keys.Where(static id => !DirectSources.IsDirect(id)))
 			{
 				CheckId(id, $"computed.{id}");
+			}
+
+			foreach (var id in _Document.NamedSettings?.Keys ?? [])
+			{
+				CheckId(id, $"namedSettings.{id}");
 			}
 
 			var controls = _Document.LayerControls.OrEmpty();
@@ -201,7 +218,7 @@ public static partial class ProfileValidator
 
 			for (var index = 0; index < programs.Length; index++)
 			{
-				CheckProgram(programs[index], $"activation.programs[{index}]");
+				CheckStartingProgram(programs[index], $"activation.programs[{index}]");
 				for (var earlier = 0; earlier < index; earlier++)
 				{
 					if (ProgramNames.AreEqual(programs[earlier], programs[index]))
@@ -248,21 +265,16 @@ public static partial class ProfileValidator
 					{
 						CheckNeutral(neutral, $"{path}.axes.{name}.neutral");
 					}
+
+					if (axis.Ends is { } ends)
+					{
+						CheckEnds(ends, $"{path}.axes.{name}.ends");
+					}
 				}
 
 				CheckNumbers(device.Buttons?.Keys, $"{path}.buttons", "button");
 				CheckNumbers(device.Hats?.Keys, $"{path}.hats", "hat");
-				foreach (var (number, hat) in device.Hats ?? ImmutableSortedDictionary<string, HatDto>.Empty)
-				{
-					foreach (var direction in hat.Directions?.Keys ?? [])
-					{
-						if (!HatDto.TryParseDirection(direction, out _))
-						{
-							Error("hat.direction", $"{path}.hats.{number}.directions.{direction}", $"A hat has no direction '{direction}'.");
-						}
-					}
-				}
-
+				CheckDirections(device.Hats, $"{path}.hats");
 				CheckGroups(device, $"{path}.groups");
 			}
 		}
@@ -409,6 +421,8 @@ public static partial class ProfileValidator
 					Error("value.range", $"{path}.buttonCount", "The number of buttons can't be negative.");
 				}
 
+				CheckHatsOf(output, path);
+				CheckAtStart(output, path);
 				CheckNumbers(output.ButtonNames?.Keys, $"{path}.buttonNames", "button");
 				foreach (var name in output.AxisNames?.Keys ?? [])
 				{
@@ -481,6 +495,7 @@ public static partial class ProfileValidator
 				}
 
 				CheckBlocks(layer, path);
+				CheckTakesOverNothing(layer, path);
 
 				CheckActions(layer.OnActivated, $"{path}.onActivated");
 				CheckActions(layer.OnDeactivated, $"{path}.onDeactivated");
@@ -619,9 +634,10 @@ public static partial class ProfileValidator
 					CheckModifier(scroll.Modifier, $"{path}.modifier");
 					break;
 				case MacroRouteDto macro:
-					CheckSource(macro.Source, $"{path}.source");
-					CheckActions(macro.OnPress, $"{path}.onPress");
-					CheckActions(macro.OnRelease, $"{path}.onRelease");
+					CheckMacro(macro, path);
+					break;
+				case StepsRouteDto steps:
+					CheckStepsOfAxis(steps, path);
 					break;
 				case MergedAxisRouteDto merged:
 					CheckMergedInput(merged.First, $"{path}.first");
@@ -723,6 +739,7 @@ public static partial class ProfileValidator
 				}
 
 				CheckDuration(zone.PulseMs, $"{zonePath}.pulseMs", allowZero: zone.Mode != AxisZoneTriggerMode.Pulse);
+				CheckNamed(zone.Settings, SharedSettingTypes.Zones, $"{zonePath}.settings");
 			}
 		}
 
@@ -917,6 +934,9 @@ public static partial class ProfileValidator
 				case ComputedButtonSourceDto computed:
 					CheckComputed(computed.Source, CustomOutputs.Button, path);
 					break;
+				case PressSourceDto press:
+					CheckPress(press, path);
+					break;
 				case ExpressionSourceDto:
 					Error("expression.place", path, "Only a state, a mode and a rule of an output can have an expression themselves. Make a state of it, and use that here.");
 					break;
@@ -959,6 +979,12 @@ public static partial class ProfileValidator
 			{
 				case OutputButtonTargetDto button:
 					CheckOutputButton(button.Output, button.Button, path);
+					break;
+				case OutputHatTargetDto hat:
+					CheckOutputHat(hat.Output, hat.Hat, hat.Direction, path);
+					break;
+				case MouseMoveTargetDto move:
+					CheckMouseMove(move, path);
 					break;
 				case ScrollTargetDto { Amount: < 1 }:
 					Error("value.range", $"{path}.amount", "Scrolling needs an amount of at least 1.");
@@ -1043,6 +1069,15 @@ public static partial class ProfileValidator
 					CheckDuration(blended.OffsetDecayMs, $"{path}.offsetDecayMs");
 					CheckDuration(blended.LeverSmoothingMs, $"{path}.leverSmoothingMs");
 					CheckFade(blended, path);
+					break;
+				case PointCurveDto points:
+					CheckPoints(points, path);
+					break;
+				case RoundDeadzoneDto deadzone:
+					CheckRoundDeadzone(deadzone, path);
+					break;
+				case TrimDto trim:
+					CheckTrim(trim, path);
 					break;
 				case SmoothingDto smoothing:
 					CheckSmoothing(smoothing, path);
@@ -1147,6 +1182,12 @@ public static partial class ProfileValidator
 				case ReleaseDto release:
 					CheckOutputButton(release.Output, release.Button, path);
 					break;
+				case PressHatDto hat:
+					CheckOutputHat(hat.Output, hat.Hat, hat.Direction, path);
+					break;
+				case ReleaseHatDto hat:
+					CheckOutputHat(hat.Output, hat.Hat, hat.Direction, path);
+					break;
 				case WaitDto wait:
 					CheckDuration(wait.DurationMs, $"{path}.durationMs");
 					break;
@@ -1171,6 +1212,9 @@ public static partial class ProfileValidator
 					break;
 				case PressCustomDto or ReleaseCustomDto:
 					CheckCustom((ICustomDto)action, CustomCategories.Output, path);
+					break;
+				default:
+					CheckMacroStep(action, path);
 					break;
 			}
 		}

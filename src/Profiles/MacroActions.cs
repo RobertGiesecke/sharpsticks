@@ -16,6 +16,16 @@ namespace SharpSticks.Profiles;
 [JsonDerivedType(typeof(ActivateLayerDto), "activateLayer")]
 [JsonDerivedType(typeof(DeactivateLayerDto), "deactivateLayer")]
 [JsonDerivedType(typeof(CycleLayersActionDto), "cycleLayers")]
+[JsonDerivedType(typeof(PreviousLayerActionDto), PreviousLayerActionDto.Kind)]
+[JsonDerivedType(typeof(PressHatDto), PressHatDto.Kind)]
+[JsonDerivedType(typeof(ReleaseHatDto), ReleaseHatDto.Kind)]
+[JsonDerivedType(typeof(MoveAxisDto), MoveAxisDto.Kind)]
+[JsonDerivedType(typeof(WaitForPressDto), WaitForPressDto.Kind)]
+[JsonDerivedType(typeof(PlaySoundDto), PlaySoundDto.Kind)]
+[JsonDerivedType(typeof(SayDto), SayDto.Kind)]
+[JsonDerivedType(typeof(StartProgramDto), StartProgramDto.Kind)]
+[JsonDerivedType(typeof(StartProfileDto), StartProfileDto.Kind)]
+[JsonDerivedType(typeof(StopProfileDto), StopProfileDto.Kind)]
 [JsonDerivedType(typeof(CustomActionDto), "custom")]
 [JsonDerivedType(typeof(PressCustomDto), PressCustomDto.Kind)]
 [JsonDerivedType(typeof(ReleaseCustomDto), ReleaseCustomDto.Kind)]
@@ -143,9 +153,12 @@ public sealed record CycleLayersActionDto : MacroActionDto
 	public required ImmutableArray<string> Layers { get; init; }
 }
 
-/// <summary>A macro action that could not be written when a script was exported. Shown, but never run.</summary>
+/// <summary>A macro action that could not be written when a script was exported, or that an importer couldn't take over. Shown, but never run.</summary>
 public sealed record UnsupportedActionDto : MacroActionDto, IUnsupportedDto
 {
 	public required string Description { get; init; }
 	public string? Reason { get; init; }
+
+	/// <inheritdoc cref="IUnsupportedDto.Why"/>
+	public string? Why { get; init; }
 }

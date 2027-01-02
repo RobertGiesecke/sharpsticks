@@ -449,7 +449,7 @@ public static class DeviceFileJoin
 	{
 		Name = file.Name ?? profile.Name,
 		Identities = Fill(file.Identities, profile.Identities, static (kept, _) => kept),
-		Axes = Fill(file.Axes, profile.Axes, static (kept, added) => kept with { Name = kept.Name ?? added.Name, Neutral = kept.Neutral ?? added.Neutral }, AxisKey),
+		Axes = Fill(file.Axes, profile.Axes, static (kept, added) => kept with { Name = kept.Name ?? added.Name, Neutral = kept.Neutral ?? added.Neutral, Ends = kept.Ends ?? added.Ends }, AxisKey),
 		Buttons = Fill(file.Buttons, profile.Buttons, static (kept, added) => kept with { Name = kept.Name ?? added.Name }),
 		Hats = Fill(file.Hats, profile.Hats, static (kept, added) => kept with { Name = kept.Name ?? added.Name }),
 		Groups = Fill(file.Groups, profile.Groups),

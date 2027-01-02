@@ -63,6 +63,7 @@ public static class ReadBackMarks
 		ScrollAxis.Vertical => new ReadBackMouseAxisDto { Axis = MouseAxis.Wheel },
 		OutputButtonTargetDto button => new ReadBackOutputButtonDto { Output = button.Output, Button = button.Button },
 		AxisTargetDto axis => new ReadBackOutputAxisDto { Output = axis.Output, Axis = axis.Axis },
+		OutputHatTargetDto hat => new ReadBackOutputHatDto { Output = hat.Output, Hat = hat.Hat, Direction = hat.Direction },
 		_ => null,
 	};
 
@@ -80,10 +81,25 @@ public static class ReadBackMarks
 			yield return new ReadBackOutputAxisDto { Output = output, Axis = axis };
 		}
 
+		for (var hat = 1; hat <= OutputHatTargetDto.MaxHats; hat++)
+		{
+			foreach (var direction in Enum.GetValues<HatDirection>())
+			{
+				yield return new ReadBackOutputHatDto { Output = output, Hat = hat, Direction = direction };
+			}
+		}
+
 		if (int.TryParse(id.AsSpan(id.LastIndexOf('.') + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var button))
 		{
 			yield return new ReadBackOutputButtonDto { Output = output, Button = button };
 		}
+	}
+
+	/// <summary>A direction of a hat of an output, for the search for circles.</summary>
+	internal static CircleControl OfHat(string output, string name, int hat, HatDirection direction)
+	{
+		var words = $"hat {hat.ToString(CultureInfo.InvariantCulture)} {InputNames.OfDirection(direction)} of '{name}'";
+		return new($"output:{output}.hat{hat.ToString(CultureInfo.InvariantCulture)}.{HatDto.Key(direction)}", words, $"presses {words}");
 	}
 
 	private static string? IdOf(ReadBackDto control) => control switch
@@ -93,6 +109,7 @@ public static class ReadBackMarks
 		ReadBackMouseAxisDto mouse => CircleControl.Of(mouse.Axis).Id,
 		ReadBackOutputButtonDto button => CircleControl.OfOutput(button.Output, button.Output, button.Button).Id,
 		ReadBackOutputAxisDto axis => CircleControl.OfOutput(axis.Output, axis.Output, axis.Axis).Id,
+		ReadBackOutputHatDto hat => OfHat(hat.Output, hat.Output, hat.Hat, hat.Direction).Id,
 		_ => null,
 	};
 

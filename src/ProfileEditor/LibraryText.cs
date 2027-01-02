@@ -202,6 +202,9 @@ public static class LibraryText
 	private static string? Value(string? json) => json is null ? null : JsonNode.Parse(json) switch
 	{
 		JsonValue value when value.TryGetValue<string>(out var text) => text,
+		// The measured ends of an axis.
+		JsonObject map when map.ContainsKey("max") => JsonSerializer.Deserialize(json, ProfileJsonContext.Default.AxisEndsDto) is { } ends
+			? string.Create(CultureInfo.InvariantCulture, $"{ends.Min:0.###} to {ends.Max:0.###}{(ends.Rest is { } rest ? string.Create(CultureInfo.InvariantCulture, $", rests at {rest:0.###}") : null)}") : null,
 		JsonObject => JsonSerializer.Deserialize(json, ProfileJsonContext.Default.NeutralDto) switch
 		{
 			{ Kind: NeutralKind.Min } => "low end",

@@ -16,7 +16,7 @@ internal static class NamelessProfile
 			DeviceFile = null,
 			Followed = null,
 			Devices = profile.Devices.ToImmutableSortedDictionary(static device => device.Key, static device => OfDevice(device.Value), profile.Devices.KeyComparer),
-			Outputs = profile.Document.Outputs?.ToImmutableSortedDictionary(static output => output.Key, static output => output.Value with { AxisNames = null, ButtonNames = null }, profile.Document.Outputs.KeyComparer),
+			Outputs = profile.Document.Outputs?.ToImmutableSortedDictionary(static output => output.Key, static output => output.Value with { AxisNames = null, ButtonNames = null, HatNames = null }, profile.Document.Outputs.KeyComparer),
 		}, null);
 		RemoveNames(root);
 		return root.ToJsonString();
@@ -26,7 +26,7 @@ internal static class NamelessProfile
 	{
 		Identities = device.Identities?.ToImmutableSortedDictionary(static identity => identity.Key, static identity => identity.Value with { EventPath = null, LastSeen = null }, device.Identities.KeyComparer),
 		// One that only has a name is like one that isn't there.
-		Axes = device.Axes?.Where(static axis => axis.Value.Neutral is not null).ToImmutableSortedDictionary(static axis => axis.Key, static axis => axis.Value, device.Axes.KeyComparer) is { IsEmpty: false } axes ? axes : null,
+		Axes = device.Axes?.Where(static axis => axis.Value is not { Neutral: null, Ends: null }).ToImmutableSortedDictionary(static axis => axis.Key, static axis => axis.Value, device.Axes.KeyComparer) is { IsEmpty: false } axes ? axes : null,
 	};
 
 	private static void RemoveNames(JsonNode? node)

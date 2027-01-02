@@ -1109,7 +1109,7 @@ public static class RouteModifier
 		ModifierChainDto chain => chain.Name ?? Steps(chain, step => Part(document, step)),
 		CustomModifierDto custom => custom.Name ?? CustomText.Name(custom.Type),
 		IUnsupportedDto => "Not supported",
-		_ => string.Empty,
+		_ => NewKinds.Name(modifier) ?? string.Empty,
 	};
 
 	/// <summary>The two sides of a blend, such as "Stick + Precision".</summary>

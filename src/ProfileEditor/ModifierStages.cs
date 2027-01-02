@@ -470,7 +470,7 @@ public static class ModifierStages
 		ModifierChainDto => RouteModifier.Shape(document, modifier),
 		CustomModifierDto custom => custom.Name ?? CustomText.Name(custom.Type),
 		IUnsupportedDto unsupported => unsupported.Description,
-		_ => "Modifier",
+		_ => NewKinds.Name(modifier) ?? "Modifier",
 	};
 
 	public static string Buttons(WhenPressedDto pressed, RouteText text) =>

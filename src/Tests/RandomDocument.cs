@@ -9,7 +9,9 @@ namespace SharpSticks.Tests;
 /// Makes up a profile without errors. The parts come from the types of the format, so a new kind or setting is in it
 /// without a change here. A part that would be an error is made up again.
 /// </summary>
-internal sealed class RandomDocument(int seed)
+/// <param name="seed">What it is made from.</param>
+/// <param name="hasAll">Also with what doesn't run yet, see <see cref="NotBuiltKinds"/>.</param>
+internal sealed class RandomDocument(int seed, bool hasAll = false)
 {
 	private const int DeepestLevel = 3;
 
@@ -53,6 +55,13 @@ internal sealed class RandomDocument(int seed)
 			  "curves": {}, "computed": {}, "layers": [{ "id": "main" }], "layerControls": [], "routes": [], "readBack": []
 			}
 			""")!.AsObject();
+		if (hasAll)
+		{
+			root["outputs"]!["vjoy"]!["hatCount"] = 1;
+			root["outputs"]!["second"]!["hatCount"] = 1;
+			root["namedSettings"] = JsonNode.Parse("""{ "taps": { "type": "tapTimes" }, "zones": { "type": "zoneSettings" }, "macros": { "type": "macroSettings" } }""");
+		}
+
 		var document = ProfileJson.Parse(root.ToJsonString());
 		Add(_Random.Next(4), "layers", typeof(LayerDto), _Layers);
 		Add(_Random.Next(4), "computed", typeof(ComputedSourceDto), _Computed);
@@ -128,7 +137,7 @@ internal sealed class RandomDocument(int seed)
 	{
 		if (type == typeof(ComputedSourceDto))
 		{
-			var schema = One([..BuiltInSources.All.Select(static kind => kind.Schema), .._Custom.Where(static schema => schema.Category == CustomCategories.Source)]);
+			var schema = One([..BuiltInSources.All.Select(static kind => kind.Schema).Where(schema => Has($"computed.{schema.Type}")), .._Custom.Where(static schema => schema.Category == CustomCategories.Source)]);
 			_Kinds.Add($"computed.{schema.Type}");
 			return new() { ["type"] = schema.Type, ["settings"] = Values(schema, level, often) };
 		}
@@ -138,7 +147,7 @@ internal sealed class RandomDocument(int seed)
 		if (info.PolymorphismOptions is { } polymorphism)
 		{
 			var kinds = polymorphism.DerivedTypes.Where(kind => (string)kind.TypeDiscriminator! != UnsupportedKind.Discriminator
-				&& (accepted.IsDefaultOrEmpty || accepted.Contains((string)kind.TypeDiscriminator!))).ToArray();
+				&& (accepted.IsDefaultOrEmpty || accepted.Contains((string)kind.TypeDiscriminator!)) && Has($"{type.Name}.{kind.TypeDiscriminator}")).ToArray();
 			// The first ones have nothing inside, or only few levels of it.
 			var chosen = level > DeepestLevel ? kinds.First(static kind => kind.DerivedType != typeof(CurveReferenceDto)) : One(kinds);
 			_Kinds.Add($"{type.Name}.{chosen.TypeDiscriminator}");
@@ -154,7 +163,7 @@ internal sealed class RandomDocument(int seed)
 			}
 		}
 
-		foreach (var property in info.Properties.Where(static property => property is { Set: not null, IsExtensionData: false }))
+		foreach (var property in info.Properties.Where(property => property is { Set: not null, IsExtensionData: false } && Has($"{info.Type.Name}.{property.Name}")))
 		{
 			if ((property.IsRequired || _Random.NextDouble() < often) && Value(property.PropertyType, property.Name, level, often, id) is { } value)
 			{
@@ -168,6 +177,8 @@ internal sealed class RandomDocument(int seed)
 
 		return result;
 	}
+
+	private bool Has(string part) => hasAll || !NotBuiltKinds.NotRunning.Contains(part);
 
 	private JsonNode? Value(Type type, string name, int level, double often, string? id)
 	{
@@ -184,6 +195,11 @@ internal sealed class RandomDocument(int seed)
 				"source" => One([.._Computed, "none"]),
 				"route" or "replaces" => One([.._Routes, "none"]),
 				"program" => "game.exe",
+				"file" => "sound.wav",
+				"text" => "Some text",
+				"profile" => "other",
+				"settings" or "named" => One(["taps", "zones", "macros"]),
+				"type" => "tapTimes",
 				"state" => "Some state",
 				"name" => "Some name",
 				_ => null,

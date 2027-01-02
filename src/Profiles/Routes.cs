@@ -13,6 +13,7 @@ namespace SharpSticks.Profiles;
 [JsonDerivedType(typeof(FineAxisRouteDto), "fineAxis")]
 [JsonDerivedType(typeof(AbsoluteRelativeRouteDto), "absoluteRelative")]
 [JsonDerivedType(typeof(SplitAxisRouteDto), "split")]
+[JsonDerivedType(typeof(StepsRouteDto), StepsRouteDto.Kind)]
 [JsonDerivedType(typeof(UnsupportedRouteDto), UnsupportedKind.Discriminator)]
 public abstract record RouteDto
 {
@@ -90,8 +91,15 @@ public sealed record ZoneDto
 	/// <summary>Active outside the range instead of inside.</summary>
 	public bool? Inverted { get; init; }
 
+	/// <summary>Only when the axis comes into the zone from there. Null: from anywhere. Such a profile has <see cref="ProfileDocument.GapsFormatVersion"/>.</summary>
+	public ZoneEntry? From { get; init; }
+
 	public AxisZoneTriggerMode? Mode { get; init; }
 	public double? PulseMs { get; init; }
+
+	/// <summary>The id of named settings of the type <see cref="SharedSettingTypes.Zones"/>.</summary>
+	[AdvancedSetting]
+	public string? Settings { get; init; }
 }
 
 public sealed record AxisToMouseRouteDto : NamelessRouteDto
@@ -130,6 +138,12 @@ public sealed record MacroRouteDto : RouteDto
 	public ImmutableArray<MacroActionDto>? OnPress { get; init; }
 	public ImmutableArray<MacroActionDto>? OnRelease { get; init; }
 	public MacroReentry? Reentry { get; init; }
+
+	/// <summary>How often the steps for pressing run. Null: once.</summary>
+	public MacroRepeatDto? Repeat { get; init; }
+
+	/// <summary>While this macro runs, no other one starts.</summary>
+	public bool? OthersWait { get; init; }
 }
 
 public sealed record MergedAxisRouteDto : NamelessRouteDto
@@ -245,9 +259,18 @@ public sealed record AbsoluteRelativeRouteDto : NamelessRouteDto
 	public double? DecreaseTimeToFullMs { get; init; }
 }
 
-/// <summary>A route that could not be written when a script was exported. Shown, but never run.</summary>
+/// <summary>A route that could not be written when a script was exported, or that an importer couldn't take over. Shown, but never run.</summary>
 public sealed record UnsupportedRouteDto : NamelessRouteDto, IUnsupportedDto
 {
 	public required string Description { get; init; }
 	public string? Reason { get; init; }
+
+	/// <inheritdoc cref="IUnsupportedDto.Why"/>
+	public string? Why { get; init; }
+
+	/// <summary>The input that it belongs to, if the importer knows it. At most one of the two.</summary>
+	public AxisSourceDto? Axis { get; init; }
+
+	/// <inheritdoc cref="Axis"/>
+	public ButtonSourceDto? Button { get; init; }
 }

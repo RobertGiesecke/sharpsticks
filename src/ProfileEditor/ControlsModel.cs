@@ -1384,6 +1384,7 @@ public sealed class ControlsModel
 				move.Dy != 0 ? Id(MouseDirection.Y) : null,
 			],
 			MoveMouseToDto => [Id(MouseDirection.X), Id(MouseDirection.Y)],
+			MoveAxisDto move => [Id(new AxisTargetDto { Output = move.Output, Axis = move.Axis })],
 			_ => [],
 		};
 		return ids.OfType<ControlId>();
@@ -1406,6 +1407,7 @@ public sealed class ControlsModel
 	private ControlId? Id(ButtonSourceDto source) => source switch
 	{
 		ComputedButtonSourceDto computed => ComputedId(computed.Source),
+		PressSourceDto press => Id(press.Source),
 		DeviceButtonSourceDto button => new(DeviceGroup(button.Device), ButtonLabel(button.Button)),
 		HatSourceDto hat => new(DeviceGroup(hat.Device), InputNames.Word(InputNames.Lead(DeviceOf(hat.Device), DeviceInput.OfHat(hat.Hat, hat.Direction)))),
 		KeySourceDto key => Id(key.Key),

@@ -4,11 +4,11 @@ using System.Text.Json.Serialization.Metadata;
 namespace SharpSticks.Profiles;
 
 /// <summary>
-/// The states, and the axes made from a value: entries of <see cref="ProfileDocument.Computed"/> whose types the library has itself. A profile
+/// The states, the axes made from a value and the ones that stay where they are: entries of <see cref="ProfileDocument.Computed"/> whose types the library has itself. A profile
 /// with only these needs none of the user's code. They are found before all other types without a package, so
 /// nobody else can use their names.
 /// </summary>
-public static class BuiltInSources
+public static partial class BuiltInSources
 {
 	/// <summary>On while an axis is between two positions. An <see cref="AxisZoneState"/>.</summary>
 	public const string AxisZone = "axisZone";
@@ -32,7 +32,7 @@ public static class BuiltInSources
 	public const string CenteredValueAxis = "centeredValueAxis";
 
 	/// <summary>The names of their settings.</summary>
-	public static class Settings
+	public static partial class Settings
 	{
 		/// <summary>An <see cref="AxisSourceDto"/>.</summary>
 		public const string Axis = "axis";
@@ -173,6 +173,9 @@ public static class BuiltInSources
 		static values => values.Get(Settings.Condition).ButtonSource<IButtonSource>(),
 		static (source, values) => values.Set(Settings.Condition, values.Expression((IButtonSource)source)));
 
+	// The order of these fields counts, so it can't be beside what it is made of in BuiltInSources.MovedAxis.cs.
+	private static readonly CustomKind _MovedAxis = Kind(MovedAxis, "Axis that stays where it is", MovedAxisSettings(), ReadMovedAxis, WriteMovedAxis, CustomOutputs.Axis, isCentered: true);
+
 	private static readonly CustomKind _ValueAxis = AxisKind(ValueAxis, "Axis from a value", isCentered: false);
 	private static readonly CustomKind _CenteredValueAxis = AxisKind(CenteredValueAxis, "Axis from a value", isCentered: true);
 
@@ -221,7 +224,7 @@ public static class BuiltInSources
 			}
 		}, CustomOutputs.Axis, isCentered);
 
-	public static ImmutableArray<CustomKind> All { get; } = [_AxisZone, _ValueZone, _Program, _ButtonState, _Expression, _ValueAxis, _CenteredValueAxis];
+	public static ImmutableArray<CustomKind> All { get; } = [_AxisZone, _ValueZone, _Program, _ButtonState, _Expression, _ValueAxis, _CenteredValueAxis, _MovedAxis];
 
 	/// <summary>Whether it is a state, and not an axis.</summary>
 	public static bool IsState(ComputedSourceDto source) => Find(source.Type, source.Package)?.Schema.Output == CustomOutputs.Button;
@@ -241,6 +244,7 @@ public static class BuiltInSources
 			Expression => _Expression,
 			ValueAxis => _ValueAxis,
 			CenteredValueAxis => _CenteredValueAxis,
+			MovedAxis => _MovedAxis,
 			_ => null,
 		};
 

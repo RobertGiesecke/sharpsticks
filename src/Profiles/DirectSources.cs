@@ -254,7 +254,7 @@ public static class DirectSources
 	internal static bool IsOne(JsonObject part) => Text(part, ProfileJson.Discriminator) == Kind;
 
 	// What only the editor knows, and what has no inputs.
-	private static bool IsOfOthers(string name) => name is "ui" or "devices" or "outputs" or "packages" or "origin" or "activation";
+	private static bool IsOfOthers(string name) => name is "ui" or "devices" or "outputs" or "packages" or "origin" or "activation" or "companions" or "defaults" or "namedSettings";
 
 	private static void Lift(JsonNode? node, SortedDictionary<string, JsonObject> found)
 	{

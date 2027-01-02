@@ -353,6 +353,9 @@ public static class SearchItems
 		AxisValueDto => "value of another axis",
 		ModifierChainDto chain => chain.Steps.OrEmpty().Length is var count && count == 1 ? "1 step" : string.Create(CultureInfo.InvariantCulture, $"{count} steps"),
 		CustomModifierDto custom => $"custom, {custom.Type}",
+		PointCurveDto => "curve with points",
+		RoundDeadzoneDto => "round deadzone",
+		TrimDto => "trim",
 		_ => string.Empty,
 	};
 }

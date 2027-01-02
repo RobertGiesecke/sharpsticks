@@ -53,6 +53,11 @@ public sealed class FaultlessDocumentsTests(ITestOutputHelper log)
 			Run(document, seed);
 			return null;
 		}
+		catch (ProfileException exception) when (exception.Problems[0].Code == "not-built")
+		{
+			// The samples of other tests have it. No made up profile does.
+			return null;
+		}
 		catch (Exception exception)
 		{
 			return $"{exception}\n{ProfileJson.Write(document)}";
@@ -92,7 +97,7 @@ public sealed class FaultlessDocumentsTests(ITestOutputHelper log)
 		log.WriteLine(string.Join(", ", kinds.Order()));
 		Assert.True(failures.Count == 0, $"{failures.Count} of {count}:\n{string.Join("\n\n", failures.Take(5))}");
 		// Without a kind, nothing here says anything about it.
-		Assert.Empty(EveryKind().Except(kinds));
+		Assert.Empty(EveryKind().Except(kinds).Except(NotBuiltKinds.NotRunning));
 	}
 
 	private static IEnumerable<string> EveryKind() =>

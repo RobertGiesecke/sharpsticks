@@ -37,8 +37,11 @@ public static class CustomCategories
 	/// <summary>An <see cref="IProfileImporter"/>. Nothing of it is in a profile. <see cref="CustomSchema.Files"/> says what it reads.</summary>
 	public const string Importer = "importer";
 
-	/// <summary>An <see cref="IProfileCompanion"/>. <see cref="CustomSchema.Switch"/> is what its switch in the profile says.</summary>
+	/// <summary>An <see cref="IProfileCompanion"/>, stored as <see cref="CompanionDto"/>. <see cref="CustomSchema.Switch"/> is what its switch in the profile says.</summary>
 	public const string Companion = "companion";
+
+	/// <summary>Settings that are set once, stored as <see cref="DefaultSettingsDto"/> and <see cref="NamedSettingsDto"/>.</summary>
+	public const string SharedSettings = "sharedSettings";
 }
 
 /// <summary>What a custom source gives.</summary>
@@ -115,6 +118,9 @@ public static class CustomValueKinds
 	/// The name of a connection of this PC. It is only stored if the profile doesn't use the default. See <see cref="CustomSettingSchema.Connection"/>.
 	/// </summary>
 	public const string Connection = "connection";
+
+	/// <summary>The id of an entry of <see cref="ProfileDocument.NamedSettings"/>. Without it, what the mode and the profile say counts.</summary>
+	public const string SharedSettings = "sharedSettings";
 
 	/// <summary>An object with <see cref="CustomSettingSchema.Parts"/>.</summary>
 	public const string Parts = "parts";

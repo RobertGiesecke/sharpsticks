@@ -31,6 +31,11 @@ public static partial class ProfileValidator
 					CheckValueZone(source, $"{path}.settings");
 				}
 
+				if (source is { Type: BuiltInSources.MovedAxis, Package: null })
+				{
+					CheckMovedAxis(source, $"{path}.settings");
+				}
+
 				if (BuiltInSources.IsAxis(source) && BuiltInSources.PointsIn(source) is { } points && BuiltInSources.FaultOf(points, source.Type == BuiltInSources.CenteredValueAxis) is var (at, fault))
 				{
 					Error("computed.axis.points", points.IsEmpty ? $"{path}.settings.{BuiltInSources.Settings.Points}" : $"{path}.settings.{BuiltInSources.Settings.Points}[{at}]", fault);

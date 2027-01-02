@@ -399,6 +399,7 @@ public static class ProblemPlace
 		{
 			HoldLayerDto hold => ModeTree.Name(layers, hold.Layer),
 			CycleLayersDto cycle => string.Join(", ", cycle.Layers.OrEmpty().Select(layer => ModeTree.Name(layers, layer))),
+			PreviousLayerDto => "the mode before",
 			_ => string.Empty,
 		};
 		return control.Source is ExpressionSourceDto ? $"When {(modes.Length > 0 ? modes : "a mode")} is active" : modes.Length > 0 ? $"Button that switches to {modes}" : "Button that switches modes";

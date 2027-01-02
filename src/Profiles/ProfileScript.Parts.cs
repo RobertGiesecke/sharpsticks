@@ -74,11 +74,14 @@ public static partial class ProfileScript
 			MacroRouteDto macro =>
 			[
 				Create("ButtonMacroRoute",
-					Setting("Name", macro.Name is { } name ? ScriptNames.Literal(name) : null),
-					Setting("Binding", Source(macro.Source)),
-					Setting("OnPress", ActionList(macro.OnPress)),
-					Setting("OnRelease", ActionList(macro.OnRelease)),
-					Option("Reentry", macro.Reentry)),
+					[
+						Setting("Name", macro.Name is { } name ? ScriptNames.Literal(name) : null),
+						Setting("Binding", Source(macro.Source)),
+						Setting("OnPress", ActionList(macro.OnPress)),
+						Setting("OnRelease", ActionList(macro.OnRelease)),
+						Option("Reentry", macro.Reentry),
+						..MacroMore(macro),
+					]),
 			],
 			MergedAxisRouteDto merged =>
 			[
@@ -91,6 +94,9 @@ public static partial class ProfileScript
 			FineAxisRouteDto fine => [FineAxis(fine)],
 			AbsoluteRelativeRouteDto relative => [AbsoluteRelative(relative)],
 			SplitAxisRouteDto split => split.SendsNothing() ? [] : [Split(split)],
+			StepsRouteDto steps => steps.SendsNothing() ? [] : [Steps(steps)],
+			// Its note is at the start of the script.
+			UnsupportedRouteDto { Why: not null } => [],
 			_ => throw Unknown(route),
 		};
 
@@ -100,7 +106,8 @@ public static partial class ProfileScript
 				Setting("IncludeMax", zone.IncludeMax),
 				Setting("Inverted", zone.Inverted),
 				Option("Mode", zone.Mode),
-				Duration("PulseDuration", zone.PulseMs));
+				Duration("PulseDuration", zone.PulseMs),
+				Entry(zone));
 			return Call(Source(source, hasRouteSettings: true) + ".RouteWhenInRange", ScriptNames.Number(zone.Min), ScriptNames.Number(zone.Max),
 				Target(target), options.Length > 0 ? "new()" + options : null);
 		}
@@ -249,6 +256,7 @@ public static partial class ProfileScript
 				+ (reading.Mode == AxisMode.Signed ? null : $".WithMode(AxisMode.{reading.Mode})")
 				+ (reading.Invert ? ".Invert()" : null)
 				+ (source.Deadzone is { } deadzone and not 0 ? $".WithDeadzone({ScriptNames.Number(deadzone)})" : null)
+				+ Ends(entry)
 				+ entry?.Neutral switch
 				{
 					null => null,
@@ -272,6 +280,7 @@ public static partial class ProfileScript
 			ProcessSourceDto process => $"ProcessEvents.For({ScriptNames.Literal(process.Program)}).{process.Condition}",
 			ComputedButtonSourceDto computed => Computed(computed.Source),
 			ExpressionSourceDto expression => Expression(expression),
+			PressSourceDto press => Press(press),
 			_ => throw Unknown(source),
 		};
 
@@ -397,6 +406,8 @@ public static partial class ProfileScript
 			KeyTargetDto key => $"new KeyTarget({Key(key.Key)})",
 			MouseButtonTargetDto mouse => $"new MouseButtonTarget {{ Button = OutputMouseButton.{mouse.Button} }}",
 			ScrollTargetDto scroll => "ScrollTarget.Towards" + Scroll(scroll.Direction, scroll.Amount, scroll.Unit),
+			OutputHatTargetDto hat => OutputHat(hat.Output, hat.Hat, hat.Direction),
+			MouseMoveTargetDto move => MouseMove(move),
 			CustomButtonTargetDto custom => Custom(custom),
 			_ => throw Unknown(target),
 		};
@@ -408,6 +419,7 @@ public static partial class ProfileScript
 			ReadBackMouseAxisDto axis => $"MouseAxis.{axis.Axis}",
 			ReadBackOutputButtonDto button => OutputButton(button.Output, button.Button),
 			ReadBackOutputAxisDto axis => Target(new AxisTargetDto { Output = axis.Output, Axis = axis.Axis }),
+			ReadBackOutputHatDto hat => OutputHat(hat.Output, hat.Hat, hat.Direction),
 			ReadBackOutsideDto outside => $"new OutsideState({ScriptNames.Literal(outside.State)})",
 			_ => throw Unknown(entry),
 		};
@@ -456,6 +468,9 @@ public static partial class ProfileScript
 				Setting("SourceAxis", ModifierAxis(value.Source)),
 				Setting("Modifier", Modifier(value.Modifier) ?? "null")),
 			ModifierChainDto chain => Create("ModifierChain", Setting("Steps", List(chain.Steps.OrEmpty().Select(step => Modifier(step)!)))),
+			PointCurveDto points => Points(points),
+			RoundDeadzoneDto deadzone => RoundDeadzone(deadzone),
+			TrimDto trim => Trim(trim),
 			CustomModifierDto custom => Custom(custom),
 			_ => throw Unknown(modifier),
 		};
@@ -575,6 +590,7 @@ public static partial class ProfileScript
 				BuiltInSources.ButtonState => Setting(BuiltInSources.Settings.Button) + (Is(BuiltInSources.Settings.How, BuiltInSources.Settings.Toggle) ? ".Toggled()" : null),
 				BuiltInSources.Expression => Setting(BuiltInSources.Settings.Condition),
 				BuiltInSources.ValueAxis or BuiltInSources.CenteredValueAxis => ValueAxis(),
+				BuiltInSources.MovedAxis => MovedAxis(state),
 				_ => throw Unknown(state),
 			};
 
@@ -670,7 +686,8 @@ public static partial class ProfileScript
 		// ---- Actions ----------------------------------------------------------------------------
 
 		private string? ActionList(ImmutableArray<MacroActionDto>? actions) =>
-			actions.OrEmpty() is { Length: > 0 } some ? List(some.Select(Action)) : null;
+			// What an importer only noted doesn't run. The start of the script says it.
+			actions.OrEmpty().RemoveAll(static action => action is UnsupportedActionDto { Why: not null }) is { Length: > 0 } some ? List(some.Select(Action)) : null;
 
 		private string Action(MacroActionDto action) => action switch
 		{
@@ -691,7 +708,10 @@ public static partial class ProfileScript
 			CustomActionDto custom => Custom(custom),
 			PressCustomDto press => Custom(press) + ".Press()",
 			ReleaseCustomDto release => Custom(release) + ".Release()",
-			_ => throw Unknown(action),
+			PressHatDto hat => OutputHat(hat.Output, hat.Hat, hat.Direction) + ".Press()",
+			ReleaseHatDto hat => OutputHat(hat.Output, hat.Hat, hat.Direction) + ".Release()",
+			PreviousLayerActionDto => PreviousLayerStep(),
+			_ => MacroStep(action),
 		};
 
 		// ---- Custom types -----------------------------------------------------------------------

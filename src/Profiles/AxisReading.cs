@@ -116,6 +116,8 @@ public readonly record struct AxisReading
 			AxisRouteDto axis => One("source", axis.Source, HasSettings(axis.Scale, axis.Offset)),
 			// The edges of zones are positions in the range.
 			ZonesRouteDto zones => One("source", zones.Source, true),
+			// A step is a part of the whole travel, whichever range that is.
+			StepsRouteDto steps => One("source", steps.Source, false),
 			AxisToMouseRouteDto mouse => One("source", mouse.Source, false),
 			AxisToScrollRouteDto scroll => One("source", scroll.Source, false),
 			FineAxisRouteDto fine => One("source", fine.Source, HasSettings(fine.Scale, fine.Offset)),

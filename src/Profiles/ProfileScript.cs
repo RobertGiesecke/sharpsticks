@@ -123,6 +123,17 @@ public static partial class ProfileScript
 				Try(() => [Curve(id)], $"the curve “{id}”");
 			}
 
+			var whole = Lines(WholeProfile(), 1);
+			foreach (var output in (_Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty).Values)
+			{
+				Try(() => [HatCount(output)], $"the number of hats of “{output.ShownName}”");
+			}
+
+			foreach (var part in NotImported.In(_Document))
+			{
+				_Notes.Add(NotImported.Text(_Document, part));
+			}
+
 			var script = new StringBuilder();
 			AppendHeader(script);
 			AppendDevices(script);
@@ -157,6 +168,7 @@ public static partial class ProfileScript
 				script.Append("\t// Smoothed whatever drives them.\n\tSmoothedOutputs =\n\t[\n").Append(smoothed).Append("\t],\n");
 			}
 
+			script.Append(whole);
 			script.Append("});\n");
 			return new() { Text = _Devices.Values.Concat(_Outputs.Values).Aggregate(script, static (text, device) => device.WriteSelf(text)).ToString(), Notes = [.._Notes.Distinct()] };
 		}
@@ -347,6 +359,7 @@ public static partial class ProfileScript
 			[
 				[Setting("HideSameSource", layer.HideSameSource == false ? "false" : null)],
 				[Setting("HideSameTarget", layer.HideSameTarget == true ? "true" : null)],
+				Try(() => [TakesOverNothing(layer)], $"that the mode “{layer.Name ?? layer.Id}” takes over nothing"),
 				[blocks.Length > 0 ? $"Blocks =\n[\n{Lines(blocks, 1)}]" : null],
 				..Actions(layer),
 			], 1);
@@ -361,8 +374,8 @@ public static partial class ProfileScript
 
 		private IEnumerable<string?[]> Actions(LayerDto layer) =>
 		[
-			[Setting("OnActivated", ActionList(layer.OnActivated))],
-			[Setting("OnDeactivated", ActionList(layer.OnDeactivated))],
+			Try(() => [Setting("OnActivated", ActionList(layer.OnActivated))], $"what the mode “{layer.Name ?? layer.Id}” does when it starts"),
+			Try(() => [Setting("OnDeactivated", ActionList(layer.OnDeactivated))], $"what the mode “{layer.Name ?? layer.Id}” does when it ends"),
 		];
 
 		private string WhilePaused(string output, string name, PausedAxisDto paused) => !ControlNames.TryParseAxis(name, out var axis) ? throw new FormatException($"There is no axis “{name}”.")
@@ -401,6 +414,7 @@ public static partial class ProfileScript
 		{
 			HoldLayerDto hold => $"{(Source(hold.Source) is var button && IsJoined(button) ? $"({button})" : button)}.UseLayer({LayerVariable(hold.Layer)}{(hold.Inverted == true ? ", inverted: true" : null)})",
 			CycleLayersDto cycle => $"{Source(cycle.Source)}.CycleLayers({string.Join(", ", cycle.Layers.Select(LayerVariable))})",
+			PreviousLayerDto previous => PreviousLayer(previous),
 			_ => throw Unknown(control),
 		};
 

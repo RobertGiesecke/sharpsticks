@@ -11,6 +11,12 @@ public sealed record LayerDto
 	/// <summary>The layer this one inherits from; the main layer if not set.</summary>
 	public string? Base { get; init; }
 
+	/// <summary>
+	/// It uses none of the routes of what it is based on, and the modes based on it don't either. Everything else of its base stays: it is
+	/// active with this one.
+	/// </summary>
+	public bool? TakesOverNothing { get; init; }
+
 	public bool? HideSameSource { get; init; }
 	public bool? HideSameTarget { get; init; }
 
@@ -23,6 +29,9 @@ public sealed record LayerDto
 	/// </summary>
 	public ImmutableArray<MacroActionDto>? OnActivated { get; init; }
 	public ImmutableArray<MacroActionDto>? OnDeactivated { get; init; }
+
+	/// <summary>Shared settings that are other ones in this mode and in those based on it, one for each type. The main mode has none, it uses <see cref="ProfileDocument.Defaults"/>.</summary>
+	public ImmutableArray<DefaultSettingsDto>? Defaults { get; init; }
 }
 
 public enum BlockedAxisBehavior
@@ -59,6 +68,7 @@ public sealed record BlockDto
 [JsonPolymorphic(TypeDiscriminatorPropertyName = ProfileJson.Discriminator)]
 [JsonDerivedType(typeof(HoldLayerDto), "hold")]
 [JsonDerivedType(typeof(CycleLayersDto), "cycle")]
+[JsonDerivedType(typeof(PreviousLayerDto), PreviousLayerDto.Kind)]
 public abstract record LayerControlDto
 {
 	public required string Id { get; init; }

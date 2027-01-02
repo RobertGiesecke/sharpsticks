@@ -183,6 +183,9 @@ public static partial class ProfileCompiler
 
 		public CompiledProfile Run()
 		{
+			CheckAtStart();
+			CheckModesMore();
+			CheckSharedSettings();
 			var layers = _Document.Layers.OrEmpty();
 			var main = layers.First(static layer => ProfileIds.IsMain(layer.Id));
 			var compiled = new CompiledProfile
@@ -190,8 +193,8 @@ public static partial class ProfileCompiler
 				Name = profile.Name,
 				MainLayer = new(LayerDto.MainId)
 				{
-					OnActivated = Actions(main.OnActivated),
-					OnDeactivated = Actions(main.OnDeactivated),
+					OnActivated = Actions(main.OnActivated, main),
+					OnDeactivated = Actions(main.OnDeactivated, main),
 				},
 				Layers = [],
 				Routes =
@@ -266,29 +269,34 @@ public static partial class ProfileCompiler
 			{
 				AxisToMouseRouteDto or AxisToScrollRouteDto => true,
 				// An output of an extension can press keys, but if it only sets a light, nobody should be asked for permissions.
-				ButtonRouteDto button => button.Target is not (OutputButtonTargetDto or CustomButtonTargetDto),
-				ZonesRouteDto zones => zones.Bound.Any(static zone => zone.Target is not (OutputButtonTargetDto or CustomButtonTargetDto)),
+				ButtonRouteDto button => button.Target is not (OutputButtonTargetDto or OutputHatTargetDto or CustomButtonTargetDto),
+				ZonesRouteDto zones => zones.Bound.Any(static zone => zone.Target is not (OutputButtonTargetDto or OutputHatTargetDto or CustomButtonTargetDto)),
+				StepsRouteDto steps => steps is not { More: null or OutputButtonTargetDto or OutputHatTargetDto or CustomButtonTargetDto, Less: null or OutputButtonTargetDto or OutputHatTargetDto or CustomButtonTargetDto },
 				MacroRouteDto macro => macro.OnPress.OrEmpty().Any(IsInput) || macro.OnRelease.OrEmpty().Any(IsInput),
 				_ => false,
 			});
 
 		private static bool IsInput(MacroActionDto action) =>
-			action is not (PressDto or ReleaseDto or WaitDto or ActivateLayerDto or DeactivateLayerDto or CycleLayersActionDto or PressCustomDto or ReleaseCustomDto);
+			action is not (PressDto or ReleaseDto or WaitDto or ActivateLayerDto or DeactivateLayerDto or CycleLayersActionDto or PreviousLayerActionDto or PressCustomDto or ReleaseCustomDto
+				or PressHatDto or ReleaseHatDto or UnsupportedActionDto) && !IsMacroStep(action);
 
 		// The id is the layer's name at runtime. The display name can change or repeat.
-		private Layer ToLayer(LayerDto layer) => new(layer.Id, layer.Base ?? LayerDto.MainId)
+		private Layer ToLayer(LayerDto layer) => layer.TakesOverNothing == true ? TakingOverNothing(ToPlainLayer(layer)) : ToPlainLayer(layer);
+
+		private Layer ToPlainLayer(LayerDto layer) => new(layer.Id, layer.Base ?? LayerDto.MainId)
 		{
 			HideSameSource = layer.HideSameSource ?? true,
 			HideSameTarget = layer.HideSameTarget ?? false,
 			Blocks = [..layer.Blocks.OrEmpty().SelectMany(ToBlocks)],
-			OnActivated = Actions(layer.OnActivated),
-			OnDeactivated = Actions(layer.OnDeactivated),
+			OnActivated = Actions(layer.OnActivated, layer),
+			OnDeactivated = Actions(layer.OnDeactivated, layer),
 		};
 
 		private IConfigurableRoute ToControl(LayerControlDto control) => control switch
 		{
 			HoldLayerDto hold => Source(hold.Source).UseLayer(hold.Layer, hold.Inverted ?? false),
 			CycleLayersDto cycle => new LayerCycleRoute(Source(cycle.Source), LayerList(cycle.Layers)),
+			PreviousLayerDto previous => ToPreviousLayer(previous),
 			_ => throw Unknown(control),
 		};
 
@@ -321,17 +329,9 @@ public static partial class ProfileCompiler
 			ZonesRouteDto zones => zones.Bound.Select(zone => (IConfigurableRoute)ToZone(zones.Source, zone, zone.Target!)),
 			AxisToMouseRouteDto mouse => [ToMouse(mouse)],
 			AxisToScrollRouteDto scroll => [ToScroll(scroll)],
-			MacroRouteDto macro =>
-			[
-				new ButtonMacroRoute
-				{
-					Name = macro.Name,
-					Binding = Source(macro.Source),
-					OnPress = Actions(macro.OnPress),
-					OnRelease = Actions(macro.OnRelease),
-					Reentry = macro.Reentry ?? ButtonMacroRoute.DefaultReentry,
-				},
-			],
+			MacroRouteDto macro => [ToMacro(macro)],
+			StepsRouteDto steps => steps.SendsNothing() ? [] : [ToSteps(steps)],
+			UnsupportedRouteDto { Why: not null } => [],
 			MergedAxisRouteDto merged =>
 			[
 				Source(merged.First).MergeWith(Source(merged.Second), new()
@@ -348,6 +348,19 @@ public static partial class ProfileCompiler
 			_ => throw Unknown(route),
 		};
 
+		private ButtonMacroRoute ToMacro(MacroRouteDto macro)
+		{
+			var route = new ButtonMacroRoute
+			{
+				Name = macro.Name,
+				Binding = Source(macro.Source),
+				OnPress = Actions(macro.OnPress),
+				OnRelease = Actions(macro.OnRelease),
+				Reentry = macro.Reentry ?? ButtonMacroRoute.DefaultReentry,
+			};
+			return macro.Repeat is not null || macro.OthersWait == true ? WithMore(route, macro) : route;
+		}
+
 		private AxisZoneRoute ToZone(AxisSourceDto source, ZoneDto zone, ButtonTargetDto target)
 		{
 			var route = new AxisZoneRoute
@@ -357,13 +370,14 @@ public static partial class ProfileCompiler
 				Min = zone.Min,
 				Max = zone.Max,
 			};
-			return route with
+			route = route with
 			{
 				IncludeMax = zone.IncludeMax ?? route.IncludeMax,
 				Inverted = zone.Inverted ?? route.Inverted,
 				Mode = zone.Mode ?? route.Mode,
 				PulseDuration = Duration(zone.PulseMs) ?? route.PulseDuration,
 			};
+			return zone.From is { } from ? WithEntry(route, from) : route;
 		}
 
 		private AxisToMouseRoute ToMouse(AxisToMouseRouteDto mouse)
@@ -509,6 +523,11 @@ public static partial class ProfileCompiler
 		// The runtime knows nothing of where an axis rests: what the source reads is in the binding, and so is the
 		// position that stands in for the axis while its device is gone.
 		private AxisBinding Binding(DeviceAxisSourceDto axis, AxisReading reading) =>
+			!IsLenient && profile.Devices.TryGetValue(axis.Device, out var measured) && AxisReading.Entry(measured, axis.Axis)?.Ends is { } ends
+				? WithEnds(PlainBinding(axis, reading), ends)
+				: PlainBinding(axis, reading);
+
+		private AxisBinding PlainBinding(DeviceAxisSourceDto axis, AxisReading reading) =>
 			new(DeviceId(axis.Device), axis.Axis, reading.Mode, reading.Invert, axis.Deadzone ?? 0)
 			{
 				Neutral = profile.Devices.TryGetValue(axis.Device, out var device)
@@ -577,6 +596,7 @@ public static partial class ProfileCompiler
 			// It is found by its name, whatever else it has.
 			LayerSourceDto mode => new LayerState(ProfileIds.IsMain(mode.Layer) ? Layer.Main : new Layer(mode.Layer)),
 			NotSourceDto not => Source(not.Source).Inverted(),
+			PressSourceDto press => ToPress(press),
 			_ => throw Unknown(source),
 		};
 
@@ -623,6 +643,8 @@ public static partial class ProfileCompiler
 			MouseButtonTargetDto mouse => new MouseButtonTarget { Button = mouse.Button },
 			ScrollTargetDto scroll => ScrollTarget.Towards(scroll.Direction, scroll.Amount ?? 1,
 				scroll.Unit ?? MouseScrollUnit.Notch),
+			OutputHatTargetDto hat => ToOutputHat(hat),
+			MouseMoveTargetDto move => ToMouseMove(move),
 			CustomButtonTargetDto custom => ExtensionTarget(custom),
 			_ => throw Unknown(target),
 		};
@@ -644,6 +666,9 @@ public static partial class ProfileCompiler
 			CurveReferenceDto reference => Referenced(reference),
 			CurveDto curve => IsLenient ? ToLenientCurve(curve) : ToCurve(curve) with { Id = tuneId },
 			BlendedCurveDto blended => ToBlended(blended, tuneId),
+			PointCurveDto points => ToPointCurve(points, tuneId),
+			RoundDeadzoneDto deadzone => ToRoundDeadzone(deadzone, tuneId),
+			TrimDto trim => ToTrim(trim, tuneId),
 			// A graph has no time. It shows where the output ends up, and that is where it would be without this.
 			SmoothingDto smoothing => IsLenient ? ToLenientCurve(new()) : smoothing.ToSmoothing(tuneId),
 			WhenPressedDto whenPressed => new WhenButtonPressedAxisModifier
@@ -723,11 +748,19 @@ public static partial class ProfileCompiler
 			};
 		}
 
-		private ImmutableArray<IMacroAction> Actions(ImmutableArray<MacroActionDto>? actions) =>
-			[..actions.OrEmpty().Select(ToAction)];
+		/// <param name="mode">The mode that they belong to. Null in a macro.</param>
+		private ImmutableArray<IMacroAction> Actions(ImmutableArray<MacroActionDto>? actions, LayerDto? mode = null) =>
+			// What an importer only noted doesn't run.
+			[..actions.OrEmpty().Where(static action => action is not UnsupportedActionDto { Why: not null }).Select(action => ToAction(action, mode))];
 
-		private IMacroAction ToAction(MacroActionDto action) => action switch
+		private IMacroAction ToAction(MacroActionDto action) => ToAction(action, null);
+
+		private IMacroAction ToAction(MacroActionDto action, LayerDto? mode) => action switch
 		{
+			_ when IsMacroStep(action) => ToMacroStep(action, mode),
+			PreviousLayerActionDto => ToPreviousLayer(),
+			PressHatDto press => ToPressHat(press),
+			ReleaseHatDto release => ToReleaseHat(release),
 			PressDto press => new OutputButtonBinding(OutputId(press.Output), press.Button).Press(),
 			ReleaseDto release => new OutputButtonBinding(OutputId(release.Output), release.Button).Release(),
 			WaitDto wait => Macros.WaitFor(TimeSpan.FromMilliseconds(wait.DurationMs)),

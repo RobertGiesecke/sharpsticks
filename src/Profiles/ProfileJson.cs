@@ -68,7 +68,8 @@ public static class ProfileJson
 
 	private static ProfileDocument Stored(ProfileDocument document) => FollowedDevices.Stored(document) with
 	{
-		FormatVersion = document.Routes.OrEmpty().Any(static route => route is SplitAxisRouteDto) ? ProfileDocument.SplitFormatVersion
+		FormatVersion = FormatGaps.IsIn(document) ? ProfileDocument.GapsFormatVersion
+			: document.Routes.OrEmpty().Any(static route => route is SplitAxisRouteDto) ? ProfileDocument.SplitFormatVersion
 			: Smoothings.IsIn(document) ? ProfileDocument.SmoothingFormatVersion
 			: document.Computed?.Values.Any(BuiltInSources.IsAxis) == true ? ProfileDocument.ValueAxisFormatVersion
 			: document.Computed?.Values.Any(static source => source is { Type: BuiltInSources.ValueZone, Package: null } or { IsListed: not null }) == true ? ProfileDocument.ValueZoneFormatVersion
@@ -143,7 +144,7 @@ public static class ProfileJson
 		JsonSerializer.Serialize(document, ProfileJsonContext.Default.AppSettingsDocument);
 
 	public static string Write(DeviceFileDocument document) =>
-		JsonSerializer.Serialize(document, ProfileJsonContext.Default.DeviceFileDocument);
+		JsonSerializer.Serialize(FormatGaps.HasEnds(document.Devices) ? document with { FormatVersion = ProfileDocument.GapsFormatVersion } : document, ProfileJsonContext.Default.DeviceFileDocument);
 
 	private static T Read<T>(string json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo, string what)
 	{
@@ -222,7 +223,7 @@ public static class ProfileJson
 			case JsonValueKind.Object:
 				foreach (var property in element.EnumerateObject().Where(static property => property.Name is not ("ui" or "values")))
 				{
-					if (property.Name == "settings" && path.StartsWith("computed.", StringComparison.Ordinal))
+					if (property.Name == "settings" && (path.StartsWith("computed.", StringComparison.Ordinal) || path.StartsWith("companions[", StringComparison.Ordinal)))
 					{
 						continue;
 					}
@@ -301,6 +302,7 @@ public static class MacroActionJson
 		typeof(CamelCaseEnumConverter<GroupShownAs>),
 		typeof(CamelCaseEnumConverter<HatDirection>),
 		typeof(CamelCaseEnumConverter<MacroReentry>),
+		typeof(CamelCaseEnumConverter<MacroRepeatKind>),
 		typeof(CamelCaseEnumConverter<MergeMode>),
 		typeof(CamelCaseEnumConverter<MouseAxis>),
 		typeof(CamelCaseEnumConverter<MouseAxisMode>),
@@ -308,12 +310,14 @@ public static class MacroActionJson
 		typeof(CamelCaseEnumConverter<MouseScrollUnit>),
 		typeof(CamelCaseEnumConverter<NeutralKind>),
 		typeof(CamelCaseEnumConverter<OutputMouseButton>),
+		typeof(CamelCaseEnumConverter<PressHow>),
 		typeof(CamelCaseEnumConverter<ProcessConditionKind>),
 		typeof(CamelCaseEnumConverter<ScrollAxis>),
 		typeof(CamelCaseEnumConverter<ScrollDirection>),
 		typeof(CamelCaseEnumConverter<SplitTravel>),
 		typeof(CamelCaseEnumConverter<UnfocusedBehavior>),
 		typeof(CamelCaseEnumConverter<WhenButtonPressedStateful>),
+		typeof(CamelCaseEnumConverter<ZoneEntry>),
 	])]
 [JsonSerializable(typeof(ProfileDocument))]
 [JsonSerializable(typeof(DeviceFileDocument))]

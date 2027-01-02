@@ -52,7 +52,7 @@ public sealed class SplitProfileTests
 	public void OnlyAProfileWithIt_NeedsANewerApp()
 	{
 		Assert.Equal(14, Version(Profile()));
-		Assert.Equal(ProfileDocument.NewestFormatVersion, Version(Profile()));
+
 		Assert.Equal(ProfileDocument.CurrentFormatVersion, Version(Load(Json("""
 			{ "kind": "axis", "id": "r", "layer": "main", "source": { "kind": "axis", "device": "stick", "axis": "x" }, "target": { "output": "vjoy", "axis": "x" } }
 			"""))));

@@ -34,7 +34,7 @@ public static class DevicesEdits
 			}
 
 			// An entry that says nothing anymore leaves the file.
-			axes = neutral is null && entry?.Name is null
+			axes = neutral is null && (entry is null or { Name: null, Ends: null })
 				? axes.Remove(key)
 				: axes.SetItem(key, (entry ?? new()) with { Neutral = neutral });
 			return device with { Axes = axes.IsEmpty ? null : axes };

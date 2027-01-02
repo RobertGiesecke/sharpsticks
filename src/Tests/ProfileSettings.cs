@@ -40,6 +40,7 @@ internal static class ProfileSettings
 				{ "kind": "button", "id": "one", "layer": "cruise", "source": { "kind": "key", "key": "F1" }, "target": { "kind": "key", "key": "F2" } },
 				{ "kind": "button", "id": "two", "layer": "cruise", "source": { "kind": "key", "key": "F3" }, "target": { "kind": "key", "key": "F4" } }
 			],
+			"namedSettings": { "quick": { "type": "tapTimes", "name": "Quick" }, "slow": { "type": "tapTimes", "name": "Slow" } },
 			"layers": [ { "id": "main" }, { "id": "landing", "name": "Landing" }, { "id": "cruise", "name": "Cruise" } ]
 		}
 		""";
@@ -47,7 +48,7 @@ internal static class ProfileSettings
 	/// <summary>What the names in the file stand for, so that they lead to something.</summary>
 	private static readonly Dictionary<string, (string One, string Other)> Names = new()
 	{
-		["device"] = ("left", "right"), ["output"] = ("vjoy", "second"), ["curve"] = ("soft", "hard"), ["layer"] = ("main", "landing"), ["base"] = ("landing", "cruise"), ["layers"] = ("main", "landing"), ["source"] = ("one", "two"), ["state"] = ("one", "two"), ["replaces"] = ("one", "two"), ["route"] = ("one", "two"),
+		["device"] = ("left", "right"), ["output"] = ("vjoy", "second"), ["curve"] = ("soft", "hard"), ["layer"] = ("main", "landing"), ["base"] = ("landing", "cruise"), ["layers"] = ("main", "landing"), ["source"] = ("one", "two"), ["state"] = ("one", "two"), ["replaces"] = ("one", "two"), ["route"] = ("one", "two"), ["settings"] = ("quick", "slow"), ["named"] = ("quick", "slow"),
 	};
 
 	/// <summary>What only counts together with another setting, and that one.</summary>
@@ -173,9 +174,9 @@ internal static class ProfileSettings
 
 	private static string KeyOf(string map) => map switch
 	{
-		"axes" or "axisNames" or "whilePaused" => "x",
+		"axes" or "axisNames" or "whilePaused" or "atStart" => "x",
 		"buttons" or "buttonNames" => "3",
-		"hats" => "1",
+		"hats" or "hatNames" => "1",
 		"directions" or "parts" => "up",
 		_ => "extra",
 	};

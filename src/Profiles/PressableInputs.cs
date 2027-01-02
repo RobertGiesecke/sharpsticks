@@ -37,6 +37,10 @@ public sealed record PressableInputs(ImmutableHashSet<Key> Keys, ImmutableHashSe
 					}
 
 					break;
+				case StepsRouteDto steps:
+					AddTarget(steps.More);
+					AddTarget(steps.Less);
+					break;
 				case MacroRouteDto macro:
 					AddActions(macro.OnPress);
 					AddActions(macro.OnRelease);
@@ -46,7 +50,7 @@ public sealed record PressableInputs(ImmutableHashSet<Key> Keys, ImmutableHashSe
 
 		return new(keys.ToImmutable(), mouseButtons.ToImmutable());
 
-		void AddTarget(ButtonTargetDto target)
+		void AddTarget(ButtonTargetDto? target)
 		{
 			switch (target)
 			{

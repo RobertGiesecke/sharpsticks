@@ -174,7 +174,7 @@ public static partial class ProfileExporter
 			}
 
 			// Last, because everything above adds to them.
-			return ReadDirectly(new()
+			return ReadDirectly(WithModesMore(new()
 			{
 				FormatVersion = ProfileDocument.CurrentFormatVersion,
 				Id = "p-" + Hash(source.Name + "|" + ScriptName),
@@ -197,7 +197,7 @@ public static partial class ProfileExporter
 				Routes = routes,
 				ValueOutputs = valueOutputs.Length > 0 ? valueOutputs : null,
 				ReadBack = readBack.Length > 0 ? readBack : null,
-			});
+			}));
 		}
 
 		private ReadBackDto ToReadBack(ReadBackControl control) => control switch
@@ -282,7 +282,7 @@ public static partial class ProfileExporter
 					return new ZonesRouteDto
 					{
 						Id = id, Layer = layer, Source = Source(zone.Source),
-						Zones = [..unit.Zones.Select(part => ToZone(part, id))],
+						Zones = [..unit.Zones.Select(part => WithEntry(ToZone(part, id), part))],
 					};
 				case AxisRoute { Modifier: MergeAxesModifier merged } axis:
 					return new MergedAxisRouteDto
@@ -327,12 +327,12 @@ public static partial class ProfileExporter
 						Modifier = Modifier(scroll.Modifier),
 					};
 				case ButtonMacroRoute macro:
-					return new MacroRouteDto
+					return WithMore(new()
 					{
 						Id = id, Layer = layer, Name = macro.Name, Source = Source(macro.Binding),
 						OnPress = Actions(macro.OnPress), OnRelease = Actions(macro.OnRelease),
 						Reentry = Unless(macro.Reentry, ButtonMacroRoute.DefaultReentry),
-					};
+					}, macro);
 				case FineAxisRoute fine:
 					return ToFineAxis(fine, id, layer);
 				case AbsoluteRelativeAxisRoute relative:
@@ -340,7 +340,7 @@ public static partial class ProfileExporter
 				case SplitAxisRoute split:
 					return ToSplit(split, id, layer);
 				default:
-					return new UnsupportedRouteDto
+					return ToSteps(unit.Route, id, layer) ?? new UnsupportedRouteDto
 					{
 						Id = id, Layer = layer, Description = Describe(unit.Route), Reason = Unsupported,
 					};
@@ -446,7 +446,7 @@ public static partial class ProfileExporter
 		private string LayerId(LayerReference layer) =>
 			_LayerIds.TryGetValue(layer.LayerName, out var id) ? id : Slug(layer.LayerName, "layer");
 
-		private LayerDto ToLayer(Layer layer) => new()
+		private LayerDto ToLayer(Layer layer) => WithMore(new()
 		{
 			Id = LayerId(layer),
 			Name = layer.Name,
@@ -456,7 +456,7 @@ public static partial class ProfileExporter
 			Blocks = layer.Blocks.IsDefaultOrEmpty ? null : [..layer.Blocks.SelectMany(block => ToBlocks(block, LayerId(layer)))],
 			OnActivated = Actions(layer.OnActivated),
 			OnDeactivated = Actions(layer.OnDeactivated),
-		};
+		}, layer);
 
 		private LayerControlDto ToControl(IConfigurableRoute control)
 		{
@@ -476,7 +476,7 @@ public static partial class ProfileExporter
 						Source = Source(cycle.Source), Layers = [..cycle.Layers.OrEmpty().Select(LayerId)],
 					};
 				default:
-					throw new ArgumentOutOfRangeException(nameof(control), control, null);
+					return ToPreviousLayer(control) ?? throw new ArgumentOutOfRangeException(nameof(control), control, null);
 			}
 		}
 
@@ -505,7 +505,7 @@ public static partial class ProfileExporter
 			Macros.DeactivateLayerAction deactivate => new DeactivateLayerDto { Layer = LayerId(deactivate.Layer) },
 			Macros.CycleLayersAction cycle => new CycleLayersActionDto { Layers = [..cycle.Layers.OrEmpty().Select(LayerId)] },
 			Macros.TargetAction press => OutputStep(press),
-			_ => CustomAction(action),
+			_ => ToHatStep(action) ?? ToMacroStep(action) ?? ToModeStep(action) ?? CustomAction(action),
 		};
 
 		private static ScrollDirection Direction(ScrollAxis axis, int amount) => (axis, amount < 0) switch
@@ -531,7 +531,7 @@ public static partial class ProfileExporter
 			_ => new UnsupportedAxisSourceDto { Description = Describe(axisSource), Reason = Unsupported },
 		};
 
-		private ButtonSourceDto Source(IButtonSource buttonSource) => buttonSource switch
+		private ButtonSourceDto Source(IButtonSource buttonSource) => ToPress(buttonSource) ?? buttonSource switch
 		{
 			ButtonBinding button => new DeviceButtonSourceDto { Device = Device(button.DeviceId).Alias, Button = button.ButtonNumber },
 			HatBinding hat => new HatSourceDto { Device = Device(hat.DeviceId).Alias, Hat = hat.HatNumber, Direction = hat.Direction },
@@ -548,7 +548,7 @@ public static partial class ProfileExporter
 			return new() { Output = Output(target.OutputDeviceId), Axis = target.Axis };
 		}
 
-		private ButtonTargetDto Target(ButtonTarget target) => target switch
+		private ButtonTargetDto Target(ButtonTarget target) => ToOutputHat(target) ?? ToMouseMove(target) ?? target switch
 		{
 			OutputButtonBinding button => new OutputButtonTargetDto { Output = Output(button), Button = button.ButtonNumber },
 			KeyTarget key => new KeyTargetDto { Key = key.Key },
@@ -778,7 +778,7 @@ public static partial class ProfileExporter
 					// As it is built: the steps of a chain inside a chain are steps of the outer one. A shared one is an entry of its own.
 					return ModifierChainDto.Of([..Modifiers(chain.Steps).SelectMany(static step => step is ModifierChainDto inner ? inner.Steps : [step])]) ?? new CurveDto();
 				default:
-					return CustomDefinition(modifier);
+					return ToPoints(modifier) ?? ToAxisModifier(modifier) ?? CustomDefinition(modifier);
 			}
 		}
 
@@ -875,7 +875,7 @@ public static partial class ProfileExporter
 				buttons = Math.Max(buttons, (int)connected.ButtonCount);
 			}
 
-			return new()
+			return WithAtStart(WithHats(new()
 			{
 				DeviceId = deviceId,
 				Name = names?.Name,
@@ -889,7 +889,7 @@ public static partial class ProfileExporter
 					: null,
 				WhilePaused = WhilePausedOf(_Outputs[deviceId].Id),
 				Smoothed = SmoothedOf(_Outputs[deviceId].Id),
-			};
+			}, deviceId));
 		}
 
 		// The connected devices with the ids the platform would give them when the script runs.

@@ -35,6 +35,13 @@ internal static class CustomOutputUses
 				case ButtonRouteDto { Target: CustomButtonTargetDto target }:
 					yield return target;
 					break;
+				case StepsRouteDto steps:
+					foreach (var target in ((ButtonTargetDto?[])[steps.More, steps.Less]).OfType<CustomButtonTargetDto>())
+					{
+						yield return target;
+					}
+
+					break;
 				case ZonesRouteDto zones:
 					foreach (var target in zones.Zones.OrEmpty().Select(static zone => zone.Target).OfType<CustomButtonTargetDto>())
 					{

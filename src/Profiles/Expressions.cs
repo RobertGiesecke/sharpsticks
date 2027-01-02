@@ -38,10 +38,11 @@ public static class Expressions
 	/// <summary>The inputs that it reads: buttons and states, and the axes that are compared. Not the modes.</summary>
 	public static IEnumerable<object> Inputs(ButtonSourceDto source) => Leaves(source).SelectMany(static leaf => leaf switch
 	{
-		CompareSourceDto { Other: { } other } compare => (object[])[compare.Value, other],
+		PressSourceDto press => Inputs(press.Source),
+		CompareSourceDto { Other: { } other } compare => [compare.Value, other],
 		CompareSourceDto compare => [compare.Value],
 		RangeSourceDto range => [range.Value, ..((AxisSourceDto?[])[range.Lower.Other, range.Upper.Other]).OfType<AxisSourceDto>()],
 		LayerSourceDto => [],
-		_ => [leaf],
+		_ => (object[])[leaf],
 	});
 }

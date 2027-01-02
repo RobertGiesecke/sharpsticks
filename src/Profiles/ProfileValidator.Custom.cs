@@ -12,7 +12,7 @@ public static partial class ProfileValidator
 	internal const string IsMissing = " is missing.";
 
 	/// <summary>Its package is there, or it is in none, but not the type.</summary>
-	internal static bool IsUnknownType(ProfileProblem problem) => problem.Code is "modifier.custom.unknown" or "action.custom.unknown" or "source.custom.unknown" or "target.custom.unknown" or "output.custom.unknown";
+	internal static bool IsUnknownType(ProfileProblem problem) => problem.Code is "modifier.custom.unknown" or "action.custom.unknown" or "source.custom.unknown" or "target.custom.unknown" or "output.custom.unknown" or "companion.custom.unknown";
 
 	/// <summary>Whether all that is wrong is that the code of this package isn't here.</summary>
 	internal static bool IsUnknownTypeOf(ProfileProblem problem, string package) => IsUnknownType(problem) && problem.Message.EndsWith(FromPackage(package), StringComparison.OrdinalIgnoreCase);
@@ -40,6 +40,7 @@ public static partial class ProfileValidator
 					CustomCategories.Source => ("source.custom.unknown", "computed source", "input"),
 					CustomCategories.Output => ("target.custom.unknown", "custom output", "output"),
 					CustomCategories.ValueOutput => ("output.custom.unknown", "custom output", "output"),
+					CustomCategories.Companion => ("companion.custom.unknown", "extension", "switch of the profile"),
 					_ => ("action.custom.unknown", "custom macro step", "step"),
 				};
 
@@ -221,6 +222,14 @@ public static partial class ProfileValidator
 					if (TextOf(value, path) is { } output)
 					{
 						CheckOutput(output, path);
+					}
+
+					break;
+				case CustomValueKinds.SharedSettings:
+					if (TextOf(value, path) is { } settings && _Document.NamedSettings?.ContainsKey(settings) != true)
+					{
+						//TODO: also whether they are for the type that this setting takes, once its description says which one that is.
+						Error("settings.unknown", path, $"There are no settings '{settings}' in this profile.");
 					}
 
 					break;
