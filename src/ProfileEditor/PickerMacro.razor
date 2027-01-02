@@ -7,12 +7,12 @@
 	// Beside those of the outputs, so that a name is cut alike whatever other steps there are.
 	var cuts = new NameCuts(Work.Document.Outputs?.Values.SelectMany(static output => (output.ButtonNames?.Values ?? []).Concat((output.HatNames?.Values ?? []).SelectMany(static hat => hat.Directions?.Values ?? []).Select(static way => way.Name).OfType<string>())) ?? [], TextWidth.Plain);
 }
-@if (MacroRepeat.CanMatter(Route))
+@if (MacroAgain.CanMatter(Route))
 {
 	<label class="macro-again" title="What happens when the input is pressed again before the steps are through.">
 		<span class="d">@SettingFields.PressedAgain.Label</span>
 		<select class="f" id="macro-again" disabled="@ReadOnly" @bind:get="(Route.Reentry ?? SettingFields.PressedAgain.Usual).ToString()" @bind:set="SetAgain">
-			@foreach (var choice in MacroRepeat.Choices)
+			@foreach (var choice in MacroAgain.Choices)
 			{
 				<option value="@choice.Value.ToString()" title="@choice.Tip" data-action="@($"{SettingFields.PressedAgain.Label}: {choice.Text.ToLowerInvariant()}")">@choice.Text</option>
 			}
@@ -198,7 +198,7 @@
 	{
 		if (Enum.TryParse<MacroReentry>(value, out var again))
 		{
-			Edit((_, macro) => MacroRepeat.With(macro, again));
+			Edit((_, macro) => MacroAgain.With(macro, again));
 		}
 	}
 

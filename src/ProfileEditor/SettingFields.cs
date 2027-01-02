@@ -147,7 +147,7 @@ public static class SettingFields
 	public static readonly FlagField BackToLowest = new("Back to lowest while the input is at its lowest", false);
 	public static readonly FlagField NeverAgainst = new("Never push against the way the input moved", false);
 
-	public static readonly ChoiceField<MacroReentry> PressedAgain = new("Pressed again while it runs", MacroReentry.QueueUntilDone, [..MacroRepeat.Choices.Select(static choice => (choice.Value, choice.Text))]);
+	public static readonly ChoiceField<MacroReentry> PressedAgain = new("Pressed again while it runs", MacroReentry.QueueUntilDone, [..MacroAgain.Choices.Select(static choice => (choice.Value, choice.Text))]);
 
 	// ---- Zones and states ------------------------------------------------------------------------
 

@@ -5,7 +5,7 @@ using SharpSticks.Profiles;
 namespace SharpSticks.ProfileEditor;
 
 /// <summary>What a macro does when its input is pressed again while its steps still run.</summary>
-public static class MacroRepeat
+public static class MacroAgain
 {
 	public static readonly ImmutableArray<(MacroReentry Value, string Text, string Tip)> Choices =
 	[

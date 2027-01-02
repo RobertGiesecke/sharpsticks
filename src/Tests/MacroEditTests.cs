@@ -15,21 +15,21 @@ public sealed class MacroEditTests
 	[Fact]
 	public void PressedAgain_CanOnlyMatter_WhenTheStepsTakeTime()
 	{
-		Assert.False(MacroRepeat.CanMatter(Macro(new PressKeyDto { Key = NamedKey.Space })));
-		Assert.True(MacroRepeat.CanMatter(Macro(new PressKeyDto { Key = NamedKey.Space }, new WaitDto { DurationMs = 15 }, new ReleaseKeyDto { Key = NamedKey.Space })));
-		Assert.True(MacroRepeat.CanMatter(Macro() with { OnRelease = [new WaitDto { DurationMs = 5 }] }));
+		Assert.False(MacroAgain.CanMatter(Macro(new PressKeyDto { Key = NamedKey.Space })));
+		Assert.True(MacroAgain.CanMatter(Macro(new PressKeyDto { Key = NamedKey.Space }, new WaitDto { DurationMs = 15 }, new ReleaseKeyDto { Key = NamedKey.Space })));
+		Assert.True(MacroAgain.CanMatter(Macro() with { OnRelease = [new WaitDto { DurationMs = 5 }] }));
 	}
 
 	[Fact]
 	public void PressedAgain_StaysVisible_WhenTheProfileHasAChoice() =>
-		Assert.True(MacroRepeat.CanMatter(Macro() with { Reentry = MacroReentry.DropIfBusy }));
+		Assert.True(MacroAgain.CanMatter(Macro() with { Reentry = MacroReentry.DropIfBusy }));
 
 	[Fact]
 	public void PressedAgain_UsualValue_LeavesTheFile()
 	{
-		var changed = MacroRepeat.With(Macro(), MacroReentry.CancelAndRestart);
+		var changed = MacroAgain.With(Macro(), MacroReentry.CancelAndRestart);
 		Assert.Equal(MacroReentry.CancelAndRestart, changed.Reentry);
-		Assert.Null(MacroRepeat.With(changed, MacroReentry.QueueUntilDone).Reentry);
+		Assert.Null(MacroAgain.With(changed, MacroReentry.QueueUntilDone).Reentry);
 		Assert.Equal(ButtonMacroRoute.DefaultReentry, MacroReentry.QueueUntilDone);
 	}
 
