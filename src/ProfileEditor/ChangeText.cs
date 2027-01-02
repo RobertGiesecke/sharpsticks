@@ -198,9 +198,9 @@ public sealed record ChangeText(string Item, string Setting)
 				return "First axis reads";
 			case ["routes", _, "second", "source", "base"]:
 				return "Second axis reads";
-			case ["routes", _, "source", "base"]:
+			case ["routes", _, "source" or "axis", "base"]:
 				return "Reads";
-			case [_, _, .., "source", "base"] when ChangeWords.IsInModifiers(path):
+			case [_, _, .., "source" or "other", "base"] when ChangeWords.IsInModifiers(path):
 				return (ShownChanges.AxisAt(ours, path[..^1]) ?? ShownChanges.AxisAt(theirs, path[..^1])) is { } lever ? $"{new RouteText(ours).Source(lever).Name}, reads" : "Reads";
 			case ["routes", var route, "zones", var zone]:
 				return ZoneName(ours, route, zone) ?? ZoneName(theirs, route, zone) ?? "Zone";
@@ -412,7 +412,10 @@ public sealed record ChangeText(string Item, string Setting)
 				return ChangeWords.ReadBack(document) is { IsEmpty: false } marks ? string.Join(", ", marks) : "none";
 			case ["layers", _, "base"]:
 				return ModeTree.Name(document.Layers ?? [], json is null ? LayerDto.MainId : JsonNode.Parse(json)!.ToString());
-			case [_, _, .., "source" or "along", "base"] when ChangeWords.IsInModifiers(path) || ValueOutputEdits.IsOfAxis(path):
+			// The input of a route that was not imported.
+			case ["routes", _, "axis", "base"]:
+				return json is null ? "as the axis is set" : JsonNode.Parse(json)!.ToString() == "axis" ? "relative to the axis" : "ignoring the axis’ setting";
+			case [_, _, .., "source" or "other" or "along", "base"] when ChangeWords.IsInModifiers(path) || ValueOutputEdits.IsOfAxis(path):
 				bool? isRelative = json is null ? ShownChanges.ReadingAt(document, path[..^1])?.FollowsAxis : JsonNode.Parse(json)!.ToString() == "axis";
 				return isRelative switch { true => "relative to the axis", false => "ignoring the axis’ setting", null => null };
 			case [_, _, .., "source" or "along", "mode"] when (ChangeWords.IsInModifiers(path) || ValueOutputEdits.IsOfAxis(path)) && ShownChanges.ReadingAt(document, path[..^1]) is { RestsAt: not null, FollowsAxis: true }:

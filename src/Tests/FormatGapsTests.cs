@@ -218,6 +218,39 @@ public sealed class FormatGapsTests
 	public void WhatAScriptHad_StaysAnError() =>
 		Assert.Contains(Problems(Document("""{ "kind": "unsupported", "id": "r", "layer": "main", "description": "Own route", "reason": "unsupported" }""")), static problem => problem is { Severity: ProblemSeverity.Error, Code: "unsupported" });
 
+	/// <summary>A vJoy device is an input too. A diagonal also presses the directions beside it.</summary>
+	[Theory]
+	[InlineData("up", "up", true)]
+	[InlineData("up", "upRight", true)]
+	[InlineData("down", "upRight", false)]
+	public void AHatThatIsReadAgain_IsAPossibleCircle(string read, string pressed, bool isCircle)
+	{
+		var document = Document(Route($$"""{ "kind": "hat", "device": "stick", "hat": 1, "direction": "{{read}}" }""", Up.Replace("\"up\"", $"\"{pressed}\"")), Outputs);
+		var stick = document.Devices!["stick"];
+		document = document with { Devices = document.Devices.SetItem("stick", stick with { Identities = stick.Identities!.SetItem("windows", stick.Identities["windows"] with { ProductGuid = new("bead1234-0000-0000-0000-504944564944") }) }) };
+		var found = Problems(document).Where(static problem => problem.Code == "cascade.possible").ToArray();
+		Assert.Equal(isCircle, found.Length > 0);
+		if (isCircle)
+		{
+			Assert.DoesNotContain(Problems(ReadBackMarks.Add(document, ReadBackMarks.Of(document, found[0])!)), static problem => problem.Code == "cascade.possible");
+		}
+	}
+
+	[Theory]
+	[InlineData("heldFor")]
+	[InlineData("tapped")]
+	public void AKeyBehindAWayToPress_IsStillRead(string how) =>
+		Assert.Contains(Problems(Document(Route($$"""{ "kind": "press", "how": "{{how}}", "source": { "kind": "key", "key": "F9" } }""", """{ "kind": "key", "key": "F9" }"""))), static problem => problem.Code == "cascade.possible");
+
+	[Fact]
+	public void ADeletedMode_IsNamedNowhereAnymore()
+	{
+		var document = ModeEdits.Delete(Document("", Gear + """, "startsIn": { "layer": "gear" }, "origin": { "program": "Other program", "notes": [{ "code": "x", "name": "Merge", "text": "Not here.", "layer": "gear" }] } """), "gear");
+
+		Assert.Null(document.StartsIn);
+		Assert.Null(Assert.Single(NotImported.In(document)).Layer);
+	}
+
 	[Fact]
 	public void CurvesWithTheSamePoints_AreTheSame()
 	{

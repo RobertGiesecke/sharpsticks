@@ -120,6 +120,11 @@ public static class ModeEdits
 			Routes = Keep(document.Routes, route => route is MacroRouteDto macro
 				? macro with { OnPress = WithoutSteps(macro.OnPress), OnRelease = WithoutSteps(macro.OnRelease) }
 				: route),
+			StartsIn = document.StartsIn is { Layer: { } start } && Is(start) ? null : document.StartsIn,
+			// The user still has to know what was not imported.
+			Origin = document.Origin is { Notes: { } notes } origin && notes.Any(note => note.Layer is { } of && Is(of))
+				? origin with { Notes = [..notes.Select(note => note.Layer is { } of && Is(of) ? note with { Layer = null } : note)] }
+				: document.Origin,
 		};
 
 		bool Is(string other) => ProfileIds.Comparer.Equals(other, id);

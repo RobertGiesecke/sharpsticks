@@ -135,8 +135,8 @@ public sealed class SettingWordsTests
 	{
 		var hidden = ProfileSettings.All.GroupBy(static setting => setting.Name).Where(static group => !group.Any(IsShown)).Select(static group => group.Key).ToList();
 
-		var unknown = string.Join("\n", hidden.Except(_NotShown.Keys).Except(NotBuiltKinds.NotCompared));
+		var unknown = string.Join("\n", hidden.Except(_NotShown.Keys));
 		Assert.True(unknown.Length == 0, unknown);
-		Assert.Equal([], _NotShown.Keys.Concat(NotBuiltKinds.NotCompared).Except(hidden));
+		Assert.Equal([], _NotShown.Keys.Except(hidden));
 	}
 }

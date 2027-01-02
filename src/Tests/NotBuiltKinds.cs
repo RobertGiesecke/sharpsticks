@@ -23,13 +23,25 @@ internal static class NotBuiltKinds
 		"LayerDto.defaults", "ZoneDto.settings",
 	};
 
-	/// <summary>Settings that the comparison of versions shows with the word of the file, until their fields have words.</summary>
+	/// <summary>Settings that the comparison of versions shows with the word of the file, until their fields have words in SettingFields.</summary>
 	public static readonly IReadOnlySet<string> WithoutWords = new HashSet<string>
 	{
-	};
-
-	/// <summary>Settings that the comparison of versions doesn't show yet.</summary>
-	public static readonly IReadOnlySet<string> NotCompared = new HashSet<string>
-	{
+		// Presses.
+		"PressSourceDto.ms", "PressSourceDto.pulseMs", "PressSourceDto.settings",
+		// Hats and the whole device.
+		"OutputDto.hatCount", "OutputDto.hatNames", "HatDto.directions", "PressHatDto.output", "ReleaseHatDto.output",
+		// Axes.
+		"PointCurveDto.rounded", "PointCurveDto.sameOnBothSides", "CurvePointDto.in", "CurvePointDto.out", "RoundDeadzoneDto.inner", "RoundDeadzoneDto.outer",
+		"TrimDto.perPress", "TrimDto.perSecond", "TrimDto.changeMs", "StepsRouteDto.every", "StepsRouteDto.margin", "StepsRouteDto.pulseMs", "StepsRouteDto.settings",
+		"ZoneDto.from", "ZoneDto.settings", "OutputDto.atStart", "DeviceAxisDto.ends", "AxisEndsDto.min", "AxisEndsDto.max", "AxisEndsDto.rest",
+		// Macros.
+		"MacroRouteDto.repeat", "MacroRouteDto.othersWait", "MacroRepeatDto.how", "MacroRepeatDto.times", "MacroRepeatDto.pauseMs", "MacroRepeatDto.settings",
+		"MoveAxisDto.output", "MoveAxisDto.overMs", "WaitForPressDto.startOverAfterMs", "PlaySoundDto.volume", "PlaySoundDto.waitForEnd", "SayDto.voice", "SayDto.speed", "SayDto.waitForEnd",
+		"StartProgramDto.arguments", "StartProgramDto.workingFolder", "MouseMoveTargetDto.speed",
+		// Modes and the start, and what was not imported.
+		"LayerDto.takesOverNothing", "ProfileDocument.companions", "CompanionDto.type", "CompanionDto.package", "CompanionDto.settings", "UnsupportedRouteDto.why", "UnsupportedActionDto.why",
+		// Settings that are set once.
+		"ProfileDocument.defaults", "LayerDto.defaults", "DefaultSettingsDto.type", "DefaultSettingsDto.package", "DefaultSettingsDto.values", "DefaultSettingsDto.named",
+		"NamedSettingsDto.name", "NamedSettingsDto.type", "NamedSettingsDto.package", "NamedSettingsDto.values",
 	};
 }

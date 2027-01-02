@@ -93,6 +93,12 @@ internal static class ProfileSettings
 				var states = Values(property).Select(value => With(property.Name, value)).ToImmutableArray();
 				found.Add(new(type.Type, property.Name, where, property.IsRequired ? states : [With(property.Name, null), ..states]));
 
+				// The same buttons and expressions are in routes, where the comparison has words for them.
+				if (where == "pausedWhile")
+				{
+					continue;
+				}
+
 				foreach (var (inner, kind, wrap) in Inside(Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType, property.Name))
 				{
 					if (seen.Add((type.Type, property.Name, inner.Type)))

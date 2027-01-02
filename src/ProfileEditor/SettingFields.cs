@@ -219,6 +219,9 @@ public static class SettingFields
 		Key<KeyTargetDto>(nameof(KeyTargetDto.Key)), Key<MouseButtonTargetDto>(nameof(MouseButtonTargetDto.Button)),
 		Key<ScrollTargetDto>(nameof(ScrollTargetDto.Direction)), Key<CustomButtonTargetDto>(nameof(CustomButtonTargetDto.Type)), Key<CustomButtonTargetDto>(nameof(CustomButtonTargetDto.Package)), Key<UnsupportedButtonTargetDto>(nameof(UnsupportedButtonTargetDto.Description)),
 		Key<CurveReferenceDto>(nameof(CurveReferenceDto.Curve)),
+		Key<PressSourceDto>(nameof(PressSourceDto.How)), Key<PressSourceDto>(nameof(PressSourceDto.Source)),
+		Key<OutputHatTargetDto>(nameof(OutputHatTargetDto.Output)), Key<OutputHatTargetDto>(nameof(OutputHatTargetDto.Hat)), Key<OutputHatTargetDto>(nameof(OutputHatTargetDto.Direction)),
+		Key<MouseMoveTargetDto>(nameof(MouseMoveTargetDto.Direction)),
 	];
 
 	private static Dictionary<(Type, string), SettingField> Table()
@@ -384,6 +387,18 @@ public static class SettingFields
 		Add<PackageDto>(nameof(PackageDto.Version), new ItemField<PackageDto>(Version, static (_, package) => VersionOf(package)));
 		Add<PackageDto>(nameof(PackageDto.Follow), new ItemField<PackageDto>(Version, static (_, package) => VersionOf(package)));
 		Add<PackageDto>(nameof(PackageDto.Global), ExtensionFor);
+
+		// What has an input or an output in it, and no place on the page yet.
+		Add<TrimDto>(nameof(TrimDto.Hold), new ItemField<TrimDto>("Keep while held", static (document, trim) => NameOrNone(document, trim.Hold)));
+		Add<TrimDto>(nameof(TrimDto.More), new ItemField<TrimDto>("Trim up", static (document, trim) => NameOrNone(document, trim.More)));
+		Add<TrimDto>(nameof(TrimDto.Less), new ItemField<TrimDto>("Trim down", static (document, trim) => NameOrNone(document, trim.Less)));
+		Add<TrimDto>(nameof(TrimDto.Reset), new ItemField<TrimDto>("Remove the trim", static (document, trim) => NameOrNone(document, trim.Reset)));
+		Add<RoundDeadzoneDto>(nameof(RoundDeadzoneDto.Other), new ItemField<RoundDeadzoneDto>("Together with", static (document, deadzone) => Name(document, deadzone.Other)));
+		Add<StepsRouteDto>(nameof(StepsRouteDto.Source), new ItemField<StepsRouteDto>("Input", static (document, steps) => Name(document, steps.Source)));
+		Add<StepsRouteDto>(nameof(StepsRouteDto.More), new ItemField<StepsRouteDto>("Output for more", static (document, steps) => steps.More is { } more ? Name(document, more) : RouteText.NoOutput));
+		Add<StepsRouteDto>(nameof(StepsRouteDto.Less), new ItemField<StepsRouteDto>("Output for less", static (document, steps) => steps.Less is { } less ? Name(document, less) : RouteText.NoOutput));
+		Add<UnsupportedRouteDto>(nameof(UnsupportedRouteDto.Axis), new ItemField<UnsupportedRouteDto>("Input", static (document, route) => route.Axis is { } axis ? Name(document, axis) : "none"));
+		Add<UnsupportedRouteDto>(nameof(UnsupportedRouteDto.Button), new ItemField<UnsupportedRouteDto>("Input", static (document, route) => NameOrNone(document, route.Button)));
 		return all;
 
 		void Add<T>(string setting, SettingField field) => all.Add(Key<T>(setting), field);
@@ -479,6 +494,7 @@ public static class SettingFields
 
 	private static string Name(ProfileDocument document, AxisSourceDto source) => new RouteText(document).Source(source).Full;
 	private static string Name(ProfileDocument document, ButtonSourceDto source) => new RouteText(document).Source(source).Full;
+	private static string NameOrNone(ProfileDocument document, ButtonSourceDto? source) => source is null ? "none" : Name(document, source);
 	private static string Name(ProfileDocument document, AxisTargetDto target) => new RouteText(document).Target(target).Full;
 	private static string Name(ProfileDocument document, ButtonTargetDto target) => new RouteText(document).Target(target).Full;
 	private static string Name(ProfileDocument document, ModifierDto? modifier) => modifier is null || modifier.Equals(_Straight) ? "Linear" : ChangeWords.Modifier(document, modifier);
