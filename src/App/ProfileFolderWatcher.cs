@@ -18,15 +18,18 @@ internal sealed class ProfileFolderWatcher : IDisposable
 	private readonly FileSystemWatcher _Files;
 	private readonly Timer _Changed;
 
-	public ProfileFolderWatcher(ProfileCatalog catalog, IProfileStore store, EditorSessions sessions)
+	/// <param name="catalog">Its folder.</param>
+	/// <param name="store">Knows whether a file can't be read yet.</param>
+	/// <param name="look">Compares the files with those of the last time, and tells whom it concerns.</param>
+	public ProfileFolderWatcher(ProfileCatalog catalog, IProfileStore store, Action look)
 	{
 		catalog.EnsureFolder();
 
 		// What is there now is what later changes are compared with.
-		sessions.NoticeFiles(store);
+		look();
 		_Changed = new(_ =>
 		{
-			Look(store, sessions);
+			Look(look);
 			LookAgain(store);
 		});
 		_Files = new(catalog.Folder, "*.json") { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
@@ -62,11 +65,11 @@ internal sealed class ProfileFolderWatcher : IDisposable
 		}
 	}
 
-	private static void Look(IProfileStore store, EditorSessions sessions)
+	private static void Look(Action look)
 	{
 		try
 		{
-			sessions.NoticeFiles(store);
+			look();
 		}
 		// This is a timer: an exception would end the app. The next change finds what this one missed.
 		catch (Exception exception)

@@ -17,7 +17,7 @@ namespace SharpSticks.App;
 /// (<see cref="PageConnection"/>) instead of Kestrel keeps the exe small. Without an address, there are a new port and a new key for this run.
 /// </summary>
 internal sealed class EditorServer(string root, IProfileStore store, IProfileControl? control = null, EditorServices? services = null, PictureFiles? pictures = null, EditorAddress? address = null)
-	: IDisposable
+	: IEditorPage
 {
 	private readonly string _Root = Path.GetFullPath(root);
 	private readonly EditorAddress _Address = address ?? new();
@@ -79,7 +79,13 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		using var _ = Process.Start(new ProcessStartInfo(page is null ? Url : $"{Url}&page={page}") { UseShellExecute = true });
 	}
 
-	public const string SettingsPage = "settings";
+	public const string SettingsPage = IEditorPage.Settings;
+
+	public event Action? UrlChanged
+	{
+		add => _Address.Changed += value;
+		remove => _Address.Changed -= value;
+	}
 
 	// The pages that are connected, each with what ends its connection.
 	private readonly ConcurrentDictionary<Task, Action> _Pages = new();

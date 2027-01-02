@@ -17,6 +17,9 @@ internal sealed class TerminalMenu(ProfileCatalog catalog, IProfileRuns runs, Pr
 	/// <summary>Start at login. Without it, the menu has no entry for it.</summary>
 	public IStartAtLogin? Autostart { get; init; }
 
+	/// <summary>Extensions that wait for a permission, where no editor can ask. Null where it does.</summary>
+	public PackageRequests? Requests { get; init; }
+
 	/// <summary>False if the input only ended, as it does at once for an app that was started without a terminal.</summary>
 	public bool HasQuit { get; private set; }
 
@@ -50,16 +53,55 @@ internal sealed class TerminalMenu(ProfileCatalog catalog, IProfileRuns runs, Pr
 				case "a":
 					automation?.Automatic();
 					break;
+				case "p" when Requests?.Open is { IsEmpty: false } open:
+					await AllowAsync(open);
+					break;
 				case "o":
 					ProfileFolder.Open(catalog.Folder);
 					break;
 				case { } text when int.TryParse(text, out var number) && number >= 1 && number <= lines.Length && !lines[number - 1].Profile.HasTwin:
-					var picked = lines[number - 1].Profile;
-					await (automation is not null && picked.Id is { } id ? automation.RunByHandAsync(id) : SwitchAsync(picked));
+					await RunAsync(lines[number - 1].Profile);
 					break;
 			}
 		}
 	}
+
+	/// <summary>Asks about one profile after the other, and starts the last one that was allowed.</summary>
+	private async Task AllowAsync(ImmutableArray<PackageRequest> open)
+	{
+		ProfileEntry? last = null;
+		foreach (var request in open)
+		{
+			Out.WriteLine();
+			Out.WriteLine($"{request.Profile.Name}:");
+			foreach (var line in request.Lines)
+			{
+				Out.WriteLine($"  {line}");
+			}
+
+			if (!PackageRequests.IsYes(open.Length == 1 ? $"{request.Answer}?" : "Allow this on this PC?", input ?? Console.In, Out))
+			{
+				continue;
+			}
+
+			try
+			{
+				Requests!.Allow(request);
+				last = request.Profile;
+			}
+			catch (ProfileException exception)
+			{
+				Out.WriteLine(exception.Message);
+			}
+		}
+
+		if (last is not null)
+		{
+			await RunAsync(last);
+		}
+	}
+
+	private Task RunAsync(ProfileEntry picked) => automation is not null && picked.Id is { } id ? automation.RunByHandAsync(id) : SwitchAsync(picked);
 
 	private async Task SwitchAsync(ProfileEntry picked)
 	{
@@ -83,6 +125,11 @@ internal sealed class TerminalMenu(ProfileCatalog catalog, IProfileRuns runs, Pr
 		{
 			var line = menu.Lines[index];
 			Out.WriteLine($"{(line.IsMarked ? '*' : ' ')} {index + 1} {line.Text}");
+		}
+
+		foreach (var request in Requests?.Open ?? [])
+		{
+			Out.WriteLine($"  p {request.Title}");
 		}
 
 		var automatic = automation is null ? string.Empty : $"   a Automatic{(automation.IsAutomatic ? " (on)" : string.Empty)}";

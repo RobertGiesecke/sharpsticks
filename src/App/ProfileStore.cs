@@ -13,7 +13,7 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 	public Func<string, ImmutableArray<PackageDto>?>? GlobalsOf { get; set; }
 
 	/// <summary>The pictures of devices, which the profiles and their versions name. Null where nothing keeps them.</summary>
-	public PictureFiles? Pictures { get; init; }
+	public PictureFiles? Pictures { get; set; }
 
 	/// <summary>
 	/// A version is what runs from now on: the id of the profile, the name of the version, and its text. Raised under the

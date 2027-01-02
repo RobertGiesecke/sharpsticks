@@ -44,13 +44,14 @@ internal sealed unsafe class TrayIcon : IDisposable
 	private readonly AppEnd _End;
 
 	/// <param name="automation">Starts profiles with their programs. Without it, they only start from this menu.</param>
-	public TrayIcon(ProfileCatalog catalog, ProfileSupervisor supervisor, TrayEditor editor, IStartAtLogin login, ProfileAutomation? automation = null)
+	public TrayIcon(ProfileCatalog catalog, ProfileSupervisor supervisor, TrayEditor editor, IStartAtLogin login, ProfileAutomation? automation = null, PackageRequests? requests = null)
 	{
 		_Automation = automation;
 		_End = new(automation, supervisor);
 		_Instance = this;
 		_Menu = new(catalog, supervisor, editor, login, automation)
 		{
+			Requests = requests,
 			Start = supervisor.SwitchToAsync,
 			// Only the thread that created a window can destroy it.
 			Quit = () => _ = _End.QuitAsync(() => PostMessage(_Window, WmClose, 0, 0)),
@@ -256,16 +257,13 @@ internal sealed unsafe class TrayIcon : IDisposable
 
 		var shown = _Menu.Read(_Area.Ran);
 		var menu = CreatePopupMenu();
+		// What a number means, from FirstCommand on.
+		var chosen = new List<TrayLine>();
 		int command;
 		try
 		{
 			_MenuIsOpen = true;
-			for (var index = 0; index < shown.Lines.Length; index++)
-			{
-				var line = shown.Lines[index];
-				var flags = line.IsSeparator ? MfSeparator : (line.IsChecked == true ? MfChecked : MfString) | (line.IsEnabled ? MfString : MfGrayed);
-				AppendMenu(menu, flags, (nuint)(FirstCommand + index), line.IsSeparator ? null : line.Text);
-			}
+			Append(menu, shown.Lines);
 
 			// Without these two, the menu stays open when the user clicks somewhere else.
 			SetForegroundWindow(_Window);
@@ -281,7 +279,26 @@ internal sealed unsafe class TrayIcon : IDisposable
 
 		if (command >= FirstCommand)
 		{
-			_Menu.Choose(shown, shown.Lines[command - FirstCommand]);
+			_Menu.Choose(shown, chosen[command - FirstCommand]);
+		}
+
+		// Destroying a menu also destroys those that open beside it.
+		void Append(nint to, ImmutableArray<TrayLine> lines)
+		{
+			foreach (var line in lines)
+			{
+				if (!line.More.IsDefaultOrEmpty)
+				{
+					var beside = CreatePopupMenu();
+					Append(beside, line.More);
+					AppendMenu(to, MfPopup, (nuint)beside, line.Text);
+					continue;
+				}
+
+				var flags = line.IsSeparator ? MfSeparator : (line.IsChecked == true ? MfChecked : MfString) | (line.IsEnabled ? MfString : MfGrayed);
+				AppendMenu(to, flags, (nuint)(FirstCommand + chosen.Count), line.IsSeparator ? null : line.Text);
+				chosen.Add(line);
+			}
 		}
 	}
 

@@ -283,7 +283,7 @@ public sealed class UnreadableProfileTests : IDisposable
 		ProfileFolderWatcher watcher;
 		using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
 		{
-			watcher = new(new(_Folder), _Store, _Session.Services.Sessions);
+			watcher = new(new(_Folder), _Store, () => _Session.Services.Sessions.NoticeFiles(_Store));
 			Assert.Empty(_Store.List());
 			var file = Assert.Single(_Store.Unreadable());
 			Assert.Equal((UnreadableKind.NoAccess, "Zoom", "Zoom.json"), (file.Kind, file.Name, file.Id));

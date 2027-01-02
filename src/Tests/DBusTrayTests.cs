@@ -19,6 +19,7 @@ public sealed class DBusTrayTests : IAsyncLifetime
 	private readonly Login _Login = new();
 	private DBusTray? _Tray;
 	private int _Quits;
+	private PackageRequests? _Requests;
 
 	private sealed class Login : IStartAtLogin
 	{
@@ -58,15 +59,21 @@ public sealed class DBusTrayTests : IAsyncLifetime
 
 	private async Task StartAsync()
 	{
-		var menu = new TrayMenu(_Catalog, _Runs, _Editor, _Login, _Automation) { Start = static _ => Task.CompletedTask, Quit = () => _Quits++ };
+		var menu = new TrayMenu(_Catalog, _Runs, _Editor, _Login, _Automation) { Requests = _Requests, Start = static _ => Task.CompletedTask, Quit = () => _Quits++ };
 		_Tray = await DBusTray.ConnectAsync(_Bus.Address, menu, static () => false);
 		Assert.NotNull(_Tray);
 		_Automation.Changed += _Tray.Refresh;
 	}
 
-	private static async Task UntilAsync(Func<bool> isSo)
+	private static Task UntilAsync(Func<bool> isSo) => UntilAsync(() => Task.FromResult(isSo()));
+
+	/// <summary>
+	/// After an answer of the bus, a test goes on inside what reads that connection. So it must not block while it waits for another one,
+	/// which would never come.
+	/// </summary>
+	private static async Task UntilAsync(Func<Task<bool>> isSo)
 	{
-		for (var waited = TimeSpan.Zero; !isSo(); waited += TimeSpan.FromMilliseconds(10))
+		for (var waited = TimeSpan.Zero; !await isSo().WaitAsync(Patience.Limit); waited += TimeSpan.FromMilliseconds(10))
 		{
 			Assert.True(waited < Patience.Limit, "It took too long.");
 			await Task.Delay(10, TestContext.Current.CancellationToken);
@@ -124,6 +131,39 @@ public sealed class DBusTrayTests : IAsyncLifetime
 	}
 
 	[Fact]
+	public async Task ExtensionsThatNobodyHasAllowed_AreAskedAboutBesideTheirLine()
+	{
+		var builds = new PackageRequestTests.Permissions();
+		using var requests = _Requests = new(builds, _Catalog);
+		builds.Tell("hand");
+		await _Desktop.ShowTrayAsync();
+		await StartAsync();
+		await UntilAsync(() => _Desktop.Items.Count == 1);
+
+		Assert.Equal(
+		[
+			"Allow extensions for “By__Hand” >", "  (These packages haven’t run on this PC yet:)", "  (Contoso.Lights 1.2.0, from nuget.org)",
+			"  (My.Code has code on this PC that SharpSticks didn’t create.)", "  (A package can do everything you can do on this PC,)", "  (and its code already runs while it is built.)",
+			"  -", "  Allow this on this PC, and start “By__Hand”",
+		], (await _Desktop.MenuAsync())[2..10]);
+
+		await _Desktop.ClickAsync("Allow this on this PC, and start “By__Hand”");
+		await UntilAsync(() => _Runs.Running is not null);
+		Assert.Contains("start hand", _Runs.Log);
+		Assert.Equal(2, builds.Agreed.Count);
+		await UntilAsync(async () => (await _Desktop.MenuAsync())[2] == "-");
+	}
+
+	[Fact]
+	public void TheVersionWithoutAnEditor_DoesNotSpeakOfOne()
+	{
+		using var editor = new TrayEditor(new() { HasEditor = false }, create: null);
+		var menu = new TrayMenu(_Catalog, _Runs, editor, _Login, _Automation) { Start = static _ => Task.CompletedTask, Quit = static () => { } };
+		Assert.DoesNotContain(menu.Read().Lines, static line => line.Command is TrayCommand.OpenEditor or TrayCommand.Settings || line.Text.Contains("editor"));
+		Assert.Equal("SharpSticks is already running. Click this icon to pick a profile.", editor.OnSecondStart(wantsEditor: false));
+	}
+
+	[Fact]
 	public async Task AClick_StartsTheProfile_AndTheDesktopHearsThatTheMenuIsAnotherOne()
 	{
 		await _Desktop.ShowTrayAsync();
@@ -134,7 +174,7 @@ public sealed class DBusTrayTests : IAsyncLifetime
 		await _Desktop.ClickAsync("By__Hand");
 		await UntilAsync(() => _Desktop.Updates > 0 && _Runs.Running is not null);
 		Assert.Contains("start hand", _Runs.Log);
-		await UntilAsync(() => _Desktop.MenuAsync().GetAwaiter().GetResult() is ["[ ] Black & White (waiting for InTheBlack.exe)", "[x] By__Hand", "-", "[ ] _Automatic", "_Stop profile", ..]);
+		await UntilAsync(async () => (await _Desktop.MenuAsync()) is ["[ ] Black & White (waiting for InTheBlack.exe)", "[x] By__Hand", "-", "[ ] _Automatic", "_Stop profile", ..]);
 		var tip = (await _Desktop.PropertyAsync("/StatusNotifierItem", "org.kde.StatusNotifierItem", "ToolTip")).GetItem(2).GetString();
 		Assert.Equal("SharpSticks: By_Hand", tip);
 
@@ -331,7 +371,22 @@ public sealed class DBusTrayTests : IAsyncLifetime
 				return reader.ReadArrayOfVariantValue();
 			});
 			_Ids = [];
-			return [..lines.Select(line =>
+			return [..lines.SelectMany(line => Lines(line, string.Empty))];
+
+			IEnumerable<string> Lines(VariantValue line, string indent)
+			{
+				yield return indent + Describe(line);
+				var more = line.GetItem(2);
+				for (var index = 0; index < more.Count; index++)
+				{
+					foreach (var text in Lines(more.GetItem(index), indent + "  "))
+					{
+						yield return text;
+					}
+				}
+			}
+
+			string Describe(VariantValue line)
 			{
 				var all = line.GetItem(1).GetDictionary<string, VariantValue>();
 				if (all.ContainsKey("type"))
@@ -342,8 +397,8 @@ public sealed class DBusTrayTests : IAsyncLifetime
 				var label = all["label"].GetString();
 				_Ids[label] = line.GetItem(0).GetInt32();
 				var text = all.TryGetValue("toggle-state", out var state) ? $"[{(state.GetInt32() == 1 ? 'x' : ' ')}] {label}" : label;
-				return all["enabled"].GetBool() ? text : $"({text})";
-			})];
+				return all["enabled"].GetBool() ? all.ContainsKey("children-display") ? $"{text} >" : text : $"({text})";
+			}
 		}
 
 		/// <summary>The number of the line is from when the menu was read last.</summary>

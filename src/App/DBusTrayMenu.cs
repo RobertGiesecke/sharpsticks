@@ -15,8 +15,15 @@ internal sealed class DBusTrayMenu(DBusConnection connection, TrayMenu menu, Act
 	private const int FirstSeparator = 50;
 	private const int FirstProfile = 100;
 
+	/// <summary>The menus that open beside a line, each with as many numbers as <see cref="MoreNumbers"/>.</summary>
+	private const int FirstMore = 1_000_000;
+	private const int MoreNumbers = 1000;
+
 	/// <summary>A line as the desktop sees it.</summary>
-	private readonly record struct Item(int Id, TrayLine Line)
+	/// <param name="Id">Its number.</param>
+	/// <param name="Line">What it is.</param>
+	/// <param name="Parent">The line beside which it opens, or <see cref="Root"/>.</param>
+	private readonly record struct Item(int Id, TrayLine Line, int Parent = Root)
 	{
 		// A profile that only has another state is not the same line, and one that only has another object is.
 		public bool Equals(Item other) => Id == other.Id && Line.Text == other.Line.Text && Line.IsChecked == other.Line.IsChecked && Line.IsEnabled == other.Line.IsEnabled;
@@ -95,12 +102,25 @@ internal sealed class DBusTrayMenu(DBusConnection connection, TrayMenu menu, Act
 		{
 			var shown = menu.Read();
 			var separators = 0;
-			ImmutableArray<Item> items = [..shown.Lines.Select(line => new Item(line switch
+			var all = ImmutableArray.CreateBuilder<Item>();
+			foreach (var line in shown.Lines)
 			{
-				{ Profile: { } profile } => IdOf(profile.Path),
-				{ Command: TrayCommand.None } => FirstSeparator + separators++,
-				_ => (int)line.Command,
-			}, line))];
+				var id = line switch
+				{
+					{ Profile: { } profile } => IdOf(profile.Path),
+					// The same for the same profile, as with the profiles themselves.
+					{ Request: { } request } => FirstMore + IdOf(request.Profile.Path) * MoreNumbers,
+					{ Command: TrayCommand.None } => FirstSeparator + separators++,
+					_ => (int)line.Command,
+				};
+				all.Add(new(id, line));
+				foreach (var (index, more) in line.More.IsDefault ? [] : line.More.Index())
+				{
+					all.Add(new(id + 1 + index, more, id));
+				}
+			}
+
+			var items = all.DrainToImmutable();
 			if (_State is { } last && last.Items.SequenceEqual(items))
 			{
 				// What is behind a line may still be newer, such as the profile that "Stop" means.
@@ -278,26 +298,46 @@ internal sealed class DBusTrayMenu(DBusConnection connection, TrayMenu menu, Act
 			return;
 		}
 
-		using var writer = context.CreateReplyWriter("u(ia{sv}av)");
-		writer.WriteUInt32(state.Revision);
-		writer.WriteStructureStart();
-		writer.WriteInt32(parent);
-		writer.WriteDictionary(only is { } line ? PropertiesOf(line) : [new("children-display", "submenu")]);
+		// Without "using", because what is in one can't be handed on by reference.
+		var writer = context.CreateReplyWriter("u(ia{sv}av)");
+		try
+		{
+			writer.WriteUInt32(state.Revision);
+			writer.WriteStructureStart();
+			writer.WriteInt32(parent);
+			writer.WriteDictionary(only is { } line ? PropertiesOf(line) : [new("children-display", "submenu")]);
+			WriteLines(ref writer, state, parent, depth);
+			context.Reply(writer.CreateMessage());
+		}
+		finally
+		{
+			writer.Dispose();
+		}
+	}
+
+	/// <param name="writer">Is at the list.</param>
+	/// <param name="state">What is shown.</param>
+	/// <param name="parent">The lines of this one.</param>
+	/// <param name="depth">How many levels are asked for. Negative for all.</param>
+	private static void WriteLines(ref MessageWriter writer, State state, int parent, int depth)
+	{
 		var children = writer.WriteArrayStart(DBusType.Variant);
-		if (only is null && depth != 0)
+		if (depth != 0)
 		{
 			foreach (var item in state.Items)
 			{
-				writer.WriteSignature("(ia{sv}av)"u8);
-				writer.WriteStructureStart();
-				writer.WriteInt32(item.Id);
-				writer.WriteDictionary(PropertiesOf(item.Line));
-				writer.WriteArrayEnd(writer.WriteArrayStart(DBusType.Variant));
+				if (item.Parent == parent)
+				{
+					writer.WriteSignature("(ia{sv}av)"u8);
+					writer.WriteStructureStart();
+					writer.WriteInt32(item.Id);
+					writer.WriteDictionary(PropertiesOf(item.Line));
+					WriteLines(ref writer, state, item.Id, depth - 1);
+				}
 			}
 		}
 
 		writer.WriteArrayEnd(children);
-		context.Reply(writer.CreateMessage());
 	}
 
 	/// <param name="ids">None means all.</param>
@@ -365,6 +405,11 @@ internal sealed class DBusTrayMenu(DBusConnection connection, TrayMenu menu, Act
 		}
 
 		KeyValuePair<string, VariantValue>[] text = [new("label", Label(line.Text)), new("enabled", line.IsEnabled)];
+		if (!line.More.IsDefaultOrEmpty)
+		{
+			return [..text, new("children-display", "submenu")];
+		}
+
 		return line.IsChecked is { } isChecked ? [..text, new("toggle-type", "checkmark"), new("toggle-state", isChecked ? 1 : 0)] : text;
 	}
 

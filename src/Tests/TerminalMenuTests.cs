@@ -37,6 +37,25 @@ public sealed class TerminalMenuTests : IDisposable
 
 	private void Settle() => _Automation.LookAsync().GetAwaiter().GetResult();
 
+	[Fact]
+	public async Task ExtensionsThatNobodyHasAllowed_AreAskedAbout()
+	{
+		var builds = new PackageRequestTests.Permissions();
+		using var requests = new PackageRequests(builds, _Catalog);
+		builds.Tell("hand");
+		var written = new StringWriter();
+		await new TerminalMenu(_Catalog, _Runs, _Automation, new StringReader("p\nn\np\ny\nq"), written) { Requests = requests }.RunAsync();
+
+		var shown = written.ToString().Split("q Quit", StringSplitOptions.TrimEntries);
+		Assert.Contains("  p Allow extensions for “Hand”", shown[0]);
+		Assert.Contains("Contoso.Lights 1.2.0, from nuget.org", shown[1]);
+		Assert.Contains("Allow this on this PC, and start “Hand”? [y/N]", shown[1]);
+		// Still there after a no, and gone after a yes.
+		Assert.Contains("  p Allow extensions", shown[1]);
+		Assert.DoesNotContain("  p Allow extensions", shown[2]);
+		Assert.Contains("start hand", _Runs.Log);
+	}
+
 	/// <summary>What the menu wrote, one text for each time it was shown.</summary>
 	private Task<string[]> TypeAsync(params string[] lines) => TypeAsync(null, null, lines);
 

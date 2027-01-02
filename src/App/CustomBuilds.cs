@@ -234,14 +234,17 @@ internal sealed partial class CustomBuilds(
 		}
 	}
 
-	private static ProfileException Failure(CustomBuildState state) => new(new ProfileProblem
+	/// <summary>Where the user is asked, as a sentence.</summary>
+	public string HowToAllow { get; init; } = "Allow it in the editor first.";
+
+	private ProfileException Failure(CustomBuildState state) => new(new ProfileProblem
 	{
 		Severity = ProblemSeverity.Error,
 		Code = CustomBuildReport.FailedCode,
 		Path = string.Empty,
 		Message = state.PackagesToAgree.IsEmpty
 			? $"Your own code can’t be built. {state.Errors.FirstOrDefault()}"
-			: $"This profile brings code from others: {string.Join(", ", state.PackagesToAgree.Select(static package => package.Version == CustomBuildState.SourceVersion ? package.Id : $"{package.Id} {package.Version}"))}. Agree to it in the editor first.",
+			: $"This profile brings code from others: {string.Join(", ", state.PackagesToAgree.Select(static package => package.Version == CustomBuildState.SourceVersion ? package.Id : $"{package.Id} {package.Version}"))}. {HowToAllow}",
 	});
 
 	public async Task<ImmutableArray<ProfileProblem>> ValidateAsync(LoadedProfile profile, CancellationToken cancellation)

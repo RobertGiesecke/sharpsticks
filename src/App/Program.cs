@@ -3,7 +3,7 @@ using SharpSticks.LinuxNative;
 
 namespace SharpSticks.App;
 
-internal static class Program
+internal static partial class Program
 {
 	private const int Success = 0;
 	private const int Failure = 1;
@@ -51,10 +51,15 @@ internal static class Program
 			case ["check", var path]:
 				await SayWhatIsMissingAsync();
 				return Check(path);
-			case ["editor"]:
-				return ServeEditor(listDevices: false);
-			case ["editor", "--devices"]:
-				return ServeEditor(listDevices: true);
+			case ["editor"] or ["editor", "--devices"] when EditorFeature.IsIncluded:
+				return ServeEditor(listDevices: args.Length > 1);
+			case ["editor", ..] when !EditorFeature.IsIncluded:
+				Console.Error.WriteLine(EditorFeature.IsNotHere);
+				return Failure;
+			case [PackageRequests.Verb, var path]:
+				return AllowPackages(path, isAgreed: false);
+			case [PackageRequests.Verb, var path, "--yes"]:
+				return AllowPackages(path, isAgreed: true);
 			case [DeviceArguments.Verb]:
 				// Not where the app reads the list for its editor.
 				if (!Console.IsErrorRedirected)
@@ -98,14 +103,20 @@ internal static class Program
 		$"""
 		sharpsticks                 {(OperatingSystem.IsWindows()
 			? "Show the tray icon with the profiles in ~/sharpsticks/profiles"
-			: "Show the tray icon and a menu with the profiles in ~/sharpsticks/profiles. Without a terminal, open the editor too")}
-		sharpsticks --no-editor     The same without the editor, so nothing listens on a port. Profiles still start,
-		                            pause and stop with their programs
-		sharpsticks run <file>      Run one profile until Ctrl+C
+			: $"Show the tray icon and a menu with the profiles in ~/sharpsticks/profiles{(EditorFeature.IsIncluded ? ". Without a terminal, open the editor too" : null)}")}
+		{(EditorFeature.IsIncluded ? """
+			sharpsticks --no-editor     The same without the editor, so nothing listens on a port. Profiles still start,
+			                            pause and stop with their programs
+
+			""" : null)}sharpsticks run <file>      Run one profile until Ctrl+C
 		sharpsticks check <file>    List the problems of a profile without running it
-		sharpsticks editor          Serve only the editor and print its address
-		                            With --devices, it also looks for connected devices
-		sharpsticks devices         Print the connected devices as JSON
+		sharpsticks allow <file>    Allow the extensions of a profile to run on this PC. Shows them and asks before
+		                            With --yes, it doesn't ask
+		{(EditorFeature.IsIncluded ? """
+			sharpsticks editor          Serve only the editor and print its address
+			                            With --devices, it also looks for connected devices
+
+			""" : null)}sharpsticks devices         Print the connected devices as JSON
 		                            With --output-status, it also asks vJoy which devices are in use
 		sharpsticks listen <kinds>  Print a line for each control that is pressed or moved, until its input ends
 		                            The kinds are button, axis, key, mouseButton and mouseAxis, with commas
@@ -154,7 +165,7 @@ internal static class Program
 				return ProfileRunner.Run(path, new ConsoleRunnerHost());
 			}
 
-			using var builds = CustomCommand.CreateBuilds(CustomCommand.Create());
+			using var builds = CustomCommand.CreateBuilds(CustomCommand.Create(), $"Allow it with: sharpsticks {PackageRequests.Verb} \"{path}\"");
 			var building = ((IProfileHosts)builds).GetAsync(profile);
 			if (!building.IsCompleted)
 			{
@@ -170,135 +181,6 @@ internal static class Program
 		}
 
 		return program is null ? ProfileRunner.Run(path, new ConsoleRunnerHost()) : RunnerProcess.RunAtTerminal(program, ["run", path]);
-	}
-
-	/// <summary>The editor without the tray, to look at profiles. Nothing runs, so every edit goes to the profile's file.</summary>
-	private static int ServeEditor(bool listDevices)
-	{
-		var catalog = new ProfileCatalog(ProfileCatalog.DefaultFolder);
-		// The parts of EditorServices that work without a running profile go here.
-		using var programs = SimulatedPrograms.FromEnvironment();
-		var madeUpPc = SimulatedPcSetup.FromEnvironment();
-		var run = SimulatedTelemetry.SimulatesRun || programs is not null
-			? new SimulatedRun(catalog, startsFirst: programs is null) { WhyNot = () => madeUpPc?.WhyNot }
-			: null;
-		// Programs that a file names start and pause what only pretends to run, to look at the page.
-		using var automation = programs is null ? null : new ProfileAutomation(catalog.Read, run!, programs, new AppSettingsFile(AppSettingsFile.DefaultPath))
-		{
-			Say = Console.WriteLine,
-			CanMakeSticks = () => madeUpPc is not { CanMakeSticks: false },
-		};
-		if (madeUpPc is not null && automation is not null)
-		{
-			madeUpPc.Ready = automation.Look;
-		}
-
-		using var address = new EditorAddress(EditorAddress.PathOf(EditorAddress.Command));
-		var pictures = new PictureFiles(catalog.Folder);
-		var sent = new SentPackages(SentPackages.DefaultFolder);
-		var store = new ProfileStore(catalog, () => run?.Current) { Pictures = pictures, Paused = () => run?.Paused ?? [], Starts = path => run?.StartsOf(path) ?? 0 };
-		using var simulated = SimulatedTelemetry.FromEnvironment(store);
-		var custom = CustomCommand.Create();
-		using var builds = CustomCommand.CreateBuilds(custom);
-		using var simulatedBuilds = SimulatedBuilds.FromEnvironment(custom);
-		using var feed = new NuGetFeed();
-		using var news = simulatedBuilds is null ? PackageNewsFile.Open(feed, store.Settings) : new(simulatedBuilds) { IsOn = () => store.Settings.Current.LooksForNewer };
-		using var simulatedListener = SimulatedListener.FromEnvironment();
-		using var listener = simulatedListener is null && listDevices ? ListenProcess.Of(Environment.ProcessPath!) : null;
-		store.GlobalsOf = simulatedBuilds is null ? builds.GlobalsOf : simulatedBuilds.GlobalsOf;
-		if (simulatedBuilds is null)
-		{
-			builds.MakeProgramsFor(store);
-		}
-
-		builds.NewestWithoutRecord = store.NewestWithoutGlobals;
-		var devices = DeviceSources.FromFile() ?? (listDevices ? DeviceSources.FromChild(Environment.ProcessPath!) : null);
-		using var plugs = new SimulatedPlugs(simulated is null ? null : devices, store, () => run?.Current?.Id);
-		if (simulated is not null && devices is not null)
-		{
-			simulated.Plugs = plugs;
-		}
-
-		// This run ends with Ctrl+C. Only a made-up PC can say that it has no icon.
-		var quit = madeUpPc is { HasNoIcon: true } ? new EditorQuit(static () => Task.CompletedTask) : null;
-		var services = new EditorServices
-		{
-			Telemetry = simulated,
-			Quit = quit is null ? null : quit.Begin,
-			Status = automation is null ? run : automation,
-			Programs = automation,
-			Running = run is null ? null : plugs,
-			Scripts = ScriptImport.Create(feed),
-			PackageFolder = simulatedBuilds is null ? CustomCommand.Packages().FolderOf : simulatedBuilds.FolderOf,
-			ShowFolder = simulatedBuilds is null ? CodePrograms.Show : static folder => Console.WriteLine($"show {folder}"),
-			ShowFile = simulatedBuilds is null ? CodePrograms.ShowFile : static file => Console.WriteLine($"show {file}"),
-			PictureSize = pictures.SizeOf,
-			SentPackages = sent,
-			Custom = simulatedBuilds is null ? custom : simulatedBuilds.Code,
-			Builds = simulatedBuilds is null ? builds : simulatedBuilds,
-			Feed = simulatedBuilds is null ? feed : simulatedBuilds,
-			News = news,
-			VersionPrograms = simulatedBuilds is null ? new VersionPrograms(builds, store, CodePrograms.Show) : simulatedBuilds.ProgramsOf(store),
-			// This run is not the one that would start at login. A file can stand in for it, to look at the page.
-			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, StartAtLoginFile.FromEnvironment()),
-			// A made-up one is a PC with Linux.
-			IsLinux = madeUpPc is not null || OperatingSystem.IsLinux(),
-			Pc = (IPcSetup?)madeUpPc ?? PcSetup.OnThisPc(store.Settings),
-			Connections = new ConnectionStore(),
-			// Only when asked for: this is mostly used to work on the page, which must not touch the devices of a running game.
-			Devices = devices,
-			Listener = (IInputListener?)simulatedListener ?? listener,
-			Key = address.IsKept ? address : null,
-		};
-		IProfileControl? control = automation is null ? run : new AutomationControl(automation, run!.RestartIfRunning);
-		// The link starts the app with the icon, so this run only writes it into the file of a check.
-		var link = StartLinkFile.FromEnvironment();
-		using var editor = new EditorServer(EditorServer.DefaultRoot, store, control, services, pictures, address)
-		{
-			Packages = sent,
-			Started = () =>
-			{
-				if (link is not null)
-				{
-					StartLink.Register(link, Environment.ProcessPath!);
-				}
-			},
-		};
-		if (automation is not null)
-		{
-			services.Sessions.FileChanged += automation.FileChanged;
-			services.Sessions.ListChanged += automation.Refresh;
-			automation.Start();
-		}
-
-		if (!editor.IsAvailable)
-		{
-			Console.Error.WriteLine($"The editor's files are missing in {EditorServer.DefaultRoot}.");
-			return Failure;
-		}
-
-		using var files = new ProfileFolderWatcher(catalog, store, services.Sessions);
-		using var saver = new ProfileSaver(store, services);
-		editor.Start();
-		Console.WriteLine(editor.Url);
-		Console.WriteLine("Ctrl+C ends it.");
-		using var ended = new ManualResetEventSlim();
-		Console.CancelKeyPress += (_, args) =>
-		{
-			args.Cancel = true;
-			ended.Set();
-		};
-		if (quit is not null)
-		{
-			quit.LeavePages = async () =>
-			{
-				await editor.EndAsync();
-				ended.Set();
-			};
-		}
-
-		ended.Wait();
-		return Success;
 	}
 
 	private static async Task<int> RunTrayAsync(TrayOptions options)
@@ -333,7 +215,7 @@ internal static class Program
 		IStartAtLogin login = OperatingSystem.IsWindows() ? new StartAtLogin(options)
 			: StartAtLoginFile.FromEnvironment() ?? (IStartAtLogin)new AutostartEntry(AutostartEntry.DefaultConfigHome, executable, options);
 		var custom = CustomCommand.Create();
-		using var builds = CustomCommand.CreateBuilds(custom);
+		using var builds = CustomCommand.CreateBuilds(custom, options.HasEditor ? null : "Allow it in the menu of SharpSticks first.");
 		using var feed = new NuGetFeed();
 		await using var supervisor = new ProfileSupervisor(
 			command => RunnerProcess.Start(executable, command),
@@ -346,21 +228,12 @@ internal static class Program
 			ReleaseExtensions = OutputRelease.RunAsync,
 		};
 
-		using var address = options.HasEditor ? new EditorAddress(EditorAddress.PathOf(EditorAddress.App)) : null;
-		var pictures = new PictureFiles(catalog.Folder);
-		var sent = new SentPackages(SentPackages.DefaultFolder);
 		var store = new ProfileStore(catalog, () => supervisor.Running)
 		{
-			GlobalsOf = builds.GlobalsOf, Pictures = pictures, Paused = () => supervisor.Paused, Starts = supervisor.StartsOf,
+			GlobalsOf = builds.GlobalsOf, Paused = () => supervisor.Paused, Starts = supervisor.StartsOf,
 		};
 		builds.NewestWithoutRecord = store.NewestWithoutGlobals;
 		builds.MakeProgramsFor(store);
-		using var news = PackageNewsFile.Open(feed, store.Settings);
-		using var runningOutputs = new RunningOutputs(supervisor);
-		using var simulatedListener = SimulatedListener.FromEnvironment();
-		using var listener = ListenProcess.Of(executable);
-		var telemetry = new TelemetryHub(store.Revision);
-		supervisor.ReportTo(telemetry, store.FindWatched);
 		using var programs = SimulatedPrograms.FromEnvironment()
 		                     // The same watcher that a profile uses for a program as a button. It touches no device.
 		                     ?? (IProgramWatch)new HostProgramWatch(PlatformDefaultInputDevice.Factory.HostInput);
@@ -386,54 +259,32 @@ internal static class Program
 		};
 		// On Windows, the icon has an entry for it. On Linux nobody knows whether the desktop shows the icon.
 		var quit = OperatingSystem.IsWindows() ? null : new EditorQuit(new AppEnd(automation, supervisor).StopAllAsync);
-		var services = new EditorServices
+		IProfileNews news;
+		IDisposable? parts = null;
+		Func<IEditorPage>? createEditor = null;
+		// Written out here: the compiler leaves out what only the other branch uses.
+		if (EditorFeature.IsIncluded)
 		{
-			Telemetry = telemetry,
-			Quit = quit is null ? null : quit.Begin,
-			Status = automation,
-			Programs = automation,
-			Running = supervisor,
-			Scripts = ScriptImport.Create(feed),
-			PackageFolder = CustomCommand.Packages().FolderOf,
-			ShowFolder = CodePrograms.Show,
-			ShowFile = CodePrograms.ShowFile,
-			PictureSize = pictures.SizeOf,
-			SentPackages = sent,
-			Custom = custom,
-			Builds = builds,
-			Feed = feed,
-			News = news,
-			VersionPrograms = new VersionPrograms(builds, store, CodePrograms.Show),
-			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, login),
-			Pc = PcSetup.OnThisPc(store.Settings, automation.Look),
-			Connections = new ConnectionStore(),
-			Devices = DeviceSources.FromFile() ?? DeviceSources.FromChild(Environment.ProcessPath!, runningOutputs),
-			Listener = (IInputListener?)simulatedListener ?? listener,
-			Key = address is { IsKept: true } ? address : null,
-		};
+			var forEditor = new AppEditor(catalog, store, supervisor, automation, custom, builds, login, options) { Quit = quit is null ? null : quit.Begin };
+			(news, parts, createEditor) = (forEditor, forEditor, forEditor.CreatePage);
+		}
+		else
+		{
+			news = new PlainProfileNews(store);
+		}
+
+		using var editorParts = parts;
 		// A profile that runs keeps running as it was started. The values of one that doesn't run follow its file.
-		services.Sessions.FileChanged += supervisor.RestartWatcher;
-		services.Sessions.FileChanged += automation.FileChanged;
-		services.Sessions.ListChanged += automation.Refresh;
-		using var files = new ProfileFolderWatcher(catalog, store, services.Sessions);
-		using var saver = new ProfileSaver(store, services);
-		var byHand = new SupervisorControl(store, supervisor);
-		// A test run with files of its own must not take the link from the copy that the user has.
-		var link = StartLinkFile.FromEnvironment() ?? (OperatingSystem.IsWindows() && !EditorAddress.IsOfTestRun ? new WindowsStartLink() : (IStartLink?)null);
-		using var editor = new TrayEditor(options, () => new(EditorServer.DefaultRoot, store, new AutomationControl(automation, byHand.RestartIfRunning), services, pictures, address)
-		{
-			Packages = sent,
-			Started = () =>
-			{
-				if (link is not null)
-				{
-					StartLink.Register(link, executable);
-				}
-			},
-		});
+		news.FileChanged += supervisor.RestartWatcher;
+		news.FileChanged += automation.FileChanged;
+		news.ListChanged += automation.Refresh;
+		using var files = new ProfileFolderWatcher(catalog, store, news.Look);
+		using var editor = new TrayEditor(options, createEditor);
+		// With the editor, its page asks.
+		using var requests = options.HasEditor ? null : new PackageRequests(builds, catalog);
 		if (OperatingSystem.IsWindows())
 		{
-			using var tray = new TrayIcon(catalog, supervisor, editor, login, automation) { PlaysSound = () => store.Settings.Current.PlaysSound };
+			using var tray = new TrayIcon(catalog, supervisor, editor, login, automation, requests) { PlaysSound = () => store.Settings.Current.PlaysSound };
 			notify = tray.Notify;
 			automation.Start();
 			editor.Server?.StartIfKnown();
@@ -448,7 +299,7 @@ internal static class Program
 				await first.BeginAsync(Console.In, Console.Out);
 			}
 
-			var bar = new TrayMenu(catalog, supervisor, editor, login, automation) { Start = supervisor.SwitchToAsync, Quit = quit!.Begin };
+			var bar = new TrayMenu(catalog, supervisor, editor, login, automation) { Requests = requests, Start = supervisor.SwitchToAsync, Quit = quit!.Begin };
 			// Null without a desktop. On one without a tray, there is still the menu in the terminal, and a second start, which opens the editor.
 			using var tray = await DBusTray.ConnectAsync(Tmds.DBus.Protocol.DBusAddress.Session, bar, () => store.Settings.Current.PlaysSound);
 			if (tray is not null)
@@ -458,16 +309,17 @@ internal static class Program
 				supervisor.ApplyFailed += (entry, message) => _ = tray.NotifyAsync(entry.Name, message);
 				supervisor.Changed += tray.Refresh;
 				automation.Changed += tray.Refresh;
-				services.Sessions.ListChanged += tray.Refresh;
+				news.ListChanged += tray.Refresh;
+				requests?.Changed += tray.Refresh;
 			}
 
 			automation.Start();
 			var running = new RunningEditorFile(RunningEditorFile.DefaultFolder);
-			if (address is not null && editor.Server is { IsAvailable: true } server)
+			if (editor.Server is { IsAvailable: true } server)
 			{
 				server.Start();
 				running.Write(server.Url);
-				address.Changed += () => running.Write(server.Url);
+				server.UrlChanged += () => running.Write(server.Url);
 			}
 			else
 			{
@@ -481,6 +333,7 @@ internal static class Program
 				{
 					OpenEditor = editor is { CanOpen: true, Server: { } shown } ? () => OpenInBrowser(shown.Url) : null,
 					Autostart = login,
+					Requests = requests,
 				};
 				if (first?.OpensEditor(options) == true)
 				{
@@ -552,6 +405,21 @@ internal static class Program
 			ended.TrySetResult();
 		};
 		await Task.WhenAny(quit, ended.Task);
+	}
+
+	/// <summary>Asks in the terminal whether the packages of a profile may run here, and builds them in if so.</summary>
+	private static int AllowPackages(string path, bool isAgreed)
+	{
+		try
+		{
+			using var builds = CustomCommand.CreateBuilds(CustomCommand.Create());
+			return PackageRequests.Ask(builds, LoadedProfile.Load(path), isAgreed, Console.In, Console.Out) ? Success : Failure;
+		}
+		catch (ProfileException exception)
+		{
+			Console.Error.WriteLine(exception.Message);
+			return Failure;
+		}
 	}
 
 	private static int Check(string path)

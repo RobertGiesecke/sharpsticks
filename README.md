@@ -143,20 +143,25 @@ BuildAndRunAsConsole(new()
 
 `src/App` is a small tray app that runs profiles written as JSON, one at a time. It lists the files in `~/sharpsticks/profiles`; click the icon to switch, stop, or let the app start at login. [examples/profiles](examples/profiles) has a profile that needs no joystick.
 
-Build it on the system it should run on. Windows needs the C++ build tools for native AOT:
+[Releases](https://github.com/SharpSticks/sharpsticks/releases) have it for Windows and Linux, on x64 and ARM. The files with `noeditor` in their name have the same app without the editor: no page and no web server. They ask in the menu, or with `sharpsticks allow`, before extensions may run. On Windows for ARM, virtual sticks aren't possible, because there is no vJoy for it.
+
+To build it yourself, do that on the system it should run on. Windows needs the C++ build tools for native AOT:
 
 ```
 dotnet publish src/App -c Release -f net11.0 -o artifacts/app
 ```
+
+The editor needs the workload `wasm-tools` for that. With `-p:WithoutEditor=true`, it is left out.
 
 It also works from a terminal. On Windows, put `start /wait` in front to wait for the profile to end.
 
 ```
 sharpsticks check profile.json
 sharpsticks run profile.json
-sharpsticks setup             Linux: allow virtual sticks on this PC
-sharpsticks --no-editor       the tray app without the editor
-sharpsticks remove-link       remove the link sharpsticks: from Windows, before you delete SharpSticks
+sharpsticks setup                Linux: allow virtual sticks on this PC
+sharpsticks --no-editor          the tray app without the editor
+sharpsticks allow profile.json   allow its extensions to run on this PC
+sharpsticks remove-link          remove the link sharpsticks: from Windows, before you delete SharpSticks
 ```
 
 With `--no-editor`, nothing listens on a port. Profiles still start, pause and stop with their programs, and from the menu.

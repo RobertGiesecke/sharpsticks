@@ -14,6 +14,12 @@ internal enum TrayCommand
 	OpenFolder,
 	StartAtLogin,
 	Quit,
+
+	/// <summary>Opens <see cref="TrayLine.More"/>.</summary>
+	Question,
+
+	/// <summary>Lets the packages of <see cref="TrayLine.Request"/> run, and starts the profile.</summary>
+	Allow,
 }
 
 /// <summary>A line of the menu of the tray icon.</summary>
@@ -33,6 +39,12 @@ internal readonly record struct TrayLine(TrayCommand Command, string Text)
 	/// <summary>For <see cref="TrayCommand.Profile"/>.</summary>
 	public ProfileEntry? Profile { get; init; }
 
+	/// <summary>For <see cref="TrayCommand.Question"/>: the menu beside it, in which nothing opens another one.</summary>
+	public ImmutableArray<TrayLine> More { get; init; }
+
+	/// <summary>For <see cref="TrayCommand.Allow"/>, and for the line that opens the menu with it.</summary>
+	public PackageRequest? Request { get; init; }
+
 	/// <summary>An ampersand marks the letter to press, so one in a name has to be doubled.</summary>
 	public static string Escape(string text) => text.Replace("&", "&&").ReplaceLineEndings(" ").Replace('\t', ' ');
 }
@@ -51,6 +63,9 @@ internal sealed class TrayMenu(ProfileCatalog catalog, IProfileRuns runs, TrayEd
 
 	/// <summary>Starts a profile that has no id, or any without an automation. Says what is wrong if it can't.</summary>
 	public required Func<ProfileEntry, Task> Start { get; init; }
+
+	/// <summary>Extensions that wait for a permission, where no editor can ask. Null where it does.</summary>
+	public PackageRequests? Requests { get; init; }
 
 	/// <summary>Stops the profiles and ends the app. Returns at once.</summary>
 	public required Action Quit { get; init; }
@@ -74,6 +89,11 @@ internal sealed class TrayMenu(ProfileCatalog catalog, IProfileRuns runs, TrayEd
 			lines.Add(new(TrayCommand.Profile, TrayLine.Escape(text)) { IsChecked = isMarked, IsEnabled = !profile.HasTwin, Profile = profile });
 		}
 
+		foreach (var request in Requests?.Open ?? [])
+		{
+			lines.Add(new(TrayCommand.Question, TrayLine.Escape(request.Title)) { Request = request, More = Question(request) });
+		}
+
 		lines.Add(TrayLine.Separator);
 		if (automation is not null)
 		{
@@ -91,14 +111,25 @@ internal sealed class TrayMenu(ProfileCatalog catalog, IProfileRuns runs, TrayEd
 		}
 
 		lines.Add(TrayLine.Separator);
-		lines.Add(new(TrayCommand.OpenEditor, editor.MenuText) { IsEnabled = editor.CanOpen });
-		lines.Add(new(TrayCommand.Settings, "Se&ttings") { IsEnabled = editor.CanOpen });
+		if (editor.IsPartOfApp)
+		{
+			lines.Add(new(TrayCommand.OpenEditor, editor.MenuText) { IsEnabled = editor.CanOpen });
+			lines.Add(new(TrayCommand.Settings, "Se&ttings") { IsEnabled = editor.CanOpen });
+		}
+
 		lines.Add(new(TrayCommand.OpenFolder, "&Open profile folder"));
 		lines.Add(new(TrayCommand.StartAtLogin, "Start at &login") { IsChecked = login.IsEnabled });
 		lines.Add(TrayLine.Separator);
 		lines.Add(new(TrayCommand.Quit, "&Quit"));
 		return new(lines.ToImmutable(), profiles);
 	}
+
+	private static ImmutableArray<TrayLine> Question(PackageRequest request) =>
+	[
+		..request.Lines.Select(static text => new TrayLine(TrayCommand.None, TrayLine.Escape(text)) { IsEnabled = false }),
+		TrayLine.Separator,
+		new(TrayCommand.Allow, TrayLine.Escape(request.Answer)) { Request = request },
+	];
 
 	/// <param name="shown">The menu as the user saw it, which may be older than what is true now.</param>
 	/// <param name="line">The line that was chosen.</param>
@@ -119,7 +150,7 @@ internal sealed class TrayMenu(ProfileCatalog catalog, IProfileRuns runs, TrayEd
 				editor.Open();
 				break;
 			case TrayCommand.Settings:
-				editor.Open(EditorServer.SettingsPage);
+				editor.Open(IEditorPage.Settings);
 				break;
 			case TrayCommand.OpenFolder:
 				catalog.EnsureFolder();
@@ -132,9 +163,15 @@ internal sealed class TrayMenu(ProfileCatalog catalog, IProfileRuns runs, TrayEd
 				Quit();
 				break;
 			case TrayCommand.Profile when line.Profile is { } picked:
-				// One that can't be read has no id. Starting it says why.
-				_ = automation is not null && picked.Id is { } id ? automation.RunByHandAsync(id) : Start(picked);
+				Run(picked);
+				break;
+			case TrayCommand.Allow when line.Request is { } request:
+				Requests?.Allow(request);
+				Run(request.Profile);
 				break;
 		}
 	}
+
+	// One that can't be read has no id. Starting it says why.
+	private void Run(ProfileEntry picked) => _ = automation is not null && picked.Id is { } id ? automation.RunByHandAsync(id) : Start(picked);
 }

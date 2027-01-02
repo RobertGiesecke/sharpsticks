@@ -15,7 +15,7 @@ public sealed class TrayEditorTests : IDisposable
 	private TrayEditor Start(params string[] arguments) => new(TrayOptions.FromArguments(arguments)!, () =>
 	{
 		_Created++;
-		return new(Page, new ProfileStore(new(Path.Combine(_Home, "profiles")), static () => null));
+		return new EditorServer(Page, new ProfileStore(new(Path.Combine(_Home, "profiles")), static () => null));
 	});
 
 	private void AddPage()

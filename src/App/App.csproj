@@ -20,6 +20,14 @@
         <ProjectReference Include="..\Profiles\Profiles.csproj"/>
     </ItemGroup>
 
+    <!-- -p:WithoutEditor=true makes the smaller app for those who only run profiles: no server, no page, and nothing of them in the exe (EditorFeature). -->
+    <PropertyGroup Condition="'$(WithoutEditor)' == 'true'">
+        <PublishEditor>false</PublishEditor>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(WithoutEditor)' == 'true'">
+        <RuntimeHostConfigurationOption Include="SharpSticks.Editor" Value="false" Trim="true"/>
+    </ItemGroup>
+
     <!-- The tray icon on Linux. Windows reads the icon from the exe, and a tray on Linux gets its pixels from the file. -->
     <ItemGroup>
         <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2"/>

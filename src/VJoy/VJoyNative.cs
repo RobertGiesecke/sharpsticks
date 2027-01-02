@@ -38,8 +38,14 @@ public static partial class VJoyNative
 			}
 		}
 
-		return NativeLibrary.TryLoad(libraryName, assembly, searchPath, out var fallbackHandle)
-			? fallbackHandle
+		if (NativeLibrary.TryLoad(libraryName, assembly, searchPath, out var fallbackHandle))
+		{
+			return fallbackHandle;
+		}
+
+		// The installed one is for other processors, so "not found" would send people looking for what is there.
+		return RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+			? throw new DllNotFoundException("There is no vJoy for Windows on ARM, so SharpSticks can't make virtual sticks there. Mouse and keyboard work.")
 			: IntPtr.Zero;
 	}
 

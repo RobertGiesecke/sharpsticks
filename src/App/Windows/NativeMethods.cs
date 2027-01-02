@@ -45,6 +45,7 @@ internal static unsafe partial class NativeMethods
 
 	public const uint MfString = 0x000;
 	public const uint MfGrayed = 0x001;
+	public const uint MfPopup = 0x010;
 	public const uint MfChecked = 0x008;
 	public const uint MfSeparator = 0x800;
 

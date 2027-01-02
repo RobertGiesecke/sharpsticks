@@ -27,7 +27,7 @@ internal sealed class TrayOptions
 
 	/// <summary>The command that starts the app in the same way.</summary>
 	/// <param name="program">The exe, in quotes as the system wants them.</param>
-	public string CommandOf(string program) => HasEditor ? program : $"{program} {NoEditorOption}";
+	public string CommandOf(string program) => HasEditor || !EditorFeature.IsIncluded ? program : $"{program} {NoEditorOption}";
 
 	/// <summary>Whether a command starts this program as the app with the tray icon, with the editor or without.</summary>
 	public static bool IsCommandOf(string program, string? command, StringComparison comparison) =>
@@ -41,11 +41,18 @@ internal sealed class TrayEditor : IDisposable
 	public const string RunsWithout = "SharpSticks is already running, without the editor.";
 
 	/// <param name="options">How the app was started.</param>
-	/// <param name="create">Makes the server. Never called for an app without the editor.</param>
-	public TrayEditor(TrayOptions options, Func<EditorServer> create) => Server = options.HasEditor ? create() : null;
+	/// <param name="create">Makes the server. Never called for an app that was started without the editor. Null for the version that has none.</param>
+	public TrayEditor(TrayOptions options, Func<IEditorPage>? create)
+	{
+		IsPartOfApp = create is not null;
+		Server = options.HasEditor ? create?.Invoke() : null;
+	}
+
+	/// <summary>False for the version of the app that has no editor. Its menus don't speak of one.</summary>
+	public bool IsPartOfApp { get; }
 
 	/// <summary>Null if the app was started without the editor.</summary>
-	public EditorServer? Server { get; }
+	public IEditorPage? Server { get; }
 
 	public bool CanOpen => Server is { IsAvailable: true };
 
@@ -66,7 +73,7 @@ internal sealed class TrayEditor : IDisposable
 	/// <returns>What to say. Null if the editor was opened.</returns>
 	public string? OnSecondStart(bool wantsEditor)
 	{
-		if (Server is null)
+		if (Server is null && IsPartOfApp)
 		{
 			return RunsWithout;
 		}
