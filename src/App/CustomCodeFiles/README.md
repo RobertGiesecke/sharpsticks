@@ -576,6 +576,7 @@ These chapters are about the settings of anything you write here.
 | `IAxisModifier` | Any modifier, such as a curve. Not in a macro step | Curve picker, with the settings of an own curve |
 | `AxisCurve`, `BlendedAxisCurve`, `Smoothing`, `WhenButtonPressedAxisModifier`, `AxisBindingWithModifier`, `ModifierChain` | One kind of modifier. Not in a macro step | Curve picker |
 | `IMacroAction` | Any macro step | Step picker |
+| A record of your own or of SharpSticks that derives from `SharedSettings<T>`, with a `?` | [Settings that are set once](#settings-that-are-set-once) | List of those with a name |
 | `ImmutableArray<T>` of one of these | Several of them | List with add and remove |
 
 Add `?` to a type if the setting can be empty. Any other type is a compiler error, unless the property has `[ConfigIgnore]`. `Key` needs `using SharpSticks.InputSynthesis.Keyboard;`, `MouseButton` needs `using SharpSticks.InputSynthesis.Mouse;`, and `ImmutableArray<T>` needs `using System.Collections.Immutable;`. The others need nothing.
@@ -606,7 +607,7 @@ They say what a number or a text means. The editor can then show the right contr
 | `[Factor]` | `double` | Any number. 1 changes nothing | Number field |
 | `[MouseCounts]` | `double`, `int` | Above 0 | Number field with "counts" in its name |
 | `[PerSecond]` | `double` | 0 or more | Number field with "per second" in its name |
-| `[Duration]` | `TimeSpan` | 0 or more. Only needed for limits, which are in milliseconds | Number field with "ms" in its name |
+| `[Duration]` | `TimeSpan`, `double` | 0 or more. On a `TimeSpan` it is only needed for limits, which are in milliseconds. A `double` with it is a time in milliseconds, and its name ends with `Ms` | Number field with "ms" in its name |
 | `[AxisInput(MouseMode = MouseAxisMode.Delta)]` | An axis | If it is one of the mouse, it has to give movements | Input picker, which sets that for the mouse |
 | `[InputDevice]` | `InputDeviceRef`, `int`, `string` | An input device of the profile. With an `int` you get its id and with a `string` its product name, which two devices can share. `Vendor` is the USB id of a maker, such as `[InputDevice(Vendor = 0x3344)]`, if only the devices of that one will do. Name them with `Products` if not all of that maker will, such as `[InputDevice(Vendor = 0x044F, Products = [0x0404])]` | List of devices, or of those that will do |
 | `[OutputDevice]` | `uint`, `string` | An output device of the profile. You get its number or the id it has in the profile | List of outputs |
@@ -637,6 +638,33 @@ The Inputs tab also has a list of everything that the two give for computed sour
 - `Subject` and `ValueName`: entries with the same `Subject`, such as "Landing gear", are one row, and `ValueName` is what the row says while the entry is on, such as "going down". Without them, an entry is a row of its own that says "yes" or "no".
 - `IsCombination`: the entry is on for several of the others, such as "down or going down". The row says the exact one then.
 - `Unit`: what a number is in, such as `m/s`. An `IComputedValueSource` says it itself, so you can leave it out there. For an axis, the editor shows a share in percent.
+
+### Settings that are set once
+
+Some settings should be the same everywhere, such as how long a tap may last. They are set once: for all profiles of a PC, for a profile, for a mode, or under a name that a place can choose. A place that needs another value can still have its own.
+
+Put them into a record of their own that derives from `SharedSettings<T>`, with the usual value behind each property. A class that uses them has a property of that type with a `?`:
+
+```csharp
+{{file:Blinking.cs}}
+```
+
+- `context.Follow(Times)` is called once, while the runtime object is made. `Current` of what you get is always the finished record with all values that count now. Reading it is as quick as reading a field.
+- `[InPlaceOf]` is on a setting that counts instead of one of theirs, only at this place. It has the same type with a `?`. Only what you give such a setting can be changed at a single place.
+- **What has begun keeps its values.** Read `Current` when a press or a pause begins, and go by that until it is over. Otherwise a change of the mode in the middle would cut it short.
+- Numbers, `bool`, `string` and enums can be in such a record, and no axis, no button and no password. Everybody who gets the profile can read it.
+
+For each value on its own, the first of these that says something counts: the setting at the place, the named settings chosen there, the mode and then those it is based on, the profile, the PC, and then the usual value in your record. A field of the editor without a value of its own shows the one that counts, and where that is from.
+
+`TapTimes`, `ZoneSettings` and `MacroTimes` are there already. Use those for taps, zones and macros, so that whoever changes them changes your class too.
+
+In a script, they are given where they should count:
+
+```
+Defaults = [new BlinkTimes { PressedMs = 100 }],                            // in the options: for everything
+combat.Defaults<BlinkTimes>(times => times with { PauseMs = 150 })          // for a mode
+new Blinking { Button = trigger, Times = new() { Name = "Quick", PauseMs = 80 } }
+```
 
 ### A grid to choose from
 
@@ -885,6 +913,12 @@ An output with values gets its rules from `Show`, and is in `Outputs` instead of
 {{file:StatusColorTests.cs}}
 ```
 
+What is set once for a profile is in `Defaults`:
+
+```csharp
+{{file:BlinkingTests.cs}}
+```
+
 An importer and a companion need no profile for their tests. For the importer above:
 
 ```csharp
@@ -997,6 +1031,8 @@ Whoever adds your package to a profile is asked once on each PC whether it may r
 | `STICKS049` | `[InputDevice]` has `Products`, but no `Vendor`. Each maker numbers its products by itself, so set both |
 | `STICKS050` | An importer doesn't say which files it reads, or `[ImportsFiles]` is on something else. The message says what is missing |
 | `STICKS051` | A companion has no text for its switch, or `[ProfileSwitch]` is on something else |
+| `STICKS052` | `[InPlaceOf]` is on a setting that can't have it. The message says why |
+| `STICKS053` | Something is in [settings that are set once](#settings-that-are-set-once) that can't be there, such as an axis or a password |
 | `STICKS054` | Only while packing: a class is for devices of a maker, but `PackageTags` has no tag for them. The message names the one to add, see [Being found](#being-found) |
 | `STICKS037` | The name in `[DeriveConfig]` is one that profiles use for their own states: `axisZone`, `program` or `buttonState`. Put your own prefix before it |
 | A setting is refused with `value.range` | It is outside the range of its attribute |

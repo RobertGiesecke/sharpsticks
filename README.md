@@ -143,6 +143,16 @@ RightStick.Buttons.Trigger.PressedWhile(!shift).RouteTo(VJoyDevice1.Buttons.Fire
 
 `Toggled()` switches with each press. A tap is only known when it is over, so `Tapped` and `PressedOnce` press for 50 ms. None of them changes what other routes of the same button do. Times that several have in common can be in one `new TapTimes { LongestMs = 200, HeldMs = 200 }`, given as `times:`.
 
+### Settings that are set once
+
+`TapTimes`, `ZoneSettings` and `MacroTimes` can also count for everything, or for a layer. What a route says itself counts first, then the layer and those it is based on, then `Defaults`:
+
+```csharp
+Defaults = [new TapTimes { LongestMs = 250 }, new ZoneSettings { Margin = 0.03 }],  // in the options, next to Routes
+```
+
+`combat.Defaults<TapTimes>(times => times with { LongestMs = 180 })` changes only that one value while the layer is active. With `DefaultsOfThisPc = SharedSettings.ReadThisPc()`, what you have set for all profiles in the tray app counts below all of it. A press that has begun keeps its times when the layer changes.
+
 ### States made of others
 
 A state can be made of buttons, other states, layers, and axes that are compared with a number or with another axis. It can stand wherever a button can.
