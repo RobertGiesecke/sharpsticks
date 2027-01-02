@@ -10,6 +10,7 @@
 	<PcProblem Pc="Pc"/>
 }
 <CustomState Work="Work" IsList="true"/>
+<ProgramsToAllow Work="Work" IsList="true"/>
 @{ var (waiting, others) = ProblemGroups.Waiting(Work.Problems, (Work.Custom?.PackagesToAgree).OrEmpty()); }
 @if (!waiting.IsEmpty)
 {

@@ -1,0 +1,20 @@
+@* Which way a button moves the mouse, and how fast. *@
+<div class="four mouse-move">
+	<DetailsNumber Id="@($"{Id}-direction")" Label="@SettingFields.MouseWay.Label" Tip="0 is up, 90 right, 180 down and 270 left." Value="Target.Direction" Min="0" Max="359.9" Step="5" ReadOnly="ReadOnly"
+	               OnChange="value => OnChange(Target with { Direction = value ?? Target.Direction }, nameof(Target.Direction))" OnDone="OnDone"/>
+	<DetailsNumber Id="@($"{Id}-speed")" Label="@SettingFields.MousePace.Label" Tip="How far the mouse moves in a second, in pixels. What Windows does with the speed of a mouse comes on top." Value="Target.Speed" Min="1" Max="100000" Step="50" ReadOnly="ReadOnly"
+	               OnChange="value => OnChange(Target with { Speed = value ?? Target.Speed }, nameof(Target.Speed))" OnDone="OnDone"/>
+</div>
+
+@code {
+	/// <summary>What the ids of the fields begin with.</summary>
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	[Parameter, EditorRequired] public MouseMoveTargetDto Target { get; set; } = null!;
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Gets the changed output and the name of the setting.</summary>
+	[Parameter, EditorRequired] public Action<MouseMoveTargetDto, string> OnChange { get; set; } = null!;
+
+	[Parameter] public EventCallback OnDone { get; set; }
+}

@@ -44,6 +44,7 @@ internal static partial class Program
 		connections.Changed += () => secrets.All();
 		log.Secrets = secrets.All;
 		var pictures = new PictureFiles(catalog.Folder);
+		var sounds = new SoundFiles(catalog.Folder);
 		var sent = new SentPackages(SentPackages.DefaultFolder);
 		var store = new ProfileStore(catalog, () => run?.Current) { Pictures = pictures, Paused = () => run?.Paused ?? [], Starts = path => run?.StartsOf(path) ?? 0 };
 		using var simulated = SimulatedTelemetry.FromEnvironment(store, errors);
@@ -83,6 +84,9 @@ internal static partial class Program
 			ShowFolder = simulatedBuilds is null ? CodePrograms.Show : static folder => Console.WriteLine($"show {folder}"),
 			ShowFile = simulatedBuilds is null ? CodePrograms.ShowFile : static file => Console.WriteLine($"show {file}"),
 			PictureSize = pictures.SizeOf,
+			Sounds = sounds,
+			Voices = simulatedBuilds is null ? static () => PlatformDefaultOutputDevice.Factory.CreateMacroHost()?.Voices() ?? [] : static () => ["Anna", "George"],
+			Permissions = new ProgramPermissionStore(),
 			SentPackages = sent,
 			Custom = simulatedBuilds is null ? custom : simulatedBuilds.Code,
 			Builds = simulatedBuilds is null ? builds : simulatedBuilds,
@@ -109,6 +113,7 @@ internal static partial class Program
 		using var editor = new EditorServer(EditorServer.DefaultRoot, store, control, services, pictures, address)
 		{
 			Packages = sent,
+			Sounds = sounds,
 			Started = () =>
 			{
 				if (link is not null)

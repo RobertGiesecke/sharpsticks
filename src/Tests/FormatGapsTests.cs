@@ -76,6 +76,7 @@ public sealed class FormatGapsTests
 		{ Macro("""{ "kind": "startProgram", "program": "tool.exe", "arguments": "-x" }"""), null },
 		{ Macro("""{ "kind": "startProfile", "profile": "other" }"""), null },
 		{ Macro("""{ "kind": "pressKey", "key": "A" }, { "kind": "waitHeld" }, { "kind": "releaseKey", "key": "A" }"""), null },
+		{ Macro("""{ "kind": "pressKey", "key": "A" }, { "kind": "waitForRelease" }, { "kind": "releaseKey", "key": "A" }"""), null },
 		{ Macro("""{ "kind": "stopProfile" }"""), null },
 		{ Macro("""{ "kind": "previousLayer" }"""), null },
 		{ Route(Button, """{ "kind": "mouseMove", "direction": 90, "speed": 300 }"""), null },
@@ -182,7 +183,7 @@ public sealed class FormatGapsTests
 		{
 			var (routes, root) = row.Data;
 			var document = Document(routes, root);
-			if (!FormatGaps.UsesNotImported(document, DocumentParts.Of(document)) && !DocumentParts.Of(document).OfType<PressSourceDto>().Any() && !IsOnlyForOthers(document) && !HasOnlySharedSettings(document) && document.Routes is not [MergedAxisRouteDto] && !IsAboutModes(document) && !IsBuilt(routes))
+			if (!FormatGaps.UsesNotImported(document, DocumentParts.Of(document)) && !DocumentParts.Of(document).OfType<PressSourceDto>().Any() && !IsOnlyForOthers(document) && !HasOnlySharedSettings(document) && document.Routes is not [MergedAxisRouteDto] && !IsAboutModes(document) && !IsBuilt(routes) && !HasOnlyMacros(document))
 			{
 				var exception = Assert.Throws<ProfileException>(() => ProfileCompiler.Compile(LoadedProfile.FromDocument(document), new Dictionary<string, int> { ["stick"] = 0 }, CustomTypes.All));
 				Assert.Equal("not-built", exception.Problems[0].Code);
@@ -192,6 +193,9 @@ public sealed class FormatGapsTests
 		// ModeProfileTests runs these.
 		static bool IsAboutModes(ProfileDocument document) => document.StartsIn is not null || document.PausedWhile is not null || document.LayerControls.OrEmpty().Any(static control => control is PreviousLayerDto)
 			|| document.Layers.OrEmpty().Any(static layer => layer.TakesOverNothing == true) || document.Routes.OrEmpty().OfType<MacroRouteDto>().Any(static macro => macro.OnPress.OrEmpty().Any(static step => step is PreviousLayerActionDto));
+
+		static bool HasOnlyMacros(ProfileDocument document) => !DocumentParts.Of(document).Any(static part => part is PressHatDto or ReleaseHatDto or PreviousLayerActionDto)
+			&& (document.Routes.OrEmpty().Any(static route => route is MacroRouteDto or ButtonRouteDto { Target: MouseMoveTargetDto }) || document.Layers.OrEmpty().Any(static layer => layer.OnActivated.OrEmpty().Any(static step => step is SayDto)));
 
 		static bool HasOnlySharedSettings(ProfileDocument document) => document.Defaults is not null || document.Layers.OrEmpty().Any(static layer => layer.Defaults is not null)
 			|| document.Routes.OrEmpty().OfType<ZonesRouteDto>().Any(static zones => zones.Zones.OrEmpty().Any(static zone => zone.Settings is not null));

@@ -1,0 +1,57 @@
+@* The programs that the profile wants to start and nobody has allowed on this PC: one word in the header, or each with its whole command above the problems. *@
+@{ var waiting = Work.Calls?.Waiting ?? []; }
+@if (!IsList)
+{
+	@if (!waiting.IsEmpty)
+	{
+		<button class="q bad" id="programs-state" data-action="Show the programs to allow" title="This profile wants to start @(waiting.Length == 1 ? "a program" : $"{waiting.Length} programs"). Click to see the whole command and to decide." @onclick="OnOpen">@(waiting.Length == 1 ? "Program to allow" : "Programs to allow")</button>
+	}
+}
+else if (!waiting.IsEmpty)
+{
+	<div class="custom-agree" id="programs">
+		<p>@ProgramPages.Wants(waiting.Length)</p>
+		@for (var number = 0; number < waiting.Length; number++)
+		{
+			var (index, command) = (number, waiting[number]);
+			<div class="program-command" data-about="@command.Command">
+				<p class="m">@command.Command</p>
+				@if (command.WorkingFolder is { } folder)
+				{
+					<p class="d small">in the folder <span class="m">@folder</span></p>
+				}
+				<button class="b" id="@($"program-allow-{index}")" data-action="Allow this program" title="It starts whenever a step says so. You are asked again if anything in the command changes." @onclick="() => AnswerAsync(command, true)">Allow on this PC</button>
+				<button class="b" id="@($"program-refuse-{index}")" data-action="Don’t allow this program" title="The step does nothing then, and the rest of the profile works. You can still allow it at the step." @onclick="() => AnswerAsync(command, false)">Don’t allow</button>
+			</div>
+		}
+		<p class="d small">@ProgramPages.WhatProgramsCan</p>
+		@if (_Failure is not null)
+		{
+			<p class="bad" role="alert">@_Failure</p>
+		}
+	</div>
+}
+
+@code {
+	private string? _Failure;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>With the commands, for the list of problems.</summary>
+	[Parameter] public bool IsList { get; set; }
+
+	[Parameter] public EventCallback OnOpen { get; set; }
+
+	private async Task AnswerAsync(ProgramPermission command, bool isAllowed)
+	{
+		_Failure = null;
+		try
+		{
+			await Work.Calls!.AnswerAsync(command, isAllowed);
+		}
+		catch (HostException exception)
+		{
+			_Failure = exception.Message;
+		}
+	}
+}

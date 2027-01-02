@@ -63,15 +63,15 @@ public static partial class PickerRoutes
 	private static Func<object, string?> HalfWarning(Workspace work, RouteDto route, Func<RouteDto, AxisTargetDto, RouteDto> with) =>
 		HalfWarning(work, (document, target) => RouteModifier.Replace(document, route.Id, current => with(current, target)));
 
-	private static PickerPage Output(Workspace work, string title, bool isAxis, Func<Picked<object>, PickerPage?> done, Func<ProfileDocument, AxisTargetDto, ProfileDocument> with) => isAxis
-		? AxesFirst(PickerControls.OutputWarned(work, title, static _ => true, done, HalfWarning(work, with)))
+	private static PickerPage Output(Workspace work, string title, bool isAxis, Func<Picked<object>, PickerPage?> done, Func<ProfileDocument, AxisTargetDto, ProfileDocument> with, ButtonTargetDto? current = null) => isAxis
+		? AxesFirst(PickerControls.OutputWarned(work, title, static _ => true, done, HalfWarning(work, with), current is null ? [] : [MouseMoves.Item(current, done)]))
 		: PickerControls.Output(work, title, PickerControls.IsButton, done, new PickerItem
 		{
 			Text = "New macro",
 			Sub = "several steps, one after the other",
 			Group = "Macros",
 			Choose = () => done(new(new Macro())),
-		});
+		}, MouseMoves.Item(current, done));
 
 	/// <summary>Buttons can be chosen for an axis too, but a quick Enter means an axis.</summary>
 	private static PickerPage AxesFirst(PickerPage page) => page with
@@ -140,7 +140,7 @@ public static partial class PickerRoutes
 			work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current =>
 				RouteReading.WithChoice(document, current, WithTarget(document, current, picked.Value))));
 			return null;
-		}, (document, target) => RouteModifier.Replace(document, route.Id, current => WithTarget(document, current, target))) with { Note = StillDrives.Note(work, route), InUse = PickerExpressions.InUse(work.Document, TargetOf(route)) };
+		}, (document, target) => RouteModifier.Replace(document, route.Id, current => WithTarget(document, current, target)), TargetOf(route) as ButtonTargetDto) with { Note = StillDrives.Note(work, route), InUse = PickerExpressions.InUse(work.Document, TargetOf(route)) };
 
 	/// <summary>Another axis for one of the inputs of a merged axis, a fine axis or an absolute from relative.</summary>
 	/// <param name="work">The profile.</param>
@@ -274,7 +274,7 @@ public static partial class PickerRoutes
 					Layer = route.Layer,
 					Source = button.Source,
 					OnPress = ModeSteps.Actions(button.Target, ModeStepKind.Press),
-					OnRelease = button.Target is ScrollTargetDto ? null : ModeSteps.Actions(button.Target, ModeStepKind.Release),
+					OnRelease = button.Target is ScrollTargetDto or MouseMoveTargetDto ? null : ModeSteps.Actions(button.Target, ModeStepKind.Release),
 				});
 			case (AxisRouteDto axis, AxisTargetDto chosen):
 				return axis with { Target = chosen };

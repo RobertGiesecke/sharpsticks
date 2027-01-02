@@ -46,6 +46,7 @@ public sealed partial class EditorSession
 		var exported = ProfileExport.ForAnotherPc(document, library, packages);
 		var pictures = ProfileExport.PicturesOf(exported).Select(name => (Name: name, Size: Services.PictureSize?.Invoke(name))).Where(static picture => picture.Size is not null).ToArray();
 
+		var sounds = ProfileSounds.Of(exported).Select(name => (Name: name, Size: Services.Sounds?.SizeOf(name))).Where(static sound => sound.Size is not null).ToArray();
 		var debug = Services.Builds?.Packages?.Local().Where(static package => package.IsDebug).Select(static package => (package.Id.ToLowerInvariant(), package.Version.ToLowerInvariant())).ToHashSet() ?? [];
 		var local = packages.Where(package => package.Version == PackageDto.NothingBuilt || Services.PackageFolder?.Invoke(package.Id, package.Version) is not null).ToArray();
 		// What the app has built itself is nowhere else, so nobody has to be asked.
@@ -60,16 +61,8 @@ public sealed partial class EditorSession
 		{
 			json.WriteString("file", ProfileFileName.For(exported.Name ?? string.Empty));
 			json.WriteString("text", ProfileJson.Write(exported));
-			json.WriteStartArray("pictures");
-			foreach (var (name, size) in pictures)
-			{
-				json.WriteStartObject();
-				json.WriteString("file", name);
-				json.WriteNumber("size", size!.Value);
-				json.WriteEndObject();
-			}
-
-			json.WriteEndArray();
+			WriteFiles(json, "pictures", pictures);
+			WriteFiles(json, "sounds", sounds);
 			json.WriteStartArray("packages");
 			foreach (var package in onlyHere)
 			{
@@ -82,6 +75,20 @@ public sealed partial class EditorSession
 
 			json.WriteEndArray();
 		});
+	}
+
+	private static void WriteFiles(Utf8JsonWriter json, string property, (string Name, long? Size)[] files)
+	{
+		json.WriteStartArray(property);
+		foreach (var (name, size) in files)
+		{
+			json.WriteStartObject();
+			json.WriteString("file", name);
+			json.WriteNumber("size", size!.Value);
+			json.WriteEndObject();
+		}
+
+		json.WriteEndArray();
 	}
 
 	private static async Task<bool> IsOnlineAsync(IPackageFeed feed, PackageDto package, CancellationToken cancellation)

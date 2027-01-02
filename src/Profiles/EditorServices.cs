@@ -103,6 +103,15 @@ public sealed record EditorServices
 	/// <summary>How many bytes a picture of a device has, by the name of its file. Null for one that isn't here.</summary>
 	public Func<string, long?>? PictureSize { get; init; }
 
+	/// <summary>The sounds of macros. Without them, a step can only name one.</summary>
+	public ISoundFiles? Sounds { get; init; }
+
+	/// <summary>The voices of this PC by their names. Null where nobody knows them.</summary>
+	public Func<IReadOnlyList<string>>? Voices { get; init; }
+
+	/// <summary>Which programs the steps of a profile may start on this PC. Without it, the page can't ask.</summary>
+	public IProgramPermissionStore? Permissions { get; init; }
+
 	/// <summary>Which build of the app this is. A page that was opened from another one loads itself again.</summary>
 	public string Build { get; init; } = typeof(EditorServices).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? string.Empty;
 

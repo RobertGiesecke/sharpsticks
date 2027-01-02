@@ -7,6 +7,8 @@ public sealed class WindowsMacroHost : IMacroHost
 {
 	public static readonly WindowsMacroHost Instance = new();
 
+	public IReadOnlyList<string> Voices() => WindowsVoices.Names();
+
 	public IPreparedCall? Prepare(MacroCall call) => call switch
 	{
 		PlaySoundCall sound => new WindowsSoundCall(sound).BeginReady(),

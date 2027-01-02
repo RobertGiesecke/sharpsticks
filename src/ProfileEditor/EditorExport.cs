@@ -23,14 +23,25 @@ public sealed record ExportQuestion
 	/// <summary>How much they add to the file.</summary>
 	public long PicturesSize { get; init; }
 
+	/// <summary>The sounds of its steps that are on this PC. They always go along: without them, the steps would do nothing.</summary>
+	public ImmutableArray<string> Sounds { get; init; } = [];
+
+	/// <summary>How much those add to the file.</summary>
+	public long SoundsSize { get; init; }
+
 	/// <summary>The packages that only this PC has.</summary>
 	public ImmutableArray<ExportPackage> Packages { get; init; } = [];
 
 	/// <summary>The size of the file with them: each has its name there too.</summary>
-	public long FileSize => PicturesSize + Encoding.UTF8.GetByteCount(Text) + 100L * (Pictures.Length + 1);
+	public long FileSize => PicturesSize + SizeWithoutPictures;
+
+	private long SizeWithoutPictures => SoundsSize + Encoding.UTF8.GetByteCount(Text) + 100L * (Pictures.Length + Sounds.Length + 1);
 
 	/// <summary>The import would refuse the file with them.</summary>
 	public bool IsTooLarge => FileSize > ProfileExport.MaxBytes;
+
+	/// <summary>Not even the sounds have room in it, so they stay here.</summary>
+	public bool HasNoRoomForSounds => SizeWithoutPictures > ProfileExport.MaxBytes;
 }
 
 /// <param name="Version">Null for own code that was never built.</param>
@@ -70,6 +81,7 @@ public partial class Editor
 				json.WriteRawValue(SharedDevices.Text(document with { Activation = _Work!.Document.Activation }));
 			});
 			var pictures = reply.GetProperty("pictures").EnumerateArray().ToList();
+			var sounds = reply.TryGetProperty("sounds", out var given) ? given.EnumerateArray().ToList() : [];
 			var question = new ExportQuestion
 			{
 				Name = document.Name is { Length: > 0 } name ? name : "Without a name",
@@ -77,6 +89,8 @@ public partial class Editor
 				Text = reply.GetProperty("text").GetString()!,
 				Pictures = [..pictures.Select(static picture => picture.GetProperty("file").GetString()!)],
 				PicturesSize = pictures.Sum(static picture => ProfileExport.SizeInFile(picture.GetProperty("size").GetInt64())),
+				Sounds = [..sounds.Select(static sound => sound.GetProperty("file").GetString()!)],
+				SoundsSize = sounds.Sum(static sound => ProfileExport.SizeInFile(sound.GetProperty("size").GetInt64())),
 				Packages = [..reply.GetProperty("packages").EnumerateArray().Select(static package => new ExportPackage(package.GetProperty("package").GetString()!, package.GetProperty("version").GetString()))],
 			};
 			if (question.Pictures.IsEmpty && question.Packages.IsEmpty)
@@ -121,9 +135,24 @@ public partial class Editor
 			}
 		}
 
-		await _PictureScript.InvokeVoidAsync("download", question.File, ProfileExport.Write(question.Text, pictures));
+		var sounds = new Dictionary<string, byte[]>();
+		foreach (var file in question.HasNoRoomForSounds ? [] : question.Sounds)
+		{
+			if (await SoundSender.ReadAsync(Js, file) is { } bytes)
+			{
+				sounds.Add(file, bytes);
+			}
+		}
+
+		await _PictureScript.InvokeVoidAsync("download", question.File, ProfileExport.Write(question.Text, pictures, sounds));
 		const string about = "export";
-		if (withPictures && question.Pictures.Length - pictures.Count is > 0 and var lost)
+		if (sounds.Count < question.Sounds.Length)
+		{
+			_Notices.Show(NoticeKind.Ask, question.HasNoRoomForSounds
+				? $"{question.File} is in your downloads, but without its sounds: they are too large. Pass them on too, they are in the folder “{ProfileSounds.Folder}” beside your profiles."
+				: $"{question.File} is in your downloads, but {(question.Sounds.Length - sounds.Count is 1 ? "one of its sounds" : $"{question.Sounds.Length - sounds.Count} of its sounds")} couldn’t be read and {(question.Sounds.Length - sounds.Count is 1 ? "is" : "are")} not in it.", about);
+		}
+		else if (withPictures && question.Pictures.Length - pictures.Count is > 0 and var lost)
 		{
 			_Notices.Show(NoticeKind.Ask, $"{question.File} is in your downloads, but {(lost == 1 ? "one picture" : $"{lost} pictures")} couldn’t be read and {(lost == 1 ? "is" : "are")} not in it.", about);
 		}

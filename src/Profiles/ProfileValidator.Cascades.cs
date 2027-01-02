@@ -94,7 +94,7 @@ public static partial class ProfileValidator
 						case PreviousLayerActionDto:
 							yield return new(ModeStepKind.Back, []);
 							break;
-						case WaitDto or WaitHeldDto or WaitForPressDto or PlaySoundDto { WaitForEnd: true } or SayDto { WaitForEnd: true } or CustomActionDto:
+						case WaitDto or WaitHeldDto or WaitForPressDto or WaitForReleaseDto or PlaySoundDto { WaitForEnd: true } or SayDto { WaitForEnd: true } or CustomActionDto:
 							yield return new(ModeStepKind.Wait, []);
 							break;
 					}

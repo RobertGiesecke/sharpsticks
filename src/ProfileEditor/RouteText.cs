@@ -465,7 +465,7 @@ public sealed class RouteText(ProfileDocument document)
 					Control = OutputOf(hat.Output) is null ? null : hat, Points = hat.Direction,
 				};
 			case MouseMoveTargetDto move:
-				var towards = string.Create(CultureInfo.InvariantCulture, $"Move mouse towards {move.Direction:0.#}°");
+				var towards = $"Move mouse {MouseMoves.Way(move.Direction)}";
 				return new(towards, "Mouse", $"Mouse, {towards}", IsNamed: true);
 			case CustomButtonTargetDto custom:
 				return new(CustomNames.OfOutput(document, custom), custom.Package ?? OwnCode, CustomNames.OfOutput(document, custom), IsNamed: true) { Control = custom };
@@ -501,7 +501,7 @@ public sealed class RouteText(ProfileDocument document)
 		PressCustomDto press => ("Press", Target(press.Target).Name),
 		ReleaseCustomDto release => ("Release", Target(release.Target).Name),
 		CustomActionDto custom => (CustomText.Name(custom.Type), string.Empty),
-		_ => NewKinds.Step(action, this) ?? (action.GetType().Name, string.Empty),
+		_ => MacroStepNames.Of(action, this) ?? NewKinds.Step(action, this) ?? (action.GetType().Name, string.Empty),
 	};
 
 	/// <summary>Everything that a macro can hold down could be taken for one of these: the named buttons of the outputs, and what the steps of the macros press.</summary>

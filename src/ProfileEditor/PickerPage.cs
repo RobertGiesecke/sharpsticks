@@ -223,6 +223,12 @@ public sealed record PickerPage
 	/// </summary>
 	public Func<ChosenPackage, Task<PickerAnswer>>? TakePackage { get; init; }
 
+	/// <summary>The same for the file of a sound. It gets what the browser has chosen, and sends it itself, see <see cref="SoundSender"/>.</summary>
+	public Func<Microsoft.JSInterop.IJSRuntime, Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs, Task<PickerAnswer>>? TakeSound { get; init; }
+
+	/// <summary>The first line chooses a file.</summary>
+	public bool TakesFile => TakePackage is not null || TakeSound is not null;
+
 	/// <summary>The id of the field that comes next after the last answer, if that isn't where the question was asked. Null: there is none.</summary>
 	public Func<string?>? Next { get; init; }
 

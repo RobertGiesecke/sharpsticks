@@ -86,7 +86,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <Compile Include="..\App\PictureFiles.cs;..\App\EditorFeature.cs;..\App\IEditorPage.cs;..\App\IProfileNews.cs;..\App\PackageRequests.cs;..\App\SentPackages.cs;..\App\EditorServer.cs;..\App\EditorOutbox.cs;..\App\PageConnection.cs;..\App\PageListener.cs;..\App\TrayEditor.cs;..\App\StartLink.cs;..\App\TrayMenu.cs;..\App\IconImages.cs;..\App\DBusTray.cs;..\App\DBusObject.cs;..\App\DBusTrayItem.cs;..\App\DBusTrayMenu.cs" LinkBase="App" />
+        <Compile Include="..\App\PictureFiles.cs;..\App\SoundFiles.cs;..\App\ProgramPermissionStore.cs;..\App\ProgramRequests.cs;..\App\EditorFeature.cs;..\App\IEditorPage.cs;..\App\IProfileNews.cs;..\App\PackageRequests.cs;..\App\SentPackages.cs;..\App\EditorServer.cs;..\App\EditorServer.Sounds.cs;..\App\EditorOutbox.cs;..\App\PageConnection.cs;..\App\PageListener.cs;..\App\TrayEditor.cs;..\App\StartLink.cs;..\App\TrayMenu.cs;..\App\IconImages.cs;..\App\DBusTray.cs;..\App\DBusObject.cs;..\App\DBusTrayItem.cs;..\App\DBusTrayMenu.cs" LinkBase="App" />
     </ItemGroup>
 
 </Project>

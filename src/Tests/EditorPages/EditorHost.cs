@@ -54,7 +54,9 @@ internal sealed class EditorHost : IDisposable
 		Store.KeepPlace(new(profiles[0].Id, $"profile={profiles[0].Id}"));
 		Pictures = new(Folder);
 		Packages = new(Path.Combine(_Home, "sent"));
-		Services = new() { Custom = _Builds?.Code, Builds = _Builds, Feed = _Builds, News = _Builds is null ? null : new(_Builds) { IsOn = () => Store.Settings.Current.LooksForNewer, Clock = Clock }, Catalog = _Builds is null ? null : new(_Builds) { IsOn = () => Store.Settings.Current.LooksForNewer, Clock = Clock }, PackageFolder = _Builds is null ? null : _Builds.FolderOf, ShowFolder = ShownFolders.Add, ShowFile = ShownFiles.Add, PictureSize = Pictures.SizeOf, SentPackages = Packages };
+		Sounds = new(Folder);
+		Permissions = new(Path.Combine(_Home, "allowed-programs.json"));
+		Services = new() { Custom = _Builds?.Code, Builds = _Builds, Feed = _Builds, News = _Builds is null ? null : new(_Builds) { IsOn = () => Store.Settings.Current.LooksForNewer, Clock = Clock }, Catalog = _Builds is null ? null : new(_Builds) { IsOn = () => Store.Settings.Current.LooksForNewer, Clock = Clock }, PackageFolder = _Builds is null ? null : _Builds.FolderOf, ShowFolder = ShownFolders.Add, ShowFile = ShownFiles.Add, PictureSize = Pictures.SizeOf, SentPackages = Packages, Sounds = Sounds, Voices = () => Voices, Permissions = Permissions };
 	}
 
 	/// <summary>The pictures of the devices, as the app keeps them.</summary>
@@ -62,6 +64,15 @@ internal sealed class EditorHost : IDisposable
 
 	/// <summary>The package files that the page has sent, as the app keeps them.</summary>
 	public SentPackages Packages { get; }
+
+	/// <summary>The sounds of macros, as the app keeps them. Nothing ever plays one.</summary>
+	public SoundFiles Sounds { get; }
+
+	/// <summary>The voices of the made-up PC.</summary>
+	public List<string> Voices { get; } = ["Anna", "George"];
+
+	/// <summary>Which programs the user has allowed or refused. Nothing ever starts one.</summary>
+	public ProgramPermissionStore Permissions { get; }
 
 	/// <summary>The folders that the page has opened for the user.</summary>
 	public List<string> ShownFolders { get; } = [];

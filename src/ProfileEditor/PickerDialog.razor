@@ -62,7 +62,7 @@
 					{
 						<ListMarks View="_View"/>
 					}
-					@if (question.TakePackage is null)
+					@if (!question.TakesFile)
 					{
 						@Said(question)
 					}
@@ -79,7 +79,7 @@
 							@Line(row, index)
 						}
 					}
-					@if (question.TakePackage is not null)
+					@if (question.TakesFile)
 					{
 						@* Below the line that chooses a file, which stays the first one. *@
 						@Said(question)
@@ -94,9 +94,9 @@
 					<div class="pick-last @(question.HasMarks ? "with-marks" : null)">@Line(last, _Rows.Count - 1)</div>
 				}
 			</div>
-			@if (question.TakePackage is not null)
+			@if (question.TakesFile)
 			{
-				<InputFile class="pp-file" id="picker-file" @key="_FileRound" accept="@PackageSender.Extension" OnChange="OnFileAsync"/>
+				<InputFile class="pp-file" id="picker-file" @key="_FileRound" accept="@(question.TakeSound is null ? PackageSender.Extension : SoundSender.Accept)" OnChange="OnFileAsync"/>
 			}
 		</div>
 	</div>
@@ -348,23 +348,23 @@
 		field?.InvokeVoid("click");
 	}
 
-	private Task OnFileAsync(InputFileChangeEventArgs args) => args.FileCount == 0 ? Task.CompletedTask : TakeAsync(async take =>
-	{
-		var (sent, problem) = await PackageSender.SendAsync(Js, args);
-		return sent is { } file ? await take(file) : new(problem);
-	});
+	private Task OnFileAsync(InputFileChangeEventArgs args) => args.FileCount == 0 ? Task.CompletedTask
+		: _Page?.TakeSound is { } takeSound ? AnswerAsync(() => takeSound(Js, args))
+		: TakeAsync(async take =>
+		{
+			var (sent, problem) = await PackageSender.SendAsync(Js, args);
+			return sent is { } file ? await take(file) : new(problem);
+		});
 
 	/// <summary>Takes a package file that was dropped on the page, or says why it can't.</summary>
 	public Task TakePackageAsync((ChosenPackage? Sent, string? Problem) package) =>
 		TakeAsync(take => package.Sent is { } sent ? take(sent) : Task.FromResult(new PickerAnswer(package.Problem)));
 
-	private async Task TakeAsync(Func<Func<ChosenPackage, Task<PickerAnswer>>, Task<PickerAnswer>> send)
-	{
-		if (_Page?.TakePackage is not { } take)
-		{
-			return;
-		}
+	private Task TakeAsync(Func<Func<ChosenPackage, Task<PickerAnswer>>, Task<PickerAnswer>> send) =>
+		_Page?.TakePackage is { } take ? AnswerAsync(() => send(take)) : Task.CompletedTask;
 
+	private async Task AnswerAsync(Func<Task<PickerAnswer>> send)
+	{
 		// The file is the answer, and not what was typed before.
 		SetTyped(string.Empty);
 		var number = _Checks;
@@ -373,7 +373,7 @@
 		PickerAnswer answer;
 		try
 		{
-			answer = await send(take);
+			answer = await send();
 		}
 		catch (HostException exception)
 		{
@@ -467,9 +467,9 @@
 		}
 
 		_Rows = _Refusal is null ? PickerSearch.Rows(page, _Typed) : [];
-		if (_Page!.TakePackage is not null && _Typed.Trim().Length == 0)
+		if (_Page!.TakesFile && _Typed.Trim().Length == 0)
 		{
-			_Rows.Insert(0, new(_ChooseFile, [], [], null));
+			_Rows.Insert(0, new(_Page.TakeSound is null ? _ChooseFile : _ChooseSound, [], [], null));
 		}
 
 		if (!more.IsEmpty)
@@ -669,7 +669,7 @@
 			return;
 		}
 
-		if (ReferenceEquals(row.Item, _ChooseFile))
+		if (IsChooseFile(row.Item))
 		{
 			// The question stays until there is a file.
 			ChooseFile();
@@ -835,6 +835,9 @@
 	// Chooses a file in the browser. It isn't an answer itself.
 	private static readonly PickerItem _ChooseFile = new() { Text = "Choose a file…", Sub = "a .nupkg file", IsNew = true, Choose = static () => null };
 
+	private static readonly PickerItem _ChooseSound = new() { Text = "Choose a file…", Sub = $"WAV, MP3 or FLAC, up to {ProfileSounds.MaxBytes / 1_000_000} MB", IsNew = true, Choose = static () => null };
+	private static bool IsChooseFile(PickerItem item) => ReferenceEquals(item, _ChooseFile) || ReferenceEquals(item, _ChooseSound);
+
 	private RenderFragment Line(PickerRow row, int index) => @<button type="button" class="row pick-row @(index == _Index ? "on" : null) @(row.Item.Refusal is null ? null : "refused") @(IsUnsure(row, index) ? "unsure" : null)" id="@RowId(index)" title="@(IsUnsure(row, index) ? UnsureTip : null)" role="option" tabindex="-1" aria-disabled="@(row.Item.Refusal is null or { Fix: not null } ? null : "true")"
 	        aria-selected="@(index == _Index ? "true" : "false")" @onclick="() => Choose(row)">
 		@if (row.Item is { Hardware: { } hardware, IsPartInSub: false })
@@ -876,9 +879,9 @@
 
 	private string? Note(PickerPage page)
 	{
-		if (page.IsText)
+		if (page.IsText || _Refusal is not null)
 		{
-			return _Refusal ?? (_Rows.TrueForAll(static row => ReferenceEquals(row.Item, _ChooseFile)) ? page.Hint : null);
+			return _Refusal ?? (_Rows.TrueForAll(static row => IsChooseFile(row.Item)) ? page.Hint : null);
 		}
 
 		// Nor if Enter takes the text as an expression.

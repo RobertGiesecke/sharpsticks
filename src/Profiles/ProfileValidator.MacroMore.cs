@@ -38,12 +38,19 @@ public static partial class ProfileValidator
 			{
 				case WaitForPressDto wait:
 					// Nothing else has a button that could be pressed again. A step in the settings of another one has no parts either.
-					if (!(path.StartsWith("routes[", StringComparison.Ordinal) && path.Contains("].onPress[", StringComparison.Ordinal) && path.Count(static c => c == '.') == 1))
+					if (!IsInPressOfMacro(path))
 					{
 						Error("macro.next-press", path, "Only a macro can wait for the next press, in the steps for when its button is pressed.");
 					}
 
 					CheckDuration(wait.StartOverAfterMs, $"{path}.startOverAfterMs", allowZero: false);
+					break;
+				case WaitForReleaseDto:
+					if (!IsInPressOfMacro(path))
+					{
+						Error("macro.release-wait", path, "Only a macro can wait until its button is let go, in the steps for when it is pressed.");
+					}
+
 					break;
 				case MoveAxisDto move:
 					CheckTarget(new AxisTargetDto { Output = move.Output, Axis = move.Axis }, path);
@@ -99,6 +106,9 @@ public static partial class ProfileValidator
 					break;
 			}
 		}
+
+		private static bool IsInPressOfMacro(string path) =>
+			path.StartsWith("routes[", StringComparison.Ordinal) && path.Contains("].onPress[", StringComparison.Ordinal) && path.Count(static c => c == '.') == 1;
 
 		private void CheckMouseMove(MouseMoveTargetDto move, string path)
 		{

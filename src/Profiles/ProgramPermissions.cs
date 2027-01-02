@@ -35,6 +35,9 @@ public sealed record ProgramPermission
 	public bool IsFor(ProgramPermission other) => ProfileIds.Comparer.Equals(Profile, other.Profile)
 		&& Program == other.Program && (Arguments ?? string.Empty) == (other.Arguments ?? string.Empty) && (WorkingFolder ?? string.Empty) == (other.WorkingFolder ?? string.Empty);
 
+	/// <summary>Why a program can't be started, whoever allows it. Null if it can.</summary>
+	public static string? WhyNot(string program) => InputSynthesis.Calls.ProgramCall.WhyNot(new() { Program = program });
+
 	/// <summary>All commands of a profile, each once.</summary>
 	public static ImmutableArray<ProgramPermission> In(ProfileDocument document) =>
 		[..DocumentParts.Of(document).OfType<StartProgramDto>().Where(static step => !string.IsNullOrWhiteSpace(step.Program)).Select(step => Of(document.Id, step)).Distinct()];
@@ -48,7 +51,11 @@ public interface IProgramPermissions
 	/// <returns>Null if nobody has said anything yet.</returns>
 	/// <exception cref="ProfileException">Nobody knows, because they can't be read.</exception>
 	bool? Find(ProgramPermission command);
+}
 
+/// <summary>The same for the app, which asks the user. Nothing that runs a profile gets this one.</summary>
+public interface IProgramPermissionStore : IProgramPermissions
+{
 	/// <summary>Only for what the user has clicked.</summary>
 	/// <exception cref="ProfileException">It can't be stored.</exception>
 	void Set(ProgramPermission command);
@@ -60,8 +67,6 @@ public interface IProgramPermissions
 /// </summary>
 public sealed class ProgramPermissionFile(string path) : IProgramPermissions
 {
-	private readonly Lock _Gate = new();
-
 	/// <summary>In the folder of the packages that were allowed, which SHARPSTICKS_CACHE can move.</summary>
 	public static string DefaultPath => Path.Combine(
 		Environment.GetEnvironmentVariable("SHARPSTICKS_CACHE") is { Length: > 0 } folder
@@ -82,22 +87,9 @@ public sealed class ProgramPermissionFile(string path) : IProgramPermissions
 		return null;
 	}
 
-	public void Set(ProgramPermission command)
-	{
-		lock (_Gate)
-		{
-			ImmutableArray<ProgramPermission> all = [..Read().Where(known => !known.IsFor(command)), command];
-			try
-			{
-				Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-				SafeWrite.Replace(path, JsonSerializer.Serialize(all, ProgramPermissionJsonContext.Default.ImmutableArrayProgramPermission));
-			}
-			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-			{
-				throw Problem($"This can't be stored: {exception.Message}");
-			}
-		}
-	}
+	/// <summary>The file with another answer.</summary>
+	/// <exception cref="ProfileException">It can't be read, so nobody knows what would get lost.</exception>
+	internal string With(ProgramPermission command) => JsonSerializer.Serialize([..Read().Where(known => !known.IsFor(command)), command], ProgramPermissionJsonContext.Default.ImmutableArrayProgramPermission);
 
 	private ImmutableArray<ProgramPermission> Read()
 	{
@@ -111,7 +103,7 @@ public sealed class ProgramPermissionFile(string path) : IProgramPermissions
 		}
 	}
 
-	private static ProfileException Problem(string message) => new(new ProfileProblem { Severity = ProblemSeverity.Error, Code = "programs.file", Path = string.Empty, Message = message });
+	internal static ProfileException Problem(string message) => new(new ProfileProblem { Severity = ProblemSeverity.Error, Code = "programs.file", Path = string.Empty, Message = message });
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

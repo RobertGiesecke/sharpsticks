@@ -15,6 +15,9 @@ public sealed record ProfileFile
 	/// their names say.
 	/// </summary>
 	public required ImmutableSortedDictionary<string, byte[]> Pictures { get; init; }
+
+	/// <summary>The same for the sounds that its steps play, see <see cref="ProfileSounds"/>.</summary>
+	public ImmutableSortedDictionary<string, byte[]> Sounds { get; init; } = ImmutableSortedDictionary<string, byte[]>.Empty;
 }
 
 /// <summary>
@@ -30,6 +33,9 @@ public static class ProfileExport
 	/// <summary>The property with the pictures: the bytes in Base64 by the name of the file, see <see cref="DevicePictures.IsFileName"/>.</summary>
 	public const string PicturesKey = "pictures";
 
+	/// <summary>The property with the sounds, in the same way.</summary>
+	public const string SoundsKey = "sounds";
+
 	/// <summary>A larger file isn't read. It has room for the pictures of many devices. The page says it as 64 MB.</summary>
 	public const int MaxBytes = 64_000_000;
 
@@ -39,7 +45,7 @@ public static class ProfileExport
 	/// <param name="packages">The packages that it uses, in their versions, also those that all profiles have here.</param>
 	public static ProfileDocument ForAnotherPc(ProfileDocument profile, ImmutableSortedDictionary<string, DeviceDto>? library, ImmutableArray<PackageDto> packages)
 	{
-		profile = FollowedDevices.Stored(profile);
+		profile = MacroStepEdits.Change(FollowedDevices.Stored(profile), static step => step is StartProgramDto start ? WithoutUser(start) : step);
 		var devices = DeviceLibrary.Leave(profile, library).Devices ?? DeviceLibrary.NoDevices;
 		if (library is not null)
 		{
@@ -64,6 +70,16 @@ public static class ProfileExport
 		};
 	}
 
+	/// <summary>A path into the folder of a user says who that is, and leads nowhere on another PC. There the user has to choose the program.</summary>
+	private static StartProgramDto WithoutUser(StartProgramDto start) => start with
+	{
+		Program = IsOfUser(start.Program) ? start.Program[(start.Program.LastIndexOfAny(['\\', '/']) + 1)..] : start.Program,
+		WorkingFolder = start.WorkingFolder is { } folder && IsOfUser(folder) ? null : start.WorkingFolder,
+	};
+
+	private static bool IsOfUser(string path) =>
+		path.StartsWith("/home/", StringComparison.Ordinal) || path.Length > 9 && path[1] == ':' && path.AsSpan(3).StartsWith("Users", StringComparison.OrdinalIgnoreCase) && path[8] is '\\' or '/';
+
 	private static DeviceDto WithoutPlace(DeviceDto device) => device.Identities is not { } identities ? device : device with
 	{
 		Identities = identities.ToImmutableSortedDictionary(static identity => identity.Key, static identity => identity.Value with { EventPath = null, LastSeen = null }),
@@ -78,35 +94,44 @@ public static class ProfileExport
 
 	/// <summary>The whole file.</summary>
 	/// <param name="text">The profile that <see cref="ForAnotherPc"/> gives.</param>
-	/// <param name="pictures">By their names. Empty: the file is only the profile.</param>
-	public static byte[] Write(string text, IReadOnlyDictionary<string, byte[]> pictures)
+	/// <param name="pictures">By their names.</param>
+	/// <param name="sounds">The same. Without both, the file is only the profile.</param>
+	public static byte[] Write(string text, IReadOnlyDictionary<string, byte[]> pictures, IReadOnlyDictionary<string, byte[]>? sounds = null)
 	{
 		var profile = text.TrimEnd();
-		if (pictures.Count == 0)
+		if (pictures.Count == 0 && sounds is null or { Count: 0 })
 		{
 			return Encoding.UTF8.GetBytes(profile + "\n");
 		}
 
 		using var file = new MemoryStream();
 		file.Write(Encoding.UTF8.GetBytes(profile[..^1].TrimEnd()));
-		file.Write(Encoding.UTF8.GetBytes($",\n  \"{PicturesKey}\": "));
-		using (var json = new Utf8JsonWriter(file))
+		Add(PicturesKey, pictures);
+		Add(SoundsKey, sounds);
+		file.Write("\n}\n"u8);
+		return file.ToArray();
+
+		void Add(string key, IReadOnlyDictionary<string, byte[]>? files)
 		{
+			if (files is null or { Count: 0 })
+			{
+				return;
+			}
+
+			file.Write(Encoding.UTF8.GetBytes($",\n  \"{key}\": "));
+			using var json = new Utf8JsonWriter(file);
 			json.WriteStartObject();
-			foreach (var (name, bytes) in pictures.OrderBy(static picture => picture.Key, StringComparer.Ordinal))
+			foreach (var (name, bytes) in files.OrderBy(static entry => entry.Key, StringComparer.Ordinal))
 			{
 				json.WriteBase64String(name, bytes);
 			}
 
 			json.WriteEndObject();
 		}
-
-		file.Write("\n}\n"u8);
-		return file.ToArray();
 	}
 
 	/// <summary>
-	/// Takes the pictures out of a file, which can come from anybody. What isn't a picture's name, or is too large for a picture, is
+	/// Takes the pictures and sounds out of a file, which can come from anybody. What isn't the name of one, or is too large for one, is
 	/// left out, and so is one that the profile doesn't name.
 	/// </summary>
 	public static ProfileFile Read(ReadOnlyMemory<byte> file)
@@ -120,22 +145,18 @@ public static class ProfileExport
 		try
 		{
 			using var document = JsonDocument.Parse(file);
-			if (document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty(PicturesKey, out var given) && given.ValueKind == JsonValueKind.Object)
+			if (document.RootElement.ValueKind == JsonValueKind.Object && (Has(PicturesKey, out var givenPictures) | Has(SoundsKey, out var givenSounds)))
 			{
 				var text = Without(document.RootElement);
-				var named = DevicePictures.FileNamesIn(text).ToHashSet(StringComparer.Ordinal);
-				var pictures = ImmutableSortedDictionary.CreateBuilder<string, byte[]>(StringComparer.Ordinal);
-				foreach (var picture in given.EnumerateObject())
+				return new()
 				{
-					if (named.Contains(picture.Name) && picture.Value.ValueKind == JsonValueKind.String && picture.Value.GetRawText().Length <= SizeInFile(DevicePictures.MaxBytes) + 2
-					    && picture.Value.TryGetBytesFromBase64(out var bytes))
-					{
-						pictures[picture.Name] = bytes;
-					}
-				}
-
-				return new() { Text = text, Pictures = pictures.ToImmutable() };
+					Text = text,
+					Pictures = FilesIn(givenPictures, DevicePictures.FileNamesIn(text).ToHashSet(StringComparer.Ordinal), DevicePictures.MaxBytes),
+					Sounds = FilesIn(givenSounds, SoundsIn(text), ProfileSounds.MaxBytes),
+				};
 			}
+
+			bool Has(string key, out JsonElement given) => document.RootElement.TryGetProperty(key, out given) && given.ValueKind == JsonValueKind.Object;
 		}
 		catch (JsonException)
 		{
@@ -147,13 +168,45 @@ public static class ProfileExport
 		return new() { Text = reader.ReadToEnd(), Pictures = ImmutableSortedDictionary<string, byte[]>.Empty };
 	}
 
+	/// <summary>None for a text that is no profile. The import says what is wrong with it.</summary>
+	private static HashSet<string> SoundsIn(string text)
+	{
+		try
+		{
+			return ProfileSounds.Of(ProfileJson.Parse(text)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		}
+		catch (ProfileException)
+		{
+			return [];
+		}
+	}
+
+	private static ImmutableSortedDictionary<string, byte[]> FilesIn(JsonElement given, HashSet<string> named, int maxBytes)
+	{
+		var files = ImmutableSortedDictionary.CreateBuilder<string, byte[]>(StringComparer.Ordinal);
+		if (given.ValueKind != JsonValueKind.Object)
+		{
+			return files.ToImmutable();
+		}
+
+		foreach (var file in given.EnumerateObject())
+		{
+			if (named.Contains(file.Name) && file.Value.ValueKind == JsonValueKind.String && file.Value.GetRawText().Length <= SizeInFile(maxBytes) + 2 && file.Value.TryGetBytesFromBase64(out var bytes))
+			{
+				files[file.Name] = bytes;
+			}
+		}
+
+		return files.ToImmutable();
+	}
+
 	private static string Without(JsonElement root)
 	{
 		using var text = new MemoryStream();
 		using (var json = new Utf8JsonWriter(text, new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
 		{
 			json.WriteStartObject();
-			foreach (var property in root.EnumerateObject().Where(static property => property.Name != PicturesKey))
+			foreach (var property in root.EnumerateObject().Where(static property => property.Name is not (PicturesKey or SoundsKey)))
 			{
 				property.WriteTo(json);
 			}

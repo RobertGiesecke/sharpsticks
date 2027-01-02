@@ -7,6 +7,7 @@
 	// Beside those of the outputs, so that a name is cut alike whatever other steps there are.
 	var cuts = new NameCuts(Work.Document.Outputs?.Values.SelectMany(static output => (output.ButtonNames?.Values ?? []).Concat((output.HatNames?.Values ?? []).SelectMany(static hat => hat.Directions?.Values ?? []).Select(static way => way.Name).OfType<string>())) ?? [], TextWidth.Plain);
 }
+<MacroRepeatFields Work="Work" Route="Route" ReadOnly="ReadOnly" OnChange="@((change, setting) => Edit((_, macro) => change(macro), key: setting is null ? null : $"macro.{setting}:{Route.Id}"))"/>
 @if (MacroAgain.CanMatter(Route))
 {
 	<label class="macro-again" title="What happens when the input is pressed again before the steps are through.">
@@ -33,6 +34,10 @@
 				<PickerButton Id="@(ListId(isRelease) + "-add")" Class="q" Action="@($"Add step {Title(isRelease).ToLowerInvariant()}…")" Label="@($"Add step {Title(isRelease).ToLowerInvariant()}")"
 				              Title="@(isRelease ? "Do something when the input is let go." : "Do something when the input is pressed.")"
 				              Page="() => Ask(isRelease)">Add step</PickerButton>
+				@if (Work.Calls is not null)
+				{
+					<button class="q" id="@(ListId(isRelease) + "-record")" data-action="@($"Record steps {Title(isRelease).ToLowerInvariant()}")" aria-label="@($"Record steps {Title(isRelease).ToLowerInvariant()}")" title="Press keys and buttons one after the other, and they become steps at the end of this list." @onclick="() => { _Records = isRelease; }">Record</button>
+				}
 			}
 			else if (steps.IsEmpty)
 			{
@@ -89,11 +94,17 @@
 					<div class="step-notches" @onpointerdown:stopPropagation="true"><ScrollNotches Id="@($"{StepId(isRelease, index)}-notches")" Label="@SettingFields.NotchesOfStep" Amount="scroll.Amount" Unit="scroll.Unit" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 					     OnChange="@(now => Edit(isRelease, list => list.SetItem(index, ScrollSteps.With(list[index], now.Amount, now.Unit)), key: $"step.notches:{Route.Id}/{StepId(isRelease, index)}"))"/></div>
 				}
+				<StepFields Work="Work" Step="step.Actions[0]" Id="@StepId(isRelease, index)" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+				            OnChange="@((changed, setting) => Edit(isRelease, list => list.SetItem(index, ModeSteps.Of([changed])), key: setting is null ? null : $"step.{setting}:{Route.Id}/{StepId(isRelease, index)}"))"/>
 			</div>
 		}
 	</div>
 }
 </div>
+@if (_Records is { } records && Work.Calls is { } app)
+{
+	<MacroRecordDialog Work="Work" Host="app.Host" WithTimes="_WithTimes" OnTimes="times => { _WithTimes = times; }" OnDone="(steps, leftOut) => TakeRecorded(records, steps, leftOut)"/>
+}
 @if (_Drag.Shown is { } moved && Steps(moved.List == 1) is var from && moved.Index < from.Length)
 {
 	<div class="mode-ghost" id="macro-ghost" style="@_Drag.GhostStyle">@(moved.IsCopy ? "Copy: " : "Move: ")@from[moved.Index].Text @from[moved.Index].What</div>
@@ -106,6 +117,12 @@
 @code {
 	private string? _FocusNext;
 	private StepDrag _Drag = null!;
+
+	// The list that is being recorded.
+	private bool? _Records;
+
+	// As it was the last time.
+	private bool _WithTimes;
 
 	// No handler without a drag. Otherwise the pane would render for every move of the mouse over it.
 	private EventCallback<PointerEventArgs> StepMoves =>
@@ -173,7 +190,28 @@
 		{
 			Edit(isRelease, list => list.Add(picked.Value), picked.Prepare);
 			ShowNew(isRelease, null);
-		});
+		}, isRelease ? StepsPlace.MacroRelease : StepsPlace.MacroPress);
+
+	/// <summary>The recorded steps come after those that are there, as one change.</summary>
+	private void TakeRecorded(bool isRelease, ImmutableArray<MacroActionDto> steps, ImmutableArray<string> leftOut)
+	{
+		(_Records, _FocusNext) = (null, ListId(isRelease) + "-record");
+		if (!steps.IsEmpty)
+		{
+			var id = Route.Id;
+			Work.EndStep();
+			Work.Edit(document => RouteModifier.Replace(document, id, route => route is not MacroRouteDto macro ? route
+				: isRelease ? macro with { OnRelease = [..macro.OnRelease.OrEmpty(), ..steps] }
+				: macro with { OnPress = [..macro.OnPress.OrEmpty(), ..steps] }));
+		}
+
+		if (!leftOut.IsEmpty)
+		{
+			Work.Say($"Not recorded, because {(leftOut.Length == 1 ? "it does" : "they do")} nothing in this mode that a step can do: {string.Join(", ", leftOut)}.", NoticeKind.Bad);
+		}
+
+		StateHasChanged();
+	}
 
 	/// <param name="index">Null for the last one.</param>
 	private void ShowNew(bool isRelease, int? index)
@@ -189,7 +227,7 @@
 		{
 			Edit(isRelease, list => list.SetItem(index, picked.Value), picked.Prepare);
 			ShowNew(isRelease, index);
-		});
+		}, isRelease ? StepsPlace.MacroRelease : StepsPlace.MacroPress);
 
 	private void SetAction(bool isRelease, int index, string kind) =>
 		Edit(isRelease, list => list.SetItem(index, ModeSteps.WithKind(list[index], Enum.Parse<ModeStepKind>(kind))));

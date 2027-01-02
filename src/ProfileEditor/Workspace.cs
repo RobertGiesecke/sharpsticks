@@ -158,6 +158,12 @@ public sealed class Workspace
 	/// <summary>Asks the host about custom code. Null in a page without a host.</summary>
 	public CustomCode? Code { get; set; }
 
+	/// <summary>What the steps of macros can choose on this PC. Null without an app.</summary>
+	public MacroCalls? Calls { get; set; }
+
+	/// <summary>Something that isn't in the profile looks different now.</summary>
+	internal void Redraw() => Changed?.Invoke();
+
 	public event Action? Changed;
 
 	public bool CanUndo => _Undo.Count > 0;

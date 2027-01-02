@@ -7,10 +7,10 @@ public static partial class ProfileExporter
 {
 	private sealed partial class Exporter
 	{
-		private static MacroRouteDto WithMore(MacroRouteDto macro, ButtonMacroRoute route) => macro with { Repeat = ToRepeat(route.Repeat), OthersWait = Unless(route.OthersWait, false) };
+		private MacroRouteDto WithMore(MacroRouteDto macro, ButtonMacroRoute route) => macro with { Repeat = ToRepeat(route.Repeat), OthersWait = Unless(route.OthersWait, false) };
 
 		/// <returns>Null for one that runs once.</returns>
-		private static MacroRepeatDto? ToRepeat(MacroRepeat? repeat)
+		private MacroRepeatDto? ToRepeat(MacroRepeat? repeat)
 		{
 			if (repeat is null or { Kind: InputAbstractions.MacroRepeatKind.Once } or { Kind: InputAbstractions.MacroRepeatKind.Count, Count: < 2 })
 			{
@@ -26,8 +26,8 @@ public static partial class ProfileExporter
 					_ => MacroRepeatKind.UntilPressedAgain,
 				},
 				Times = repeat.Kind == InputAbstractions.MacroRepeatKind.Count ? repeat.Count : null,
-				//TODO: take the named settings over, once the exporter does that for the others. Until then their pause counts only here.
-				PauseMs = repeat.PauseMs ?? repeat.Follows?.PauseMs,
+				Settings = ChosenSettings(repeat.Follows),
+				PauseMs = repeat.PauseMs,
 			};
 		}
 
@@ -37,6 +37,7 @@ public static partial class ProfileExporter
 			Macros.HoldAction { HeldMs: null, Follows: null } => new WaitHeldDto(),
 			Macros.HoldAction hold => new WaitDto { DurationMs = hold.HeldMs ?? hold.Follows!.HeldMs },
 			Macros.NextPressAction next => new WaitForPressDto { StartOverAfterMs = next.StartOverAfter?.TotalMilliseconds },
+			Macros.ReleaseWaitAction => new WaitForReleaseDto(),
 			Macros.MoveAxisAction move when Target(move.Axis) is var target => new MoveAxisDto
 			{
 				Output = target.Output, Axis = target.Axis, To = Math.Clamp(move.Position, -1.0, 1.0), OverMs = move.Duration > TimeSpan.Zero ? move.Duration.TotalMilliseconds : null,

@@ -9,6 +9,9 @@ public interface IMacroHost
 	/// <summary>Called once for each step while the runtime is built. What takes long, such as reading a file, belongs on another thread.</summary>
 	/// <returns>Null if this host knows nothing of this kind.</returns>
 	IPreparedCall? Prepare(MacroCall call);
+
+	/// <summary>The names that a <see cref="SpeakCall"/> can choose from, for an editor. Can take a moment, so not for the frame loop.</summary>
+	IReadOnlyList<string> Voices() => [];
 }
 
 /// <summary>A call that is ready to go. The runtime disposes it at its end, and then it stops what it still does.</summary>

@@ -9,6 +9,7 @@ internal sealed class AppEditor : IProfileNews, IDisposable
 	private readonly ProfileSupervisor _Supervisor;
 	private readonly ProfileAutomation _Automation;
 	private readonly PictureFiles _Pictures;
+	private readonly SoundFiles _Sounds;
 	private readonly SentPackages _Sent = new(SentPackages.DefaultFolder);
 
 	/// <summary>Null if the app was started without the editor.</summary>
@@ -43,6 +44,7 @@ internal sealed class AppEditor : IProfileNews, IDisposable
 		connections.Changed += () => secrets.All();
 		log.Secrets = secrets.All;
 		store.Pictures = _Pictures = new(catalog.Folder);
+		_Sounds = new(catalog.Folder);
 		var telemetry = new TelemetryHub(store.Revision);
 		supervisor.ReportTo(telemetry, store.FindWatched);
 		_Services = new()
@@ -57,6 +59,9 @@ internal sealed class AppEditor : IProfileNews, IDisposable
 			ShowFolder = CodePrograms.Show,
 			ShowFile = CodePrograms.ShowFile,
 			PictureSize = _Pictures.SizeOf,
+			Sounds = _Sounds,
+			Voices = static () => PlatformDefaultOutputDevice.Factory.CreateMacroHost()?.Voices() ?? [],
+			Permissions = new ProgramPermissionStore(),
 			SentPackages = _Sent,
 			Custom = custom,
 			Builds = builds,
@@ -120,6 +125,7 @@ internal sealed class AppEditor : IProfileNews, IDisposable
 		return new EditorServer(EditorServer.DefaultRoot, _Store, new AutomationControl(_Automation, byHand.RestartIfRunning), _Services, _Pictures, _Address)
 		{
 			Packages = _Sent,
+			Sounds = _Sounds,
 			Started = () =>
 			{
 				if (link is not null)

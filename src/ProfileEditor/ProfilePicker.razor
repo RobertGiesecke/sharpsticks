@@ -745,6 +745,11 @@
 	/// <returns>The profile with their names.</returns>
 	private async Task<string> KeepPicturesAsync(ProfileFile file)
 	{
+		if (!file.Sounds.IsEmpty)
+		{
+			file = file with { Text = ProfileSounds.Rename(file.Text, await SoundSender.KeepAsync(Js, file.Sounds)) };
+		}
+
 		if (file.Pictures.IsEmpty)
 		{
 			return file.Text;

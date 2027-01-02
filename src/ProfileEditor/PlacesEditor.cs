@@ -799,10 +799,12 @@ public partial class Editor
 	}
 
 	/// <summary>Asks for a route of the selected mode, from any tab.</summary>
-	private void AddRoute()
+	private void AddRoute() => AskForRoute(PickerRoutes.Add);
+
+	private void AskForRoute(Func<Workspace, Action?, PickerPage> ask)
 	{
 		_Cards.Close();
-		_Asker.Open(PickerRoutes.Add(_Work!, () =>
+		_Asker.Open(ask(_Work!, () =>
 		{
 			_IsExplicit = true;
 			_Tab = EditorTab.Routes;
@@ -1099,6 +1101,11 @@ public partial class Editor
 		if (_Modes.IsHidden && !_ShowSettings)
 		{
 			yield return Do("Show modes", "at the left, with their setup", ShowModes);
+		}
+
+		foreach (var ofMacro in MacroActions(work))
+		{
+			yield return ofMacro;
 		}
 
 		yield return Do("Add route…", $"to {ModeTree.Name(work.Layer)}", AddRoute, "Insert");

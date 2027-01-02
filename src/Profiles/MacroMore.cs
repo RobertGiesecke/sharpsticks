@@ -36,6 +36,12 @@ public sealed record WaitForPressDto : MacroActionDto
 	public double? StartOverAfterMs { get; init; }
 }
 
+/// <summary>Waits until the button that started the macro is let go, which it can be already. Only in the steps for pressing.</summary>
+public sealed record WaitForReleaseDto : MacroActionDto
+{
+	internal const string Kind = "waitForRelease";
+}
+
 /// <summary>Waits as long as a key is usually held, between pressing and releasing something. The shared settings say how long that is.</summary>
 public sealed record WaitHeldDto : MacroActionDto
 {

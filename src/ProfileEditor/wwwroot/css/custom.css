@@ -63,13 +63,15 @@
 .ss .custom-agree { padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .ss .custom-agree p { margin: 0 0 6px; }
 .ss .custom-agree .custom-from { margin-top: -4px; }
+.ss .program-command { margin-bottom: 8px; }
+.ss .custom-agree .program-command p { margin: 0 0 4px; overflow-wrap: anywhere; user-select: text; }
 .ss .custom-find { padding: 0 12px 8px; }
 .ss .axis-details .custom-find { padding: 0; }
 .ss .custom-package { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; height: 24px; align-items: center; }
 .ss .custom-error { display: flex; flex-direction: column; gap: 2px; padding: 5px 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .ss .custom-error > .q { align-self: flex-start; padding: 0; }
 .ss .axis-details .source-try { padding: 0; }
-.ss .macro-held { padding: 0 12px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss .macro-held { flex: none; padding: 0 12px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss .step-try { padding: 4px 12px 8px; display: flex; flex-direction: column; gap: 4px; }
 .ss .step-try-head { display: flex; gap: 8px; align-items: center; }
 .ss .step-sent { display: flex; flex-direction: column; max-height: 180px; overflow-y: auto; }

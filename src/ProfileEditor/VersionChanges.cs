@@ -316,7 +316,7 @@ public static class VersionChanges
 
 			// A press, a release or a tap of an output has the settings of that output. How long a tap is isn't one of them.
 			if (old[index].Actions[0] is not ICustomDto was || steps[index].Actions[0] is not ICustomDto now || old[index].Kind != steps[index].Kind || was.Type != now.Type || was.Package != now.Package
-			    || !old[index].Actions.Skip(1).OfType<WaitDto>().SequenceEqual(steps[index].Actions.Skip(1).OfType<WaitDto>()))
+			    || !Waits(old[index]).SequenceEqual(Waits(steps[index])))
 			{
 				return [];
 			}
@@ -337,6 +337,8 @@ public static class VersionChanges
 		string Say(ProfileDocument document, ICustomDto step, string setting) =>
 			CustomSetting.Of(step, setting, kinds)?.Say(document) ?? (step.Values.TryGetPropertyValue(setting, out var value) ? value?.ToJsonString() ?? "none" : "not set");
 	}
+
+	private static IEnumerable<MacroActionDto> Waits(ModeStep step) => step.Actions.Skip(1).Where(static action => action is WaitDto or WaitHeldDto);
 
 	/// <summary>Of two lists of steps, only what is different: "… + press F9 key, release F9 key".</summary>
 	private static ChangedSetting Steps(string name, (ProfileDocument Document, ImmutableArray<ModeStep> Steps) old, (ProfileDocument Document, ImmutableArray<ModeStep> Steps) other)

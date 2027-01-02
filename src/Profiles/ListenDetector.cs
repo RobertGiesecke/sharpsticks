@@ -20,6 +20,9 @@ public readonly record struct ListenCandidate(int Round, int Number, RuntimeCont
 
 	/// <summary>When it was pressed last, or when it got as far as it is.</summary>
 	public TimeSpan At { get; init; }
+
+	/// <summary>When it was let go last. Before <see cref="At"/>, if it was pressed again since. Null: it never was in this round.</summary>
+	public TimeSpan? ReleasedAt { get; init; }
 }
 
 /// <summary>
@@ -65,6 +68,7 @@ public sealed class ListenDetector
 		public bool IsHeld;
 		public bool IsUnsure;
 		public int Presses;
+		public TimeSpan? ReleasedAt;
 
 		// An axis.
 		public double Sum, Min = double.MaxValue, Max = double.MinValue;
@@ -153,6 +157,7 @@ public sealed class ListenDetector
 			{
 				entry.IsHeld = false;
 				entry.IsDue = true;
+				entry.ReleasedAt = now;
 				if (entry.IsUnsure)
 				{
 					// A switch that is always on isn't let go by itself, so somebody has used it.
@@ -279,6 +284,7 @@ public sealed class ListenDetector
 				Presses = entry.Presses,
 				Unsure = entry.IsUnsure,
 				At = entry.At,
+				ReleasedAt = entry.ReleasedAt,
 			});
 		}
 	}

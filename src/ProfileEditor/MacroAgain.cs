@@ -16,11 +16,14 @@ public static class MacroAgain
 
 	/// <summary>
 	/// Steps without a wait are through at once, so there is nothing to choose. A step from the user's code can
-	/// take time. A choice the profile already has stays visible.
+	/// take time. A choice the profile already has stays visible. Where the next press ends the repeating, there is none.
 	/// </summary>
 	public static bool CanMatter(MacroRouteDto route) =>
-		route.Reentry is not (null or MacroReentry.QueueUntilDone)
-		|| route.OnPress.OrEmpty().Concat(route.OnRelease.OrEmpty()).Any(static action => action is WaitDto or CustomActionDto);
+		route.Repeat?.How != Profiles.MacroRepeatKind.UntilPressedAgain && (route.Reentry is not (null or MacroReentry.QueueUntilDone) || route.Repeat is not null
+			|| route.OnPress.OrEmpty().Concat(route.OnRelease.OrEmpty()).Any(TakesTime));
+
+	private static bool TakesTime(MacroActionDto action) =>
+		action is WaitDto or WaitHeldDto or WaitForReleaseDto or PlaySoundDto { WaitForEnd: true } or SayDto { WaitForEnd: true } or CustomActionDto;
 
 	public static string Text(MacroReentry? value) => Choices.First(choice => choice.Value == (value ?? MacroReentry.QueueUntilDone)).Text;
 

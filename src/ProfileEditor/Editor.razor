@@ -122,6 +122,7 @@ else
 				</svg>
 			</button>
 			<CustomState Work="work" OnOpen="() => { _ShowProblems = !_ShowProblems; }"/>
+			<ProgramsToAllow Work="work" OnOpen="() => { _ShowProblems = !_ShowProblems; }"/>
 			@if (NotSaved is { } notSaved)
 			{
 				<button class="q bad" id="not-saved" data-action="Show why the changes aren’t saved" data-about="@notSaved" title="@notSaved" @onclick="ToggleWhyNotSaved">Not saved</button>
@@ -711,7 +712,9 @@ else
 			work.SetKnowsWindowInFront(_Automation?.FocusKnown ?? true);
 		}
 
-		return HoldOpenProfile(ReadList(reply));
+		var profiles = HoldOpenProfile(ReadList(reply));
+		ProfileNames.Current.Set(profiles);
+		return profiles;
 	}
 
 	private static ImmutableArray<StoredProfile> ReadList(JsonElement reply) =>
@@ -841,6 +844,7 @@ else
 		if (_Work.Code is not { } code)
 		{
 			_Work.Code = code = new(_Host!, next, () => SaveDraftAsync(next));
+			next.Calls = new(_Host!, next);
 			code.Updated += updated =>
 			{
 				if (_Work == next)
@@ -863,6 +867,7 @@ else
 
 		_ = code.LoadAsync();
 		_ = code.LoadProgramsAsync();
+		_ = next.Calls!.LoadAsync();
 	}
 
 	/// <summary>Folders with code that needs an id. Each is asked for once, and the Profile tab goes on showing it.</summary>

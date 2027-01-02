@@ -54,6 +54,7 @@ internal sealed class EditorPage : IAsyncDisposable
 	private readonly CountingActivator _Made = new();
 	private SharedDevices _Devices = new();
 	private readonly CustomNames.OfPage _Names = new();
+	private readonly ProfileNames _Profiles = new();
 	private readonly ServiceProvider _Services;
 	private PageRenderer _Renderer = null!;
 
@@ -62,6 +63,7 @@ internal sealed class EditorPage : IAsyncDisposable
 		Host = host;
 		_Browser.PictureFiles = host.Pictures;
 		_Browser.Packages = host.Packages;
+		_Browser.Sounds = new(host.Sounds);
 		_Services = new ServiceCollection().AddSingleton<IJSRuntime>(_Browser).AddSingleton<NavigationManager>(_Browser.Navigation)
 			.AddSingleton<TimeProvider>(_Clock).AddSingleton<IComponentActivator>(_Made).BuildServiceProvider();
 	}
@@ -241,6 +243,9 @@ internal sealed class EditorPage : IAsyncDisposable
 
 	/// <inheritdoc cref="FakeBrowser.GiveFileAsync"/>
 	public Task GiveFileAsync(string name, byte[] content) => DoAsync(() => _Browser.GiveFileAsync(name, content));
+
+	/// <summary>The sounds that the page has played, by name, and how loud.</summary>
+	public IReadOnlyList<(string Name, double Volume)> SoundsHeard => _Browser.Sounds.Heard;
 
 	/// <inheritdoc cref="FakeBrowser.Downloads"/>
 	public IReadOnlyList<(string Name, byte[] Content)> Downloads => _Browser.Downloads;
@@ -669,6 +674,7 @@ internal sealed class EditorPage : IAsyncDisposable
 	{
 		// Other tests have pages of their own at the same time. This doesn't get out of here again.
 		SharedDevices.Use(_Devices);
+		ProfileNames.Use(_Profiles);
 		CustomNames.UseFor(_Names);
 		await _Renderer.Dispatcher.InvokeAsync(async () =>
 		{

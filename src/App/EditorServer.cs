@@ -16,7 +16,7 @@ namespace SharpSticks.App;
 /// Serves the editor page to a browser on this PC and answers it over a WebSocket. A small server of our own
 /// (<see cref="PageConnection"/>) instead of Kestrel keeps the exe small. Without an address, there are a new port and a new key for this run.
 /// </summary>
-internal sealed class EditorServer(string root, IProfileStore store, IProfileControl? control = null, EditorServices? services = null, PictureFiles? pictures = null, EditorAddress? address = null)
+internal sealed partial class EditorServer(string root, IProfileStore store, IProfileControl? control = null, EditorServices? services = null, PictureFiles? pictures = null, EditorAddress? address = null)
 	: IEditorPage
 {
 	private readonly string _Root = Path.GetFullPath(root);
@@ -240,6 +240,12 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 
 			using var socket = await request.AcceptWebSocketAsync().ConfigureAwait(false);
 			await TalkAsync(socket, () => guest.IsKnown = true).ConfigureAwait(false);
+			return;
+		}
+
+		if (request.Path.StartsWith(SoundsPath, StringComparison.Ordinal))
+		{
+			await HandleSoundAsync(request).ConfigureAwait(false);
 			return;
 		}
 

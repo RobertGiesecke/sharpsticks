@@ -1,0 +1,137 @@
+@* The settings of a step that does more than press something, below its line. *@
+@inject Microsoft.JSInterop.IJSRuntime Js
+@if (!MacroStepFields.Has(Step))
+{
+	return;
+}
+<div class="step-fields" @onpointerdown:stopPropagation="true">
+	@switch (Step)
+	{
+		case WaitForPressDto wait:
+			<DetailsNumber Id="@($"{Id}-startover")" Label="@SettingFields.StartOverAfter.Label" Tip="If the next press takes longer than this, it runs the first steps again. Leave it empty to wait for as long as it takes." Value="wait.StartOverAfterMs" Min="1" Max="LongestMs" Step="100" Empty="never" CanBeEmpty="true" ReadOnly="ReadOnly"
+			               OnChange="value => Change(wait with { StartOverAfterMs = value }, nameof(wait.StartOverAfterMs))" OnDone="OnDone"/>
+			break;
+		case MoveAxisDto move:
+			<DetailsNumber Id="@($"{Id}-position")" Label="@SettingFields.MoveTo.Label" Tip="Where the axis goes, from -1 to 1. 0 is the middle." Value="move.To" Min="-1" Max="1" Step="0.1" ReadOnly="ReadOnly"
+			               OnChange="value => Change(move with { To = value ?? move.To }, nameof(move.To))" OnDone="OnDone"/>
+			<DetailsNumber Id="@($"{Id}-over")" Label="@SettingFields.MoveOver.Label" Tip="How long it takes to get there. The next step doesn’t wait for it. A route takes the axis over again when its input moves." Value="move.OverMs" Min="0" Max="LongestMs" Step="50" Empty="at once" CanBeEmpty="true" ReadOnly="ReadOnly"
+			               OnChange="value => Change(move with { OverMs = value is > 0 ? value : null }, nameof(move.OverMs))" OnDone="OnDone"/>
+			break;
+		case PlaySoundDto sound:
+			<DetailsNumber Id="@($"{Id}-volume")" Label="@SettingFields.Volume.Label" Tip="How loud the sound is, compared with the file." Value="sound.Volume * 100.0" Usual="100" Min="0" Max="100" Step="5" ReadOnly="ReadOnly"
+			               OnChange="value => Change(sound with { Volume = value is null or 100.0 ? null : value / 100.0 }, nameof(sound.Volume))" OnDone="OnDone"/>
+			@Ends(sound.WaitForEnd, waits => sound with { WaitForEnd = waits })
+			@if (Work.Calls is { IsKnown: true } calls && sound.File.Length > 0 && !calls.HasSound(sound.File))
+			{
+				<p class="small bad" id="@($"{Id}-missing")">This sound isn’t on this PC, so the step plays nothing.</p>
+			}
+			else if (Work.Calls is not null)
+			{
+				<button class="b" id="@($"{Id}-hear")" data-action="Hear the sound of the step" title="Play it here once. The profile doesn’t have to run." @onclick="() => HearAsync(sound)">Hear it</button>
+			}
+			break;
+		case SayDto say:
+			<label title="Who speaks. The voices are those of this PC.">
+				<span class="d small">@SettingFields.Voice.Label</span>
+				<select class="f" id="@($"{Id}-voice")" data-action="Choose the voice" disabled="@ReadOnly" @bind:get="@(say.Voice ?? string.Empty)" @bind:set="@(voice => Change(say with { Voice = voice is { Length: > 0 } ? voice : null }, null))">
+					<option value="">@SettingFields.Voice.Empty</option>
+					@foreach (var voice in (Work.Calls?.Voices).OrEmpty())
+					{
+						<option value="@voice">@voice</option>
+					}
+					@if (say.Voice is { } missing && !(Work.Calls?.Voices).OrEmpty().Contains(missing))
+					{
+						<option value="@missing">@missing@(Work.Calls is { IsKnown: true } ? " (not on this PC)" : null)</option>
+					}
+				</select>
+			</label>
+			<DetailsNumber Id="@($"{Id}-speed")" Label="@SettingFields.SpeechSpeed.Label" Tip="1 is as fast as the voice usually speaks, 2 twice as fast." Value="say.Speed" Usual="1" Min="0.1" Max="10" Step="0.1" ReadOnly="ReadOnly"
+			               OnChange="value => Change(say with { Speed = value is null or 1.0 ? null : value }, nameof(say.Speed))" OnDone="OnDone"/>
+			@Ends(say.WaitForEnd, waits => say with { WaitForEnd = waits })
+			@if (Work.Calls is { IsKnown: true, Voices.IsEmpty: true })
+			{
+				<p class="small bad" id="@($"{Id}-mute")">This PC has no voices, so the step says nothing.</p>
+			}
+			break;
+		case StartProgramDto start:
+			<label title="What the program gets, as you would type it after its name.">
+				<span class="d small">@SettingFields.Arguments.Label</span>
+				<input class="f m" id="@($"{Id}-arguments")" autocomplete="off" spellcheck="false" disabled="@ReadOnly" placeholder="@SettingFields.Arguments.Empty" @bind:get="start.Arguments" @bind:set="@(text => Change(start with { Arguments = Given(text) }, null))"/>
+			</label>
+			<label title="Where the program looks for files without a folder in their name.">
+				<span class="d small">@SettingFields.WorkingFolder.Label</span>
+				<input class="f m" id="@($"{Id}-folder")" autocomplete="off" spellcheck="false" disabled="@ReadOnly" placeholder="@SettingFields.WorkingFolder.Empty" @bind:get="start.WorkingFolder" @bind:set="@(text => Change(start with { WorkingFolder = Given(text) }, null))"/>
+			</label>
+			@if (start.Program.Length > 0 && ProgramPermission.Of(Work.Document.Id, start) is var command && Work.Calls?.AnswerTo(command) is { } answer and not ProgramAnswer.Unknown)
+			{
+				<p class="small @(answer == ProgramAnswer.Allowed ? "d" : "bad") step-allowed" id="@($"{Id}-allowed")">
+					<span>@(answer switch { ProgramAnswer.Allowed => "It may start on this PC.", ProgramAnswer.Refused => "You don’t allow it on this PC.", _ => "It may not start on this PC yet." })</span>
+					<PickerButton Id="@($"{Id}-allow")" Class="q" Action="@(answer == ProgramAnswer.Allowed ? "Take back that the program may start…" : "Allow the program of the step…")" Title="See the whole command and decide." Page="() => ProgramPages.Ask(Work, command)">@(answer == ProgramAnswer.Allowed ? "Change…" : "Allow…")</PickerButton>
+				</p>
+			}
+			break;
+		case StartProfileDto other:
+			@if (ProfileNames.Current is { All.IsEmpty: false } profiles && !profiles.Has(other.Profile))
+			{
+				<p class="small bad" id="@($"{Id}-missing")">This profile isn’t on this PC, so the step starts nothing.</p>
+			}
+			break;
+	}
+	@if (_Failure is not null)
+	{
+		<p class="small bad" role="alert" id="@($"{Id}-failure")">@_Failure</p>
+	}
+	@if (MacroCallKeys.Of(Step, ModeName) is { } part)
+	{
+		<LiveProblem @key="part" Kind="SetupPartKind.Step" Part="@part"/>
+	}
+</div>
+
+@code {
+	// A day, as for every duration in a profile.
+	private const double LongestMs = 24 * 60 * 60 * 1000;
+
+	private string? _Failure;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public MacroActionDto Step { get; set; } = null!;
+
+	/// <summary>The id of the line of the step. Those of the fields begin with it.</summary>
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>What a step says that says the name of its mode.</summary>
+	[Parameter] public string? ModeName { get; set; }
+
+	/// <summary>Gets the changed step, and what was changed if more of it can follow until <see cref="OnDone"/>.</summary>
+	[Parameter, EditorRequired] public Action<MacroActionDto, string?> OnChange { get; set; } = null!;
+
+	[Parameter] public EventCallback OnDone { get; set; }
+
+	private void Change(MacroActionDto changed, string? setting)
+	{
+		_Failure = null;
+		OnChange(changed, setting);
+	}
+
+	private RenderFragment Ends(bool? waits, Func<bool?, MacroActionDto> with) =>
+		@<label class="check" title="The next step begins when this is over. Otherwise it begins at once.">
+			<input type="checkbox" id="@($"{Id}-end")" data-action="@(waits == true ? "Don’t wait for the end of the step" : SettingFields.WaitForEnd.Label)" disabled="@ReadOnly" checked="@(waits == true)" @onchange="@(args => Change(with(args.Value is true ? true : null), null))"/>
+			<span>@SettingFields.WaitForEnd.Label</span>
+		</label>;
+
+	private async Task HearAsync(PlaySoundDto sound)
+	{
+		try
+		{
+			_Failure = await SoundSender.HearAsync(Js, sound.File, sound.Volume ?? 1.0);
+		}
+		catch (Microsoft.JSInterop.JSException exception)
+		{
+			_Failure = exception.Message;
+		}
+	}
+
+	private static string? Given(string? text) => text?.Trim() is { Length: > 0 } given ? given : null;
+}

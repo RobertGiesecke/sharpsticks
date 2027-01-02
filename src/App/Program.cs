@@ -417,13 +417,18 @@ internal static partial class Program
 		await Task.WhenAny(quit, ended.Task);
 	}
 
-	/// <summary>Asks in the terminal whether the packages of a profile may run here, and builds them in if so.</summary>
+	/// <summary>Asks in the terminal whether the packages of a profile may run here, and builds them in if so. Then the same for the programs that its steps start.</summary>
 	private static int AllowPackages(string path, bool isAgreed)
 	{
 		try
 		{
 			using var builds = CustomCommand.CreateBuilds(CustomCommand.Create());
-			return PackageRequests.Ask(builds, LoadedProfile.Load(path), isAgreed, Console.In, Console.Out) ? Success : Failure;
+			var profile = LoadedProfile.Load(path);
+			var permissions = new ProgramPermissionStore();
+			var programs = ProgramRequests.Open(permissions, profile.Document);
+			// It says that nothing is needed, which would be wrong before a question about a program.
+			var isAllowed = !programs.IsEmpty && builds.Get(profile).PackagesToAgree.IsEmpty || PackageRequests.Ask(builds, profile, isAgreed, Console.In, Console.Out);
+			return isAllowed & ProgramRequests.Ask(permissions, programs, isAgreed, Console.In, Console.Out) ? Success : Failure;
 		}
 		catch (ProfileException exception)
 		{

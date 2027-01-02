@@ -1,0 +1,134 @@
+@* Records the steps of a macro. Everything that is pressed while it is open is heard by the app and does nothing in the page. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@inject TimeProvider Clock
+@implements IDisposable
+@{ var isDeaf = _Recorder?.State is ListenState.Unavailable or ListenState.Failed; }
+<div class="pp-back" id="macro-recorder" @onclick="EndByClick" @onclick:stopPropagation="true" @onpointerdown:stopPropagation="true" @onmousedown:preventDefault="true" @oncontextmenu:preventDefault="true">
+	<div class="pp-dialog macro-recorder" id="macro-recorder-dialog" role="dialog" aria-modal="true" aria-labelledby="macro-recorder-title" tabindex="-1" @onkeydown="OnKey" @onkeydown:preventDefault="true" @onkeydown:stopPropagation="true" @onkeyup:preventDefault="true">
+		<p class="pp-note ex-title" id="macro-recorder-title" role="status"><span class="@(isDeaf ? "bad" : "pick-live")">@Title</span></p>
+		<div class="ex-parts">
+			@if (isDeaf)
+			{
+				<p id="macro-recorder-deaf">@(_Recorder!.Failure ?? "This copy of SharpSticks doesn’t listen to keys and devices.") Click anywhere to close this.</p>
+			}
+			else
+			{
+				<p>Press keys, mouse buttons and the buttons of your devices. To end it, click anywhere here or hold Escape for a second.</p>
+				<p class="macro-recorded" id="macro-recorded">@Pressed</p>
+				<label class="ex-check" @onclick:stopPropagation="true"><input type="checkbox" id="macro-recorder-times" tabindex="-1" checked="@WithTimes" @onchange="args => OnTimes.InvokeAsync(args.Value is true)"/>With the times between them</label>
+				<p class="d small">A device button is recorded as what it does in this mode. Shortcuts of Windows and of the browser, such as Ctrl+W, still do what they always do.</p>
+			}
+		</div>
+	</div>
+</div>
+
+@code {
+	private const int ShownPresses = 8;
+
+	private MacroRecorder? _Recorder;
+	private RecordedTargets? _Targets;
+	private DeviceList? _TargetsOf;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public HostConnection Host { get; set; } = null!;
+
+	/// <summary>The times between the presses become waits. Otherwise only their order counts.</summary>
+	[Parameter] public bool WithTimes { get; set; }
+
+	[Parameter, EditorRequired] public EventCallback<bool> OnTimes { get; set; }
+
+	/// <summary>It is over. Gets the steps, and the names of what was pressed and no step does.</summary>
+	[Parameter, EditorRequired] public Action<ImmutableArray<MacroActionDto>, ImmutableArray<string>> OnDone { get; set; } = null!;
+
+	private string Title => _Recorder switch
+	{
+		null or { State: ListenState.Starting } => "Starting…",
+		{ State: ListenState.Listening } => "Recording",
+		_ => "Can’t record",
+	};
+
+	private string Pressed
+	{
+		get
+		{
+			if (_Recorder is not { Recording: { Presses: > 0 and var count } recording })
+			{
+				return "Nothing yet.";
+			}
+
+			var names = string.Join(", ", recording.Last(ShownPresses).Select(pressed => Targets.NameOf(pressed.Control, pressed.Device)));
+			return count > ShownPresses ? $"{count} presses: … {names}" : names;
+		}
+	}
+
+	private RecordedTargets Targets
+	{
+		get
+		{
+			if (_Targets is null || !ReferenceEquals(_TargetsOf, _Recorder?.Devices))
+			{
+				_TargetsOf = _Recorder?.Devices;
+				_Targets = new(Work, _TargetsOf);
+			}
+
+			return _Targets;
+		}
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (!firstRender)
+		{
+			return;
+		}
+
+		ModeDom.Focus(Js, "macro-recorder-dialog");
+		_Recorder = new(Host, () => ModeDom.FocusOf(Js), Clock);
+		_Recorder.Changed += OnChanged;
+		_Recorder.Ended += Finish;
+		_Recorder.Start();
+	}
+
+	private void OnChanged() => InvokeAsync(StateHasChanged);
+
+	// Where nothing is heard, the page's own Escape is the only one.
+	private void OnKey(KeyboardEventArgs args)
+	{
+		if (args.Key == "Escape" && _Recorder?.State != ListenState.Listening)
+		{
+			Finish();
+		}
+	}
+
+	private void EndByClick()
+	{
+		_Recorder?.End();
+		Finish();
+	}
+
+	private void Finish()
+	{
+		if (_Recorder is not { } recorder)
+		{
+			return;
+		}
+
+		// Asked while it still knows the devices.
+		var targets = Targets;
+		Dispose();
+		_Recorder = null;
+		var steps = recorder.Recording.Steps(targets.Of, WithTimes);
+		OnDone(steps, [..targets.LeftOut]);
+	}
+
+	public void Dispose()
+	{
+		if (_Recorder is { } recorder)
+		{
+			recorder.Changed -= OnChanged;
+			recorder.Ended -= Finish;
+			recorder.Dispose();
+		}
+	}
+}

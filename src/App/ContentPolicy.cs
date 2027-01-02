@@ -20,6 +20,8 @@ internal static class ContentPolicy
 			// Blazor writes the style attributes of the page.
 			"style-src-attr 'unsafe-inline'",
 			"img-src 'self' data: blob:",
+			// The sounds of macros, so that the user can hear one before choosing it.
+			"media-src blob:",
 			"font-src 'self'",
 			"manifest-src 'self'",
 			$"connect-src 'self' ws://{authority}",

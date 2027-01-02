@@ -142,6 +142,11 @@ public static class ListenMessages
 			{
 				json.WriteBoolean("unsure", true);
 			}
+
+			if (candidate.ReleasedAt is { } released)
+			{
+				json.WriteNumber("released", Math.Round(released.TotalMilliseconds, 1));
+			}
 		}
 
 		json.WriteNumber("t", Math.Round(candidate.At.TotalMilliseconds, 1));
@@ -229,6 +234,7 @@ public static class ListenMessages
 				Presses = message.TryGetProperty("presses", out var presses) ? presses.GetInt32() : 0,
 				Unsure = message.TryGetProperty("unsure", out var unsure) && unsure.GetBoolean(),
 				At = TimeSpan.FromMilliseconds(message.GetProperty("t").GetDouble()),
+				ReleasedAt = message.TryGetProperty("released", out var released) ? TimeSpan.FromMilliseconds(released.GetDouble()) : null,
 			};
 		}
 		catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or FormatException)

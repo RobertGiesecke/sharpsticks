@@ -4,8 +4,18 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
+/// <summary>Where a step is, because not every list can have every step.</summary>
+public enum StepsPlace
+{
+	/// <summary>A setting of something from an extension. Nobody looks there for programs to allow or for sounds to take along.</summary>
+	InSettings,
+	MacroPress,
+	MacroRelease,
+	Mode,
+}
+
 /// <summary>Asks for a step of a macro, or of entering or leaving a mode.</summary>
-public static class PickerSteps
+public static partial class PickerSteps
 {
 	private const string Others = "Other steps";
 	private const double UsualWaitMs = 50;
@@ -14,24 +24,27 @@ public static class PickerSteps
 	/// <param name="title">The question.</param>
 	/// <param name="current">The step to replace. A new output is pressed the way the old one was. Null for a new step.</param>
 	/// <param name="done">Gets the step, and what has to change in the profile with it.</param>
-	public static PickerPage Ask(Workspace work, string title, ModeStep? current, Action<Picked<ModeStep>> done)
+	/// <param name="place">Where the step will be.</param>
+	public static PickerPage Ask(Workspace work, string title, ModeStep? current, Action<Picked<ModeStep>> done, StepsPlace place = StepsPlace.InSettings)
 	{
 		return PickerControls.Output(work, title, PickerControls.IsButton,
 			picked => Finish(done, ModeSteps.Actions((ButtonTargetDto)picked.Value, current), picked.Prepare),
 			[
 				Other("Wait", "a pause before the next step", () => Wait(UsualWaitMs, done)),
+				..Waits(place, done),
 				Other("Enter a mode", "until a step leaves it", () => Mode(work, true, done)),
 				Other("Leave a mode", "that a step has entered", () => Mode(work, false, done)),
 				Other("Go to the next of several modes", "each time the step runs", () => Cycle(work, [], done)),
 				Other("Go back to the mode before", "the one that was active before this one", () => Finish(done, [new PreviousLayerActionDto()], null)!),
 				Other("Move the mouse", "by a distance", () => MouseBy(null, done)),
 				Other("Move the mouse to a place", "on the screen", () => MouseTo(null, done)),
+				..More(work, place, done),
 				..PickerCustom.Items(work, CustomCategories.MacroAction, offer => Finish(done, [PickerCustom.NewAction(work.Document, offer)], null)),
 			]);
 	}
 
 	/// <summary>Another value for a step: a duration for a wait, a mode for a switch, otherwise any step.</summary>
-	public static PickerPage Change(Workspace work, ModeStep step, Action<Picked<ModeStep>> done) => step.Actions[0] switch
+	public static PickerPage Change(Workspace work, ModeStep step, Action<Picked<ModeStep>> done, StepsPlace place = StepsPlace.InSettings) => step.Actions[0] switch
 	{
 		WaitDto wait => Wait(wait.DurationMs, done),
 		ActivateLayerDto enter => Mode(work, true, done) with { InUse = PickerExpressions.InUse(enter.Layer) },
@@ -39,7 +52,13 @@ public static class PickerSteps
 		CycleLayersActionDto => Cycle(work, [], done),
 		MoveMouseDto move => MouseBy(move, done),
 		MoveMouseToDto move => MouseTo(move, done),
-		_ => Ask(work, "Choose an output", step, done),
+		MoveAxisDto move => AxisOf(work, move, done),
+		PlaySoundDto sound => Sound(work, sound, done),
+		SayDto say => Say(say, place, done),
+		StartProgramDto start => Program(work, start, done),
+		StartProfileDto start => Profile(work, start, done),
+		WaitHeldDto or WaitForPressDto or WaitForReleaseDto or StopProfileDto => Ask(work, "Choose another step", null, done, place),
+		_ => Ask(work, "Choose an output", step, done, place),
 	};
 
 	private static PickerPage Wait(double usual, Action<Picked<ModeStep>> done) =>

@@ -20,6 +20,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - A smoothed lever of a blend (`LeverSmoothingTimeConstant`) now arrives at its end without `Stateful` too. Before, the output could stop short of it when the lever stood still.
 - The overlay (`SharpSticks.Overlay.Integration` and what belongs to it) has its own repository now, github.com/SharpSticks/SharpSticks.Overlay, and its own version. A script that uses it needs at least `0.1.0-preview.4` of it.
 - Buttons of a vJoy device that are held when a script ends are let go. They used to stay pressed until something else wrote them.
+- A macro that is stopped halfway, by another layer, a pause or `CancelAndRestart`, also lets go of the keys and mouse buttons that it has pressed. Before, only buttons of virtual devices were let go.
 - `AxisZoneRoute.PulseDuration`, the same in the other kinds of zones, and `AxisZoneState.Margin` can be null now, which means the usual value. Setting them is as before. Only code that reads one of them has to expect null.
 
 ### New for scripts
@@ -60,7 +61,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Packages can say in their tags for which devices or games they are, and the editor then suggests them to people who have those. The README of a new extension has the list of tags. Packing warns with `STICKS054` if a class asks for devices of a maker and the package has no tag for it.
 - New extensions get an id such as `YourName.SharpSticks.ButtonBox`. Ids of those you have already stay as they are.
 - Macros can repeat: `Repeat = MacroRepeat.Times(5)`, `MacroRepeat.WhileHeld()` or `MacroRepeat.UntilPressedAgain()`, each with a pause of its own if it needs one.
-- `Macros.WaitForNextPress()` makes a chain: each press runs the next part. With a time, a press that comes later starts over.
+- `Macros.WaitForNextPress()` makes a chain: each press runs the next part. With a time, a press that comes later starts over. `Macros.WaitForRelease()` waits until the button is let go.
 - `OthersWait = true` in a macro: no other macro begins while it runs.
 - `vJoy.BindAxis(Axis.Z).MoveTo(1, TimeSpan.FromSeconds(2))` moves an output axis as a step of a macro. What changed last counts, so a route to the same axis takes over when its input moves.
 - Macros can play a sound, say a text, start a program and end the script: `Macros.PlaySound`, `Say`, `StartProgram` and `StopProfile`. A script that uses none of them doesn't get any bigger. `BuildOptions.MacroHost` replaces what the system does for them.
@@ -84,7 +85,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - When a profile stops, it releases its buttons on the vJoy device, and its axes stay where they are. If its process was killed, the app releases the buttons and the hats.
 - On a PC that can't tell which window is in front, such as Linux with Wayland, a profile that pauses out of focus or has a state "program in front" runs all the same: "in front" then counts as true while the program runs. The editor says so with a warning on that PC only.
 - The editor opens in the browser from the tray app and edits everything without code: modes, routes, curves and blends, macros, zones, devices and names.
-- "Export profile…" saves a profile with its devices as one file for another PC, also with the pictures of the devices. A file with pictures needs this version there. For an older one, export without pictures.
+- "Export profile…" saves a profile with its devices as one file for another PC, also with the pictures of the devices and the sounds of its macros. A file with pictures needs this version there. For an older one, export without pictures.
 - One device library for all profiles: names, resting positions, grouped inputs and pictures of a device are set once. A profile can have some of it for itself, and the editor lists what differs. If a profile follows another library than the others, "Use one library…" on the Devices tab makes one of them.
 - A profile whose file can't be read is still in the list. A page says what is wrong and in which line, and offers its last good version. The damaged file is kept.
 - A profile with several modifiers one after the other needs this version. An older one leaves its file alone, but doesn't show the profile in the editor.
@@ -120,6 +121,10 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Several modifiers one after the other, as a list of steps that you drag, also from one list to another. "Add step" asks what the step should do: a curve, smoothing, a blend, or one that has a name already. Hold Ctrl to copy. The graph shows one step or all of them.
 - States: a part of an axis, a running program or another button can be used like a button, in routes, macros and modes. An extension can add states of its own, such as what a game reports, and says there why it has no data.
 - Macros that can be pressed again while they run, that move the mouse, and whose steps can be dragged.
+- Macros can repeat: a number of times, while held, or until pressed again. Their steps can also wait for the next press or until the button is let go, move an axis over some time, play a sound, say a text, start another profile or stop this one. Other macros can be kept waiting until one is done.
+- Record the steps of a macro: press keys, mouse buttons and the buttons of your devices, with or without the times between them.
+- A macro can start a program. The editor shows the whole command and asks you first, on each PC and again when the command changes, so a profile from somebody else never starts anything by itself.
+- A button can move the mouse steadily in any direction while it is held.
 - A macro can have a name that says what it is for, and is then called that everywhere. An older version loads such a profile too, but leaves the name out when it saves.
 - Versions of a profile with their changes, branches, and taking changes over from one branch into another. Several editor windows stay in step.
 - Device files that several profiles share.

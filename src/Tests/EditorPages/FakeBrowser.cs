@@ -247,6 +247,7 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 					"./pointer.js" => new SilentObject { Results = { ["moved"] = new TaskCompletionSource().Task } },
 					"./pictures.js" => _Pictures,
 					"./packages.js" => new PackagesScript(Packages),
+					"./sounds.js" => Sounds,
 					"./focus.js" => _Window,
 					var other => throw Unknown(other),
 				};
@@ -361,6 +362,32 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 		{
 			var content = (byte[])args[0]!;
 			return new PackageSender.SentReply(packages.SaveAsync(new MemoryStream(content), content.Length).GetAwaiter().GetResult(), null);
+		}
+	}
+
+	/// <summary>Where the app would keep the sounds that the page sends over HTTP, and what the page has played.</summary>
+	public SoundsScript Sounds { get; set; } = null!;
+
+	internal sealed class SoundsScript(SoundFiles sounds) : BrowserObject
+	{
+		public List<(string Name, double Volume)> Heard { get; } = [];
+
+		protected override object? Call(string name, object?[] args)
+		{
+			var file = (string)args[0]!;
+			switch (name)
+			{
+				case "bytes":
+					return sounds.Find(file) is { } path ? File.ReadAllBytes(path) : null;
+				case "store":
+					var (stored, refusal) = sounds.Save(file, (byte[])args[1]!);
+					return new PackageSender.SentReply(stored, refusal);
+				case "hear":
+					Heard.Add((file, (double)args[1]!));
+					return null;
+				default:
+					throw new ArgumentException($"The script has no {name}.");
+			}
 		}
 	}
 

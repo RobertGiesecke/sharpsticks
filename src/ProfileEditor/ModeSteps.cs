@@ -33,9 +33,6 @@ public static class ModeSteps
 	// A longer wait is something the user should see and not a brief tap.
 	private const double LongestTapMs = 200;
 
-	// As long as Macros.PressShortly in the library.
-	private const double NewTapMs = 15;
-
 	public static ImmutableArray<ModeStep> Read(ProfileDocument document, ImmutableArray<MacroActionDto>? actions)
 	{
 		var text = new RouteText(document);
@@ -46,7 +43,7 @@ public static class ModeSteps
 			var action = list[index];
 			if (IsTap(list, index))
 			{
-				steps.Add(new([action, list[index + 1], list[index + 2]], ModeStepKind.Tap, "Tap", text.Step(action).What, $"Pressed for {((WaitDto)list[index + 1]).DurationMs:0.##} ms."));
+				steps.Add(new([action, list[index + 1], list[index + 2]], ModeStepKind.Tap, "Tap", text.Step(action).What, list[index + 1] is WaitDto wait ? $"Pressed for {wait.DurationMs:0.##} ms." : "Pressed for as long as a key is usually held."));
 				index += 2;
 				continue;
 			}
@@ -78,7 +75,7 @@ public static class ModeSteps
 
 	/// <summary>Press, a short wait, and release of the same output are one step.</summary>
 	internal static bool IsTap(ImmutableArray<MacroActionDto> list, int index) => index + 2 < list.Length
-		&& list[index + 1] is WaitDto { DurationMs: <= LongestTapMs }
+		&& list[index + 1] is WaitHeldDto or WaitDto { DurationMs: <= LongestTapMs }
 		&& Pair(list[index]) is var (press, release)
 		&& Equals(list[index], press)
 		&& Equals(list[index + 2], release);
@@ -111,7 +108,7 @@ public static class ModeSteps
 				Kind = kind,
 				Actions = kind switch
 				{
-					ModeStepKind.Tap => [press, new WaitDto { DurationMs = NewTapMs }, release],
+					ModeStepKind.Tap => [press, new WaitHeldDto(), release],
 					ModeStepKind.Press => [press],
 					ModeStepKind.Release => [release],
 					_ => step.Actions,
@@ -122,8 +119,8 @@ public static class ModeSteps
 	public static ModeStep Of(ImmutableArray<MacroActionDto> actions) => new(actions, ModeStepKind.Other, string.Empty, string.Empty, null);
 
 	/// <summary>The actions that send an output the way another step sends its own. A new step taps it.</summary>
-	public static ImmutableArray<MacroActionDto> Actions(ButtonTargetDto target, ModeStep? like) => like is { Kind: ModeStepKind.Tap, Actions: [_, WaitDto wait, _] }
-		? [..Actions(target, ModeStepKind.Tap).Select(action => action is WaitDto ? wait : action)]
+	public static ImmutableArray<MacroActionDto> Actions(ButtonTargetDto target, ModeStep? like) => like is { Kind: ModeStepKind.Tap, Actions: [_, (WaitDto or WaitHeldDto) and var wait, _] }
+		? [..Actions(target, ModeStepKind.Tap).Select(action => action is WaitHeldDto ? wait : action)]
 		: Actions(target, like?.Kind ?? ModeStepKind.Tap);
 
 	/// <summary>Scrolling has no press and release, so it is the same for every kind.</summary>
@@ -162,6 +159,7 @@ public static class ModeSteps
 			what = step.Actions[0] switch
 			{
 				PressDto or ReleaseDto or PressHatDto or ReleaseHatDto when new RouteText(document).Target(step.Actions[0]) is { Group.Length: > 0 } output => $"{output.Group} · {output.Name}",
+				MoveAxisDto move when new RouteText(document).Target(move) is { Group.Length: > 0 } axis => string.Create(CultureInfo.InvariantCulture, $"{axis.Group} · {axis.Name} to {move.To:0.###}"),
 				ScrollDto scroll when SettingFields.Notches(scroll.Amount, scroll.Unit) is var notches => $"{what}, {notches} {(notches == "1" ? "notch" : "notches")}",
 				_ => what,
 			};
@@ -170,6 +168,12 @@ public static class ModeSteps
 		if (detail > 1 && step is { Kind: ModeStepKind.Tap, Actions: [_, WaitDto wait, _] })
 		{
 			what += string.Create(CultureInfo.InvariantCulture, $" for {wait.DurationMs:0.##} ms");
+		}
+
+		if (detail > 1)
+		{
+			// Two that differ only in their own fields would say the same otherwise.
+			what += MacroStepFields.More(step.Actions[0]);
 		}
 
 		return step.Text.Length == 0 ? what : $"{char.ToLowerInvariant(step.Text[0])}{step.Text[1..]} {what}".TrimEnd();
@@ -186,13 +190,22 @@ public static class ModeSteps
 	public static string About(string list, int index, ModeStep step) => $"{list}, step {index + 1}: {$"{step.Text} {step.What}".Trim()}";
 
 	/// <summary>What the button of a step says.</summary>
-	public static string Label(ModeStep step) => step.Kind == ModeStepKind.Unsupported ? $"{step.What}, not imported" : step.What;
+	public static string Label(ModeStep step) => step.Kind == ModeStepKind.Unsupported ? $"{step.What}, not imported"
+		// Where it goes is in the field below it.
+		: step.Actions is [MoveAxisDto, ..] && step.What.LastIndexOf(" to ", StringComparison.Ordinal) is > 0 and var at ? step.What[..at] : step.What;
 
 	/// <summary>What a click on that button is for.</summary>
 	public static string ChangeHint(ModeStep step) => step.Kind switch
 	{
 		ModeStepKind.Unsupported => "This step comes from the script and was not imported. Choose an output to replace it, or remove it.",
 		ModeStepKind.Other when step.Actions[0] is WaitDto => "Type another duration.",
+		ModeStepKind.Other when step.Actions[0] is WaitForPressDto => "The steps after this one run with the next press. After the last ones it starts over. Choose another step.",
+		ModeStepKind.Other when step.Actions[0] is WaitForReleaseDto => "The steps after this one run when the input is let go. Choose another step.",
+		ModeStepKind.Other when step.Actions[0] is PlaySoundDto => "Choose another sound.",
+		ModeStepKind.Other when step.Actions[0] is SayDto => "Type another text.",
+		ModeStepKind.Other when step.Actions[0] is StartProgramDto start => $"Starts {MacroStepNames.Command(start)}. Type another program.",
+		ModeStepKind.Other when step.Actions[0] is StartProfileDto => "Choose another profile.",
+		ModeStepKind.Other when step.Actions[0] is MoveAxisDto => "Choose another axis.",
 		ModeStepKind.Other when step.Actions[0] is MoveMouseDto => "Type another distance.",
 		ModeStepKind.Other when step.Actions[0] is MoveMouseToDto => "Type another place on the screen.",
 		ModeStepKind.Other when step.Actions[0] is CycleLayersActionDto { Layers: [_] } => "On if the mode is off, off if it is on. Choose the modes again.",

@@ -19,10 +19,6 @@ internal static class NotBuiltKinds
 		"PointCurveDto.rounded", "PointCurveDto.sameOnBothSides", "CurvePointDto.in", "CurvePointDto.out", "RoundDeadzoneDto.inner", "RoundDeadzoneDto.outer",
 		"TrimDto.perPress", "TrimDto.perSecond", "TrimDto.changeMs", "StepsRouteDto.every", "StepsRouteDto.margin", "StepsRouteDto.pulseMs", "StepsRouteDto.settings",
 		"ZoneDto.from", "ZoneDto.settings", "OutputDto.atStart", "DeviceAxisDto.ends", "AxisEndsDto.min", "AxisEndsDto.max", "AxisEndsDto.rest",
-		// Macros.
-		"MacroRouteDto.repeat", "MacroRouteDto.othersWait", "MacroRepeatDto.how", "MacroRepeatDto.times", "MacroRepeatDto.pauseMs", "MacroRepeatDto.settings",
-		"MoveAxisDto.output", "MoveAxisDto.overMs", "WaitForPressDto.startOverAfterMs", "PlaySoundDto.volume", "PlaySoundDto.waitForEnd", "SayDto.voice", "SayDto.speed", "SayDto.waitForEnd",
-		"StartProgramDto.arguments", "StartProgramDto.workingFolder", "MouseMoveTargetDto.speed",
 		// Modes and the start, and what was not imported.
 		"ProfileDocument.companions", "CompanionDto.type", "CompanionDto.package", "CompanionDto.settings", "UnsupportedRouteDto.why", "UnsupportedActionDto.why",
 		// Settings that are set once.

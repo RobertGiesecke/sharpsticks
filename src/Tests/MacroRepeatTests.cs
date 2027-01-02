@@ -1,3 +1,5 @@
+using MacroRepeatKind = SharpSticks.InputAbstractions.MacroRepeatKind;
+
 namespace SharpSticks.Tests;
 
 /// <summary>Macros that do the steps of their press again, and those that keep the others waiting.</summary>

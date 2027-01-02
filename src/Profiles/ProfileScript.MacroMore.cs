@@ -6,26 +6,22 @@ public static partial class ProfileScript
 	private sealed partial class Writer
 	{
 		/// <summary>Settings of a ButtonMacroRoute.</summary>
-		private static IEnumerable<string?> MacroMore(MacroRouteDto macro)
+		private IEnumerable<string?> MacroMore(MacroRouteDto macro)
 		{
 			yield return macro.Repeat is { } repeat ? Setting("Repeat", Repeat(repeat)) : null;
 			yield return macro.OthersWait == true ? Setting("OthersWait", true) : null;
 		}
 
-		private static string Repeat(MacroRepeatDto repeat)
+		private string Repeat(MacroRepeatDto repeat)
 		{
-			if (repeat.Settings is not null)
-			{
-				throw NotBuilt("settings that are set once");
-			}
-
 			var pause = repeat.PauseMs is { } milliseconds ? ScriptNames.Duration(milliseconds) : null;
-			return repeat.How switch
+			var again = repeat.How switch
 			{
 				MacroRepeatKind.Times => Call("MacroRepeat.Times", (repeat.Times ?? 1).ToString(Invariant), pause),
 				MacroRepeatKind.WhileHeld => Call("MacroRepeat.WhileHeld", pause),
 				_ => Call("MacroRepeat.UntilPressedAgain", pause),
 			};
+			return ChosenSettings(repeat.Settings) is { } settings ? $"{again} with {{ Follows = {settings} }}" : again;
 		}
 
 		/// <summary>The steps of MacroMore.cs.</summary>
@@ -37,6 +33,8 @@ public static partial class ProfileScript
 					return "WaitWhileHolding()";
 				case WaitForPressDto wait:
 					return Call("WaitForNextPress", wait.StartOverAfterMs is { } late ? ScriptNames.Duration(late) : null);
+				case WaitForReleaseDto:
+					return "WaitForRelease()";
 				case MoveAxisDto move:
 					return Call(Target(new AxisTargetDto { Output = move.Output, Axis = move.Axis }) + ".MoveTo", ScriptNames.Number(move.To),
 						move.OverMs is > 0.0 and var over ? ScriptNames.Duration(over) : null);

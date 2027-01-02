@@ -1388,9 +1388,10 @@ public sealed class ControlsModel
 	{
 		IEnumerable<ControlId?> ids = route switch
 		{
+			ButtonRouteDto { Target: MouseMoveTargetDto move } => Moved(move),
 			ButtonRouteDto button => [Id(button.Target)],
 			AxisRouteDto axis => [Id(axis.Target)],
-			ZonesRouteDto zones => zones.Bound.Select(zone => Id(zone.Target!)),
+			ZonesRouteDto zones => zones.Bound.SelectMany(zone => zone.Target is MouseMoveTargetDto move ? Moved(move) : [Id(zone.Target!)]),
 			AxisToMouseRouteDto mouse => [Id(mouse.Direction)],
 			AxisToScrollRouteDto scroll => [Id(scroll.Axis)],
 			MacroRouteDto macro => Steps(macro.OnPress).Concat(Steps(macro.OnRelease)).Select(static id => (ControlId?)id),
@@ -1401,6 +1402,13 @@ public sealed class ControlsModel
 			_ => [],
 		};
 		return ids.OfType<ControlId>().Distinct();
+
+		// Straight up, there is nothing to the side.
+		IEnumerable<ControlId?> Moved(MouseMoveTargetDto move) =>
+		[
+			move.Direction % 180.0 != 0.0 ? Id(MouseDirection.X) : null,
+			(move.Direction + 90.0) % 180.0 != 0.0 ? Id(MouseDirection.Y) : null,
+		];
 	}
 
 	private IEnumerable<ControlId> Steps(ImmutableArray<MacroActionDto>? actions) =>

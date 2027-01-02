@@ -49,6 +49,10 @@
 			<div class="step-notches zone-notches"><ScrollNotches Id="@($"zone-{index}-notches")" Amount="wheel.Amount" Unit="wheel.Unit" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 			     OnChange="now => Edit(zone.Id, current => current.Target is ScrollTargetDto scroll ? current with { Target = scroll with { Amount = now.Amount, Unit = now.Unit } } : current, nameof(wheel.Amount))"/></div>
 		}
+		@if (zone.Target is MouseMoveTargetDto moves)
+		{
+			<div class="step-notches zone-notches"><MouseMoveFields Id="@($"zone-{index}")" Target="moves" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="(changed, setting) => Edit(zone.Id, current => current with { Target = changed }, setting)"/></div>
+		}
 		@if (zone.Target is CustomButtonTargetDto custom)
 		{
 			<OutputSettings @key="@($"{zone.Id} {custom.Type}")" Work="Work" Target="custom" Path="@(string.Create(CultureInfo.InvariantCulture, $"routes[{Work.Document.Routes.OrEmpty().IndexOf(Route)}].zones[{index}].target"))" ReadOnly="ReadOnly"
@@ -202,7 +206,11 @@
 		{
 			Change(zones => [..zones.Select(zone => zone.Id == zoneId ? zone with { Target = (ButtonTargetDto)picked.Value } : zone)], prepare: picked.Prepare);
 			return null;
-		}) with { Note = StillDrives.Note(Work, Route) };
+		}, MouseMoves.Item(Route.Zones.First(zone => zone.Id == zoneId).Target, picked =>
+		{
+			Change(zones => [..zones.Select(zone => zone.Id == zoneId ? zone with { Target = (ButtonTargetDto)picked.Value } : zone)]);
+			return null;
+		})) with { Note = StillDrives.Note(Work, Route) };
 		return Route.Zones.First(zone => zone.Id == zoneId).Target is null ? page : WithoutOutput(page, Work, Route.Id, zoneId);
 	}
 

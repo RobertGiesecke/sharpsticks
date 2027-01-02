@@ -1,4 +1,3 @@
-using System.Globalization;
 using SharpSticks.InputAbstractions;
 using SharpSticks.Profiles;
 
@@ -22,14 +21,6 @@ internal static class NewKinds
 	{
 		PressHatDto hat => ("Press", text.Target(new OutputHatTargetDto { Output = hat.Output, Hat = hat.Hat, Direction = hat.Direction }).Name),
 		ReleaseHatDto hat => ("Release", text.Target(new OutputHatTargetDto { Output = hat.Output, Hat = hat.Hat, Direction = hat.Direction }).Name),
-		MoveAxisDto move => ("Move", string.Create(CultureInfo.InvariantCulture, $"{text.Target(new AxisTargetDto { Output = move.Output, Axis = move.Axis }).Name} to {move.To:0.###}")),
-		WaitForPressDto => ("Wait for the next press", string.Empty),
-		PlaySoundDto sound => ("Play", sound.File),
-		SayDto { Text: { } said } => ("Say", said),
-		SayDto => ("Say", "the name of the mode"),
-		StartProgramDto start => ("Start", start.Program),
-		StartProfileDto start => ("Start the profile", start.Profile),
-		StopProfileDto => ("Stop the profile", string.Empty),
 		_ => null,
 	};
 }

@@ -78,7 +78,7 @@ else
 	var isMacro = route is MacroRouteDto;
 	var hasOutput = !isMacro && row.Block is null && (PickerRoutes.CanChangeOutput(route) || output.Rename is not null || output.Origin != output.Name);
 	// Without a name of the user's, the name is only what the button chooses.
-	var isFixed = hasOutput && output is { Rename: null, Control: not null } && PickerRoutes.CanChangeOutput(route);
+	var isFixed = hasOutput && output.Rename is null && (output.Control is not null || route is ButtonRouteDto { Target: MouseMoveTargetDto } or ZonesRouteDto { Zones: [{ Target: MouseMoveTargetDto }] }) && PickerRoutes.CanChangeOutput(route);
 	// The name is that of the button, whatever has to be done with it. That is in the line below.
 	var counts = PickerRoutes.ButtonOf(route);
 	input = input.Pressed ?? input;
@@ -349,13 +349,19 @@ else
 			break;
 		case ButtonRouteDto button:
 			var way = PressWays.HowOf(button.Source);
-			var state = button.Target is ScrollTargetDto ? "Input is" : way is null ? "Input and output are" : "Output is";
-			<p class="note" id="route-note">@(button.Target is not ScrollTargetDto ? PressWays.OfOutput(way) : way is null ? "Each press of the input scrolls by this many notches." : "Each time the input counts, it scrolls by this many notches.")</p>
+			var state = button.Target is ScrollTargetDto or MouseMoveTargetDto ? "Input is" : way is null ? "Input and output are" : "Output is";
+			<p class="note" id="route-note">@(button.Target is MouseMoveTargetDto ? way is null ? "The mouse moves for as long as the input is pressed." : "The mouse moves for as long as the input counts." : button.Target is not ScrollTargetDto ? PressWays.OfOutput(way) : way is null ? "Each press of the input scrolls by this many notches." : "Each time the input counts, it scrolls by this many notches.")</p>
 			@if (button.Target is ScrollTargetDto wheel)
 			{
 				<div class="four settings" id="settings">
 					<div class="wide"><ScrollNotches @key="route.Id" Id="p-notches" Amount="wheel.Amount" Unit="wheel.Unit" ReadOnly="isInherited" OnDone="Work.EndStep"
 					                                 OnChange="now => SetRoute(button with { Target = wheel with { Amount = now.Amount, Unit = now.Unit } }, nameof(wheel.Amount))"/></div>
+				</div>
+			}
+			@if (button.Target is MouseMoveTargetDto moves)
+			{
+				<div class="settings" id="settings">
+					<MouseMoveFields @key="route.Id" Id="p" Target="moves" ReadOnly="isInherited" OnDone="Work.EndStep" OnChange="(changed, setting) => SetRoute(button with { Target = changed }, setting)"/>
 				</div>
 			}
 			@if (button.Target is CustomButtonTargetDto own)

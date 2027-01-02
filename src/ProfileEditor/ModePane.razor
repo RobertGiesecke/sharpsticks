@@ -177,7 +177,7 @@
 							<span class="d">@(list == StepList.Enter ? "On entering" : "On leaving")</span>
 							<PickerButton Id="@($"{ListId(list)}-add")" Class="q" Action="@(list == StepList.Enter ? "Add step on entering…" : "Add step on leaving…")" Label="@(list == StepList.Enter ? "Add step on entering" : "Add step on leaving")"
 							              Title="@(list == StepList.Enter ? "Press or release an output when this mode starts." : "Press or release an output when this mode ends.")"
-							              Page="@(() => PickerSteps.Ask(Work, list == StepList.Enter ? "On entering: tap which output?" : "On leaving: tap which output?", null, step => { EditSteps(list, steps => steps.Add(step.Value), step.Prepare); ShowNew(list, null); }))">Add step</PickerButton>
+							              Page="@(() => PickerSteps.Ask(Work, list == StepList.Enter ? "On entering: tap which output?" : "On leaving: tap which output?", null, step => { EditSteps(list, steps => steps.Add(step.Value), step.Prepare); ShowNew(list, null); }, StepsPlace.Mode))">Add step</PickerButton>
 						</div>
 						@for (var number = 0; number < steps.Length; number++)
 						{
@@ -220,6 +220,8 @@
 									<div class="step-notches" @onpointerdown:stopPropagation="true"><ScrollNotches Id="@($"{StepId(list, index)}-notches")" Label="@SettingFields.NotchesOfStep" Amount="scroll.Amount" Unit="scroll.Unit" OnDone="Work.EndStep"
 									     OnChange="@(now => EditSteps(list, steps => steps.SetItem(index, ScrollSteps.With(steps[index], now.Amount, now.Unit)), key: $"step.notches:{mode.Id}/{StepId(list, index)}"))"/></div>
 								}
+								<StepFields Work="Work" Step="step.Actions[0]" Id="@StepId(list, index)" ModeName="@ModeTree.Name(mode)" OnDone="Work.EndStep"
+								            OnChange="@((changed, setting) => EditSteps(list, steps => steps.SetItem(index, ModeSteps.Of([changed])), key: setting is null ? null : $"step.{setting}:{mode.Id}/{StepId(list, index)}"))"/>
 							</div>
 						}
 					</div>
@@ -595,7 +597,7 @@
 		{
 			EditSteps(list, steps => steps.SetItem(index, changed.Value), changed.Prepare);
 			ShowNew(list, index);
-		});
+		}, StepsPlace.Mode);
 
 	/// <param name="index">Null for the last one.</param>
 	private void ShowNew(StepList list, int? index) => CustomSteps.ShowNewOutput(Work, Work.Layer.Id, list == StepList.Enter ? StepsOf.Activated : StepsOf.Deactivated,

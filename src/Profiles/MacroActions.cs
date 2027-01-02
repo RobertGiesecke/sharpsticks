@@ -22,6 +22,7 @@ namespace SharpSticks.Profiles;
 [JsonDerivedType(typeof(ReleaseHatDto), ReleaseHatDto.Kind)]
 [JsonDerivedType(typeof(MoveAxisDto), MoveAxisDto.Kind)]
 [JsonDerivedType(typeof(WaitForPressDto), WaitForPressDto.Kind)]
+[JsonDerivedType(typeof(WaitForReleaseDto), WaitForReleaseDto.Kind)]
 [JsonDerivedType(typeof(PlaySoundDto), PlaySoundDto.Kind)]
 [JsonDerivedType(typeof(SayDto), SayDto.Kind)]
 [JsonDerivedType(typeof(StartProgramDto), StartProgramDto.Kind)]

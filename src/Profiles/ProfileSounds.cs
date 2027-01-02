@@ -26,6 +26,10 @@ public static class ProfileSounds
 	public static ImmutableArray<string> Of(ProfileDocument document) =>
 		[..DocumentParts.Of(document).OfType<PlaySoundDto>().Select(static step => step.File).Where(IsFileName).Distinct(StringComparer.OrdinalIgnoreCase)];
 
+	/// <summary>The same for the text of a profile. Only changed if a name is another one here.</summary>
+	public static string Rename(string text, IReadOnlyDictionary<string, string> names) =>
+		names.All(static name => name.Key == name.Value) ? text : ProfileJson.Write(Rename(ProfileJson.Parse(text), names));
+
 	/// <summary>The profile with other names for some of its sounds. All at once, so two can swap theirs.</summary>
 	public static ProfileDocument Rename(ProfileDocument document, IReadOnlyDictionary<string, string> names) => names.Count == 0
 		? document

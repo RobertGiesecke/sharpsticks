@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using SharpSticks.InputAbstractions;
+using SharpSticks.InputSynthesis.Keyboard;
 using SharpSticks.Profiles;
 using static SharpSticks.Tests.EditorPages.EditorProfiles;
 
@@ -41,6 +42,11 @@ internal sealed class MadeUpListener : IInputListener
 	public void Press(int device, int button, bool isHeld = true) =>
 		Tell(new(RuntimeControlKind.Button, device, button), found => found with { Held = isHeld, Presses = isHeld ? found.Presses + 1 : found.Presses });
 
+	/// <param name="atMs">When it happens, by the clock of the app.</param>
+	public void Key(Key key, bool isHeld, double atMs) => Tell(new(RuntimeControlKind.Key, 0, key.Code & 0xFFFF), found => isHeld
+		? found with { Held = true, Presses = found.Presses + 1, At = TimeSpan.FromMilliseconds(atMs) }
+		: found with { Held = false, ReleasedAt = TimeSpan.FromMilliseconds(atMs) });
+
 	/// <summary>It is on in the first report of the device.</summary>
 	public void WasOn(int device, int button) => Tell(new(RuntimeControlKind.Button, device, button), static found => found with { Held = true, Unsure = true });
 
@@ -67,6 +73,6 @@ internal sealed class MadeUpListener : IInputListener
 		}
 
 		var found = _Found[control] = change(_Found.GetValueOrDefault(control, new(_Round, _Found.Count + 1, control)));
-		_Send(ListenMessages.Candidate(found, control.Kind is RuntimeControlKind.MouseAxis ? null : Connected.Devices!.Value[control.DeviceId]));
+		_Send(ListenMessages.Candidate(found, control.Kind is RuntimeControlKind.MouseAxis or RuntimeControlKind.Key ? null : Connected.Devices!.Value[control.DeviceId]));
 	}
 }

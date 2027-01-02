@@ -1,4 +1,5 @@
 using Collections.Pooled;
+using SharpSticks.InputSynthesis.Calls;
 
 namespace SharpSticks.Testing;
 
@@ -13,6 +14,11 @@ public sealed class FakeOutputDeviceFactory : IOutputDeviceFactory<FakeOutputDev
 	private readonly PooledDictionary<uint, FakeOutputDevice> _Devices = new();
 
 	public IInputSynthesizer? InputSynthesizer { get; }
+
+	/// <summary>Does what steps of macros ask for.</summary>
+	public IMacroHost? MacroHost { get; set; }
+
+	public IMacroHost? CreateMacroHost() => MacroHost;
 
 	public FakeOutputDeviceFactory() : this(null)
 	{

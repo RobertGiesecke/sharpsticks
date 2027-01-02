@@ -120,6 +120,12 @@ public static class ProblemField
 				return rest.Count > 1 && rest[1].Name == "source" ? name == "first" ? "origin-in" : "origin-in2" : null;
 			case "target" when rest.Count > 1 && rest[1].Name == "amount":
 				return "p-notches";
+			case "target" when rest.Count > 1 && rest[1].Name is "direction" or "speed" && route is ButtonRouteDto { Target: MouseMoveTargetDto }:
+				return $"p-{rest[1].Name}";
+			case "repeat":
+				return rest.Count < 2 ? "macro-times" : rest[1].Name switch { "times" => "macro-times", "pauseMs" => "macro-pause", _ => "macro-repeat" };
+			case "othersWait":
+				return "macro-others-wait";
 			case "target" or "coarse" or "increase":
 				return "origin-out";
 			case "fine" or "decrease":
@@ -158,7 +164,7 @@ public static class ProblemField
 	{
 		"min" => "from",
 		"max" => "to",
-		"target" => inner is "amount" or "unit" ? "notches" : "output",
+		"target" => inner is "amount" or "unit" ? "notches" : inner is "direction" or "speed" ? inner : "output",
 		"mode" or "inverted" => "how",
 		"pulseMs" => "tap",
 		"name" => "name",
@@ -168,7 +174,16 @@ public static class ProblemField
 
 	private static IEnumerable<string> Names(List<ProblemPlace.Part> parts, int from) => parts.Skip(from).Select(static part => part.Name);
 
-	private static string PartOfStep(List<ProblemPlace.Part> step) => step is [_, { Name: "amount" }, ..] ? "notches" : "what";
+	private static string PartOfStep(List<ProblemPlace.Part> step) => step is not [_, { Name: var setting }, ..] ? "what" : setting switch
+	{
+		"amount" => "notches",
+		"startOverAfterMs" => "startover",
+		"to" => "position",
+		"overMs" => "over",
+		"volume" or "speed" or "voice" or "arguments" => setting,
+		"workingFolder" => "folder",
+		_ => "what",
+	};
 
 	/// <summary>The settings that belong to the input in the file have fields of their own on the page.</summary>
 	private static string OfSource(string name, string origin) => name switch

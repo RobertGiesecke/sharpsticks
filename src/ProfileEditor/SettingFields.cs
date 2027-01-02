@@ -147,6 +147,22 @@ public static class SettingFields
 	public static readonly FlagField BackToLowest = new("Back to lowest while the input is at its lowest", false);
 	public static readonly FlagField NeverAgainst = new("Never push against the way the input moved", false);
 
+	public static readonly TextField Repeat = new("Run the steps", "Once");
+	public static readonly NumberField Times = new("Times", null) { Empty = "not set" };
+	public static readonly NumberField RepeatPause = new("Pause between, ms", null) { Empty = "as for all macros" };
+	public static readonly FlagField OthersWait = new("Other macros wait until this one is done", false);
+	public static readonly NumberField StartOverAfter = new("Start over after, ms", null) { Empty = "never" };
+	public static readonly NumberField MoveTo = new("To", null);
+	public static readonly NumberField MoveOver = new("Over, ms", null) { Empty = "at once" };
+	public static readonly NumberField Volume = new("Volume, %", 100.0);
+	public static readonly FlagField WaitForEnd = new("Wait for the end", false);
+	public static readonly TextField Voice = new("Voice", "The usual one");
+	public static readonly NumberField SpeechSpeed = new("Speed", 1.0);
+	public static readonly TextField Arguments = new("Arguments", "none");
+	public static readonly TextField WorkingFolder = new("Start in", "the folder of the program");
+	public static readonly NumberField MouseWay = new("Direction, °", null);
+	public static readonly NumberField MousePace = new("Pixels per second", null);
+
 	public static readonly ChoiceField<MacroReentry> PressedAgain = new("Pressed again while it runs", MacroReentry.QueueUntilDone, [..MacroAgain.Choices.Select(static choice => (choice.Value, choice.Text))]);
 
 	// ---- Zones and states ------------------------------------------------------------------------
@@ -239,6 +255,29 @@ public static class SettingFields
 		Add<MacroRouteDto>(nameof(MacroRouteDto.Name), _Name);
 		Add<MacroRouteDto>(nameof(MacroRouteDto.Source), new ItemField<MacroRouteDto>("Input", static (document, route) => Name(document, route.Source)));
 		Add<MacroRouteDto>(nameof(MacroRouteDto.Reentry), PressedAgain);
+		Add<MacroRouteDto>(nameof(MacroRouteDto.Repeat), new ItemField<MacroRouteDto>(Repeat.Label, static (_, route) => MacroRepeats.Text(route.Repeat?.How)));
+		Add<MacroRouteDto>(nameof(MacroRouteDto.OthersWait), OthersWait);
+		Add<MacroRepeatDto>(nameof(MacroRepeatDto.How), new ItemField<MacroRepeatDto>(Repeat.Label, static (_, repeat) => MacroRepeats.Text(repeat.How)));
+		Add<MacroRepeatDto>(nameof(MacroRepeatDto.Times), Times);
+		Add<MacroRepeatDto>(nameof(MacroRepeatDto.PauseMs), RepeatPause);
+		Add<MacroRepeatDto>(nameof(MacroRepeatDto.Settings), new ItemField<MacroRepeatDto>("Times from", static (document, repeat) => repeat.Settings is not { } id ? "all macros" : document.NamedSettings?.GetValueOrDefault(id)?.Name ?? id));
+		Add<WaitForPressDto>(nameof(WaitForPressDto.StartOverAfterMs), StartOverAfter);
+		Add<MoveAxisDto>(nameof(MoveAxisDto.Output), new ItemField<MoveAxisDto>("Axis", static (document, move) => Name(document, new AxisTargetDto { Output = move.Output, Axis = move.Axis })));
+		Add<MoveAxisDto>(nameof(MoveAxisDto.Axis), new ItemField<MoveAxisDto>("Axis", static (document, move) => Name(document, new AxisTargetDto { Output = move.Output, Axis = move.Axis })));
+		Add<MoveAxisDto>(nameof(MoveAxisDto.To), MoveTo);
+		Add<MoveAxisDto>(nameof(MoveAxisDto.OverMs), MoveOver);
+		Add<PlaySoundDto>(nameof(PlaySoundDto.File), new TextField("Sound", NotNamed));
+		Add<PlaySoundDto>(nameof(PlaySoundDto.Volume), new ItemField<PlaySoundDto>("Volume", static (_, sound) => string.Create(CultureInfo.InvariantCulture, $"{(sound.Volume ?? 1.0) * 100.0:0.##} %")));
+		Add<PlaySoundDto>(nameof(PlaySoundDto.WaitForEnd), WaitForEnd);
+		Add<SayDto>(nameof(SayDto.Text), new TextField("Text", "the name of the mode"));
+		Add<SayDto>(nameof(SayDto.Voice), Voice);
+		Add<SayDto>(nameof(SayDto.Speed), SpeechSpeed);
+		Add<SayDto>(nameof(SayDto.WaitForEnd), WaitForEnd);
+		Add<StartProgramDto>(nameof(StartProgramDto.Program), new TextField("Program", NotNamed));
+		Add<StartProgramDto>(nameof(StartProgramDto.Arguments), Arguments);
+		Add<StartProgramDto>(nameof(StartProgramDto.WorkingFolder), WorkingFolder);
+		Add<StartProfileDto>(nameof(StartProfileDto.Profile), new ItemField<StartProfileDto>("Profile", static (_, start) => ProfileNames.Current.Of(start.Profile)));
+		Add<MouseMoveTargetDto>(nameof(MouseMoveTargetDto.Speed), MousePace);
 
 		Add<PressSourceDto>(nameof(PressSourceDto.Ms), PressTime);
 		Add<PressSourceDto>(nameof(PressSourceDto.PulseMs), PressPulse);
