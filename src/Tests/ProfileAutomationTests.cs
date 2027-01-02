@@ -1,4 +1,5 @@
 using SharpSticks.App;
+using SharpSticks.LinuxNative;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.Tests;
@@ -208,6 +209,40 @@ public sealed class ProfileAutomationTests : IDisposable
 	}
 
 	private ProfileRunState State(string id) => _Automation.StatusOf(id).State;
+
+	/// <summary>A profile isn't tried again before its file changes. But here the PC was the reason, and that can be set up while the app runs.</summary>
+	[Theory]
+	[InlineData("black")]
+	[InlineData("hand")]
+	public void AProfileThatWasNotAllowedItsStick_CanStart_AsSoonAsItIs(string id)
+	{
+		var canMakeSticks = false;
+		using var automation = new ProfileAutomation(() => [.._Profiles], _Runs, _Programs, _Settings, _Clock) { CanMakeSticks = () => canMakeSticks };
+		automation.Start();
+		_Runs.Fail(_Profiles.Single(profile => profile.Id == id), UinputAccess.Explain(UinputAccess.NoPermission, "/opt/sharpsticks"));
+		_Programs.Start("InTheBlack.exe");
+		automation.LookAsync().GetAwaiter().GetResult();
+		var status = automation.StatusOf(id);
+		Assert.Equal((ProfileRunState.Blocked, true), (status.State, status.NeedsSetup));
+		Assert.DoesNotContain("errno", status.Reason);
+
+		canMakeSticks = true;
+		automation.LookAsync().GetAwaiter().GetResult();
+		// The one with a program starts by itself, because that runs.
+		Assert.Equal(id == "black" ? ProfileRunState.Running : ProfileRunState.Stopped, automation.StatusOf(id).State);
+	}
+
+	/// <summary>Otherwise it would start and fail again and again.</summary>
+	[Fact]
+	public void IfSticksAreAllowed_TheSameFailure_IsNotTriedAgain()
+	{
+		Begin();
+		_Runs.Fail(_Profiles[0], UinputAccess.Explain(UinputAccess.NoPermission, "/opt/sharpsticks"));
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		Assert.Equal(ProfileRunState.Blocked, State("black"));
+		Assert.Empty(_Runs.Log);
+	}
 
 	/// <summary>Its build ends with an error right after it was decided that it is to run. The user has been told that already.</summary>
 	[Fact]

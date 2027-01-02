@@ -1,0 +1,11 @@
+@* The button that allows virtual sticks on this PC, wherever the page says that they are missing. *@
+<button class="b" id="@Id" data-action="@Action" data-why="the system asks for your password" disabled="@Pc.IsSettingUp"
+        title="Add the rule. A window of your system asks for your password." @onclick="Pc.SetUpAsync">@(Pc.IsSettingUp ? "Waiting for your password…" : "Set up")</button>
+
+@code {
+	[Parameter, EditorRequired] public ThisPc Pc { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <summary>Its name in the search. Empty for all but one of them: they do the same.</summary>
+	[Parameter] public string Action { get; set; } = string.Empty;
+}

@@ -501,7 +501,7 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 					"versions.squash" => SquashVersions(root, id),
 					_ => Telemetry(type, root, id) ?? Devices(type, root, id) ?? Profiles(type, root, id) ?? Custom(type, root, id)
 					     ?? Builds(type, root, id) ?? BranchRequest(type, root, id) ?? Places(type, root, id) ?? Listen(type, root, id)
-					     ?? VersionPrograms(type, root, id) ?? Tuning(type, root, id) ?? Testing(type, root, id) ?? Settings(type, root, id) ?? Connections(type, root, id) ?? Key(type, root, id) ?? Setup(type, root, id)
+					     ?? VersionPrograms(type, root, id) ?? Tuning(type, root, id) ?? Testing(type, root, id) ?? Settings(type, root, id) ?? Connections(type, root, id) ?? Key(type, root, id) ?? Setup(type, root, id) ?? Quit(type, id)
 					     ?? Error(id, "request.unknown", $"There is no request '{type}'."),
 				};
 			}
@@ -582,6 +582,7 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 			json.WriteNumber("protocol", ProtocolVersion);
 			json.WriteString("build", Services.Build);
 			json.WriteNumber("session", _Number);
+			json.WriteBoolean("canQuit", Services.Quit is not null);
 			WriteProfiles(json);
 			WriteLastPlaces(json, store, store.List());
 		});

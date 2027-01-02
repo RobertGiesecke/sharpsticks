@@ -29,9 +29,9 @@ public sealed class FirstStartTests
 	}
 
 	[Theory]
-	[InlineData(false, true, new[] { NoSticks, "Set it up: \"/home/me/my apps/sharpsticks\" setup uinput" })]
+	[InlineData(false, true, new[] { NoSticks, "Set it up: \"/home/me/my apps/sharpsticks\" setup uinput --yes" })]
 	[InlineData(true, false, new[] { NoSdk, SdkPage })]
-	[InlineData(false, false, new[] { NoSticks, "Set it up: \"/home/me/my apps/sharpsticks\" setup uinput", NoSdk, SdkPage })]
+	[InlineData(false, false, new[] { NoSticks, "Set it up: \"/home/me/my apps/sharpsticks\" setup uinput --yes", NoSdk, SdkPage })]
 	public async Task ACommand_SaysWhatIsMissing_AndAsksNothing(bool isWritable, bool hasSdk, string[] expected)
 	{
 		_System.IsWritable = isWritable;
@@ -56,7 +56,7 @@ public sealed class FirstStartTests
 	public async Task AfterANo_ItSaysHowToDoItLater()
 	{
 		var lines = await Lines(output => Of(hasSdk: true).BeginAsync(new StringReader("n\n"), output));
-		Assert.Equal("Set it up later: \"/home/me/my apps/sharpsticks\" setup uinput", lines[^1]);
+		Assert.Equal("Set it up later: \"/home/me/my apps/sharpsticks\" setup uinput --yes", lines[^1]);
 		Assert.Empty(_System.Ran);
 	}
 

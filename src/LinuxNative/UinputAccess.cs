@@ -13,7 +13,7 @@ public static class UinputAccess
 	/// <summary>The same in the app and in a script.</summary>
 	public const string Arguments = "setup uinput";
 
-	private const int NoPermission = 13;
+	public const int NoPermission = 13;
 	private const int NoFile = 2;
 	private const int NoDevice = 19;
 
@@ -30,8 +30,11 @@ public static class UinputAccess
 		return true;
 	}
 
-	/// <summary>With the whole path, because hardly anybody has the folder of the program in their PATH.</summary>
-	public static string CommandOf(string program) => $"\"{program}\" {Arguments}";
+	/// <summary>
+	/// With the whole path, because hardly anybody has the folder of the program in their PATH. Whoever copies it has decided, so it only
+	/// asks for the password.
+	/// </summary>
+	public static string CommandOf(string program) => $"\"{program}\" {Arguments} --yes";
 
 	/// <summary>Why a virtual device could not be made, for the user.</summary>
 	/// <param name="error">What the system said when <see cref="DevicePath"/> was opened.</param>

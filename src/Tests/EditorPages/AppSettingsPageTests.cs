@@ -99,6 +99,19 @@ public sealed class AppSettingsPageTests : StartsPageTestBase
 		await page.UntilAsync(() => !page.One("#settings-login-on").IsChecked);
 	}
 
+	[Theory]
+	[InlineData(false, "the Start menu", "\"C:\\Program Files\\")]
+	[InlineData(true, "your system’s menu", "/usr/bin/code ")]
+	public async Task TheProgramForCode_IsAskedFor_InTheWordsOfTheSystem(bool isLinux, string menu, string example)
+	{
+		var page = await OpenAsync();
+		page.Host.Services = page.Host.Services with { IsLinux = isLinux };
+		await page.ReloadAsync();
+		await ShowAsync(page);
+		Assert.Contains($"These are in {menu}, or open", page.Text("#settings-code p"), StringComparison.Ordinal);
+		Assert.StartsWith(example, page.One("#settings-code-command")["placeholder"], StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public async Task TheProgramForCode_IsChosen_AndSaidIfItIsGone()
 	{

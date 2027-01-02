@@ -22,7 +22,7 @@ else if (_Work is not { } work)
 			{
 				<div class="places">@StepButtons</div>
 			}
-			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Unreadable="_Unreadable" Shown="_Unread" OnOpen="OpenProfileAsync"/>
+			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Unreadable="_Unreadable" Shown="_Unread" OnOpen="OpenProfileAsync" QuitText="@QuitText" OnQuit="QuitAsync"/>
 		</header>
 		<ThisPcBlock Pc="_Pc" Page="_Unread"/>
 		@* What went wrong is a notice here too, as everywhere. The page itself says what there is to do. *@
@@ -59,7 +59,7 @@ else
 				@StepButtons
 				<button class="b @(_ShowHistory ? "on" : null)" id="history-open" aria-label="History" data-action="Show the history of places…" aria-expanded="@(_ShowHistory ? "true" : "false")" title="Choose a place to go back or forward to (Alt+Down)" @onclick="OpenHistory"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5L7 9L11 5" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
 			</div>
-			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Unreadable="_Unreadable" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)" OnShowSettings="ShowSettings" OnSaveVersion="AskForVersion" OnExportProfile="() => ExportProfileAsync(work.Document)" OnExport="() => ExportScriptAsync(work.Document)" OnPackage="package => OfferPackageAsync(work, package)"/>
+			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Unreadable="_Unreadable" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)" OnShowSettings="ShowSettings" OnSaveVersion="AskForVersion" OnExportProfile="() => ExportProfileAsync(work.Document)" OnExport="() => ExportScriptAsync(work.Document)" OnPackage="package => OfferPackageAsync(work, package)" QuitText="@QuitText" OnQuit="QuitAsync"/>
 			@if (OpenProfile is { } listed)
 			{
 				<BranchPicker @ref="_Branches" Work="work" Profile="listed"/>
@@ -84,6 +84,17 @@ else
 					<span class="nm">@NotRunning</span><span>@StartRuns</span>
 				}
 			</span>
+			@if (WaitsForSetup)
+			{
+				if (_Pc.Now!.CanSetUp)
+				{
+					<PcSetUp Pc="_Pc" Id="run-set-up"/>
+				}
+				else
+				{
+					<button class="b" id="run-how" data-action="" title="Show the command for a terminal." @onclick="() => { _ShowProblems = true; }">How to set it up</button>
+				}
+			}
 			<button class="b" id="run" data-action="@(Word is null ? "Start profile" : "Stop profile")" data-about="@work.Document.Name" data-why="@WhyNotStart" disabled="@CannotStart" @onclick="ToggleRun"
 			        title="@RunTip">@(Word is null ? "Start" : "Stop")</button>
 			@if (_Automation is { IsAutomatic: false })
@@ -121,13 +132,13 @@ else
 			{
 				<button class="q bad" id="not-saved" data-action="Show why the changes aren’t saved" data-about="@notSaved" title="@notSaved" @onclick="ToggleWhyNotSaved">Not saved</button>
 			}
-			@if (work.Problems.Length > 0)
+			@if (work.Problems.Length > 0 || LacksSticks)
 			{
-				<button class="q @(work.Errors > 0 ? "bad" : null)" id="to-fix" data-action="@(_ShowProblems ? "Hide problems" : "Show problems")" data-about="@ToFixText" title="@ToFixTip"
+				<button class="q @(ToFix > 0 ? "bad" : null)" id="to-fix" data-action="@(_ShowProblems ? "Hide problems" : "Show problems")" data-about="@ToFixText" title="@ToFixTip"
 				        @onclick="() => { _ShowProblems = !_ShowProblems; }">@ToFixText</button>
 			}
 			@* With problems the sentence is the tooltip of their count and the first line of their list: the header has no room for it. *@
-			@if (work.Problems.Length == 0 && NotSaved is null && Unsaved is { } unsaved)
+			@if (work.Problems.Length == 0 && !LacksSticks && NotSaved is null && Unsaved is { } unsaved)
 			{
 				<span class="d nm" id="unsaved" title="@unsaved">@unsaved</span>
 			}
@@ -183,7 +194,7 @@ else
 				}
 				@if (_ShowProblems)
 				{
-					<ProblemsList Work="work" Note="@(IsStartBlocked ? "Start is not possible until these are fixed." : Unsaved)" OnGo="GoToAsync" OnClose="() => { _ShowProblems = false; }"/>
+					<ProblemsList Work="work" Pc="@(LacksSticks ? _Pc : null)" Note="@(IsStartBlocked ? "Start is not possible until these are fixed." : Unsaved)" OnGo="GoToAsync" OnClose="() => { _ShowProblems = false; }"/>
 				}
 				else if (work.Condition is not null)
 				{
@@ -405,10 +416,15 @@ else
 	/// <summary>The changes that wait for Apply. Without a process they are saved a moment later, unless something is wrong with them.</summary>
 	private int Waiting => IsRunning || !ShowsRunning || _Work!.Errors > 0 || Unsaved is not null ? _Work!.Pending : 0;
 
-	private string ToFixText => _Work!.Errors > 0 ? $"{_Work.Errors} to fix" : $"{_Work.Problems.Length} to check";
+	/// <summary>This PC doesn't allow the virtual sticks of this profile. That is no problem of its file: edits and Apply go on.</summary>
+	private bool LacksSticks => _Pc.LacksSticks && _Work?.Document.Outputs is { IsEmpty: false };
+
+	private int ToFix => _Work!.Errors + (LacksSticks ? 1 : 0);
+
+	private string ToFixText => ToFix > 0 ? $"{ToFix} to fix" : $"{_Work!.Problems.Length} to check";
 
 	/// <summary>What the problems mean for the profile, which the header has no room to say.</summary>
-	private string ToFixTip => $"{Unsaved ?? (IsStartBlocked ? "Start is not possible until these are fixed." : _Work!.Errors > 0 ? "The game runs the state before these." : "Things that may not work as expected.")} Click for the list.";
+	private string ToFixTip => $"{Unsaved ?? (IsStartBlocked ? "Start is not possible until these are fixed." : _Work!.Errors > 0 ? "The game runs the state before these." : LacksSticks ? "This profile can’t run until it is fixed." : "Things that may not work as expected.")} Click for the list.";
 	private string Theme => _Theme;
 	private string ThemeTitle => _Theme switch
 	{
@@ -487,7 +503,8 @@ else
 		_OnDrag = ProfilePicker.WhenDragged(() => _Picker);
 		_BranchCommands = NewBranchCommands();
 		_Start = NewStartCommands();
-		_Pc = new((type, write) => _Host!.AskAsync(type, write));
+		_Pc = new((type, write) => _Host!.AskAsync(type, write), Clock);
+		_Pc.Changed += () => InvokeAsync(StateHasChanged);
 		_App = new(new((type, write) => _Host!.AskAsync(type, write)), TryAndSayAsync, ShowSettingsAt, TakeKey)
 		{
 			ShowProblems = () =>
@@ -521,6 +538,7 @@ else
 				FollowUnread();
 				StateHasChanged();
 			});
+			_Host.On("app.ended", _ => InvokeAsync(OnEndedAsync));
 			ListenToOthers(_Host);
 			ListenToDeviceFiles(_Host);
 			ListenToPrograms(_Host);
@@ -550,6 +568,7 @@ else
 			var hello = await _Host.ConnectAsync(new($"ws://{uri.Authority}/ws"), token);
 			((IJSInProcessRuntime)Js).InvokeVoid("sessionStorage.removeItem", TokenBeforeKey);
 			_Profiles = ReadProfiles(hello);
+			_CanQuit = hello.GetProperty("canQuit").GetBoolean();
 			// The search names the settings that there are here.
 			_ = _App.Settings.LoadAsync();
 			_ = _Pc.LoadAsync();
@@ -1131,6 +1150,7 @@ else
 	public async ValueTask DisposeAsync()
 	{
 		_IsGone = true;
+		_Pc.Dispose();
 		_DraftWait?.Cancel();
 		_StopsListening?.Invoke();
 		_History?.Dispose();

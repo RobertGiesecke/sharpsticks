@@ -470,6 +470,12 @@ public partial class Editor
 	/// </summary>
 	private async Task OnLostChangedAsync()
 	{
+		if (_IsQuitting && _Host!.IsLost)
+		{
+			await OnEndedAsync();
+			return;
+		}
+
 		_FocusTold = null;
 		ShowNotSaved();
 		StateHasChanged();

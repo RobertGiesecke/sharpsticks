@@ -2,7 +2,7 @@
 @implements IDisposable
 <section class="settings-section" id="settings-code" aria-labelledby="settings-code-title">
 	<h2 id="settings-code-title">Open code with</h2>
-	<p class="d">The program that is offered first when you open the code of your extensions. These are in the Start menu, or open solutions or C# files.</p>
+	<p class="d">The program that is offered first when you open the code of your extensions. These are in @(Settings.IsLinux ? "your system’s menu" : "the Start menu"), or open solutions or C# files.</p>
 	@if (Settings.Current is { } current)
 	{
 		<div role="radiogroup" aria-labelledby="settings-code-title" class="settings-choices">
@@ -44,7 +44,7 @@
 	private const string Default = "default";
 	private const string Own = "own";
 
-	private const string Example = """
+	private string Example => Settings.IsLinux ? "/usr/bin/code {solution} --goto {file}:{line}" : """
 		"C:\Program Files\Editor\editor.exe" {solution} --goto {file}:{line}
 		""";
 

@@ -4,7 +4,7 @@ Windows comes first. Most of this page hasn't run on a Linux machine: the Linux 
 
 ## Not built
 
-- **Tray icon.** There is none. It needs the StatusNotifierItem protocol over D-Bus; `Tmds.DBus.Protocol` 0.95.2 says it works with native AOT, untried. Until then the app is driven from the terminal menu and the editor.
+- **Tray icon.** There is none. It needs the StatusNotifierItem protocol over D-Bus; `Tmds.DBus.Protocol` 0.95.2 says it works with native AOT, untried. Until then the app is driven from the terminal menu and the editor, which has "Quit SharpSticks" for that reason.
 - **Mouse and keyboard as inputs.** `LinuxHostInput` has no mouse and no keyboard, so routes from them, and keys in Listen, do nothing.
 - **Sound** when two profiles could start. Windows only.
 - **An Apply that needs a new process** is an unplug for the game: the open uinput device isn't given to the new process, so it goes away and comes back. An Apply that keeps the process doesn't do that.

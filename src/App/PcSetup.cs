@@ -1,4 +1,5 @@
 using System.Text.Json;
+using SharpSticks.LinuxNative;
 using SharpSticks.LinuxOutput;
 using SharpSticks.Profiles;
 
@@ -12,15 +13,20 @@ internal sealed class PcSetup(UinputSetup setup, Func<CancellationToken, Task<bo
 {
 	private readonly Lock _Gate = new();
 
+	/// <summary>Called whenever somebody has looked and virtual sticks are allowed, also if that was done in a terminal. Profiles that waited for it can start then.</summary>
+	public Action? Ready { get; init; }
+
 	/// <summary>Null until somebody has looked.</summary>
 	private bool? _HasSdk;
 
 	private Task<PcSetupEnd>? _Running;
 
+	/// <param name="settings">See <see cref="PcSetup"/>.</param>
+	/// <param name="ready">See <see cref="Ready"/>.</param>
 	/// <returns>Null on other systems.</returns>
 	//TODO: on Windows, whether vJoy is there and has what the profiles use.
-	public static PcSetup? OnThisPc(HostSettingsFile settings) => OperatingSystem.IsLinux()
-		? new(new(new LinuxSetupSystem(), Environment.ProcessPath!), new BuildTools(new ScriptProcessRunner()).HasSdkAsync, settings)
+	public static PcSetup? OnThisPc(HostSettingsFile settings, Action? ready = null) => OperatingSystem.IsLinux()
+		? new(new(new LinuxSetupSystem(), Environment.ProcessPath!), new BuildTools(new ScriptProcessRunner()).HasSdkAsync, settings) { Ready = ready }
 		: null;
 
 	public async Task<PcState> LookAsync(bool isAgain, CancellationToken cancellation)
@@ -31,9 +37,15 @@ internal sealed class PcSetup(UinputSetup setup, Func<CancellationToken, Task<bo
 			_HasSdk = await hasSdk(cancellation).ConfigureAwait(false);
 		}
 
+		var isReady = setup.IsReady;
+		if (isReady)
+		{
+			Ready?.Invoke();
+		}
+
 		return new()
 		{
-			CanMakeSticks = setup.IsReady, CanSetUp = setup.HasWindow, Command = setup.Command, LacksSdk = says && _HasSdk == false, SdkPage = FirstStart.SdkPage,
+			CanMakeSticks = isReady, CanSetUp = setup.HasWindow, Command = setup.Command, LacksSdk = says && _HasSdk == false, SdkPage = FirstStart.SdkPage,
 		};
 	}
 
@@ -68,7 +80,8 @@ internal sealed class PcSetup(UinputSetup setup, Func<CancellationToken, Task<bo
 /// <summary>
 /// A made-up PC, to look at the block in the editor on any system. SHARPSTICKS_PC_FILE names a text file with words: <c>sticks</c> and
 /// <c>sdk</c> are missing, <c>terminal</c> is a system that can't ask for the password in a window, and <c>refused</c>, <c>failed</c> or
-/// <c>restart</c> is how the setup ends. It is read each time. Nothing of the system is touched.
+/// <c>restart</c> is how the setup ends. It is read each time, but <c>noicon</c> only at the start: the app has no icon in the tray then,
+/// so the editor can end it. Nothing of the system is touched.
 /// </summary>
 internal sealed class SimulatedPcSetup(string path) : IPcSetup
 {
@@ -78,13 +91,30 @@ internal sealed class SimulatedPcSetup(string path) : IPcSetup
 	public static SimulatedPcSetup? FromEnvironment() =>
 		Environment.GetEnvironmentVariable("SHARPSTICKS_PC_FILE") is { Length: > 0 } path ? new(path) : null;
 
+	public bool HasNoIcon => Says("noicon");
+
+	public bool CanMakeSticks => _IsSetUp || !Says("sticks");
+
+	/// <summary>As <see cref="PcSetup.Ready"/>.</summary>
+	public Action? Ready { get; set; }
+
 	private bool Says(string word) => (SafeRead.TextOrNull(path) ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains(word);
 
-	public Task<PcState> LookAsync(bool isAgain, CancellationToken cancellation) => Task.FromResult(new PcState
+	public const string Program = "/home/me/sharpsticks/sharpsticks";
+
+	public Task<PcState> LookAsync(bool isAgain, CancellationToken cancellation)
 	{
-		CanMakeSticks = _IsSetUp || !Says("sticks"), CanSetUp = !Says("terminal"), Command = "\"/home/me/sharpsticks/sharpsticks\" setup uinput",
-		LacksSdk = !_IsPutOff && Says("sdk"), SdkPage = FirstStart.SdkPage,
-	});
+		if (CanMakeSticks)
+		{
+			Ready?.Invoke();
+		}
+
+		return Task.FromResult(new PcState
+		{
+			CanMakeSticks = CanMakeSticks, CanSetUp = !Says("terminal"), Command = UinputAccess.CommandOf(Program),
+			LacksSdk = !_IsPutOff && Says("sdk"), SdkPage = FirstStart.SdkPage,
+		});
+	}
 
 	public Task<PcSetupEnd> SetUpAsync()
 	{

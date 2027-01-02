@@ -858,7 +858,7 @@ public partial class Editor
 		_Cards.Close();
 		if (_Work is not { } work)
 		{
-			(_Search, _SearchHere) = ([..ProfileItems()], null);
+			(_Search, _SearchHere) = ([..ProfileItems(), ..QuitItems()], null);
 			StateHasChanged();
 			return;
 		}
@@ -952,6 +952,8 @@ public partial class Editor
 			await run();
 		}
 	}
+
+	private IEnumerable<SearchItem> QuitItems() => QuitText is { } quit ? [Do(quit, string.Empty, QuitAsync)] : [];
 
 	private IEnumerable<SearchItem> ProfileItems()
 	{
@@ -1148,6 +1150,11 @@ public partial class Editor
 		if (!DevicesView.Of(work).Report.IsUnavailable)
 		{
 			yield return Do("Refresh devices", string.Empty, RefreshDevicesAsync);
+		}
+
+		foreach (var quit in QuitItems())
+		{
+			yield return quit;
 		}
 
 		foreach (var problem in work.Problems)

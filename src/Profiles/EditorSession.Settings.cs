@@ -158,6 +158,7 @@ public sealed partial class EditorSession
 			json.WriteString("ownFolder", now.OwnFolder);
 			json.WriteBoolean("sound", now.PlaysSound);
 			json.WriteBoolean("newer", now.LooksForNewer);
+			json.WriteBoolean("linux", Services.IsLinux);
 			if (now.StartsAtLogin is { } startsAtLogin)
 			{
 				json.WriteBoolean("login", startsAtLogin);

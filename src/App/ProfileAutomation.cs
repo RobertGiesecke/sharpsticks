@@ -1,3 +1,5 @@
+using SharpSticks.LinuxNative;
+
 namespace SharpSticks.App;
 
 /// <summary>
@@ -41,6 +43,9 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 	/// <summary>Why a profile didn't start. It isn't tried again before its file has changed.</summary>
 	private readonly Dictionary<string, string> _Blocked = new(StringComparer.OrdinalIgnoreCase);
 
+	/// <summary>Those that didn't start because this PC doesn't allow virtual sticks. As soon as it does, they can, with the same file.</summary>
+	private readonly HashSet<string> _NeedSticks = new(StringComparer.OrdinalIgnoreCase);
+
 	/// <summary>
 	/// Why a paused profile doesn't go on: another program has one of its output devices. While its own program is in front, it is
 	/// tried again, so that it goes on by itself once the device is free.
@@ -81,6 +86,9 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 
 	/// <summary>Tells the user something while no window of the app may be visible, such as that a choice is needed.</summary>
 	public Action<string>? Say { get; init; }
+
+	/// <summary>Whether this PC allows virtual sticks by now. Only asked after a profile didn't start without them.</summary>
+	public Func<bool> CanMakeSticks { get; init; } = static () => true;
 
 	/// <summary>Whether the user can say in the editor which profile goes first. Otherwise they pick one in the menu each time.</summary>
 	public bool HasEditor { get; init; } = true;
@@ -365,7 +373,7 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		return LookAsync();
 	}
 
-	private void Look() => _ = LookAsync();
+	internal void Look() => _ = LookAsync();
 
 	/// <summary>Decides anew and makes it so. One at a time: starting a profile takes a moment.</summary>
 	internal async Task LookAsync()
@@ -381,6 +389,16 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 				if (_IsDisposed || !_IsStarted)
 				{
 					return;
+				}
+
+				if (_NeedSticks.Count > 0 && CanMakeSticks())
+				{
+					foreach (var id in _NeedSticks)
+					{
+						_Blocked.Remove(id);
+					}
+
+					_NeedSticks.Clear();
 				}
 
 				decision = Decide();
@@ -592,6 +610,16 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 			if (entry.Id is { } id)
 			{
 				_Blocked[id] = message;
+				// If they are allowed, it failed for another reason, and would fail again at once.
+				if (message.StartsWith(UinputAccess.Missing, StringComparison.Ordinal) && !CanMakeSticks())
+				{
+					_NeedSticks.Add(id);
+				}
+				else
+				{
+					_NeedSticks.Remove(id);
+				}
+
 				if (StringComparer.OrdinalIgnoreCase.Equals(_Manual, id))
 				{
 					// If nothing was stopped for it, the one before it is still the one that the user has picked.

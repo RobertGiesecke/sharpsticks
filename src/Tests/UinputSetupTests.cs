@@ -34,7 +34,7 @@ public sealed class UinputSetupTests
 	{
 		var (exitCode, lines) = Run("y", "--check");
 		Assert.Equal(1, exitCode);
-		Assert.Equal(["SharpSticks can't make virtual sticks yet. Your profiles can't run until it may.", "Set it up: \"/home/me/my apps/sharpsticks\" setup uinput"], lines);
+		Assert.Equal(["SharpSticks can't make virtual sticks yet. Your profiles can't run until it may.", "Set it up: \"/home/me/my apps/sharpsticks\" setup uinput --yes"], lines);
 		Assert.Empty(_System.Ran);
 	}
 
@@ -165,25 +165,29 @@ public sealed class UinputSetupTests
 	}
 
 	[Fact]
-	public void WithAWindow_ItIsOneScript_OfTheSameSteps()
+	public void WithAWindow_ItIsOneShortScript()
 	{
 		_System.Programs.Add("pkexec");
-		_System.Files.Add(UinputSetup.OldRuleFile);
+		// Almost every PC has it, and the window shows all that is run.
+		_System.Files.Add("/sys/class/misc/uinput");
 		Assert.True(_System.Setup.HasWindow);
 		Assert.Equal(SetupOutcome.Done, _System.Setup.ApplyInWindow());
-		Assert.Equal(string.Join('\n',
-		[
-			$"pkexec --disable-internal-agent /bin/sh -c echo '{Rule}' | tee /etc/udev/rules.d/70-sharpsticks-uinput.rules || exit 1",
-			"rm -f /etc/udev/rules.d/99-sharpsticks-uinput.rules || exit 1",
-			"modprobe uinput || :",
-			"udevadm control --reload-rules || :",
-			"udevadm trigger --sysname-match=uinput || :",
-			"udevadm settle || :",
-		]), Assert.Single(_System.Ran));
+		Assert.Equal($"pkexec --disable-internal-agent /bin/sh -c echo '{Rule}' > /etc/udev/rules.d/70-sharpsticks-uinput.rules || exit 1; udevadm control -R; udevadm trigger -wy uinput; :",
+			Assert.Single(_System.Ran));
 
 		// Nobody is asked for a password without a reason.
 		Assert.Equal(SetupOutcome.Done, _System.Setup.ApplyInWindow());
 		Assert.Single(_System.Ran);
+	}
+
+	[Fact]
+	public void WithAWindow_TheRestIsOnlyThereWhereItIsNeeded()
+	{
+		_System.Files.Clear();
+		_System.Files.Add(UinputSetup.OldRuleFile);
+		_System.Setup.ApplyInWindow();
+		Assert.Equal($"pkexec --disable-internal-agent /bin/sh -c mkdir -p /etc/udev/rules.d; echo '{Rule}' > /etc/udev/rules.d/70-sharpsticks-uinput.rules || exit 1; "
+			+ "rm -f /etc/udev/rules.d/99-sharpsticks-uinput.rules; modprobe uinput; udevadm control -R; udevadm trigger -wy uinput; :", Assert.Single(_System.Ran));
 	}
 
 	[Theory]
@@ -211,7 +215,7 @@ public sealed class UinputSetupTests
 	[Fact]
 	public void ThatItIsntAllowed_IsSaidWithTheWayOut_AndNotInTheWordsOfTheSystem()
 	{
-		Assert.Equal("SharpSticks can't make virtual sticks yet. Your profiles can't run until it may. Set it up once: \"/opt/sharpsticks\" setup uinput", UinputAccess.Explain(13, "/opt/sharpsticks"));
+		Assert.Equal("SharpSticks can't make virtual sticks yet. Your profiles can't run until it may. Set it up once: \"/opt/sharpsticks\" setup uinput --yes", UinputAccess.Explain(13, "/opt/sharpsticks"));
 		Assert.Equal("SharpSticks can't make virtual sticks yet. Your profiles can't run until it may. Set it up once: start SharpSticks or your script with \"setup uinput\".",
 			UinputAccess.Explain(2, "/opt/my-game"));
 		// The setup wouldn't help there, such as with too many open files.

@@ -44,6 +44,7 @@ public sealed record AutomationInfo(bool IsAutomatic, bool FocusKnown, Immutable
 		Reason = Text(profile, "reason"),
 		ShortReason = Text(profile, "shortReason"),
 		WayOut = Text(profile, "wayOut"),
+		NeedsSetup = IsSet(profile, "needsSetup"),
 	};
 
 	private static string? Text(JsonElement profile, string name) => profile.TryGetProperty(name, out var value) ? value.GetString() : null;

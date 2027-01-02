@@ -1,0 +1,34 @@
+@* The command that allows virtual sticks on this PC, for a terminal. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="pc-line pc-command">
+	<span class="d">Run this in a terminal:</span>
+	<code class="m" id="@($"{Id}-command")">@Command</code>
+	<button class="q" id="@($"{Id}-copy")" data-action="@Action" title="Copy the command." @onclick="CopyAsync">@(_Copied ?? "Copy")</button>
+</div>
+
+@code {
+	/// <summary>What "Copy" says after a click.</summary>
+	private string? _Copied;
+
+	[Parameter, EditorRequired] public string Command { get; set; } = null!;
+
+	/// <summary>The ids in here begin with it.</summary>
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <summary>The name of "Copy" in the search. Empty for all but one of them.</summary>
+	[Parameter] public string Action { get; set; } = string.Empty;
+
+	private async Task CopyAsync()
+	{
+		try
+		{
+			await Js.InvokeVoidAsync("navigator.clipboard.writeText", Command);
+			_Copied = "Copied";
+		}
+		catch (JSException)
+		{
+			_Copied = "The browser doesn’t allow it";
+		}
+	}
+}

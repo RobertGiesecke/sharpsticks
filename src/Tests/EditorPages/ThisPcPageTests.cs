@@ -1,4 +1,5 @@
 using SharpSticks.App;
+using SharpSticks.LinuxNative;
 using SharpSticks.LinuxOutput;
 using SharpSticks.ProfileEditor;
 using SharpSticks.Profiles;
@@ -9,7 +10,7 @@ namespace SharpSticks.Tests.EditorPages;
 /// <summary>The block "This PC" on a made-up PC: what is missing, and what its buttons do. Nothing is run.</summary>
 public sealed class ThisPcPageTests
 {
-	private const string Command = "\"/home/me/my apps/sharpsticks\" setup uinput";
+	private const string Command = "\"/home/me/my apps/sharpsticks\" setup uinput --yes";
 
 	private readonly FakeSetupSystem _System = new() { Programs = { "pkexec" } };
 	private bool _HasSdk = true;
@@ -46,7 +47,8 @@ public sealed class ThisPcPageTests
 		await using var page = await OpenAsync(canMakeSticks: false, hasSdk: false);
 
 		Assert.Equal("This PC", page.Text("#this-pc h2"));
-		Assert.Equal("SharpSticks can’t make virtual sticks yet. Your profiles can’t run until it may. This adds one rule to this PC and needs your password.", page.Text("#pc-sticks p"));
+		Assert.Equal("SharpSticks can’t make virtual sticks yet. Your profiles can’t run until it may. This adds one rule to this PC.", page.Text("#pc-sticks p"));
+		Assert.Equal("A window of your system asks for your password.", page.Text("#pc-asks"));
 		Assert.Equal("The .NET 11 SDK isn’t installed. Your profiles run without it. You need it for extensions and for your own code.", page.Text("#pc-sdk p"));
 		Assert.Equal(["Set up", "Show the command", "Look again", "Not now"], page.All("#this-pc button").Select(static button => button.Text));
 		Assert.Equal(("How to install it", FirstStart.SdkPage), (page.Text("#pc-sdk-how"), page.One("#pc-sdk-how")["href"]));
@@ -105,14 +107,15 @@ public sealed class ThisPcPageTests
 		await using var page = await OpenAsync(canMakeSticks: false, hasSdk: true);
 		_System.Failures["pkexec"] = 126;
 		await page.ClickAsync("#pc-set-up");
-		await page.UntilAsync(() => page.Has("#pc-problem"));
-		Assert.Equal("Nothing was changed, because the password wasn’t entered.", page.Text("#pc-problem"));
-		Assert.False(page.Has("#pc-command"));
+		await page.UntilAsync(() => page.Has("#pc-refused"));
+		// Closing the window is no fault.
+		Assert.Equal(("Nothing was changed.", false), (page.Text("#pc-refused"), page.One("#pc-refused").HasClass("bad")));
+		Assert.False(page.Has("#pc-command") || page.Has("#pc-problem"));
 
 		_System.Failures.Clear();
 		await page.UntilAsync(() => page.Text("#pc-set-up") == "Set up");
 		await page.ClickAsync("#pc-set-up");
-		await page.UntilAsync(() => page.Has("#pc-done") && !page.Has("#pc-problem"));
+		await page.UntilAsync(() => page.Has("#pc-done") && !page.Has("#pc-refused"));
 	}
 
 	[Fact]
@@ -229,6 +232,66 @@ public sealed class ThisPcPageTests
 		await using var page = await EditorPage.OpenAsync(host);
 		await page.UntilAsync(() => page.Has("#pc-sticks") && page.Has("#pc-sdk"));
 		await page.ClickAsync("#pc-set-up");
-		await page.UntilAsync(() => page.Has("#pc-problem"));
+		await page.UntilAsync(() => page.Has("#pc-refused"));
+	}
+
+	private static readonly ProfileRunStatus _CantRun = ProfileSupervisor.ForHeader(new() { State = ProfileRunState.Blocked, Reason = UinputAccess.Explain(13, FakeSetupSystem.Program) });
+
+	/// <summary>Without a start, and it is no problem of the profile: that can be edited and is saved.</summary>
+	[Fact]
+	public async Task TheProblems_BeginWithIt_ForAProfileWithAVirtualStick()
+	{
+		await using var page = await OpenAsync(canMakeSticks: false, hasSdk: true);
+		Assert.Equal("1 to fix", page.Text("#to-fix"));
+		await page.ClickAsync("#to-fix");
+		Assert.Equal("SharpSticks can’t make virtual sticks yet. This profile can’t run until it may.", page.Text("#problem-pc p"));
+		Assert.Equal((Command, "Set up"), (page.Text("#problem-command"), page.Text("#problem-set-up")));
+		await page.ClickAsync("#problem-copy");
+		Assert.Equal(Command, page.Clipboard);
+		Assert.Null(page.One("#run")["disabled"]);
+		Assert.DoesNotContain("virtual sticks", File.ReadAllText(page.Host.Store.Find(Flight.Id)!.Path), StringComparison.Ordinal);
+
+		await page.ClickAsync("#problem-set-up");
+		await page.UntilAsync(() => page.Has("#pc-done"));
+		Assert.False(page.Has("#problem-pc") || page.Has("#to-fix"));
+	}
+
+	[Fact]
+	public async Task AProfileWithoutAVirtualStick_HasNoSuchProblem()
+	{
+		await using var page = await EditorPage.OpenAsync(Host(new(Flight with { Outputs = null, Layers = [] })));
+		await page.UntilAsync(() => page.Has("#pc-sticks"));
+		// It lacks other things.
+		await page.ClickAsync("#to-fix");
+		Assert.False(page.Has("#problem-pc"));
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task TheHeader_SaysItShort_WithTheWayOut_UntilItIsSetUp(bool inATerminal)
+	{
+		var runs = new MadeUpRuns();
+		var host = Host(runs.Host(Flight));
+		runs.Set(Flight.Id, _CantRun, hasProcess: false);
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.UntilAsync(() => page.Has("#run-set-up"));
+		Assert.Equal(("Can’t run: SharpSticks can’t make virtual sticks yet", "Start"), (page.Text("#run-state"), page.Text("#run")));
+
+		if (inATerminal)
+		{
+			// The page is in view all the time.
+			_System.IsWritable = true;
+			await page.PassAsync(2500);
+			await page.UntilAsync(() => !page.Has("#this-pc"));
+		}
+		else
+		{
+			await page.ClickAsync("#run-set-up");
+			await page.UntilAsync(() => page.Has("#pc-done"));
+		}
+
+		Assert.StartsWith("Not running", page.Text("#run-state"));
+		Assert.False(page.Has("#run-set-up") || page.Has("#to-fix"));
 	}
 }

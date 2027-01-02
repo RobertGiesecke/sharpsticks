@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
@@ -79,6 +80,20 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 	}
 
 	public const string SettingsPage = "settings";
+
+	// The pages that are connected, each with what ends its connection.
+	private readonly ConcurrentDictionary<Task, Action> _Pages = new();
+
+	/// <summary>Tells all pages that the app ends. Completes when they have it, or don't take it in time.</summary>
+	public async Task EndAsync()
+	{
+		foreach (var end in _Pages.Values)
+		{
+			end();
+		}
+
+		await Task.WhenAll(_Pages.Keys).ConfigureAwait(false);
+	}
 
 	public void Dispose()
 	{
@@ -460,11 +475,12 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		var patience = new CancellationTokenSource(Times.Hello, Times.Clock);
 		// A new key ends this connection. What waits still goes out, and nothing after that.
 		var hasExpired = new StrongBox<bool>();
-		session.Expired += () =>
+		session.Expired += Expire;
+		var left = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		_Pages[left.Task] = () =>
 		{
-			Volatile.Write(ref hasExpired.Value, true);
-			outbox.Complete();
-			patience.CancelAfter(Times.Leave);
+			outbox.Answer(EditorSession.EndedMessage);
+			Expire();
 		};
 		var sending = outbox.SendAllAsync();
 		var closing = CloseExpiredAsync();
@@ -472,6 +488,11 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		try
 		{
 			status = await ReceiveAllAsync(socket, session, outbox, OnOpen, patience.Token).ConfigureAwait(false);
+		}
+		catch
+		{
+			Forget();
+			throw;
 		}
 		finally
 		{
@@ -498,8 +519,25 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 			// It doesn't read, or doesn't close its end.
 			socket.Abort();
 		}
+		finally
+		{
+			Forget();
+		}
 
 		return;
+
+		void Expire()
+		{
+			Volatile.Write(ref hasExpired.Value, true);
+			outbox.Complete();
+			patience.CancelAfter(Times.Leave);
+		}
+
+		void Forget()
+		{
+			_Pages.TryRemove(left.Task, out _);
+			left.TrySetResult();
+		}
 
 		void OnOpen()
 		{

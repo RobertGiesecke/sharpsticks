@@ -1,6 +1,5 @@
 @* What this PC lacks for SharpSticks, above the lists, for as long as something is missing. *@
-@using Microsoft.JSInterop
-@inject IJSRuntime Js
+
 @implements IDisposable
 @if (Pc.IsShown)
 {
@@ -14,12 +13,12 @@
 			else if (Pc.Now is { CanMakeSticks: false } now)
 			{
 				<div class="pc-line" id="pc-sticks">
-					<p><b>SharpSticks can’t make virtual sticks yet.</b> Your profiles can’t run until it may. This adds one rule to this PC and needs your password.</p>
+					<p><b>SharpSticks can’t make virtual sticks yet.</b> Your profiles can’t run until it may. This adds one rule to this PC.</p>
 					@if (now.CanSetUp)
 					{
 						<span class="pc-do">
-							<button class="b" id="pc-set-up" data-action="Set up virtual sticks on this PC" data-why="the system asks for your password" disabled="@Pc.IsSettingUp"
-							        title="Add the rule. A window of your system asks for your password." @onclick="Pc.SetUpAsync">@(Pc.IsSettingUp ? "Waiting for your password…" : "Set up")</button>
+							<PcSetUp Pc="Pc" Id="pc-set-up" Action="Set up virtual sticks on this PC"/>
+							<span class="d" id="pc-asks">A window of your system asks for your password.</span>
 							<button class="q" id="pc-show-command" data-action="@(Pc.ShowsCommand ? "Hide the command that sets up virtual sticks" : "Show the command that sets up virtual sticks")" aria-expanded="@(Pc.ShowsCommand ? "true" : "false")"
 							        title="Do the same in a terminal." @onclick="Pc.ToggleCommand">@(Pc.ShowsCommand ? "Hide the command" : "Show the command")</button>
 						</span>
@@ -27,11 +26,7 @@
 				</div>
 				@if (Pc.ShowsCommand || !now.CanSetUp)
 				{
-					<div class="pc-line pc-command">
-						<span class="d">Run this in a terminal:</span>
-						<code class="m" id="pc-command">@now.Command</code>
-						<button class="q" id="pc-copy" data-action="Copy the command that sets up virtual sticks" title="Copy the command." @onclick="() => CopyAsync(now.Command)">@(_Copied ?? "Copy")</button>
-					</div>
+					<PcCommand Command="@now.Command" Id="pc" Action="Copy the command that sets up virtual sticks"/>
 				}
 			}
 			@if (Pc.Now is { LacksSdk: true } lacking)
@@ -45,6 +40,10 @@
 					</span>
 				</div>
 			}
+			@if (Pc.IsRefused)
+			{
+				<p id="pc-refused" role="status">Nothing was changed.</p>
+			}
 			@if (Pc.Problem is { } problem)
 			{
 				<p class="bad" id="pc-problem" role="alert">@problem</p>
@@ -56,8 +55,6 @@
 @code {
 	private object? _Page;
 
-	/// <summary>What "Copy" says after a click.</summary>
-	private string? _Copied;
 
 	private bool _WasShown;
 
@@ -91,24 +88,7 @@
 		}
 	}
 
-	private void OnChanged()
-	{
-		_Copied = null;
-		InvokeAsync(StateHasChanged);
-	}
-
-	private async Task CopyAsync(string command)
-	{
-		try
-		{
-			await Js.InvokeVoidAsync("navigator.clipboard.writeText", command);
-			_Copied = "Copied";
-		}
-		catch (JSException)
-		{
-			_Copied = "The browser doesn’t allow it";
-		}
-	}
+	private void OnChanged() => InvokeAsync(StateHasChanged);
 
 	public void Dispose() => Pc.Changed -= OnChanged;
 }

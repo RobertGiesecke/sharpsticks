@@ -5,6 +5,10 @@
 {
 	<p class="small d problems-note" id="problems-note" role="status">@Note</p>
 }
+@if (Pc is not null)
+{
+	<PcProblem Pc="Pc"/>
+}
 <CustomState Work="Work" IsList="true"/>
 @{ var (waiting, others) = ProblemGroups.Waiting(Work.Problems, (Work.Custom?.PackagesToAgree).OrEmpty()); }
 @if (!waiting.IsEmpty)
@@ -55,6 +59,9 @@
 
 	/// <summary>What the problems mean for Start. The first line of the list.</summary>
 	[Parameter] public string? Note { get; set; }
+
+	/// <summary>Null if this PC has what the profile needs.</summary>
+	[Parameter] public ThisPc? Pc { get; set; }
 
 	[Parameter] public EventCallback<ProfileProblem> OnGo { get; set; }
 	[Parameter] public EventCallback OnClose { get; set; }

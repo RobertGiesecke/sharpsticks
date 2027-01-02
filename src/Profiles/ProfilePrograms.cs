@@ -65,6 +65,9 @@ public sealed record ProfileRunStatus
 	/// <summary>For <see cref="ProfileRunState.Blocked"/>: what the user can do about it, as a sentence. Null if there is nothing to say.</summary>
 	public string? WayOut { get; init; }
 
+	/// <summary>For <see cref="ProfileRunState.Blocked"/>: what the editor can set up on this PC is missing, see <see cref="IPcSetup"/>.</summary>
+	public bool NeedsSetup { get; init; }
+
 	/// <summary>
 	/// For <see cref="ProfileRunState.Blocked"/>: the names of the output devices that another program has, for a sentence: "VJoy1 and
 	/// VJoy2". Null for every other cause.

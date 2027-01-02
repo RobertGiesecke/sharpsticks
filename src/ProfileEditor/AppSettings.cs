@@ -283,8 +283,12 @@ public sealed class AppSettings(Func<string, Action<Utf8JsonWriter>?, Task<JsonE
 
 	public async Task RemoveFolderAsync(string path) => Take(await ask("settings.removeFolder", json => json.WriteString("path", path)));
 
+	/// <summary>The app runs on Linux, whatever the browser says of its own system.</summary>
+	public bool IsLinux { get; private set; }
+
 	private void Take(JsonElement reply)
 	{
+		IsLinux = reply.GetProperty("linux").GetBoolean();
 		Current = new()
 		{
 			KeptApplied = reply.GetProperty("applied").GetInt32(), KeptAutomatic = reply.GetProperty("automatic").GetInt32(), OwnFolder = reply.GetProperty("ownFolder").GetString()!,

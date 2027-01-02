@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using SharpSticks.LinuxNative;
 // Also a global using of the app, but the test project compiles this file too.
 using SharpSticks.Profiles;
 
@@ -141,6 +142,9 @@ internal sealed partial class ProfileSupervisor
 	/// </summary>
 	internal static ProfileRunStatus ForHeader(ProfileRunStatus blocked) =>
 		blocked.Reason is not { } reason ? blocked
+		// What to run for it is in the list of problems, which has the room.
+		: reason.StartsWith(UinputAccess.Missing, StringComparison.Ordinal)
+			? blocked with { Reason = "SharpSticks can’t make virtual sticks yet", WayOut = "Set it up once. This needs your password.", NeedsSetup = true }
 		: reason.Contains(StillHas, StringComparison.Ordinal)
 			? blocked with { Reason = reason.TrimEnd('.'), ShortReason = reason.Replace(StillHas, " still has ", StringComparison.Ordinal).TrimEnd('.'), WayOut = OnlyWayOut }
 		: reason.EndsWith(StillPresses, StringComparison.Ordinal)

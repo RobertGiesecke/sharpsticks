@@ -6,8 +6,15 @@ namespace SharpSticks.ProfileEditor;
 
 /// <summary>What this PC lacks for SharpSticks, as the block "This PC" shows it. The app says it, and does what there is to do.</summary>
 /// <param name="ask">Sends a request to the app.</param>
-public sealed class ThisPc(Func<string, Action<Utf8JsonWriter>?, Task<JsonElement>> ask)
+/// <param name="clock">For the time between two looks.</param>
+public sealed class ThisPc(Func<string, Action<Utf8JsonWriter>?, Task<JsonElement>> ask, TimeProvider clock) : IDisposable
 {
+	/// <summary>How often the page looks whether virtual sticks were allowed in a terminal. The app only opens one file for that.</summary>
+	private static readonly TimeSpan _LooksAfter = TimeSpan.FromSeconds(2);
+
+	private bool _IsWatching;
+	private bool _IsGone;
+
 	/// <summary>Null while it isn't known, and where there is nothing to set up.</summary>
 	public PcState? Now { get; private set; }
 
@@ -19,6 +26,12 @@ public sealed class ThisPc(Func<string, Action<Utf8JsonWriter>?, Task<JsonElemen
 
 	/// <summary>Why it wasn't, or why the last thing didn't work.</summary>
 	public string? Problem { get; private set; }
+
+	/// <summary>The user has closed the window for the password. That is no problem.</summary>
+	public bool IsRefused { get; private set; }
+
+	/// <summary>No profile with a virtual stick can run.</summary>
+	public bool LacksSticks => Now is { CanMakeSticks: false };
 
 	/// <summary>The user wants to see the command, or has to use it.</summary>
 	public bool ShowsCommand { get; private set; }
@@ -45,7 +58,7 @@ public sealed class ThisPc(Func<string, Action<Utf8JsonWriter>?, Task<JsonElemen
 			return;
 		}
 
-		(IsSettingUp, Problem) = (true, null);
+		(IsSettingUp, IsRefused, Problem) = (true, false, null);
 		Changed?.Invoke();
 		try
 		{
@@ -67,8 +80,32 @@ public sealed class ThisPc(Func<string, Action<Utf8JsonWriter>?, Task<JsonElemen
 	/// <summary>Another part of the page is shown.</summary>
 	public void Leave() => IsDone = false;
 
+	public void Dispose() => _IsGone = true;
+
+	/// <summary>Looks again and again while virtual sticks aren't allowed: the page can be in view beside the terminal, where nothing tells it.</summary>
+	private async Task WatchAsync()
+	{
+		if (_IsWatching)
+		{
+			return;
+		}
+
+		_IsWatching = true;
+		while (LacksSticks && !_IsGone)
+		{
+			await Task.Delay(_LooksAfter, clock);
+			if (LacksSticks && !IsSettingUp && !_IsGone)
+			{
+				await LoadAsync();
+			}
+		}
+
+		_IsWatching = false;
+	}
+
 	private async Task AskAsync(string type, Action<Utf8JsonWriter>? write)
 	{
+		var before = (Now, IsDone, IsRefused, Problem, ShowsCommand);
 		try
 		{
 			var reply = await ask(type, write);
@@ -83,7 +120,7 @@ public sealed class ThisPc(Func<string, Action<Utf8JsonWriter>?, Task<JsonElemen
 			}
 			else if (Now.CanMakeSticks)
 			{
-				Problem = null;
+				(IsRefused, Problem) = (false, null);
 			}
 		}
 		catch (HostException exception) when (exception.Code == "setup.unavailable")
@@ -96,17 +133,22 @@ public sealed class ThisPc(Func<string, Action<Utf8JsonWriter>?, Task<JsonElemen
 			Problem = exception is HostException { Code: not HostConnection.ClosedCode } ? exception.Message : null;
 		}
 
-		Changed?.Invoke();
+		if (before != (Now, IsDone, IsRefused, Problem, ShowsCommand))
+		{
+			Changed?.Invoke();
+		}
+
+		_ = WatchAsync();
 	}
 
 	private void Take(string end)
 	{
 		IsDone = end == "done";
+		IsRefused = end == "refused";
 		ShowsCommand |= end == "failed";
 		Problem = end switch
 		{
-			"done" => null,
-			"refused" => "Nothing was changed, because the password wasn’t entered.",
+			"done" or "refused" => null,
 			"restart" => "The rule is there, but SharpSticks still can’t make virtual sticks. Restart the PC.",
 			_ => "That didn’t work. Run the command in a terminal instead.",
 		};

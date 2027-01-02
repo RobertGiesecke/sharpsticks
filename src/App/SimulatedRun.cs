@@ -17,12 +17,10 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 	public RunSteering Steering { get; private set; }
 	public ImmutableArray<ProfileEntry> Paused { get; private set; } = [];
 
-	// Nothing fails that doesn't run.
-	event Action<ProfileEntry, string>? IProfileRuns.Failed
-	{
-		add { }
-		remove { }
-	}
+	/// <summary>Why no profile starts, in the words of its process. Null if they do.</summary>
+	public Func<string?>? WhyNot { get; init; }
+
+	public event Action<ProfileEntry, string>? Failed;
 
 	event Action<ProfileEntry, string>? IProfileRuns.StateLost
 	{
@@ -55,6 +53,13 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 
 	public Task<string?> SwitchToAsync(ProfileEntry entry, RunSteering steering)
 	{
+		if (WhyNot?.Invoke() is { } why)
+		{
+			Set(null);
+			Failed?.Invoke(entry, why);
+			return Task.FromResult<string?>(null);
+		}
+
 		Steering = steering;
 		Paused = Paused.RemoveAll(paused => paused.Path == entry.Path);
 		Set(entry);

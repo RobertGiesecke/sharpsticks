@@ -212,6 +212,11 @@
 	/// <summary>The settings of the app, which belong to no profile.</summary>
 	[Parameter] public EventCallback OnShowSettings { get; set; }
 
+	/// <summary>The entry that ends the app. Null where it has an icon in the tray for that.</summary>
+	[Parameter] public string? QuitText { get; set; }
+
+	[Parameter] public EventCallback OnQuit { get; set; }
+
 	/// <summary>Asks for the name of a version.</summary>
 	[Parameter] public EventCallback OnSaveVersion { get; set; }
 
@@ -465,6 +470,15 @@
 							await OnShowSettings.InvokeAsync();
 						}, IsNew: true));
 					}
+				}
+
+				if (typed.Length == 0 && QuitText is { } quit)
+				{
+					rows.Add(new(quit, string.Empty, async () =>
+					{
+						await CloseAsync();
+						await OnQuit.InvokeAsync();
+					}, IsNew: true));
 				}
 
 				return rows;

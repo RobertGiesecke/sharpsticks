@@ -75,6 +75,11 @@ public sealed partial class EditorSession
 			json.WriteString("wayOut", wayOut);
 		}
 
+		if (status.NeedsSetup)
+		{
+			json.WriteBoolean("needsSetup", true);
+		}
+
 		if (status.TakenOutputs is { } takenOutputs)
 		{
 			json.WriteString("takenOutputs", takenOutputs);

@@ -41,13 +41,17 @@ public partial class Editor
 				return null;
 			}
 
-			var isPlain = profile.Status is { State: ProfileRunState.Stopped, Program: null } or { State: ProfileRunState.Running, IsEditorOnly: false };
+			// It was set up, and the app says in a moment that the profile can start.
+			var isPlain = profile.Status.NeedsSetup && _Pc.Now is { CanMakeSticks: true } || profile.Status is { State: ProfileRunState.Stopped, Program: null } or { State: ProfileRunState.Running, IsEditorOnly: false };
 			return isPlain ? null : StartText.State(profile, work.Activation, _Profiles ?? []);
 		}
 	}
 
 	/// <summary>A shorter text for where <see cref="RunText"/> doesn't fit. Null if there is none.</summary>
 	private string? RunShort => RunText is { } text && StartText.State(OpenProfile!, _Work!.Activation, _Profiles ?? [], isShort: true) is var shorter && shorter != text ? shorter : null;
+
+	/// <summary>The header says that the profile can't run without the setup of this PC.</summary>
+	private bool WaitsForSetup => !IsLost && ShowsRunning && _Pc.LacksSticks && OpenProfile is { Status: { State: ProfileRunState.Blocked, NeedsSetup: true } };
 
 	/// <summary>What the tooltip of <see cref="RunText"/> says besides.</summary>
 	private string? RunMore => OpenProfile is { } profile && _Work is { } work ? StartText.More(profile, _Profiles ?? [], ModeTree.Name(work.Layers, LayerDto.MainId)) : null;
@@ -88,6 +92,11 @@ public partial class Editor
 	[JSInvokable]
 	public void OnFocus(bool isInFront)
 	{
+		if (_IsGone)
+		{
+			return;
+		}
+
 		_IsInFront = isInFront;
 		_ = TellFocusAsync();
 		_ = TellNewerAsync();

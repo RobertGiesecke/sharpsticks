@@ -1,4 +1,5 @@
 using SharpSticks.App.Windows;
+using SharpSticks.LinuxNative;
 
 namespace SharpSticks.App;
 
@@ -81,14 +82,17 @@ internal static class Program
 		}
 	}
 
-	private const string Usage =
-		"""
-		sharpsticks                 Show the tray icon with the profiles in ~/sharpsticks/profiles
+	// Without a tray icon, the profiles are in a menu in the terminal, see RunTrayAsync.
+	private static string Usage =>
+		$"""
+		sharpsticks                 {(OperatingSystem.IsWindows()
+			? "Show the tray icon with the profiles in ~/sharpsticks/profiles"
+			: "Show a menu with the profiles in ~/sharpsticks/profiles. Without a terminal, open the editor")}
 		sharpsticks --no-editor     The same without the editor, so nothing listens on a port. Profiles still start,
 		                            pause and stop with their programs
 		sharpsticks run <file>      Run one profile until Ctrl+C
 		sharpsticks check <file>    List the problems of a profile without running it
-		sharpsticks editor          Serve the editor without the tray icon and print its address
+		sharpsticks editor          Serve only the editor and print its address
 		                            With --devices, it also looks for connected devices
 		sharpsticks devices         Print the connected devices as JSON
 		                            With --output-status, it also asks vJoy which devices are in use
@@ -163,12 +167,21 @@ internal static class Program
 		var catalog = new ProfileCatalog(ProfileCatalog.DefaultFolder);
 		// The parts of EditorServices that work without a running profile go here.
 		using var programs = SimulatedPrograms.FromEnvironment();
-		var run = SimulatedTelemetry.SimulatesRun || programs is not null ? new SimulatedRun(catalog, startsFirst: programs is null) : null;
+		var madeUpPc = SimulatedPcSetup.FromEnvironment();
+		var run = SimulatedTelemetry.SimulatesRun || programs is not null
+			? new SimulatedRun(catalog, startsFirst: programs is null) { WhyNot = () => madeUpPc is { CanMakeSticks: false } ? UinputAccess.Explain(UinputAccess.NoPermission, SimulatedPcSetup.Program) : null }
+			: null;
 		// Programs that a file names start and pause what only pretends to run, to look at the page.
 		using var automation = programs is null ? null : new ProfileAutomation(catalog.Read, run!, programs, new AppSettingsFile(AppSettingsFile.DefaultPath))
 		{
 			Say = Console.WriteLine,
+			CanMakeSticks = () => madeUpPc is not { CanMakeSticks: false },
 		};
+		if (madeUpPc is not null && automation is not null)
+		{
+			madeUpPc.Ready = automation.Look;
+		}
+
 		using var address = new EditorAddress(EditorAddress.PathOf(EditorAddress.Command));
 		var pictures = new PictureFiles(catalog.Folder);
 		var sent = new SentPackages(SentPackages.DefaultFolder);
@@ -195,9 +208,12 @@ internal static class Program
 			simulated.Plugs = plugs;
 		}
 
+		// This run ends with Ctrl+C. Only a made-up PC can say that it has no icon.
+		var quit = madeUpPc is { HasNoIcon: true } ? new EditorQuit(static () => Task.CompletedTask) : null;
 		var services = new EditorServices
 		{
 			Telemetry = simulated,
+			Quit = quit is null ? null : quit.Begin,
 			Status = automation is null ? run : automation,
 			Programs = automation,
 			Running = run is null ? null : plugs,
@@ -214,7 +230,9 @@ internal static class Program
 			VersionPrograms = simulatedBuilds is null ? new VersionPrograms(builds, store, CodePrograms.Show) : simulatedBuilds.ProgramsOf(store),
 			// This run is not the one that would start at login. A file can stand in for it, to look at the page.
 			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, StartAtLoginFile.FromEnvironment()),
-			Pc = (IPcSetup?)SimulatedPcSetup.FromEnvironment() ?? PcSetup.OnThisPc(store.Settings),
+			// A made-up one is a PC with Linux.
+			IsLinux = madeUpPc is not null || OperatingSystem.IsLinux(),
+			Pc = (IPcSetup?)madeUpPc ?? PcSetup.OnThisPc(store.Settings),
 			Connections = new ConnectionStore(),
 			// Only when asked for: this is mostly used to work on the page, which must not touch the devices of a running game.
 			Devices = devices,
@@ -259,6 +277,15 @@ internal static class Program
 			args.Cancel = true;
 			ended.Set();
 		};
+		if (quit is not null)
+		{
+			quit.LeavePages = async () =>
+			{
+				await editor.EndAsync();
+				ended.Set();
+			};
+		}
+
 		ended.Wait();
 		return Success;
 	}
@@ -329,6 +356,7 @@ internal static class Program
 		using var automation = new ProfileAutomation(catalog.Read, supervisor, programs, new AppSettingsFile(AppSettingsFile.DefaultPath))
 		{
 			HasEditor = options.HasEditor,
+			CanMakeSticks = static () => !OperatingSystem.IsLinux() || UinputAccess.CanWrite(UinputAccess.DevicePath),
 			// Nobody may be looking at the editor when two profiles want to run: a line for a terminal, a notification and a sound.
 			Say = message =>
 			{
@@ -344,9 +372,12 @@ internal static class Program
 				}
 			},
 		};
+		// On Windows, the icon has an entry for it.
+		var quit = OperatingSystem.IsWindows() ? null : new EditorQuit(new AppEnd(automation, supervisor).StopAllAsync);
 		var services = new EditorServices
 		{
 			Telemetry = telemetry,
+			Quit = quit is null ? null : quit.Begin,
 			Status = automation,
 			Programs = automation,
 			Running = supervisor,
@@ -363,7 +394,7 @@ internal static class Program
 			VersionPrograms = new VersionPrograms(builds, store, CodePrograms.Show),
 			//TODO: on Linux too, with the AutostartEntry that the terminal menu has. It waits for a Linux desktop to try it on.
 			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, login),
-			Pc = PcSetup.OnThisPc(store.Settings),
+			Pc = PcSetup.OnThisPc(store.Settings, automation.Look),
 			Connections = new ConnectionStore(),
 			Devices = DeviceSources.FromFile() ?? DeviceSources.FromChild(Environment.ProcessPath!, runningOutputs),
 			Listener = (IInputListener?)simulatedListener ?? listener,
@@ -436,11 +467,21 @@ internal static class Program
 					menu.OpenEditor?.Invoke();
 				}
 
-				await menu.RunAsync();
-				if (!menu.HasQuit && Console.IsInputRedirected)
+				quit!.LeavePages = () => editor.Server?.EndAsync() ?? Task.CompletedTask;
+				// It waits for the next line in the terminal, also when the editor ends the app.
+				var menuEnded = Task.Run(menu.RunAsync);
+				if (await Task.WhenAny(menuEnded, quit.Ended) == quit.Ended)
 				{
-					// Started at login, without a terminal: it runs until the session ends.
-					WaitForTheEnd();
+					Console.WriteLine("SharpSticks was ended in the editor.");
+				}
+				else
+				{
+					await menuEnded;
+					if (!menu.HasQuit && Console.IsInputRedirected)
+					{
+						// Started without a terminal: it runs until the editor or the session ends it.
+						await EndAsync(quit.Ended);
+					}
 				}
 			}
 			finally
@@ -466,21 +507,22 @@ internal static class Program
 		}
 	}
 
-	/// <summary>Returns when the system or the user ends the process, so that everything is released on the way out.</summary>
-	private static void WaitForTheEnd()
+	/// <summary>Completes when the system or the user ends the process, so that everything is released on the way out.</summary>
+	/// <param name="quit">Completes when the editor ends it.</param>
+	private static async Task EndAsync(Task quit)
 	{
-		using var ended = new ManualResetEventSlim();
+		var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		using var terminated = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, context =>
 		{
 			context.Cancel = true;
-			ended.Set();
+			ended.TrySetResult();
 		});
 		Console.CancelKeyPress += (_, args) =>
 		{
 			args.Cancel = true;
-			ended.Set();
+			ended.TrySetResult();
 		};
-		ended.Wait();
+		await Task.WhenAny(quit, ended.Task);
 	}
 
 	private static int Check(string path)

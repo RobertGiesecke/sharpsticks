@@ -47,6 +47,15 @@ public sealed record EditorServices
 	/// <summary>What has to be done once on this PC. Null where there is nothing, such as on Windows.</summary>
 	public IPcSetup? Pc { get; init; }
 
+	/// <summary>Some texts of the page name things of the system, such as the Start menu.</summary>
+	public bool IsLinux { get; init; } = OperatingSystem.IsLinux();
+
+	/// <summary>
+	/// Ends the app, for a system where it has no icon with a menu. Returns at once: the profiles stop first, and then each page gets
+	/// <see cref="EditorSession.EndedMessage"/>. Null where the icon does that.
+	/// </summary>
+	public Action? Quit { get; init; }
+
 	/// <summary>The settings that several parts of an extension share. Without them, the page shows none.</summary>
 	public IEditorConnections? Connections { get; init; }
 

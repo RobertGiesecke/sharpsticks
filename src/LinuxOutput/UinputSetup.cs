@@ -195,16 +195,30 @@ internal sealed class UinputSetup(ISetupSystem system, string program)
 			return SetupOutcome.Done;
 		}
 
-		var script = string.Join('\n', Install.Select(static step => $"{step.ToText(string.Empty)} || {(step.IsNeeded ? "exit 1" : ":")}"));
 		// Without the option, it would ask in the terminal that the app was perhaps started from.
-		return system.Run(WindowProgram, ["--disable-internal-agent", "/bin/sh", "-c", script], null) switch
+		return system.Run(WindowProgram, ["--disable-internal-agent", "/bin/sh", "-c", WindowScript], null) switch
 		{
-			0 => IsReady ? SetupOutcome.Done : SetupOutcome.NeedsRestart,
 			// The window was closed.
 			126 => SetupOutcome.Refused,
+			_ when IsReady => SetupOutcome.Done,
+			0 => SetupOutcome.NeedsRestart,
 			_ => SetupOutcome.Failed,
 		};
 	}
+
+	/// <summary>
+	/// The same as <see cref="Install"/>, but as short as it can be: the system shows all of it in the window for the password. Most PCs
+	/// need only the rule and the two calls that make it work at once. If one of those fails, a restart does it.
+	/// </summary>
+	private string WindowScript =>
+		(system.Exists(RulesFolder) ? string.Empty : $"mkdir -p {RulesFolder}; ")
+		+ $"echo '{Rule}' > {RuleFile} || exit 1; "
+		+ (system.Exists(OldRuleFile) ? $"rm -f {OldRuleFile}; " : string.Empty)
+		+ (system.Exists(LoadedModule) ? string.Empty : "modprobe uinput; ")
+		+ "udevadm control -R; udevadm trigger -wy uinput; :";
+
+	/// <summary>It is there while the kernel has the module, loaded or built in.</summary>
+	private const string LoadedModule = "/sys/class/misc/uinput";
 
 	private int Apply(ImmutableArray<Step> steps, TextWriter output)
 	{
@@ -219,7 +233,7 @@ internal sealed class UinputSetup(ISetupSystem system, string program)
 			return Success;
 		}
 
-		output.WriteLine($"The rule is there, but SharpSticks still can't make virtual sticks. Restart the PC and look again: {Command} --check");
+		output.WriteLine($"The rule is there, but SharpSticks still can't make virtual sticks. Restart the PC and look again: \"{program}\" {UinputAccess.Arguments} --check");
 		return Failure;
 	}
 
