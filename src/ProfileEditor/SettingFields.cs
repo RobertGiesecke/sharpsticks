@@ -347,6 +347,7 @@ public static class SettingFields
 		Add<ZoneDto>(nameof(ZoneDto.Max), To);
 		Add<ZoneDto>(nameof(ZoneDto.Mode), ButtonIs);
 		Add<ZoneDto>(nameof(ZoneDto.Inverted), ButtonIs);
+		Add<ZoneDto>(nameof(ZoneDto.From), ZoneFrom.Field);
 		Add<ZoneDto>(nameof(ZoneDto.Target), new ItemField<ZoneDto>("Output", static (document, zone) => zone.Target is { } target ? Name(document, target) : RouteText.NoOutput));
 		Add<ZoneDto>(nameof(ZoneDto.State), new ItemField<ZoneDto>("State", static (document, zone) => zone.State is null ? "none" : States.Find(document, zone.State) is { } state ? States.Name(document, state) : "missing"));
 
@@ -386,6 +387,21 @@ public static class SettingFields
 		Add<SmoothingDto>(nameof(SmoothingDto.FollowFastMoves), SmoothingFields.Follow);
 		Add<SmoothingDto>(nameof(SmoothingDto.FallingMs), SmoothingFields.Falling);
 		Add<SmoothingDto>(nameof(SmoothingDto.FullTravelMs), SmoothingFields.FullTravel);
+		Add<PointCurveDto>(nameof(PointCurveDto.Points), AxisModifierFields.Points);
+		Add<CurvePointDto>(nameof(CurvePointDto.In), new NumberField("Input of a point", null));
+		Add<CurvePointDto>(nameof(CurvePointDto.Out), new NumberField("Output of a point", null));
+		Add<PointCurveDto>(nameof(PointCurveDto.Rounded), AxisModifierFields.Rounded);
+		Add<PointCurveDto>(nameof(PointCurveDto.SameOnBothSides), AxisModifierFields.SameOnBothSides);
+		Add<RoundDeadzoneDto>(nameof(RoundDeadzoneDto.Other), AxisModifierFields.Other);
+		Add<RoundDeadzoneDto>(nameof(RoundDeadzoneDto.Inner), AxisModifierFields.Inner);
+		Add<RoundDeadzoneDto>(nameof(RoundDeadzoneDto.Outer), AxisModifierFields.Outer);
+		Add<TrimDto>(nameof(TrimDto.Hold), AxisModifierFields.Hold);
+		Add<TrimDto>(nameof(TrimDto.More), AxisModifierFields.More);
+		Add<TrimDto>(nameof(TrimDto.Less), AxisModifierFields.Less);
+		Add<TrimDto>(nameof(TrimDto.Reset), AxisModifierFields.Reset);
+		Add<TrimDto>(nameof(TrimDto.PerPress), AxisModifierFields.PerPress);
+		Add<TrimDto>(nameof(TrimDto.PerSecond), AxisModifierFields.PerSecond);
+		Add<TrimDto>(nameof(TrimDto.ChangeMs), AxisModifierFields.Change);
 		Add<WhenPressedDto>(nameof(WhenPressedDto.Stateful), BlendFields.HoldsOnButton);
 		Add<WhenPressedDto>(nameof(WhenPressedDto.Buttons), new ItemField<WhenPressedDto>("Only while", static (document, pressed) => pressed.Buttons.OrEmpty() is { IsEmpty: false } buttons ? string.Join(" or ", buttons.Select(button => Name(document, button))) : "a button"));
 		Add<WhenPressedDto>(nameof(WhenPressedDto.Pressed), new ItemField<WhenPressedDto>(WhileHeld, static (document, pressed) => Name(document, ModifierStages.WhenHeld(pressed))));
@@ -417,6 +433,10 @@ public static class SettingFields
 
 		Add<DeviceDto>(nameof(DeviceDto.Name), _Name);
 		Add<DeviceAxisDto>(nameof(DeviceAxisDto.Name), new ItemField<DeviceAxisDto>(_Name.Label, static (_, axis) => axis.Name ?? NotNamed));
+		Add<DeviceAxisDto>(nameof(DeviceAxisDto.Ends), new ItemField<DeviceAxisDto>(AxisMeasuring.Label, static (_, axis) => AxisMeasuring.Of(axis.Ends)));
+		Add<AxisEndsDto>(nameof(AxisEndsDto.Min), AxisMeasuring.Lowest);
+		Add<AxisEndsDto>(nameof(AxisEndsDto.Max), AxisMeasuring.Highest);
+		Add<AxisEndsDto>(nameof(AxisEndsDto.Rest), AxisMeasuring.Rest);
 		Add<NamedControlDto>(nameof(NamedControlDto.Name), new ItemField<NamedControlDto>(_Name.Label, static (_, control) => control.Name ?? NotNamed));
 		Add<HatDto>(nameof(HatDto.Name), new ItemField<HatDto>(_Name.Label, static (_, hat) => hat.Name ?? NotNamed));
 		Add<DeviceGroupDto>(nameof(DeviceGroupDto.Name), _Name);
@@ -433,20 +453,20 @@ public static class SettingFields
 		Add<OutputDto>(nameof(OutputDto.Axes), new ItemField<OutputDto>(Axes, static (_, output) => Names(output.Axes)));
 		Add<OutputDto>(nameof(OutputDto.ButtonCount), Buttons);
 		Add<OutputDto>(nameof(OutputDto.HatCount), Hats);
+		Add<OutputDto>(nameof(OutputDto.AtStart), new ItemField<OutputDto>(AtStart.Label, static (_, output) => output.AtStart is { IsEmpty: false } all ? string.Join(", ", all.Select(static axis => $"{axis.Key}: {AtStart.Of(axis.Value)}")) : AtStart.Of(null)));
 
 		Add<PackageDto>(nameof(PackageDto.Version), new ItemField<PackageDto>(Version, static (_, package) => VersionOf(package)));
 		Add<PackageDto>(nameof(PackageDto.Follow), new ItemField<PackageDto>(Version, static (_, package) => VersionOf(package)));
 		Add<PackageDto>(nameof(PackageDto.Global), ExtensionFor);
 
-		// What has an input or an output in it, and no place on the page yet.
-		Add<TrimDto>(nameof(TrimDto.Hold), new ItemField<TrimDto>("Keep while held", static (document, trim) => NameOrNone(document, trim.Hold)));
-		Add<TrimDto>(nameof(TrimDto.More), new ItemField<TrimDto>("Trim up", static (document, trim) => NameOrNone(document, trim.More)));
-		Add<TrimDto>(nameof(TrimDto.Less), new ItemField<TrimDto>("Trim down", static (document, trim) => NameOrNone(document, trim.Less)));
-		Add<TrimDto>(nameof(TrimDto.Reset), new ItemField<TrimDto>("Remove the trim", static (document, trim) => NameOrNone(document, trim.Reset)));
-		Add<RoundDeadzoneDto>(nameof(RoundDeadzoneDto.Other), new ItemField<RoundDeadzoneDto>("Together with", static (document, deadzone) => Name(document, deadzone.Other)));
 		Add<StepsRouteDto>(nameof(StepsRouteDto.Source), new ItemField<StepsRouteDto>("Input", static (document, steps) => Name(document, steps.Source)));
-		Add<StepsRouteDto>(nameof(StepsRouteDto.More), new ItemField<StepsRouteDto>("Output for more", static (document, steps) => steps.More is { } more ? Name(document, more) : RouteText.NoOutput));
-		Add<StepsRouteDto>(nameof(StepsRouteDto.Less), new ItemField<StepsRouteDto>("Output for less", static (document, steps) => steps.Less is { } less ? Name(document, less) : RouteText.NoOutput));
+		Add<StepsRouteDto>(nameof(StepsRouteDto.Every), StepsFields.Every);
+		Add<StepsRouteDto>(nameof(StepsRouteDto.Margin), StepsFields.Margin);
+		Add<StepsRouteDto>(nameof(StepsRouteDto.PulseMs), StepsFields.Pulse);
+		Add<StepsRouteDto>(nameof(StepsRouteDto.More), StepsFields.More);
+		Add<StepsRouteDto>(nameof(StepsRouteDto.Less), StepsFields.Less);
+
+		// What has an input or an output in it, and no place on the page.
 		Add<UnsupportedRouteDto>(nameof(UnsupportedRouteDto.Axis), new ItemField<UnsupportedRouteDto>("Input", static (document, route) => route.Axis is { } axis ? Name(document, axis) : "none"));
 		Add<UnsupportedRouteDto>(nameof(UnsupportedRouteDto.Button), new ItemField<UnsupportedRouteDto>("Input", static (document, route) => NameOrNone(document, route.Button)));
 		return all;
@@ -504,9 +524,11 @@ public static class SettingFields
 		(BuiltInSources.AxisZone or BuiltInSources.ValueZone, StateSetting.Min) => From,
 		(BuiltInSources.AxisZone or BuiltInSources.ValueZone, StateSetting.Max) => To,
 		(BuiltInSources.AxisZone, StateSetting.Margin) => Margin,
+		(BuiltInSources.AxisZone, StateSetting.From) => ZoneFrom.StateField,
 		(BuiltInSources.Program, StateSetting.Program) => StateProgram,
 		(BuiltInSources.Program, StateSetting.When) => ProgramWhen,
 		(BuiltInSources.ButtonState, StateSetting.How) => ButtonHow,
+		(BuiltInSources.MovedAxis, _) => MovedAxes.FieldOf(setting),
 		(BuiltInSources.ValueAxis or BuiltInSources.CenteredValueAxis, StateSetting.Points) => AxisPoints,
 		(BuiltInSources.ValueAxis or BuiltInSources.CenteredValueAxis, StateSetting.Smoothing) => AxisSmoothing,
 		_ => null,

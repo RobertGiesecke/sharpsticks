@@ -1,0 +1,121 @@
+@* Measures where an axis really ends and rests, below its range. First a button, then what to do with the axis, and after that what was measured. *@
+@inherits LivePart
+<div class="axis-measure small" id="@Id" data-measure="@(_IsMeasuring ? "moving" : Ends is null ? "none" : "done")">
+	@if (_IsMeasuring)
+	{
+		<span class="measure-what">@AxisMeasuring.Instruction</span>
+		<span class="m live" id="@($"{Id}-now")" title="The lowest and the highest position so far, and where it is now.">@(_Travel is var (min, max) && _Now is { } now ? $"{AxisMeasuring.Live(min)} to {AxisMeasuring.Live(max)}, now {AxisMeasuring.Live(now)}" : "–")</span>
+		<button type="button" class="q" id="@($"{Id}-done")" data-action="Keep what was measured" data-about="@Text" data-why="@(Found is null ? WhyNotDone : null)" title="@(Found is null ? WhyNotDone is var why ? $"{char.ToUpperInvariant(why[0])}{why[1..]}." : null : "Keep these ends. Let go of the axis first: where it is now is where it rests.")" disabled="@(Found is null)" @onclick="DoneAsync">Done</button>
+		<button type="button" class="q" id="@($"{Id}-cancel")" data-action="Stop measuring" data-about="@Text" title="Leave everything as it was." @onclick="CancelAsync">Cancel</button>
+	}
+	else if (Ends is { } ends)
+	{
+		<span class="@(IsWrong ? "bad" : "d")" id="@($"{Id}-ends")" title="@(IsWrong ? "The highest position has to be well above the lowest one. Measure the axis again." : "The axis gets this far and no farther. Everything that reads it counts that as the whole way.")">Measured: @AxisMeasuring.Of(ends)</span>
+		<button type="button" class="q" id="@($"{Id}-start")" data-action="Measure the axis again" data-about="@Text" data-why="@Why" title="@(Tip("Measure it once more, such as when the stick has become looser."))" disabled="@(Why is not null)" @onclick="StartAsync">Measure again</button>
+		<button type="button" class="q" id="@($"{Id}-forget")" data-action="Forget what was measured" data-about="@Text" data-why="@(ReadOnly ? LibraryWhy : null)" title="Forget it: the axis counts from −1 to 1 again." aria-label="Forget the measured ends of @Text" disabled="@ReadOnly" @onclick="ForgetAsync">×</button>
+	}
+	else
+	{
+		<button type="button" class="q" id="@($"{Id}-start")" data-action="Measure the axis" data-about="@Text" data-why="@Why" title="@(Tip("For an axis that doesn’t get all the way to its ends, or that doesn’t rest exactly in its center: you move it once, and what it reaches counts as the whole way."))" disabled="@(Why is not null)" @onclick="StartAsync">Measure</button>
+	}
+</div>
+
+@code {
+	private const string WhyNotDone = "the axis hasn’t moved far enough yet";
+	private const string LibraryWhy = "the device library can’t be read";
+
+	private bool _IsMeasuring;
+	private (double Min, double Max)? _Travel;
+	private double? _Now;
+	private (string Device, Axis Axis)? _Of;
+
+	[Inject] private Microsoft.JSInterop.IJSRuntime Js { get; set; } = null!;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The id of the device in the profile.</summary>
+	[Parameter, EditorRequired] public string Device { get; set; } = null!;
+
+	[Parameter, EditorRequired] public Axis Axis { get; set; }
+	[Parameter] public bool ReadOnly { get; set; }
+
+	private string Id => AxisMeasuring.IdOf(Device, Axis.ToString());
+	private string Text => new RouteText(Work.Document).Source(new DeviceAxisSourceDto { Device = Device, Axis = Axis }).Full;
+	private AxisEndsDto? Ends => AxisMeasuring.Of(Work.Document.Devices?.GetValueOrDefault(Device), Axis);
+	private bool IsWrong => Ends?.ToEnds().FindFault() is not null;
+	private AxisEndsDto? Found => AxisMeasuring.From(_Travel, _Now);
+	private string? Why => ReadOnly ? LibraryWhy : _Now is null ? "its position can’t be read now" : null;
+
+	protected override string Key => LiveControl.KeyOf(ControlsModel.DeviceGroup(Device), ControlsModel.Label(Axis));
+
+	private LiveControl? Control => Values?.Controls.Of(FollowedKey);
+
+	protected override void OnParametersSet()
+	{
+		if (_Of != (Device, Axis))
+		{
+			(_Of, _IsMeasuring) = ((Device, Axis), false);
+		}
+
+		base.OnParametersSet();
+	}
+
+	protected override bool Update()
+	{
+		var before = (_Now, _Travel);
+		(_Now, _Travel) = (Control?.Reported, Control?.ReportedTravel);
+		// Without measuring, only whether it can be read makes a difference.
+		return _IsMeasuring ? (_Now, _Travel) != before : _Now is null != before._Now is null;
+	}
+
+	private string Tip(string text) => Why is null || ReadOnly ? text : $"{text} Its position can’t be read now.";
+
+	private Task StartAsync()
+	{
+		Control?.ForgetReported();
+		_IsMeasuring = true;
+		Update();
+		return FocusAsync("done", "cancel");
+	}
+
+	private Task DoneAsync()
+	{
+		if (Found is { } found)
+		{
+			Set(found);
+		}
+
+		_IsMeasuring = false;
+		return FocusAsync("start");
+	}
+
+	private Task CancelAsync()
+	{
+		_IsMeasuring = false;
+		return FocusAsync("start");
+	}
+
+	private Task ForgetAsync()
+	{
+		Set(null);
+		return FocusAsync("start");
+	}
+
+	private void Set(AxisEndsDto? ends)
+	{
+		Work.EndStep();
+		Work.Edit(document => AxisMeasuring.Set(document, Device, Axis, ends));
+		Work.EndStep();
+	}
+
+	/// <summary>The button that was pressed is gone.</summary>
+	private async Task FocusAsync(params string[] parts)
+	{
+		await Task.Yield();
+		foreach (var part in parts)
+		{
+			// One that is disabled doesn't take it.
+			ModeDom.Focus(Js, $"{Id}-{part}");
+		}
+	}
+}

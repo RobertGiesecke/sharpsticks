@@ -50,6 +50,8 @@ public static class ProblemField
 			[{ Name: ValueOutputEdits.Part }, { Name: "rules", Index: { } rule }] => $"rule-{Text(rule)}",
 			[{ Name: "devices" }, _] => "device-assign",
 			[{ Name: "devices" }, { Name: var device }, { Name: "axes" }, { Name: var axis }, { Name: "neutral" }, ..] => RestId(device, axis),
+			[{ Name: "devices" }, { Name: var device }, { Name: "axes" }, { Name: var axis }, { Name: "ends" }, ..] => $"{AxisMeasuring.IdOf(device, axis)}-start",
+			[{ Name: "outputs" }, _, { Name: "atStart" }, ..] => "at-start",
 			[{ Name: "devices" }, _, { Name: "groups" }, { Name: var group }, ..] => GroupId(group),
 			[{ Name: "outputs" }, _, { Name: "deviceId" }] => "device-assign",
 			[{ Name: "outputs" }, _, { Name: "buttonCount" }] => "device-buttons",
@@ -101,6 +103,11 @@ public static class ProblemField
 		}
 
 		var (name, index) = rest[0];
+		if (route is StepsRouteDto && StepsFields.IdOf(name) is { } ofSteps)
+		{
+			return rest.Count > 1 && rest[1].Name is "amount" or "unit" ? $"{ofSteps}-notches" : ofSteps;
+		}
+
 		switch (name)
 		{
 			case ModifierSlots.Lower or ModifierSlots.Upper:
@@ -170,6 +177,7 @@ public static class ProblemField
 		"pulseMs" => "tap",
 		"name" => "name",
 		"includeMax" => "edge",
+		"from" => "comes",
 		_ => null,
 	};
 

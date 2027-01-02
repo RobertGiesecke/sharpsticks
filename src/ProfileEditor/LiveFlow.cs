@@ -265,7 +265,9 @@ public sealed partial class LiveFlow
 		return Curve(count - 1) is { } curve && Value(sample, count - 1) is { } before ? curve.Apply(before, null!, ApplyMode.Peek) : null;
 	}
 
-	private IRuntimeAxisModifier? Curve(int step) => _Curves[step] ??= RouteModifier.Curve(_Origin.Document, _Origin.Steps[step]) is { } plain ? Curves.Runtime(Curves.ToCurve(plain.Dto)) : null;
+	private IRuntimeAxisModifier? Curve(int step) => _Curves[step] ??= RouteModifier.Curve(_Origin.Document, _Origin.Steps[step]) is { } plain ? Curves.Runtime(Curves.ToCurve(plain.Dto))
+		: ModifierStages.Resolve(_Origin.Document, _Origin.Steps[step]).Modifier is PointCurveDto points ? Curves.Runtime(points.ToDrawnCurve())
+		: null;
 
 	private double Worked(double input, int count, StageInputs inputs) => count == 0 ? input
 		: StageMath.Apply(_Origin.Document, StageMath.First(_Origin.Document, _Origin.Modifier!, _Origin.Steps, count, areFlat: true), input, inputs, _Origin.Kinds);

@@ -89,9 +89,9 @@
 			</div>
 		}
 		@{
-			var (showsName, showsEdge) = (isOpen || !BuiltInSettings.IsAdvanced(zone, NameSetting), isOpen || !BuiltInSettings.IsAdvanced(zone, EdgeSetting));
+			var (showsName, showsEdge, showsSide) = (isOpen || !BuiltInSettings.IsAdvanced(zone, NameSetting), isOpen || !BuiltInSettings.IsAdvanced(zone, EdgeSetting), isOpen || !BuiltInSettings.IsAdvanced(zone, SideSetting));
 		}
-		@if (showsName || showsEdge)
+		@if (showsName || showsEdge || showsSide)
 		{
 			var hasEdge = zone.IncludeMax ?? SettingFields.UpperEdge.Usual;
 			var isState = ZoneLinks.Of(Work.Document, zone) is not null;
@@ -100,6 +100,16 @@
 				{
 					<label title="Your name for this zone. Leave it empty to use the name of its output."><span class="d small">@SettingFields.ZoneName</span>
 						<input class="f" id="@($"zone-{index}-name")" data-action="@EditName(index)" placeholder="@Text.Zone(zone with { Name = null })" autocomplete="off" spellcheck="false" disabled="@ReadOnly" @bind:get="zone.Name" @bind:set="value => SetName(zone.Id, value)"/></label>
+				}
+				@if (showsSide)
+				{
+					<label title="@(zone.Target is null ? "Only for a zone with an output." : ZoneFrom.Tip(zone.From))"><span class="d small">@ZoneFrom.Label</span>
+						<select class="f" id="@($"zone-{index}-comes")" data-action="@SideAction(index)" disabled="@(ReadOnly || zone.Target is null)" @bind:get="ZoneFrom.Of(zone.From)" @bind:set="value => Edit(zone.Id, current => current with { From = ZoneFrom.Read(value) })">
+							@foreach (var (choice, words) in ZoneFrom.Choices)
+							{
+								<option value="@choice" title="@ZoneFrom.Tip(ZoneFrom.Read(choice))">@words</option>
+							}
+						</select></label>
 				}
 				@if (showsEdge)
 				{
@@ -126,6 +136,7 @@
 	// As the profile calls them.
 	private const string NameSetting = "name";
 	private const string EdgeSetting = "includeMax";
+	private const string SideSetting = "from";
 
 	// The library's state of a zone has no setting for it.
 	private const string StateEdge = "The state of this zone still includes it.";
@@ -162,6 +173,14 @@
 			yield return new($"zone-{index}-name", $"{of}{ActionNames.Lower(SettingFields.ZoneName)}") { Changed = zone.Name, Action = EditName(index) };
 		}
 
+		if (BuiltInSettings.IsAdvanced(zone, SideSetting))
+		{
+			yield return new($"zone-{index}-comes", $"{of}{ActionNames.Lower(ZoneFrom.Label)}")
+			{
+				Changed = zone.From is not null && zone.Target is not null ? ZoneFrom.Text(ZoneFrom.Of(zone.From)) : null, Action = SideAction(index),
+			};
+		}
+
 		if (BuiltInSettings.IsAdvanced(zone, EdgeSetting))
 		{
 			// Without an output, the edge changes nothing.
@@ -171,6 +190,8 @@
 			};
 		}
 	}
+
+	private static string SideAction(int index) => $"from which side zone {index + 1} counts";
 
 	private static string EditName(int index) => $"Edit the name of zone {index + 1}";
 

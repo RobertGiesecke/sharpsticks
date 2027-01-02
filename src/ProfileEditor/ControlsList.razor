@@ -71,9 +71,9 @@ else
 		<button class="q" id="outputs-route-all" disabled="@(RouteEverything.WhyNot(Work.Document) is not null)" data-why="@RouteEverything.WhyNot(Work.Document)" title="Send everything of a device that has no route yet to this virtual stick. You see the list first."
 		        @onclick="@(() => _Everything.Open(null, stick, "controls"))">@PickerRoutes.EverythingText</button>
 	}
-	@if (IsComputed && PickerCustom.CanAddInput(Work))
+	@if (IsComputed)
 	{
-		<button class="q" id="computed-add" data-action="New computed input…" title="An axis or a button that code works out from other inputs." @onclick="AddComputed">New computed input</button>
+		<button class="q" id="computed-add" data-action="New computed input…" title="An axis or a button that is worked out from other inputs, such as an axis that stays where it is." @onclick="AddComputed">New computed input</button>
 	}
 </div>
 }

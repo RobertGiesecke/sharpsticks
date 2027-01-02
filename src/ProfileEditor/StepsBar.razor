@@ -1,0 +1,52 @@
+@* The travel of an axis with its steps, and where the axis is among them. *@
+@inherits LivePart
+<div class="steps-bar" id="steps-bar">
+	<svg viewBox="0 0 388 18" preserveAspectRatio="none" aria-hidden="true">
+		<path d="M0 9H388" stroke="var(--line)" vector-effect="non-scaling-stroke"/>
+		<path d="@_Ticks" stroke="var(--dim)" vector-effect="non-scaling-stroke"/>
+		@if (_At is { } at)
+		{
+			<path class="steps-at" d="@($"M{F(at * 388.0)} 0V18")" stroke="var(--live)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+		}
+	</svg>
+	<span class="d small" id="steps-at">@(_At is { } now ? $"at step {Math.Round(now * Count)} of {Count}" : SharedUses.Count(Count, "step"))</span>
+</div>
+
+@code {
+	private AxisPlace _Place;
+	private double? _At;
+	private string? _Ticks;
+	private int _Drawn;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The axis as the route reads it, see <see cref="RouteReading"/>.</summary>
+	[Parameter, EditorRequired] public AxisSourceDto Source { get; set; } = null!;
+
+	/// <summary>How many steps the whole travel has.</summary>
+	[Parameter, EditorRequired] public int Count { get; set; }
+
+	protected override string? Key => _Place.Key;
+
+	protected override void OnParametersSet()
+	{
+		_Place = new(Work, Source);
+		if (_Drawn != Count)
+		{
+			_Drawn = Count;
+			// More than these would only be a gray bar.
+			_Ticks = Count > 130 ? "M0 2V16M388 2V16" : string.Concat(Enumerable.Range(0, Count + 1).Select(step => $"M{F(388.0 * step / Count)} 4V14"));
+		}
+
+		base.OnParametersSet();
+	}
+
+	protected override bool Update()
+	{
+		var before = _At;
+		_At = _Place.Find(Values);
+		return _At != before;
+	}
+
+	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

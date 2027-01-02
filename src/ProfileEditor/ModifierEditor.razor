@@ -77,6 +77,7 @@
              Blend="Blended" LiveBlend="LiveBlended" LeverKey="@LeverKey"
              OnChange="change => SetCurve(isPrecision, change.Curve, change.Key)" OnInput="OnInput"/>
 <CurveNumbers Curve="curve" Key="" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="change => SetCurve(isPrecision, change.Curve, change.Key)"/>
+<UsePoints ReadOnly="ReadOnly" NewKey="@(Shape.Blend is null ? null : isPrecision ? ModifierStages.PrecisionKey : ModifierStages.NormalKey)" OnUse="() => TakePoints(isPrecision, curve)"/>
 @if (Values is { IsRunning: true } running && !ReadOnly)
 {
 	<TuneSwitch Tuning="running.Tuning"/>
@@ -198,6 +199,19 @@
 			var modifier = curve == new CurveDto() ? null : curve;
 			Work.Edit(document => home.WithSide(document, shape, precision, modifier), $"{key}:{home.Owner}:{precision}");
 		}
+	}
+
+	/// <summary>A shared curve gets points for every route that uses it. The blend is shown in another way then, with the same side open.</summary>
+	private void TakePoints(bool precision, CurveDto curve)
+	{
+		if (Shape.Blend is not null)
+		{
+			_ = precision ? View.Precision.Add(string.Empty) : View.Precision.Remove(string.Empty);
+		}
+
+		var (home, shape) = (Home, Shape);
+		var points = PointEdits.From(curve);
+		Work.Edit(document => (precision ? shape.PrecisionId : shape.NormalId) is { } id ? DetailsCurves.WithShared(document, id, points) : home.WithSide(document, shape, precision, points));
 	}
 
 	private void SetBlend(BlendEdit edit)

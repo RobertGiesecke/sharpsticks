@@ -40,12 +40,15 @@ public static class PickerStep
 	/// <param name="done">Gets the modifier and what its kind is called. Returns the next question or null.</param>
 	public static IEnumerable<PickerItem> BuiltIn(Workspace work, Func<Picked<ModifierDto>, string, PickerPage?> done)
 	{
-		yield return Of("Curve", "changes how the output follows the input", () => done(new(new CurveDto()), "Curve"));
+		yield return Of("Curve", "changes how the output follows the input", () => done(new(new CurveDto()), "Curve")) with { Words = ["response curve"] };
+		yield return Of(AxisModifierFields.PointsName, AxisModifierFields.PointsAbout, () => done(new(PointEdits.From(new())), AxisModifierFields.PointsName)) with { Words = ["response curve"] };
 		yield return Of(SmoothingFields.Name, "calms an axis that jitters", () => done(new(new SmoothingDto()), SmoothingFields.Name));
 		yield return Of("Blend with a lever…", "two curves, and a lever that moves between them", () => PickerBlend.Lever(work, lever =>
 			done(new(new BlendedCurveDto { Normal = new CurveDto(), Precision = new CurveDto { Max = 0.5 }, Factors = [lever.Value] }, lever.Prepare), "Blend")));
 		yield return Of("Only while a button is held…", "does nothing without the button", () => Button(work, button => done(new(ModifierStages.WhileHeld(null, (ButtonSourceDto)button.Value), button.Prepare), "While held")));
 		yield return Of("Value of another axis…", "takes the place of what comes in", () => Axis(work, axis => done(axis, "Another axis")));
+		yield return Of($"{AxisModifierFields.RoundName}…", AxisModifierFields.RoundAbout, () => Other(work, other => done(new(new RoundDeadzoneDto { Other = other.Value }, other.Prepare), AxisModifierFields.RoundName))) with { Words = ["radial"] };
+		yield return Of(AxisModifierFields.TrimName, AxisModifierFields.TrimAbout, () => done(new(new TrimDto()), AxisModifierFields.TrimName)) with { Words = ["relative"] };
 
 		static PickerItem Of(string text, string about, Func<PickerPage?> choose) => new() { Text = text, Sub = about, Choose = choose };
 	}
@@ -69,6 +72,18 @@ public static class PickerStep
 			done(picked.Value, picked.Prepare);
 			return null;
 		});
+
+	/// <summary>Asks for the other axis of a stick, for a round deadzone.</summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="done">Gets the axis, as the modifiers read it.</param>
+	public static PickerPage OtherAxis(Workspace work, Action<Picked<AxisSourceDto>> done) => Other(work, picked =>
+	{
+		done(picked);
+		return null;
+	});
+
+	private static PickerPage Other(Workspace work, Func<Picked<AxisSourceDto>, PickerPage?> done) =>
+		PickerControls.Input(work, "Which is the other axis of the stick?", PickerControls.IsPosition, picked => done(new((AxisSourceDto)picked.Value, picked.Prepare)));
 
 	private static PickerPage Button(Workspace work, Func<Picked<object>, PickerPage?> done) =>
 		PickerControls.Input(work, "Only while which button is held?", static control => control is ButtonSourceDto, done);

@@ -1,0 +1,117 @@
+@* The form of an axis that stays where it is: what moves it, how fast, where it begins and where it ends. *@
+@using Setting = SharpSticks.Profiles.BuiltInSources.Settings
+@{
+	var by = BuiltInSources.MovedBy(Source);
+	var text = new RouteText(Work.Document);
+	var (lowest, highest) = (MovedAxes.LowestOf(Source), MovedAxes.HighestOf(Source));
+	var start = States.Number(Source, Setting.Start);
+	var problems = Work.Problems.Where(problem => CustomText.IsAbout(problem, $"{ComputedInputs.Path(Id)}.settings")).ToList();
+}
+<div class="va" id="moved-axis">
+	<div class="va-line"><span class="d">Moved by</span>
+		<span class="joined" role="group" aria-label="What moves this axis"><PickerButton Id="moved-by-axis" Class="@(by is null ? "b" : "b on")" Title="The farther you push that axis, the faster this one moves. Let go, and it stays." Action="Move this axis with another axis…" Page="@(() => MovedAxes.AskAxis(Work, AxisChosen))">An axis</PickerButton><PickerButton Id="moved-by-buttons" Class="@(by is null ? "b on" : "b")" Title="One button moves this axis up and another one down, for as long as you hold it." Action="Move this axis with two buttons…" Page="@(() => MovedAxes.AskButtons(Work, ButtonsChosen))">Two buttons</PickerButton></span></div>
+	<div class="trim-buttons">
+		@if (by is not null)
+		{
+			@Input("Axis", Setting.Axis, "The farther you push it, the faster this axis moves.", text.Source(by), () => MovedAxes.AskAxis(Work, AxisChosen))
+		}
+		else
+		{
+			@Input("Up", Setting.More, "Moves the axis up for as long as you hold it.", End(text, Setting.More), () => AskFor("Which button moves it up?", Setting.More))
+			@Input("Down", Setting.Less, "Moves the axis down for as long as you hold it.", End(text, Setting.Less), () => AskFor("Which button moves it down?", Setting.Less))
+		}
+		@Input("Back to the start", Setting.Reset, "Puts the axis back to where it was at the start.", End(text, Setting.Reset), () => AskFor("Which button puts it back to the start?", Setting.Reset), canBeNone: true)
+	</div>
+	@if (Values is { IsRunning: true } tuned)
+	{
+		<TuneSwitch Tuning="tuned.Tuning"/>
+	}
+	<div class="smooth-dials">
+		<DialRow Id="@Field(Setting.PerSecond)" Label="@MovedAxes.Speed.Label" Of=" of this axis" Tip="@(by is null ? "How far it moves in a second while you hold a button. 100 % is from the center to an end." : "How far it moves in a second with the other axis at its end. 100 % is from the center to an end.")" Value="Math.Round(MovedAxes.SpeedOf(Source) * 100.0, 2)" Min="1" Most="400" Limit="100000" Step="1" OnDone="Work.EndStep"
+		         OnChange="value => Set(Setting.PerSecond, value is { } percent ? Math.Round(percent / 100.0, 4) : null)"/>
+		<DialRow Id="@Field(Setting.Start)" Label="@MovedAxes.Start.Label" Of=" of this axis" Unit="" Tip="Where the axis is when the profile starts." Value="BuiltInSources.StartOf(Source)" IsGray="@(start is null)" CanBeEmpty="true" CanGoBack="@(start is not null)" Min="lowest" Most="highest" Step="0.01" OnDone="Work.EndStep"
+		         OnChange="value => Set(Setting.Start, value)"/>
+		<DialRow Id="@Field(Setting.Min)" Label="@MovedAxes.Lowest.Label" Of=" position of this axis" Unit="" Tip="It goes no further down than this." Value="lowest" Min="-1" Most="@Math.Round(highest - MovedAxes.Least, 4)" Step="0.01" OnDone="Work.EndStep" OnChange="value => Set(Setting.Min, value)"/>
+		<DialRow Id="@Field(Setting.Max)" Label="@MovedAxes.Highest.Label" Of=" position of this axis" Unit="" Tip="It goes no further up than this." Value="highest" Min="@Math.Round(lowest + MovedAxes.Least, 4)" Most="1" Step="0.01" OnDone="Work.EndStep" OnChange="value => Set(Setting.Max, value)"/>
+	</div>
+	@foreach (var problem in problems)
+	{
+		<span class="small bad" @key="problem">@ProblemText.Message(Work, problem)</span>
+	}
+</div>
+
+@code {
+	[Inject] private Microsoft.JSInterop.IJSRuntime Js { get; set; } = null!;
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public ComputedSourceDto Source { get; set; } = null!;
+
+	/// <summary>The same as in the form of a custom type, so that a problem leads to its field.</summary>
+	private string Field(string setting) => CustomText.FieldId($"{ComputedInputs.Path(Id)}.settings.{setting}");
+
+	private Endpoint? End(RouteText text, string setting) => BuiltInSources.ButtonOf(Source, setting) is { } button ? text.Source(button) : null;
+
+	private RenderFragment Input(string label, string setting, string tip, Endpoint? end, Func<PickerPage> ask, bool canBeNone = false)
+	{
+		var id = Field(setting);
+		return @<text>
+			<span class="d" title="@tip">@label</span>
+			<PickerButton @key="setting" Id="@id" Class="@(end is null ? "b pick-what d" : "b pick-what")" Title="@tip" Action="@($"Choose what moves this axis: {ActionNames.Lower(label)}…")" Of="@(end is null ? null : new CardSubject.Control(end))" Page="ask">@(end?.Name ?? "Choose a button…")</PickerButton>
+			<span>@if (end is not null)
+				{
+					<ControlLink End="end" IsIcon="true"/>
+				}</span>
+			@if (canBeNone && end is not null)
+			{
+				<button type="button" class="q" id="@($"{id}-remove")" title="No button for this." aria-label="@($"{label}: no button")" data-action="@($"No button for “{ActionNames.Lower(label)}” of this axis")" @onclick="() => RemoveAsync(setting, id)">×</button>
+			}
+			else
+			{
+				<span></span>
+			}
+		</text>;
+	}
+
+	private PickerPage AskFor(string title, string setting) => MovedAxes.AskButton(Work, title, picked =>
+	{
+		Change(axis => States.With(axis, setting, States.Node((ButtonSourceDto)picked.Value)), prepare: picked.Apply);
+		return null;
+	});
+
+	private PickerPage? AxisChosen(Picked<object> picked)
+	{
+		Change(axis => MovedAxes.MovedBy(axis, (AxisSourceDto)picked.Value), prepare: picked.Apply);
+		return null;
+	}
+
+	private PickerPage? ButtonsChosen(Picked<object> more, Picked<object> less)
+	{
+		Change(axis => MovedAxes.MovedBy(axis, (ButtonSourceDto)more.Value, (ButtonSourceDto)less.Value), prepare: document => less.Apply(more.Apply(document)));
+		return null;
+	}
+
+	private async Task RemoveAsync(string setting, string id)
+	{
+		Work.EndStep();
+		Change(axis => States.With(axis, setting, null));
+		// The button that was pressed is gone.
+		await Task.Yield();
+		ModeDom.Focus(Js, id);
+	}
+
+	private void Set(string setting, double? value)
+	{
+		var changed = MovedAxes.With(Source, setting, value);
+		if (Values is { IsRunning: true, Tuning: { IsOn: true } tuning })
+		{
+			tuning.Send(Work.ProfileId, Work.Revision, Id, changed);
+		}
+
+		Change(axis => MovedAxes.With(axis, setting, value), $"moved.{setting}:{Id}");
+	}
+
+	private void Change(Func<ComputedSourceDto, ComputedSourceDto> change, string? key = null, Func<ProfileDocument, ProfileDocument>? prepare = null) =>
+		Work.Edit(document => ComputedInputs.Change(prepare?.Invoke(document) ?? document, Id, change), key);
+}

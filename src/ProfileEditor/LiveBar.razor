@@ -208,6 +208,9 @@
 				return Shape.None;
 			case ButtonRouteDto:
 				return Shape.Switch;
+			case StepsRouteDto:
+				// The running profile only says that one of both is pressed.
+				return ControlsModel.OutputIndex(work, route, Group, Control) < 0 ? Shape.None : Shape.Switch;
 			case FineAxisRouteDto or AbsoluteRelativeRouteDto or SplitAxisRouteDto:
 				_Part = OutputRoutes.PartOf(route, ControlsModel.OutputIndex(work, route, Group, Control));
 				return _Part is null ? Shape.None : Shape.Axis;

@@ -598,7 +598,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		}
 
 		/// <summary>The real source knows nothing of a route without any output.</summary>
-		private bool HasValues(string routeId) => _Routes.TryGetValue(routeId, out var route) && route is not SplitAxisRouteDto { Lower.Target: null, Upper.Target: null }
+		private bool HasValues(string routeId) => _Routes.TryGetValue(routeId, out var route) && route is not (SplitAxisRouteDto { Lower.Target: null, Upper.Target: null } or StepsRouteDto { More: null, Less: null })
 			&& !(route is ZonesRouteDto zones && zones.Zones.All(static zone => zone.Target is null));
 
 		/// <summary>The outputs of a route with two, as the real source names them.</summary>
@@ -834,7 +834,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 			// The states all have a value, used or not, also those of extensions. So have numbers, which the real one reads too while it only watches.
 			controls.AddRange((document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty)
-				.Select(source => (source.Key, IsState: BuiltInSources.IsState(source.Value), IsAxis: BuiltInSources.IsAxis(source.Value), kinds.Find(source.Value.Type, source.Value.Package)?.Schema.Output))
+				.Select(source => (source.Key, IsState: BuiltInSources.IsState(source.Value), IsAxis: BuiltInSources.IsAxis(source.Value) || BuiltInSources.IsMoved(source.Value), kinds.Find(source.Value.Type, source.Value.Package)?.Schema.Output))
 				.Where(static source => source.IsState || source.IsAxis || source.Output is CustomOutputs.Button or CustomOutputs.Value)
 				.Select(static source => new SimulatedControl(null, Computed: source.Key, IsButton: source.IsState || source.Output == CustomOutputs.Button)));
 			FindLacking(JsonNode.Parse(ProfileJson.Write(document)));
@@ -925,8 +925,22 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 						Available = true,
 						Raw = Raw(zones.Source, seconds),
 						Normalized = value,
-						Output = isActive ? zones.Zones.Any(zone => zone.Target is not null && (value >= zone.Min && value <= zone.Max) != (zone.Inverted ?? false)) ? 1.0 : 0.0 : null,
+						Output = isActive ? zones.Zones.Any(zone => zone.Target is not null && IsIn(zone.Min, zone.Max, zone.From, at => Normalized(Read(zones.Source), at), seconds) != (zone.Inverted ?? false)) ? 1.0 : 0.0 : null,
 					};
+				case StepsRouteDto steps:
+				{
+					// The real one only says that it presses, and not where the axis is.
+					const double Pulse = 0.1;
+					var (now, then) = (StepAt(seconds), StepAt(seconds - Pulse));
+					var isPressed = now > then && steps.More is not null || now < then && steps.Less is not null ? 1.0 : 0.0;
+					return new() { Active = isActive, Available = true, Normalized = isPressed, Output = isActive ? isPressed : null };
+
+					double StepAt(double at)
+					{
+						var lowest = IsFromZero(steps.Source) ? 0.0 : -1.0;
+						return Math.Round((Normalized(Read(steps.Source), at) - lowest) / (1.0 - lowest) / Math.Max(steps.Every ?? new AxisStepsOptions().Every, 0.001));
+					}
+				}
 				case MergedAxisRouteDto merged:
 				{
 					// The message has the way of the first input. The second one only shows in the output.
@@ -1007,7 +1021,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 						return whole;
 					}
 
-					var lowest = Read(split.Source) is DeviceAxisSourceDto { Mode: AxisMode.Unsigned } || split.Source is ComputedAxisSourceDto { Source: var id } && IsUncentered(id) ? 0.0 : -1.0;
+					var lowest = IsFromZero(split.Source) ? 0.0 : -1.0;
 					var halves = ImmutableArray.CreateBuilder<Part>(2);
 					foreach (var (half, isUpper) in new[] { (split.Lower, false), (split.Upper, true) })
 					{
@@ -1028,6 +1042,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				default:
 					return new() { Active = isActive };
 			}
+
+			bool IsFromZero(AxisSourceDto source) => Read(source) is DeviceAxisSourceDto { Mode: AxisMode.Unsigned } || source is ComputedAxisSourceDto { Source: var id } && IsUncentered(id);
 
 			Sample Button(ButtonSourceDto source)
 			{
@@ -1107,6 +1123,28 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			return value;
 		}
 
+		/// <summary>Whether an axis is in a zone, and came in from the right side.</summary>
+		/// <param name="at">Where it is at a time.</param>
+		private static bool IsIn(double min, double max, ComesFrom? from, Func<double, double> at, double seconds)
+		{
+			var value = at(seconds);
+			if (value < min || value > max || from is null)
+			{
+				return value >= min && value <= max;
+			}
+
+			for (var ago = 0.05; ago < 12.0; ago += 0.05)
+			{
+				var before = at(seconds - ago);
+				if (before < min || before > max)
+				{
+					return before < min == (from == ComesFrom.Below);
+				}
+			}
+
+			return false;
+		}
+
 		// Each kind of modifier the page can draw. The others let the value through.
 		private double Apply(ModifierDto? modifier, double value, double seconds, ref double? blend, int depth)
 		{
@@ -1121,6 +1159,13 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					return Apply(_Document.Curves?.GetValueOrDefault(reference.Curve), value, seconds, ref blend, depth + 1);
 				case CurveDto curve:
 					return Curve(curve, value);
+				case PointCurveDto { Points.Length: > 1 } points when points.ToCurve() is var curve && curve.FindFault() is null:
+					return curve.CreateModifierRuntimeContext<JoystickDevice>(null!).Apply(value, null!, ApplyMode.Peek);
+				case RoundDeadzoneDto deadzone:
+					var across = Normalized(deadzone.Other is DeviceAxisSourceDto beside ? As(beside, AxisReading.InModifier(_Document.Devices, beside)) : deadzone.Other, seconds);
+					var radius = Math.Sqrt(value * value + across * across);
+					var (inside, outside) = (deadzone.Inner ?? RoundDeadzoneDto.UsualInner, deadzone.Outer ?? 1.0);
+					return radius <= inside ? 0.0 : Math.Clamp(value * ((radius - inside) / (outside - inside) / radius), -1.0, 1.0);
 				case AxisValueDto axis:
 					var lever = axis.Source is DeviceAxisSourceDto known ? As(known, AxisReading.InModifier(_Document.Devices, known)) : axis.Source;
 					return Apply(axis.Modifier, Normalized(lever, seconds), seconds, ref blend, depth + 1);
@@ -1212,6 +1257,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			FineAxisRouteDto fine => fine.Source,
 			AbsoluteRelativeRouteDto relative => relative.Source,
 			SplitAxisRouteDto split => split.Source,
+			StepsRouteDto steps => steps.Source,
 			_ => null,
 		};
 
@@ -1341,8 +1387,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 						return state.Inverted ?? false;
 					}
 
-					var value = Normalized(axis is DeviceAxisSourceDto known ? As(known, AxisReading.InModifier(_Document.Devices, known)) : axis, seconds);
-					return value >= Number(BuiltInSources.Settings.Min) && value <= Number(BuiltInSources.Settings.Max);
+					var inRange = axis is DeviceAxisSourceDto known ? As(known, AxisReading.InModifier(_Document.Devices, known)) : axis;
+					return IsIn(Number(BuiltInSources.Settings.Min), Number(BuiltInSources.Settings.Max), BuiltInSources.EntryOf(state), at => Normalized(inRange, at), seconds);
 				case BuiltInSources.ButtonState when BuiltInSources.ButtonIn(state) is { } button:
 					return IsToggle(state)
 						? IsSwitchedOn(button, seconds, depth)
@@ -1428,6 +1474,12 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				value = IsUncentered(made) ? place * 2.0 - 1.0 : place;
 			}
 
+			if (source is ComputedAxisSourceDto { Source: var staying } && _Document.Computed?.GetValueOrDefault(staying) is { } moved && BuiltInSources.IsMoved(moved))
+			{
+				var ends = CurveTunes.MovedNumbersDto.Of(moved);
+				value = ends.Min + (value + 1.0) / 2.0 * (ends.Max - ends.Min);
+			}
+
 			if (source is ComputedAxisSourceDto computed)
 			{
 				// From here on the same as an axis of a device in that range.
@@ -1441,6 +1493,11 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			if (source is not DeviceAxisSourceDto axis)
 			{
 				return source is MouseAxisSourceDto { Invert: true } ? -value : value;
+			}
+
+			if (_Document.Devices?.GetValueOrDefault(axis.Device) is { } worn && AxisReading.Entry(worn, axis.Axis)?.Ends is { } reach)
+			{
+				value = reach.ToEnds().Stretch(value);
 			}
 
 			var isUnsigned = axis.Mode == AxisMode.Unsigned;

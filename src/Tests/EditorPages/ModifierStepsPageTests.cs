@@ -63,7 +63,7 @@ public sealed class ModifierStepsPageTests
 		var before = page.All("#stages .m").Last().Text;
 
 		await page.ClickAsync("#add-step");
-		Assert.Equal(["Curve", "Smoothing", "Blend with a lever…", "Only while a button is held…", "Value of another axis…", "Precision", "Stick"], page.All(".pick-row").Select(static row => row.One(".nm").Text).Take(7));
+		Assert.Equal(["Curve", "Curve with points", "Smoothing", "Blend with a lever…", "Only while a button is held…", "Value of another axis…", "Round deadzone…", "Trim", "Precision", "Stick"], page.All(".pick-row").Select(static row => row.One(".nm").Text).Take(10));
 		await PickAsync(page, "Curve");
 		Assert.Equal("stage-step-1-grip", page.FocusedId);
 		await StoredAsync(page, "[stick, linear]");

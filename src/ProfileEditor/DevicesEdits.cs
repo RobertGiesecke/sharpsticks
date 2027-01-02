@@ -22,21 +22,23 @@ public static class DevicesEdits
 	/// Null takes the position back, so that it is assumed again. No route changes: those without settings
 	/// of their own follow the axis, and the others say how they read it, see <see cref="RouteReading"/>.
 	/// </summary>
-	public static ProfileDocument SetNeutral(ProfileDocument document, string alias, Axis axis, NeutralDto? neutral) =>
+	public static ProfileDocument SetNeutral(ProfileDocument document, string alias, Axis axis, NeutralDto? neutral) => ChangeAxis(document, alias, axis, entry => entry with { Neutral = neutral });
+
+	/// <summary>Changes what the profile says about an axis of a device, which can be nothing so far.</summary>
+	internal static ProfileDocument ChangeAxis(ProfileDocument document, string alias, Axis axis, Func<DeviceAxisDto, DeviceAxisDto> change) =>
 		ChangeInput(document, alias, device =>
 		{
 			var axes = device.Axes ?? ImmutableSortedDictionary<string, DeviceAxisDto>.Empty;
 			var key = axes.Keys.FirstOrDefault(key => ControlNames.TryParseAxis(key, out var known) && known == axis) ?? AxisKey(axis);
-			var entry = axes.GetValueOrDefault(key);
-			if (Equals(entry?.Neutral, neutral))
+			var entry = axes.GetValueOrDefault(key) ?? new();
+			var changed = change(entry);
+			if (changed == entry)
 			{
 				return device;
 			}
 
 			// An entry that says nothing anymore leaves the file.
-			axes = neutral is null && (entry is null or { Name: null, Ends: null })
-				? axes.Remove(key)
-				: axes.SetItem(key, (entry ?? new()) with { Neutral = neutral });
+			axes = changed == new DeviceAxisDto() ? axes.Remove(key) : axes.SetItem(key, changed);
 			return device with { Axes = axes.IsEmpty ? null : axes };
 		});
 

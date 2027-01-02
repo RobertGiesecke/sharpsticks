@@ -11,6 +11,7 @@
 	var number = ComputedInputs.NumberOf(Work, Line.Control);
 	// Its form says all about it. Points that can't be read are left to the general one.
 	var isOfValue = BuiltInSources.IsAxis(source) && BuiltInSources.PointsIn(source) is { IsEmpty: false };
+	var isMoved = BuiltInSources.IsMoved(source);
 }
 <div class="axis-details" id="computed-details" data-control="@Line.Origin" data-about="@Line.End.Name">
 	<div class="axis-head"><span class="axis-title nm"><CardText Of="Line.End">@Line.End.Origin</CardText></span>
@@ -26,7 +27,7 @@
 	}
 	<span class="d small">Used by</span>
 	<ControlUses Work="Work" Uses="uses" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
-	@if (!isOfValue)
+	@if (!isOfValue && !isMoved)
 	{
 		<div class="axis-rest"><span class="d">Type</span><span class="nm computed-type" id="computed-type" title="@schema?.Description"><CardText Of="new CardSubject.Custom(source.Type, source.Package)">@(schema is null ? source.Type : $"{CustomText.Name(schema)}, {CustomText.Origin(schema)}")</CardText></span></div>
 	}
@@ -55,6 +56,10 @@
 	{
 		<ValueAxisDetails @key="@($"axis {Line.Origin}")" Work="Work" Id="@Id" Source="source"/>
 		@Zones
+	}
+	else if (isMoved)
+	{
+		<MovedAxisDetails @key="@($"moved {Line.Origin}")" Work="Work" Id="@Id" Source="source"/>
 	}
 	else
 	{

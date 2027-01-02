@@ -1152,10 +1152,7 @@ public partial class Editor
 		yield return Do("Settings: open code with", "which program opens your own extensions, such as Rider or VS Code", () => ShowSettingsAt("settings-code"));
 		yield return Do("Settings: programs of versions", "which there are, how many to keep, and the space they use", () => ShowSettingsAt("settings-programs"));
 		yield return Do("Settings: formulas", "how the editor writes them: with and, or, not, or with signs", () => ShowSettingsAt("settings-formula"));
-		if (PickerCustom.CanAddInput(work))
-		{
-			yield return Do("New computed input…", string.Empty, AddComputed);
-		}
+		yield return Do("New computed input…", "worked out from other inputs, such as an axis that stays where it is", AddComputed);
 
 		yield return Do("Add state…", "something that is true or false: first you choose what makes it true", AddState, "Insert");
 		yield return Do("Add axis zone…", "a state that is true while an axis is inside a zone", () => _Asker.Open(PickerStates.AddZone(work, GoToState), "controls"));

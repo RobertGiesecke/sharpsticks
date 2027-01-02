@@ -123,6 +123,8 @@ public sealed record UndoneSpot
 			{
 				[] => new() { Place = place, IsWhole = true, Elsewhere = row },
 				["name"] => new() { Place = place, Field = "route-name", Elsewhere = row },
+				[StepsRouteDto.MorePath or StepsRouteDto.LessPath, "values", var setting, ..] when OfValue($"routes[{index}].{rest[0]}.values.{setting}", rest) is var field => new() { Place = place, Elsewhere = [ById(field)], Field = field },
+				[var ofSteps, .. var inSteps] when route is StepsRouteDto && StepsFields.IdOf(ofSteps) is { } field => new() { Place = place, Field = inSteps is ["amount" or "unit"] ? $"{field}-notches" : field, Elsewhere = row },
 				["source"] or ["source", "device" or "axis" or "button" or "hat" or "direction" or "source" or "key" or "kind"] => new() { Place = place, Field = "origin-in", Elsewhere = row },
 				["source", "mode"] => new() { Place = place, Field = IsOfMouse(route) ? "p-gives" : "p-range" },
 				["source", "countsPerUnit"] => new() { Place = place, Field = "p-counts" },
@@ -193,6 +195,7 @@ public sealed record UndoneSpot
 		{
 			FineAxisRouteDto fine => fine.Source,
 			ZonesRouteDto zones => zones.Source,
+			StepsRouteDto steps => steps.Source,
 			_ => RouteModifier.Source(route),
 		}) is MouseAxisSourceDto;
 
@@ -201,7 +204,7 @@ public sealed record UndoneSpot
 		/// <param name="rest">Up to the change, with "values" or "settings" before the name of the setting.</param>
 		private static string OfValue(string path, ImmutableArray<string> rest)
 		{
-			var inner = rest.ElementAtOrDefault(rest.IndexOf(rest[0] is "modifier" or "target" or "zones" ? "values" : rest[0]) + 2);
+			var inner = rest.ElementAtOrDefault(rest.IndexOf(rest[0] is "modifier" or "target" or "zones" or StepsRouteDto.MorePath or StepsRouteDto.LessPath ? "values" : rest[0]) + 2);
 			return CustomText.FieldId(path) + CustomText.PartOf(inner);
 		}
 
@@ -434,7 +437,10 @@ public sealed record UndoneSpot
 					return new() { Place = place, Field = ProblemField.GroupId(group) };
 				case ["ui", DevicePictures.Key, ..]:
 					return new() { Place = place, Field = "pictures", Elsewhere = ProfileIds.Comparer.Equals(PicturesView.Of(work).Device, alias) ? ["#pictures:not(.hidden)"] : [] };
-				case ["axes", var axis, ..] when rest is [_, _, "neutral", ..] || rest.Length == 2 && HasRange(change):
+				case ["axes", var measured, ..] when rest is [_, _, "ends", ..] || rest.Length == 2 && Has(change, "ends"):
+					var line = AxisMeasuring.IdOf(alias, measured);
+					return new() { Place = place, Field = line, Elsewhere = [ById(line)] };
+				case ["axes", var axis, ..] when rest is [_, _, "neutral", ..] || rest.Length == 2 && Has(change, "neutral"):
 					var field = ProblemField.RestId(alias, axis);
 					return new() { Place = place, Field = field, Elsewhere = [ById(field)] };
 			}
@@ -444,8 +450,8 @@ public sealed record UndoneSpot
 				: new() { Place = place };
 		}
 
-		/// <summary>An axis can come with a name, a range or both.</summary>
-		private static bool HasRange(ProfileChange change) => new[] { change.Before, change.After }.Any(static json => json is not null && JsonNode.Parse(json) is JsonObject axis && axis.ContainsKey("neutral"));
+		/// <summary>An axis can come with a name, a range, measured ends or several of them.</summary>
+		private static bool Has(ProfileChange change, string part) => new[] { change.Before, change.After }.Any(json => json is not null && JsonNode.Parse(json) is JsonObject axis && axis.ContainsKey(part));
 
 		private static DeviceInput? InputOf(ImmutableArray<string> path) => path switch
 		{
@@ -474,6 +480,10 @@ public sealed record UndoneSpot
 					OfName(EditorTab.Outputs, ControlsModel.DeviceGroup(id), RouteText.HatName(hat, direction)),
 				["axisNames", var name] when Enum.TryParse<Axis>(name, ignoreCase: true, out var axis) => OfName(EditorTab.Outputs, ControlsModel.DeviceGroup(id), ControlsModel.Label(axis)),
 				["buttonNames", var name] when int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var button) => OfName(EditorTab.Outputs, ControlsModel.DeviceGroup(id), ControlsModel.ButtonLabel(button)),
+				["atStart", var name] when ControlNames.TryParseAxis(name, out var started) => new()
+				{
+					Place = _Blank with { Tab = EditorTab.Outputs, Group = ControlsModel.DeviceGroup(id), Origin = ControlsModel.Label(started) }, Field = "at-start",
+				},
 				["smoothed", var name, .. var number] when ControlNames.TryParseAxis(name, out var smoothed) => new()
 				{
 					Place = _Blank with { Tab = EditorTab.Outputs, Group = ControlsModel.DeviceGroup(id), Origin = ControlsModel.Label(smoothed) },

@@ -7,14 +7,6 @@ namespace SharpSticks.ProfileEditor;
 //TODO: whoever builds the place for one of them moves its name there.
 internal static class NewKinds
 {
-	/// <summary>Null for every other modifier.</summary>
-	public static string? Name(ModifierDto modifier) => modifier switch
-	{
-		PointCurveDto => modifier.Name ?? "Curve with points",
-		RoundDeadzoneDto => modifier.Name ?? "Round deadzone",
-		TrimDto => modifier.Name ?? "Trim",
-		_ => null,
-	};
 
 	/// <summary>A step as two words and a name. Null for every other step.</summary>
 	public static (string Action, string What)? Step(MacroActionDto action, RouteText text) => action switch

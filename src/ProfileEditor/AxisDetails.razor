@@ -75,7 +75,7 @@ else
 		}
 		@if (axis is not null && Work.Document.Devices?.GetValueOrDefault(axis.Device) is { } device)
 		{
-			<div class="axis-rest"><span class="d">Range</span><AxisRest @key="(axis.Device, axis.Axis)" Work="Work" Device="@axis.Device" Axis="axis.Axis" Neutral="DevicesEdits.Neutral(device, axis.Axis)" HasLabels="true"/></div>
+			<div class="axis-rest"><span class="d">Range</span><AxisRest @key="(axis.Device, axis.Axis)" Work="Work" Device="@axis.Device" Axis="axis.Axis" Neutral="DevicesEdits.Neutral(device, axis.Axis)" HasLabels="true"/><AxisMeasure Work="Work" Device="@axis.Device" Axis="axis.Axis"/></div>
 		}
 		@if (!IsOutputs)
 		{
@@ -84,6 +84,10 @@ else
 		@if (IsOutputs && line.Control is AxisTargetDto target && Work.Activation is { Pauses: true })
 		{
 			<WhilePaused @key="(target.Output, target.Axis)" Work="Work" Target="target"/>
+		}
+		@if (IsOutputs && line.Control is AxisTargetDto started)
+		{
+			<AtStartField @key="@($"start {started.Output} {started.Axis}")" Work="Work" Target="started"/>
 		}
 		@if (IsOutputs && line.Control is AxisTargetDto smoothed)
 		{

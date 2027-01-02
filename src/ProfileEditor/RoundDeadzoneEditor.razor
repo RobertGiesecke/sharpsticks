@@ -1,0 +1,96 @@
+@* A deadzone that is a circle around the center of a stick: the other axis of the stick, and where the circle begins and ends. *@
+@using System.Collections.Immutable
+@{
+	var document = Work.Document;
+	var text = new RouteText(document);
+	var other = text.Source(Deadzone.Other);
+	var route = RouteId is null ? null : document.Routes.OrEmpty().FirstOrDefault(route => route.Id == RouteId);
+	var own = route is null || RouteReading.InputAxis(route) is not { } source ? "this axis" : text.Source(source).Name;
+	var (inner, outer) = (AxisModifierFields.InnerOf(Deadzone), AxisModifierFields.OuterOf(Deadzone));
+}
+<div class="round-zone" id="@($"round{Key}")">
+	<div class="round-line">
+		<span class="d">@AxisModifierFields.Other.Label</span>
+		<span class="with-links">
+			<PickerButton Id="@($"round-other{Key}")" Action="@($"Change the other axis of the round deadzone{Of}…")" Class="b pick-what" Title="The other axis of the same stick. Click to choose another one." Of="other" Disabled="ReadOnly" Page="AskOther">@other.Name</PickerButton>
+			<ControlLink End="other" IsIcon="true"/>
+		</span>
+		@if (route is not null && CanUseForBoth)
+		{
+			var routes = RoundDeadzones.RoutesOf(document, route, Deadzone);
+			var why = routes.IsEmpty ? $"no route in this mode reads {other.Name}" : routes.All(known => RoundDeadzones.HasSame(known, route, Deadzone)) ? $"{other.Name} has the same one already" : null;
+			<button type="button" class="b at-end" id="@($"round-both{Key}")" data-action="Use this round deadzone for both axes" title="@(why is null ? $"Gives {other.Name} the same deadzone, with {own} as its other axis." : $"{char.ToUpperInvariant(why[0])}{why[1..]}.")" data-why="@why"
+			        disabled="@(ReadOnly || why is not null)" @onclick="() => Work.Edit(now => RoundDeadzones.ForBoth(now, route.Id, Deadzone))">Use for both axes</button>
+		}
+	</div>
+	<div class="round-body">
+		@if (!HidesGraph)
+		{
+			<RoundGraph Work="Work" RouteId="@RouteId" Flow="Flow" Inner="inner" Outer="outer" Source="Deadzone.Other" Names="(own, other.Name)" Simulated="(Input, View.Read(Deadzone.Other))" IdEnd="@Key" OnPoint="PointAsync"/>
+		}
+		<div class="smooth-dials">
+			<DialRow Id="@($"round-inner{Key}")" Label="@AxisModifierFields.Inner.Label" Of="@Of" Tip="So far from the center in any direction, nothing comes through. What comes after that starts at 0." Value="Shown(inner)" Limit="99" Step="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			         OnChange="value => SetAsync(Deadzone with { Inner = Unless(value, RoundDeadzoneDto.UsualInner) }, nameof(Deadzone.Inner))"/>
+			<DialRow Id="@($"round-outer{Key}")" Label="@AxisModifierFields.Outer.Label" Of="@Of" Tip="So far from the center, it already counts as all the way. For a stick that doesn’t reach its corners." Value="Shown(outer)" Limit="100" Step="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			         OnChange="value => SetAsync(Deadzone with { Outer = Unless(value, 1.0) }, nameof(Deadzone.Outer))"/>
+		</div>
+	</div>
+</div>
+
+@code {
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public RoundDeadzoneDto Deadzone { get; set; } = null!;
+	[Parameter, EditorRequired] public StageView View { get; set; } = null!;
+	[Parameter] public string Key { get; set; } = string.Empty;
+	[Parameter] public string? Of { get; set; }
+
+	/// <summary>The route it is in. Null for a shared one that no single route shows.</summary>
+	[Parameter] public string? RouteId { get; set; }
+
+	/// <summary>It is a modifier of the route itself, which can hand it to that of the other axis.</summary>
+	[Parameter] public bool CanUseForBoth { get; set; }
+
+	[Parameter] public bool HidesGraph { get; set; }
+	[Parameter] public LiveFlow? Flow { get; set; }
+
+	/// <summary>The value that comes in.</summary>
+	[Parameter] public double Input { get; set; }
+
+	/// <inheritdoc cref="PointCurveEditor.TuneId"/>
+	[Parameter] public string? TuneId { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>The changed deadzone, what was changed, and what has to be done to the profile before.</summary>
+	[Parameter, EditorRequired] public EventCallback<(RoundDeadzoneDto Deadzone, string? Setting, Func<ProfileDocument, ProfileDocument>? Prepare)> OnChange { get; set; }
+
+	[Parameter] public EventCallback<(double Value, bool Fine)> OnInput { get; set; }
+
+	/// <summary>The other axis was moved.</summary>
+	[Parameter] public EventCallback OnView { get; set; }
+
+	private static double Shown(double value) => Math.Round(value * 100.0, 2);
+
+	private static double? Unless(double? percent, double usual) => percent is { } value && Math.Round(value / 100.0, 4) is var part && part != usual ? part : null;
+
+	private PickerPage AskOther() => PickerStep.OtherAxis(Work, picked => _ = OnChange.InvokeAsync((Deadzone with { Other = picked.Value }, null, picked.Prepare)));
+
+	private Task SetAsync(RoundDeadzoneDto changed, string setting)
+	{
+		if (TuneId is { } id && Values is { IsRunning: true, Tuning: { IsOn: true } tuning })
+		{
+			tuning.Send(Work.ProfileId, Work.Revision, id, changed);
+		}
+
+		return OnChange.InvokeAsync((changed, setting, null));
+	}
+
+	private async Task PointAsync((double This, double Other, bool Fine) at)
+	{
+		View.Move(Deadzone.Other, at.Other);
+		await OnInput.InvokeAsync((at.This, at.Fine));
+		await OnView.InvokeAsync();
+	}
+}

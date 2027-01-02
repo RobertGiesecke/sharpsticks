@@ -33,6 +33,10 @@
 			{
 				<option value="@ModifierStages.AddSmoothing" data-action="@(IsStep ? null : $"Add smoothing{of}")" title="@SmoothingFields.Tip">@SmoothingFields.Name</option>
 			}
+			@foreach (var (choice, name, action, tip) in AxisModifierChoices.All.Where(known => sharedId is not null || AxisModifierChoices.Of(node) != known.Value))
+			{
+				<option value="@choice" data-action="@(IsStep ? null : $"{action}{of}")" title="@tip">@name</option>
+			}
 			@foreach (var entry in entries.Where(static entry => !entry.IsUnused))
 			{
 				<option value="@(Shared + entry.Id)" title="@entry.UsesText">@entry.Name</option>
@@ -105,6 +109,22 @@
 			             OnChange="change => SetCurve(sharedId, change.Curve, change.Key)" OnInput="OnInput"/>
 		}
 		<CurveNumbers Curve="curve" Key="@Key" Of="@of" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="change => SetCurve(sharedId, change.Curve, change.Key)"/>
+		<UsePoints Key="@Key" Of="@of" HidesGraph="HidesGraph" ReadOnly="ReadOnly" OnUse="() => Work.Edit(profile => PutNode(profile, sharedId, PointEdits.From(curve)))"/>
+		break;
+	case PointCurveDto points:
+		<PointCurveEditor @key="(Owner, Key)" Work="Work" Curve="points" Key="@Key" Of="@of" RouteId="@RouteId" Flow="@(RouteId is null ? null : Flow)" Input="Input" Output="@Math.Clamp(output, -1.0, 1.0)" HidesGraph="HidesGraph" ReadOnly="ReadOnly" OnInput="OnInput"
+		                  TuneId="@LiveTuning.IdAt(document, basePath)"
+		                  OnChange="change => Work.Edit(profile => PutNode(profile, sharedId, change.Curve), EditKey(change.Setting, sharedId))"/>
+		break;
+	case RoundDeadzoneDto deadzone when deadzone.Other is not IUnsupportedDto:
+		<RoundDeadzoneEditor @key="(Owner, Key)" Work="Work" Deadzone="deadzone" View="View" Key="@Key" Of="@of" RouteId="@RouteId" CanUseForBoth="@(sharedId is null && OwnerId is null && RouteId is not null && Path.Contains("].modifier", StringComparison.Ordinal))" Flow="Flow" Input="Input" HidesGraph="HidesGraph" ReadOnly="ReadOnly" OnInput="OnInput" OnView="Changed"
+		                     TuneId="@LiveTuning.IdAt(document, basePath)"
+		                     OnChange="change => Work.Edit(profile => PutNode(change.Prepare?.Invoke(profile) ?? profile, sharedId, change.Deadzone), EditKey(change.Setting, sharedId))"/>
+		break;
+	case TrimDto trim:
+		<TrimEditor @key="(Owner, Key)" Work="Work" Trim="trim" Key="@Key" Of="@of" ReadOnly="ReadOnly"
+		            TuneId="@LiveTuning.IdAt(document, basePath)"
+		            OnChange="change => Work.Edit(profile => PutNode(change.Prepare?.Invoke(profile) ?? profile, sharedId, change.Trim), EditKey(change.Setting, sharedId))"/>
 		break;
 	case BlendedCurveDto blend:
 		var isPrecision = View.Precision.Contains(Key);
@@ -271,7 +291,7 @@
 	default:
 		<p class="d note" id="@(Key.Length == 0 ? "modifier-note" : $"stage-note{Key}")">@(node is IUnsupportedDto unsupported
 			? $"“{unsupported.Description}” comes from the script and was not imported. It is kept as it is."
-			: node is AxisValueDto ? "The axis whose value is used here comes from the script and was not imported. It is kept as it is."
+			: node is AxisValueDto or RoundDeadzoneDto ? "The axis whose value is used here comes from the script and was not imported. It is kept as it is."
 			: "This modifier can’t be shown here. It is kept as it is.")</p>
 		break;
 }
@@ -458,6 +478,9 @@
 
 	private double? ComesIn(LiveValues values) => Flow?.At(values.Of(RouteId)) is { } now && double.IsFinite(now.Input) ? (now.Input + 1.0) / 2.0 : null;
 
+	/// <summary>All changes of one drag are one step for undo. One that isn't a number is a step of its own.</summary>
+	private string? EditKey(string? setting, string? sharedId) => setting is null ? null : $"modifier.{setting}:{sharedId ?? $"{Owner}:{Key}"}";
+
 	private string SmoothingKey(string setting, string? sharedId) => $"smoothing.{setting}:{sharedId ?? $"{Owner}:{Key}"}";
 
 	private AxisSourceDto Ranged(AxisSourceDto source) =>
@@ -476,6 +499,17 @@
 			done(picked);
 			return null;
 		});
+
+	private void PutChosen(ModifierDto modifier, int step, Func<ProfileDocument, ProfileDocument>? prepare)
+	{
+		if (step > 0)
+		{
+			View.SelectStep(Key, step);
+			View.AllSteps.Remove(Key);
+		}
+
+		Work.Edit(document => Put(prepare?.Invoke(document) ?? document, modifier));
+	}
 
 	private void Pick(string? value, RouteText text)
 	{
@@ -503,6 +537,13 @@
 				}
 
 				Replace(smoothed);
+				break;
+			case AxisModifierChoices.AddPoints or AxisModifierChoices.AddRound or AxisModifierChoices.AddTrim:
+				if (AxisModifierChoices.Choose(Work, value, current, IsStep, PutChosen) is { } question)
+				{
+					_Dialog.Open(question);
+				}
+
 				break;
 			case AddWhile:
 				_Dialog.Open(Button(picked => Work.Edit(document => Put(picked.Apply(document), ModifierStages.WhileHeld(current, (ButtonSourceDto)picked.Value)))));

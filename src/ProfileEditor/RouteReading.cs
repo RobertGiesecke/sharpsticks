@@ -160,6 +160,7 @@ public static class RouteReading
 			Source = value.Source is DeviceAxisSourceDto source ? change(path + ".source", source) : value.Source,
 			Modifier = WithInner(value.Modifier, path + ".modifier", change),
 		},
+		RoundDeadzoneDto { Other: DeviceAxisSourceDto other } deadzone => deadzone with { Other = change(path + ".other", other) },
 		ModifierChainDto chain => chain with { Steps = WithInner(chain.Steps, path + ".steps", change) },
 		_ => modifier,
 	};
@@ -190,7 +191,7 @@ public static class RouteReading
 	/// <param name="kinds">Say which range a computed input has.</param>
 	public static AxisSourceDto? Source(ProfileDocument document, RouteDto route, CustomKinds? kinds)
 	{
-		var source = (route as ZonesRouteDto)?.Source ?? (route as AbsoluteRelativeRouteDto)?.Source ?? (route as SplitAxisRouteDto)?.Source ?? RouteModifier.Source(route);
+		var source = (route as ZonesRouteDto)?.Source ?? (route as AbsoluteRelativeRouteDto)?.Source ?? (route as SplitAxisRouteDto)?.Source ?? (route as StepsRouteDto)?.Source ?? RouteModifier.Source(route);
 		return source is DeviceAxisSourceDto axis && Uses(document, route) is [var use] ? As(axis, use.Reading)
 			: source is ComputedAxisSourceDto ? ComputedInputs.AsDevice(document, source, kinds)
 			: source;
@@ -321,6 +322,7 @@ public static class RouteReading
 		FineAxisRouteDto fine => fine.Source,
 		AbsoluteRelativeRouteDto relative => relative.Source,
 		SplitAxisRouteDto split => split.Source,
+		StepsRouteDto steps => steps.Source,
 		_ => null,
 	};
 
@@ -407,7 +409,7 @@ public static class RouteReading
 
 		var key = DetailsInput.Key(axis);
 		var used = document.Routes.OrEmpty()
-			.Select(static route => route is ZonesRouteDto zones ? zones.Source : route is SplitAxisRouteDto split ? split.Source : RouteModifier.Source(route))
+			.Select(static route => route is ZonesRouteDto zones ? zones.Source : route is SplitAxisRouteDto split ? split.Source : route is StepsRouteDto steps ? steps.Source : RouteModifier.Source(route))
 			.OfType<DeviceAxisSourceDto>()
 			.FirstOrDefault(source => DetailsInput.Key(source) == key);
 		if (used is not null)
@@ -442,7 +444,7 @@ public static class RouteReading
 						..zones.Zones.OrEmpty().Select(zone =>
 						{
 							var (from, to) = Move(zone.Min, zone.Max);
-							return zone with { Min = from, Max = to };
+							return zone with { Min = from, Max = to, From = MoveOne(1.0) < MoveOne(0.0) ? ZoneFrom.Turned(zone.From) : zone.From };
 						}),
 					],
 				};
@@ -568,6 +570,7 @@ public static class RouteReading
 			(FineAxisRouteDto fine, _) => fine with { Source = Change(fine.Source) },
 			(AbsoluteRelativeRouteDto relative, _) => relative with { Source = Change(relative.Source) },
 			(SplitAxisRouteDto split, _) => split with { Source = Change(split.Source) },
+			(StepsRouteDto steps, _) => steps with { Source = Change(steps.Source) },
 			(MergedAxisRouteDto merged, "first.source") => merged with { First = merged.First with { Source = Change(merged.First.Source) } },
 			(MergedAxisRouteDto merged, _) => merged with { Second = merged.Second with { Source = Change(merged.Second.Source) } },
 			_ when RouteModifier.Source(route) is { } source => RouteModifier.WithSource(route, Change(source)),

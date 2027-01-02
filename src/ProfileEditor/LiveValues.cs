@@ -67,10 +67,21 @@ public sealed class LiveSample
 	/// <summary>False if its device is missing.</summary>
 	public bool Available { get; private set; } = true;
 
-	/// <summary>What the device reports, -1 to 1 over its travel. Null for a mouse axis or a button.</summary>
-	public double? Raw => _Raw is { } raw && _RawMin is { } min && _RawMax is { } max && max > min
-		? (raw - min) / (max - min) * 2.0 - 1.0
-		: null;
+	/// <summary>Where the axis is, -1 to 1 over its travel, or over what was measured of that. Null for a mouse axis or a button.</summary>
+	public double? Raw => _Raw is not { } raw || _RawMin is not { } min || _RawMax is not { } max || !(max > min) ? null
+		: (raw - min) / (max - min) * 2.0 - 1.0 is var reported && _Ends is { } ends ? ends.Stretch(reported) : reported;
+
+	// What the axis of the route really reaches, and the profile that says so.
+	private AxisEnds? _Ends;
+	private ProfileDocument? _EndsOf;
+
+	internal void SetEnds(ProfileDocument document, string id)
+	{
+		if (!ReferenceEquals(document, _EndsOf))
+		{
+			(_Ends, _EndsOf) = (AxisMeasuring.OfRoute(document, id), document);
+		}
+	}
 
 	public double? Normalized { get; private set; }
 	public double? Scaled { get; private set; }
@@ -585,6 +596,7 @@ public sealed class LiveValues : IDisposable
 	public void Show(Workspace work, bool isRunning, bool isOtherBranch = false, string? runningBranch = null)
 	{
 		SetMissing(work);
+		Controls.SetEnds(work.Document.Devices, Collect);
 		var shown = (work.RouteId, Revision: isOtherBranch ? 0 : work.Revision, isOtherBranch);
 		var isOther = !ReferenceEquals(work, Work) || shown.Revision != _Shown.Revision;
 		var isRunOther = isRunning != _WasRunning || runningBranch != RunningBranch;
@@ -1070,6 +1082,7 @@ public sealed class LiveValues : IDisposable
 
 	private void AfterReading(string id, LiveSample sample)
 	{
+		sample.SetEnds(Source!, id);
 		sample.IsLost = sample is { Available: true, Raw: null, Normalized: not null } && IsLost(id);
 		if (!sample.IsSeen && sample.Raw is { } raw)
 		{

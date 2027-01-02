@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using SharpSticks.InputAbstractions;
 using SharpSticks.InputSynthesis.Keyboard;
 using SharpSticks.Profiles;
@@ -61,6 +62,10 @@ public sealed class LiveControls(TimeProvider clock)
 	// By the key of an axis: where it seemed to rest when it was read first, whether a route or the device itself was asked for.
 	// Null for one that was somewhere in between.
 	private readonly Dictionary<string, NeutralKind?> _SeenAtRest = [];
+
+	// What the axes really reach, by their keys, and the devices that it is from.
+	private Dictionary<string, AxisEnds> _Ends = [];
+	private ImmutableSortedDictionary<string, DeviceDto>? _EndsOf;
 
 	/// <summary>Goes up when <see cref="SeenAtRest(string)"/> knows one more axis.</summary>
 	internal int SeenCount { get; private set; }
@@ -200,10 +205,41 @@ public sealed class LiveControls(TimeProvider clock)
 		{
 			control.Pushed = null;
 			control.IsPushedTo = control.IsUnsure = false;
+			SetReported(control, null);
 			Set(control, null, changed);
 		}
 
 		device.HasReported = false;
+	}
+
+	/// <summary>What the axes really reach, as the profile on screen has it.</summary>
+	internal void SetEnds(ImmutableSortedDictionary<string, DeviceDto>? devices, Action<string> changed)
+	{
+		if (ReferenceEquals(devices, _EndsOf))
+		{
+			return;
+		}
+
+		_EndsOf = devices;
+		_Ends = AxisMeasuring.All(devices);
+		foreach (var control in _Devices.Values.SelectMany(static device => device.Axes.Values))
+		{
+			var ends = _Ends.GetValueOrDefault(control.Key);
+			if (ends == control.Ends)
+			{
+				continue;
+			}
+
+			control.Ends = ends;
+			if (control.Reported is { } reported)
+			{
+				// Nobody has moved it. It only has another place now.
+				control.Value = control.Baseline = ends?.Stretch(reported) ?? reported;
+				control.Travel = (control.Value.Value, control.Value.Value);
+				_LastValue = ReferenceEquals(control, Last) ? control.Value.Value : _LastValue;
+				changed(control.Key);
+			}
+		}
 	}
 
 	/// <summary>From now on <see cref="LiveControl.Travel"/> starts at where the axes are.</summary>
@@ -381,7 +417,7 @@ public sealed class LiveControls(TimeProvider clock)
 	{
 		foreach (var control in _ByKey.Values)
 		{
-			control.Value = null;
+			control.Value = control.Reported = null;
 			control.Pushed = null;
 			control.IsPushedTo = control.IsUnavailable = control.IsUnsure = false;
 			changed(control.Key);
@@ -443,12 +479,21 @@ public sealed class LiveControls(TimeProvider clock)
 		if (!sample.IsAvailable)
 		{
 			// The device is there, but another one than before, without this axis.
+			SetReported(control, null);
 			Set(control, null, changed);
 			return;
 		}
 
 		var before = control.Value;
-		Set(control, sample.Max > sample.Min ? Math.Clamp((sample.Value - (double)sample.Min) / ((double)sample.Max - sample.Min) * 2.0 - 1.0, -1.0, 1.0) : 0.0, changed);
+		var reported = sample.Max > sample.Min ? Math.Clamp((sample.Value - (double)sample.Min) / ((double)sample.Max - sample.Min) * 2.0 - 1.0, -1.0, 1.0) : 0.0;
+		if (control.Reported != reported)
+		{
+			SetReported(control, reported);
+			// Beyond its ends, its place stays the same while it moves.
+			changed(control.Key);
+		}
+
+		Set(control, control.Ends?.Stretch(reported) ?? reported, changed);
 		if (before is { } old)
 		{
 			device.HasMoved |= old != control.Value;
@@ -578,7 +623,17 @@ public sealed class LiveControls(TimeProvider clock)
 	private LiveControl Add(LiveControl control)
 	{
 		Version++;
+		control.Ends = control.Axis is null ? null : _Ends.GetValueOrDefault(control.Key);
 		return _ByKey[control.Key] = control;
+	}
+
+	private static void SetReported(LiveControl control, double? reported)
+	{
+		control.Reported = reported;
+		if (reported is { } now)
+		{
+			control.ReportedTravel = control.ReportedTravel is var (min, max) ? (Math.Min(min, now), Math.Max(max, now)) : (now, now);
+		}
 	}
 
 	private static void Set(LiveControl control, double? value, Action<string> changed)

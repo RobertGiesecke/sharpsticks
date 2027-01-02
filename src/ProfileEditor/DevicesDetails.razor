@@ -89,6 +89,7 @@
 								<span class="d"><CardText Of="end">@name</CardText></span>
 								<span class="@(end.IsNamed ? null : "d")" title="@(end.IsNamed ? end.Name : null)"><ControlLink End="end" Text="@(end.IsNamed ? end.Name : "Not named")" Cut="@(end.IsNamed ? cuts[end.Name] : null)" IsWhole="true"/></span>
 								<AxisRest Work="Work" Device="@(row.Id!)" Axis="axis" Neutral="neutral" ReadOnly="isReadOnly" Suggests="@(control?.InProfile == true)"/>
+								<AxisMeasure Work="Work" Device="@(row.Id!)" Axis="axis" ReadOnly="isReadOnly"/>
 							</div>
 						}
 					</div>

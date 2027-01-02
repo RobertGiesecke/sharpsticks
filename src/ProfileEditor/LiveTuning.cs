@@ -76,6 +76,24 @@ public sealed class LiveTuning(HostConnection host)
 			.Add("fallingMs", smoothing.FallingMs ?? over).Add("fullTravelMs", smoothing.FullTravelMs ?? 0.0));
 	}
 
+	/// <summary>The same for a curve with points: all of them, because there can be more or fewer than before.</summary>
+	public void Send(string profileId, int revision, string curveId, PointCurveDto curve) =>
+		Send(profileId, revision, curveId, CurveTunes.ValuesOf(curve).ToImmutableDictionary(StringComparer.Ordinal), isWhole: true);
+
+	/// <summary>The same for the two circles of a round deadzone.</summary>
+	public void Send(string profileId, int revision, string deadzoneId, RoundDeadzoneDto deadzone) =>
+		Send(profileId, revision, deadzoneId, ImmutableDictionary<string, double>.Empty.Add("inner", AxisModifierFields.InnerOf(deadzone)).Add("outer", AxisModifierFields.OuterOf(deadzone)));
+
+	/// <summary>The same for how far and how fast a trim moves. Its buttons wait for Apply.</summary>
+	public void Send(string profileId, int revision, string trimId, TrimDto trim) =>
+		Send(profileId, revision, trimId, ImmutableDictionary<string, double>.Empty
+			.Add("perPress", AxisModifierFields.PerPressOf(trim)).Add("perSecond", AxisModifierFields.PerSecondOf(trim)).Add("changeMs", AxisModifierFields.ChangeOf(trim)));
+
+	/// <summary>The same for an axis that stays where it is. What moves it waits for Apply.</summary>
+	public void Send(string profileId, int revision, string axisId, ComputedSourceDto moved) =>
+		Send(profileId, revision, CurveTunes.OfAxis(axisId), ImmutableDictionary<string, double>.Empty
+			.Add("start", BuiltInSources.StartOf(moved)).Add("min", MovedAxes.LowestOf(moved)).Add("max", MovedAxes.HighestOf(moved)).Add("perSecond", MovedAxes.SpeedOf(moved)));
+
 	/// <summary>The same for where an axis is split.</summary>
 	/// <param name="shape">The split, which knows where its center is.</param>
 	public void Send(string profileId, int revision, string routeId, SplitShape shape) =>
@@ -122,14 +140,15 @@ public sealed class LiveTuning(HostConnection host)
 
 	private const string NeedsApply = "This change needs Apply. After that, the running profile follows your changes here.";
 
-	private void Send(string profileId, int revision, string curveId, ImmutableDictionary<string, double> values)
+	/// <param name="isWhole">The values that still wait are all in these, or are gone.</param>
+	private void Send(string profileId, int revision, string curveId, ImmutableDictionary<string, double> values, bool isWhole = false)
 	{
 		if (!IsOn)
 		{
 			return;
 		}
 
-		var waiting = _Waiting.TryGetValue(curveId, out var known) && known.ProfileId == profileId && known.Revision == revision ? known.Values : ImmutableDictionary<string, double>.Empty;
+		var waiting = !isWhole && _Waiting.TryGetValue(curveId, out var known) && known.ProfileId == profileId && known.Revision == revision ? known.Values : ImmutableDictionary<string, double>.Empty;
 		_Waiting[curveId] = new(profileId, revision, waiting.SetItems(values));
 		if (!_IsSending)
 		{

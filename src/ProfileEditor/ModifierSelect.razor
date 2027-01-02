@@ -15,6 +15,10 @@
 	{
 		<option value="@ModifierStages.AddSmoothing" data-action="@($"Add smoothing{Where}")" title="@SmoothingFields.Tip">@SmoothingFields.Name</option>
 	}
+	@foreach (var (choice, name, action, tip) in AxisModifierChoices.All.Where(known => AxisModifierChoices.Of(Modifier) != known.Value))
+	{
+		<option value="@choice" data-action="@($"{action}{Where}")" title="@tip">@name</option>
+	}
 	@* These put a modifier around the one that is there. *@
 	<optgroup label="With a modifier inside">
 		<option value="@AddWhile" title="Another modifier applies while a button is held. This one stays for when it isn't.">Only while a button is held…</option>
@@ -129,6 +133,22 @@
 				}
 
 				Set(smoothed);
+				break;
+			case AxisModifierChoices.AddPoints or AxisModifierChoices.AddRound or AxisModifierChoices.AddTrim:
+				if (AxisModifierChoices.Choose(Work, value, Modifier, isStep: false, (modifier, step, prepare) =>
+				{
+					if (step > 0)
+					{
+						View.SelectStep(Key, step);
+						View.AllSteps.Remove(Key);
+					}
+
+					Set(modifier, prepare);
+				}) is { } question)
+				{
+					_Dialog.Open(question);
+				}
+
 				break;
 			case AddWhile:
 				_Dialog.Open(PickerStep.While(Work, (button, prepare) => Set(ModifierStages.WhileHeld(Modifier, button), prepare)));

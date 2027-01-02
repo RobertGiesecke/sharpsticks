@@ -23,6 +23,7 @@ public static class RouteSources
 		(FineAxisRouteDto fine, _) => fine.Source,
 		(AbsoluteRelativeRouteDto relative, _) => relative.Source,
 		(SplitAxisRouteDto split, _) => split.Source,
+		(StepsRouteDto steps, _) => steps.Source,
 		(MergedAxisRouteDto merged, First) => merged.First.Source,
 		(MergedAxisRouteDto merged, _) => merged.Second.Source,
 		_ => RouteModifier.Source(route),
@@ -34,6 +35,7 @@ public static class RouteSources
 		(FineAxisRouteDto fine, _) => fine with { Source = source },
 		(AbsoluteRelativeRouteDto relative, _) => relative with { Source = source },
 		(SplitAxisRouteDto split, _) => split with { Source = source },
+		(StepsRouteDto steps, _) => steps with { Source = source },
 		(MergedAxisRouteDto merged, First) => merged with { First = merged.First with { Source = source } },
 		(MergedAxisRouteDto merged, _) => merged with { Second = merged.Second with { Source = source } },
 		_ => RouteModifier.WithSource(route, source),
@@ -80,5 +82,5 @@ public static class RouteSources
 
 	/// <summary>Whether the details have a "Range" field for the axes of the route, where the way an axis is read can be changed.</summary>
 	public static bool HasRange(RouteDto route) =>
-		route is ZonesRouteDto or FineAxisRouteDto or AbsoluteRelativeRouteDto or MergedAxisRouteDto or SplitAxisRouteDto || RouteModifier.Source(route) is not null;
+		route is ZonesRouteDto or FineAxisRouteDto or AbsoluteRelativeRouteDto or MergedAxisRouteDto or SplitAxisRouteDto or StepsRouteDto || RouteModifier.Source(route) is not null;
 }

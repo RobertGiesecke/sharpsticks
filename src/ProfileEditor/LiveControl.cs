@@ -38,6 +38,18 @@ public sealed record LiveControl(string Group, string Origin)
 	/// </summary>
 	public double? Value { get; internal set; }
 
+	/// <summary>For an axis that was measured: what it really reaches. <see cref="Value"/> is stretched with it.</summary>
+	internal AxisEnds? Ends { get; set; }
+
+	/// <summary>Where an axis is as the device reports it, from -1 to 1. Null while the device can't be read.</summary>
+	public double? Reported { get; internal set; }
+
+	/// <summary>How far <see cref="Reported"/> has been since the last <see cref="ForgetReported"/>.</summary>
+	public (double Min, double Max)? ReportedTravel { get; internal set; }
+
+	/// <summary>From now on <see cref="ReportedTravel"/> starts at where the axis is.</summary>
+	internal void ForgetReported() => ReportedTravel = Reported is { } now ? (now, now) : null;
+
 	/// <summary>How far an axis has been since <c>LiveControls.ForgetTravel</c>. Null before the first value.</summary>
 	public (double Min, double Max)? Travel { get; internal set; }
 

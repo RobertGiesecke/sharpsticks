@@ -1,0 +1,97 @@
+@* The buttons of a trim, and how far and how fast they move the center of the axis. *@
+@{
+	var text = new RouteText(Work.Document);
+}
+<div class="round-zone trim" id="@($"trim{Key}")">
+	<div class="trim-buttons">
+		@foreach (var button in _Buttons)
+		{
+			var source = button.Get(Trim);
+			var end = source is null ? null : text.Source(source);
+			var id = button.Id + Key;
+			var name = button.Label;
+			<span class="d" title="@button.Tip">@name</span>
+			<PickerButton @key="@(button.Id)" Id="@id" Class="@(end is null ? "b pick-what d" : "b pick-what")" Action="@($"Choose the button for “{char.ToLowerInvariant(name[0])}{name[1..]}”{Of}…")" Title="@button.Tip" Of="end is null ? null : new CardSubject.Control(end)" Disabled="ReadOnly"
+			              Page="@(() => Ask(button))">@(end?.Name ?? "Choose a button…")</PickerButton>
+			<span>@if (end is not null)
+				{
+					<ControlLink End="end" IsIcon="true"/>
+				}</span>
+			@if (end is not null && !ReadOnly)
+			{
+				<button type="button" class="q" id="@($"{id}-remove")" title="No button for this." aria-label="@($"{name}: no button")" data-action="@($"No button for “{char.ToLowerInvariant(name[0])}{name[1..]}”{Of}")" @onclick="() => RemoveAsync(button, id)">×</button>
+			}
+			else
+			{
+				<span></span>
+			}
+		}
+	</div>
+	<div class="smooth-dials">
+		<DialRow Id="@($"trim-press{Key}")" Label="@AxisModifierFields.PerPress.Label" Of="@Of" Tip="How far one press of “More” or “Less” moves the center. 100 % is from the center to an end." Value="Percent(AxisModifierFields.PerPressOf(Trim))" Most="20" Limit="100" Step="0.5" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+		         OnChange="value => SetAsync(Trim with { PerPress = Part(value, AxisModifierFields.UsualTrim.Step) }, nameof(Trim.PerPress))"/>
+		<DialRow Id="@($"trim-second{Key}")" Label="@AxisModifierFields.PerSecond.Label" Of="@Of" Tip="How far the center moves in a second while “More” or “Less” is held. 0 %: only by presses." Value="Percent(AxisModifierFields.PerSecondOf(Trim))" Most="200" Limit="100000" Step="5" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+		         OnChange="value => SetAsync(Trim with { PerSecond = Part(value, AxisModifierFields.UsualTrim.PerSecond) }, nameof(Trim.PerSecond))"/>
+		<DialRow Id="@($"trim-change{Key}")" Label="A change takes" Of="@Of" Unit="ms" Tip="How long the output takes to get there when the trim changes, so that it doesn’t jump." Value="AxisModifierFields.ChangeOf(Trim)" Most="1000" Limit="3600000" Step="10" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+		         OnChange="value => SetAsync(Trim with { ChangeMs = value == AxisModifierFields.ChangeOf(new()) ? null : value }, nameof(Trim.ChangeMs))"/>
+	</div>
+</div>
+
+@code {
+	/// <param name="Id">What the id of its button begins with.</param>
+	/// <param name="Question">The title of the list of inputs.</param>
+	private sealed record TrimButton(string Id, string Label, string Tip, string Question, Func<TrimDto, ButtonSourceDto?> Get, Func<TrimDto, ButtonSourceDto?, TrimDto> With);
+
+	private static readonly IReadOnlyList<TrimButton> _Buttons =
+	[
+		new("trim-hold", AxisModifierFields.Hold.Label, "What the stick gives now stays as the new center. Let go of the stick afterwards, and it stays there.", "Which button holds the position?", static trim => trim.Hold, static (trim, button) => trim with { Hold = button }),
+		new("trim-more", AxisModifierFields.More.Label, "Moves the center towards the upper end.", "Which button moves the center up?", static trim => trim.More, static (trim, button) => trim with { More = button }),
+		new("trim-less", AxisModifierFields.Less.Label, "Moves the center towards the lower end.", "Which button moves the center down?", static trim => trim.Less, static (trim, button) => trim with { Less = button }),
+		new("trim-reset", AxisModifierFields.Reset.Label, "The center is where it was without a trim.", "Which button takes the trim away?", static trim => trim.Reset, static (trim, button) => trim with { Reset = button }),
+	];
+
+	[Inject] private Microsoft.JSInterop.IJSRuntime Js { get; set; } = null!;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public TrimDto Trim { get; set; } = null!;
+	[Parameter] public string Key { get; set; } = string.Empty;
+	[Parameter] public string? Of { get; set; }
+
+	/// <inheritdoc cref="PointCurveEditor.TuneId"/>
+	[Parameter] public string? TuneId { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>The changed trim, what was changed, and what has to be done to the profile before.</summary>
+	[Parameter, EditorRequired] public EventCallback<(TrimDto Trim, string? Setting, Func<ProfileDocument, ProfileDocument>? Prepare)> OnChange { get; set; }
+
+	private static double Percent(double value) => Math.Round(value * 100.0, 2);
+
+	private static double? Part(double? percent, double usual) => percent is { } value && Math.Round(value / 100.0, 4) is var part && part != usual ? part : null;
+
+	private PickerPage Ask(TrimButton button) => PickerControls.Input(Work, button.Question, static control => control is ButtonSourceDto, picked =>
+	{
+		_ = OnChange.InvokeAsync((button.With(Trim, (ButtonSourceDto)picked.Value), null, picked.Prepare));
+		return null;
+	});
+
+	private async Task RemoveAsync(TrimButton button, string id)
+	{
+		await OnChange.InvokeAsync((button.With(Trim, null), null, null));
+		// The button that was pressed is gone.
+		await Task.Yield();
+		ModeDom.Focus(Js, id);
+	}
+
+	private Task SetAsync(TrimDto changed, string setting)
+	{
+		if (TuneId is { } id && Values is { IsRunning: true, Tuning: { IsOn: true } tuning })
+		{
+			tuning.Send(Work.ProfileId, Work.Revision, id, changed);
+		}
+
+		return OnChange.InvokeAsync((changed, setting, null));
+	}
+}

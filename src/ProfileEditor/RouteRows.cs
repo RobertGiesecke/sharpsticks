@@ -232,6 +232,7 @@ public sealed class RouteRowsBuilder
 		// Each of the two inputs has its own.
 		MergedAxisRouteDto merged => $"{Shape(document, merged.First.Modifier)} / {Shape(document, merged.Second.Modifier)}{(merged.Modifier is null ? null : $", then {Shape(document, merged.Modifier)}")}",
 		SplitAxisRouteDto split => $"{Shape(document, split.Lower.Modifier)} / {Shape(document, split.Upper.Modifier)}",
+		StepsRouteDto steps => StepsFields.Say(steps),
 		_ => HasShape(route) ? Shape(document, Modifier(route)) : string.Empty,
 	};
 
@@ -242,7 +243,7 @@ public sealed class RouteRowsBuilder
 		_ => RouteModifier.Shape(document, modifier),
 	};
 
-	private static string Range(ZoneDto zone) => $"{(zone.Inverted == true ? "outside " : null)}{Edges(zone.Min, zone.Max)}";
+	private static string Range(ZoneDto zone) => $"{(zone.Inverted == true ? "outside " : null)}{Edges(zone.Min, zone.Max)}{zone.From switch { ComesFrom.Below => " from below", ComesFrom.Above => " from above", _ => null }}";
 
 	/// <summary>The edges of a zone, as all lists write them.</summary>
 	public static string Edges(double min, double max) => $"{Number(min)} to {Number(max)}";

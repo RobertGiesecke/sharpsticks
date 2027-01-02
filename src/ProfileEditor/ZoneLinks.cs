@@ -145,7 +145,7 @@ public static class ZoneLinks
 		var (from, to) = (States.Reading(document, own, kinds), States.Reading(document, axis, kinds));
 		return zone.Type == BuiltInSources.ValueZone || IsSameRange(from, to) ? zone
 			: from is not DeviceAxisSourceDto { Deadzone: null or 0.0 } || to is not DeviceAxisSourceDto { Deadzone: null or 0.0 } || Edges(zone) is not { } edges ? null
-			: States.With(Put(zone, Move(edges, from, to), States.Number(zone, Setting.Margin) * Width(to) / Width(from)), Setting.Axis, States.Node(axis));
+			: States.With(ZoneFrom.With(Put(zone, Move(edges, from, to), States.Number(zone, Setting.Margin) * Width(to) / Width(from)), Side(BuiltInSources.EntryOf(zone), from, to)), Setting.Axis, States.Node(axis));
 	}
 
 	/// <summary>The axis of a zone in the range that it has now, as the list of inputs shows it. If the zone has no exact place there, in its own.</summary>
@@ -165,6 +165,8 @@ public static class ZoneLinks
 		}
 
 		var (old, next) = (Move(was, here, own), Move(now, here, own));
+		var side = BuiltInSources.EntryOf(changed);
+		before = side == BuiltInSources.EntryOf(shown) ? before : ZoneFrom.With(before, Side(side, here, own));
 		return Put(before, (next.Min == old.Min ? edges.Min : next.Min, next.Max == old.Max ? edges.Max : next.Max),
 			States.Number(changed, Setting.Margin) is var margin && margin == States.Number(shown, Setting.Margin) ? States.Number(before, Setting.Margin) : margin * Width(own) / Width(here));
 	}
@@ -172,6 +174,10 @@ public static class ZoneLinks
 	/// <summary>How much of the numbers of its own range a zone has in this one: half of them if the axis goes from 0 to 1 here, and from -1 to 1 there.</summary>
 	public static double Share(ProfileDocument document, ComputedSourceDto zone, AxisSourceDto axis, CustomKinds? kinds) =>
 		zone.Type == BuiltInSources.ValueZone || BuiltInSources.AxisIn(zone) is not { } own ? 1.0 : Width(States.Reading(document, axis, kinds)) / Width(States.Reading(document, own, kinds));
+
+	/// <summary>A range the other way round has the other side.</summary>
+	private static ComesFrom? Side(ComesFrom? side, AxisSourceDto from, AxisSourceDto to) =>
+		(from as DeviceAxisSourceDto)?.Invert == true == ((to as DeviceAxisSourceDto)?.Invert == true) ? side : ZoneFrom.Turned(side);
 
 	private static double Width(AxisSourceDto reading) => reading is DeviceAxisSourceDto { Mode: AxisMode.Unsigned } ? 1.0 : 2.0;
 

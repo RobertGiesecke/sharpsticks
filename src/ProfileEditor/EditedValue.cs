@@ -87,6 +87,14 @@ public static class EditedValue
 			}
 		}
 
+		foreach (var part in route is StepsRouteDto ? new[] { StepsRouteDto.MorePath, StepsRouteDto.LessPath } : [])
+		{
+			if (Setting($"routes[{index}].{part}") is { } ofStep)
+			{
+				return ["routes", route.Id, part, ValuesPart, ofStep];
+			}
+		}
+
 		// Steps have no ids, so a list of them only changes as a whole.
 		foreach (var list in new[] { StepsOf.Press, StepsOf.Release })
 		{
@@ -103,6 +111,9 @@ public static class EditedValue
 			"side-name" => Side(route, isPrecision) is ["curves", _] shared ? [..shared, "name"] : [],
 			"p-deadzone" => ["routes", route.Id, "source", "deadzone"],
 			"p-scale" => ["routes", route.Id, "scale"],
+			"steps-every" => ["routes", route.Id, "every"],
+			"steps-margin" => ["routes", route.Id, "margin"],
+			"steps-pulse" => ["routes", route.Id, "pulseMs"],
 			"p-offset" => ["routes", route.Id, "offset"],
 			"p-sensitivity" => ["routes", route.Id, "sensitivity"],
 			// The steps of a list have no ids either.

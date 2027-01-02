@@ -67,6 +67,8 @@ public static class ProblemPlace
 				return place with { Tab = EditorTab.Outputs, Group = ControlsModel.ExtensionsGroup, Origin = ValueOutputEdits.Origin(id) };
 			case "devices" when id is not null:
 				return place with { Tab = EditorTab.Devices, Device = DevicePrefix + id };
+			case "outputs" when id is not null && Split(problem.Path) is [_, _, { Name: "atStart" }, { Name: var started }, ..] && ControlNames.TryParseAxis(started, out var axis):
+				return place with { Tab = EditorTab.Outputs, Group = ControlsModel.DeviceGroup(id), Origin = ControlsModel.Label(axis) };
 			case "outputs" when id is not null:
 				return place with { Tab = EditorTab.Devices, Device = OutputPrefix + id };
 			case "layers" or "routes" or "layerControls":
@@ -367,6 +369,10 @@ public static class ProblemPlace
 				{
 					words.Add("rests at");
 				}
+				else if (parts.Count > 4 && parts[4].Name == "ends")
+				{
+					words.Add("measured ends");
+				}
 
 				break;
 			case "buttons":
@@ -405,6 +411,7 @@ public static class ProblemPlace
 			"hatNames" => parts.Count > 5 ? $"name of hat {control}, direction {parts[5].Name}" : $"names of hat {control}",
 			"axisNames" => $"name of axis {AxisWords(control)}",
 			"smoothed" => $"smoothing of axis {AxisWords(control)}",
+			"atStart" => $"axis {AxisWords(control)} at the start",
 			"whilePaused" => $"axis {AxisWords(control)} while paused",
 			var other => Setting(other),
 		});

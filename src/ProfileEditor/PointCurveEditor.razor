@@ -1,0 +1,340 @@
+@* A curve that goes through points: the graph where they are dragged, and a table with their numbers. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@{
+	var points = Curve.Points.OrEmpty();
+}
+@if (!HidesGraph)
+{
+	<div class="curve-box">
+	<svg id="@GraphId" class="curve-graph" viewBox="0 0 388 268" role="group" aria-label="Curve with points: input left to right, output bottom to top"
+	     @onpointerdown="DownAsync" @onpointermove="MoveAsync" @onpointerup="UpAsync" @onpointercancel="UpAsync" @ondblclick="AddAtAsync">
+		<path d="M12 134H376M194 12V256" stroke="var(--dim)" stroke-width="1" fill="none"/>
+		<path d="M103 12V256M285 12V256M12 73H376M12 195H376M12 12H376V256H12Z" stroke="var(--line)" stroke-width="1" fill="none"/>
+		<path id="@($"curve-path{Key}")" d="@_Path" stroke="var(--ac)" stroke-width="1.8" fill="none"/>
+		<LiveDot RouteId="@RouteId" Flow="Flow" Input="Input" Output="Output" IsCross="true"/>
+		@if (Curve.SameOnBothSides == true)
+		{
+			@foreach (var point in points.Where(static point => point.In > 0.0))
+			{
+				<circle @key="@(("mirrored", point))" class="curve-mirrored" cx="@F(Curves.GraphX(-point.In))" cy="@F(Curves.GraphY(-point.Out))" r="3.5" fill="var(--bg)" stroke="var(--dim)" stroke-width="1.5"/>
+			}
+		}
+		@if (!ReadOnly)
+		{
+			@for (var index = 0; index < points.Length; index++)
+			{
+				var (at, point) = (index, points[index]);
+				<g @key="at" id="@PointId(at)" class="curve-point @(at == _Selected ? "on" : null)" tabindex="0" role="button" aria-label="@NameOf(at, point)" aria-pressed="@(at == _Selected ? "true" : "false")"
+				   @onfocus="() => Select(at)" @onblur="Work.EndStep" @onkeydown="args => KeyAsync(args, at)">
+					<circle cx="@F(Curves.GraphX(point.In))" cy="@F(Curves.GraphY(point.Out))" r="12" fill="transparent"/>
+					<circle class="knob" cx="@F(Curves.GraphX(point.In))" cy="@F(Curves.GraphY(point.Out))" r="6" fill="@(at == _Selected ? "var(--ac)" : "var(--bg)")" stroke="var(--ac)" stroke-width="2"/>
+					<title>@PointTip</title>
+				</g>
+			}
+		}
+		<LiveDot RouteId="@RouteId" Flow="Flow" Input="Input" Output="Output"/>
+	</svg>
+	</div>
+}
+<div class="picker points-line">
+	<label class="check" title="Bends softly from point to point, and never goes above or below the two beside it. Without this, the lines between them are straight.">
+		<input id="@($"points-rounded{Key}")" type="checkbox" data-action="@($"{(Curve.Rounded == true ? "Draw straight lines between the points" : "Round the curve between the points")}{Of}")" disabled="@ReadOnly" @bind:get="Curve.Rounded == true" @bind:set="SetRoundedAsync"/>@AxisModifierFields.Rounded.Label</label>
+	<label class="check" title="The points are for the way from the center to one end, and the other side is the same turned around.">
+		<input id="@($"points-same{Key}")" type="checkbox" data-action="@($"{(Curve.SameOnBothSides == true ? "Give each side its own points" : "Use the same points on both sides")}{Of}")" disabled="@ReadOnly" @bind:get="Curve.SameOnBothSides == true" @bind:set="SetSameAsync"/>@AxisModifierFields.SameOnBothSides.Label</label>
+	<button type="button" class="b at-end" id="@($"points-add{Key}")" data-action="@($"Add a point to the curve{Of}")" title="@(HidesGraph ? "Adds one in the widest gap." : "Adds one in the widest gap. A double-click in the graph adds one right there.")" disabled="@ReadOnly" @onclick="AddAsync">Add point</button>
+</div>
+<div class="points-table" id="@($"points-table{Key}")" tabindex="-1" role="group" aria-label="The points as numbers">
+	@for (var index = 0; index < points.Length; index++)
+	{
+		var (at, point, room) = (index, points[index], PointEdits.RoomOf(Curve, index));
+		<div @key="at" class="points-row @(at == _Selected ? "on" : null)" @onfocusin="() => Select(at)">
+			<DetailsNumber Id="@InId(at)" IsBare="true" Label="@Say("Input", at)" Action="@SayEdit("input", at)" Tip="Where the input is at this point." Value="point.In" Step="0.05" Min="room.Min" Max="room.Max" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			               OnChange="value => SetAsync(PointEdits.Move(Curve, at, value!.Value, point.Out), InKey(at))"/>
+			<span class="d small">gives</span>
+			<DetailsNumber Id="@($"points-out{Key}-{at}")" IsBare="true" Label="@Say("Output", at)" Action="@SayEdit("output", at)" Tip="What comes out there." Value="point.Out" Step="0.05" Min="-1" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			               OnChange="value => SetAsync(PointEdits.Move(Curve, at, point.In, value!.Value), OutKey(at))"/>
+			<button type="button" class="q" id="@($"points-remove{Key}-{at}")" data-action="@($"Remove point {at + 1}{Of}")" title="@(points.Length <= 2 ? "A curve needs at least two points." : "Remove this point (Delete in the graph).")" data-why="@(ReadOnly ? null : "a curve needs at least two points")" aria-label="@($"Remove point {at + 1}")" disabled="@(ReadOnly || points.Length <= 2)" @onclick="() => RemoveAsync(at, isInGraph: false)">×</button>
+		</div>
+	}
+</div>
+
+@code {
+	private const string PointTip = "Drag it, or move it with the arrow keys. Hold Shift for finer steps. Delete removes it.";
+
+	private static string Say(string side, int at) => $"{side} of point {at + 1}";
+	private string SayEdit(string side, int at) => $"Edit the {side} of point {at + 1}{Of}";
+	private static string InKey(int at) => $"in{at}";
+	private static string OutKey(int at) => $"out{at}";
+
+	private int _Selected = -1;
+	private PointCurveDto? _Drawn;
+	private string _Path = string.Empty;
+
+	// What gets the focus after the next drawing, because it is only there then.
+	private string? _Focus;
+
+	// A drag: which point, -1 for the input, how large the graph is, where the point would be without limits and where the pointer was.
+	private int? _Dragging;
+	private double _Scale = 1.0;
+	private double _X, _Y, _ClientX, _ClientY;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public PointCurveDto Curve { get; set; } = null!;
+
+	/// <summary>What the ids of the elements end with.</summary>
+	[Parameter] public string Key { get; set; } = string.Empty;
+
+	/// <summary>For the search: which curve it is, with a space before it.</summary>
+	[Parameter] public string? Of { get; set; }
+
+	/// <summary>The graph above shows more than this curve.</summary>
+	[Parameter] public bool HidesGraph { get; set; }
+
+	/// <summary>The route whose live values the graph shows.</summary>
+	[Parameter] public string? RouteId { get; set; }
+
+	/// <summary>Set if the curve is one of several steps, or inside of one.</summary>
+	[Parameter] public LiveFlow? Flow { get; set; }
+
+	/// <summary>The value that goes into the curve now.</summary>
+	[Parameter] public double Input { get; set; }
+
+	/// <summary>What comes out.</summary>
+	[Parameter] public double Output { get; set; }
+
+	/// <summary>The name that the running profile has for it, see <see cref="CurveTunes"/>. Null if it can't be changed while that runs.</summary>
+	[Parameter] public string? TuneId { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>The changed curve, and what was changed. That is the same for all changes of one drag.</summary>
+	[Parameter, EditorRequired] public EventCallback<(PointCurveDto Curve, string Setting)> OnChange { get; set; }
+
+	/// <summary>The input was moved in the graph: the value that goes into the curve, and whether in fine steps.</summary>
+	[Parameter] public EventCallback<(double Value, bool Fine)> OnInput { get; set; }
+
+	private string GraphId => $"graph{Key}";
+
+	/// <summary>The id of a point in the graph.</summary>
+	public static string PointId(string key, int index) => string.Create(CultureInfo.InvariantCulture, $"point{key}-{index}");
+
+	private string PointId(int index) => PointId(Key, index);
+	private string InId(int index) => string.Create(CultureInfo.InvariantCulture, $"points-in{Key}-{index}");
+
+	private static string NameOf(int index, CurvePointDto point) => string.Create(CultureInfo.InvariantCulture, $"Point {index + 1}: {DetailsText.Short(point.In)} gives {DetailsText.Short(point.Out)}");
+
+	protected override void OnParametersSet()
+	{
+		if (!Equals(_Drawn, Curve))
+		{
+			_Drawn = Curve;
+			_Path = PointEdits.Path(Curve);
+			_Selected = Math.Min(_Selected, Curve.Points.OrEmpty().Length - 1);
+		}
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_Focus is { } id)
+		{
+			_Focus = null;
+			ModeDom.Focus(Js, id);
+		}
+	}
+
+	private void Select(int index)
+	{
+		if (_Selected != index)
+		{
+			Work.EndStep();
+			_Selected = index;
+		}
+	}
+
+	private async Task SetAsync(PointCurveDto changed, string setting)
+	{
+		if (changed.Equals(Curve))
+		{
+			return;
+		}
+
+		if (TuneId is { } id && Values is { IsRunning: true, Tuning: { IsOn: true } tuning })
+		{
+			tuning.Send(Work.ProfileId, Work.Revision, id, changed);
+		}
+
+		await OnChange.InvokeAsync((changed, setting));
+	}
+
+	/// <summary>A change that is a step of its own for undo.</summary>
+	private async Task SetOnceAsync(PointCurveDto changed, string setting)
+	{
+		Work.EndStep();
+		await SetAsync(changed, setting);
+		Work.EndStep();
+	}
+
+	private Task SetRoundedAsync(bool value) => SetOnceAsync(Curve with { Rounded = value ? true : null }, "rounded");
+
+	private Task SetSameAsync(bool value)
+	{
+		_Selected = -1;
+		return SetOnceAsync(PointEdits.WithBothSides(Curve, value), "sameOnBothSides");
+	}
+
+	private async Task AddAsync()
+	{
+		if (PointEdits.AddInGap(Curve) is var (curve, index))
+		{
+			await SetOnceAsync(curve, "points");
+			_Selected = index;
+			_Focus = HidesGraph ? InId(index) : PointId(index);
+		}
+	}
+
+	private async Task AddAtAsync(MouseEventArgs args)
+	{
+		if (ReadOnly)
+		{
+			return;
+		}
+
+		var (x, y) = PlaceOf(args, DetailsRect.Of(Js, GraphId));
+		if (Nearest(x, y) is null && PointEdits.Add(Curve, OnSide(x, ref y), y) is var (curve, index))
+		{
+			await SetOnceAsync(curve, "points");
+			_Selected = index;
+			_Focus = PointId(index);
+		}
+	}
+
+	/// <summary>The other side has no points of its own, so what is done there is done on this one.</summary>
+	private double OnSide(double x, ref double y)
+	{
+		if (Curve.SameOnBothSides != true || x >= 0.0)
+		{
+			return x;
+		}
+
+		y = -y;
+		return -x;
+	}
+
+	private async Task RemoveAsync(int index, bool isInGraph)
+	{
+		if (Curve.Points.OrEmpty().Length <= 2)
+		{
+			return;
+		}
+
+		await SetOnceAsync(PointEdits.Remove(Curve, index), "points");
+		_Selected = Math.Min(index, Curve.Points.OrEmpty().Length - 1);
+		// What had the focus is gone.
+		_Focus = isInGraph ? PointId(_Selected) : InId(_Selected);
+	}
+
+	private async Task KeyAsync(KeyboardEventArgs args, int index)
+	{
+		if (args.CtrlKey || args.AltKey || args.MetaKey)
+		{
+			return;
+		}
+
+		var step = args.ShiftKey ? 0.001 : 0.01;
+		var (x, y) = args.Key switch
+		{
+			"ArrowLeft" => (-step, 0.0),
+			"ArrowRight" => (step, 0.0),
+			"ArrowUp" => (0.0, step),
+			"ArrowDown" => (0.0, -step),
+			_ => default,
+		};
+		if (args.Key == "Delete")
+		{
+			ModeDom.PreventDefault(Js);
+			await RemoveAsync(index, isInGraph: true);
+		}
+		else if ((x, y) != default)
+		{
+			ModeDom.PreventDefault(Js);
+			var point = Curve.Points[index];
+			await SetAsync(PointEdits.Move(Curve, index, point.In + x, point.Out + y), $"point{index}");
+		}
+	}
+
+	private static (double X, double Y) PlaceOf(MouseEventArgs args, DetailsRect rect)
+	{
+		var scale = Math.Max(rect.Width, 1.0) / 388.0;
+		return (((args.ClientX - rect.Left) / scale - Curves.GraphX(0.0)) / (Curves.GraphX(1.0) - Curves.GraphX(0.0)), ((args.ClientY - rect.Top) / scale - Curves.GraphY(0.0)) / (Curves.GraphY(1.0) - Curves.GraphY(0.0)));
+	}
+
+	/// <summary>The point under the pointer.</summary>
+	private int? Nearest(double x, double y)
+	{
+		const double Reach = 12.0;
+		var found = Curve.Points.OrEmpty().Select((point, index) => (index, Distance: double.Hypot(Curves.GraphX(point.In) - Curves.GraphX(x), Curves.GraphY(point.Out) - Curves.GraphY(y))))
+			.Where(static entry => entry.Distance <= Reach).OrderBy(static entry => entry.Distance).Select(static entry => (int?)entry.index).FirstOrDefault();
+		return found;
+	}
+
+	private async Task DownAsync(PointerEventArgs args)
+	{
+		if (args.Button != 0)
+		{
+			return;
+		}
+
+		var rect = DetailsRect.Capture(Js, GraphId, args.PointerId);
+		var (x, y) = PlaceOf(args, rect);
+		_Scale = Math.Max(rect.Width, 1.0) / 388.0;
+		(_ClientX, _ClientY) = (args.ClientX, args.ClientY);
+		Work.EndStep();
+		if (!ReadOnly && Nearest(x, y) is { } index)
+		{
+			// Relative to the point and not to the pointer, so that touching it changes nothing.
+			_Dragging = _Selected = index;
+			(_X, _Y) = (Curve.Points[index].In, Curve.Points[index].Out);
+			_Focus = PointId(index);
+			return;
+		}
+
+		_Dragging = -1;
+		(_X, _Y) = (x, 0.0);
+		await OnInput.InvokeAsync((Math.Clamp(_X, -1.0, 1.0), args.ShiftKey));
+	}
+
+	private async Task MoveAsync(PointerEventArgs args)
+	{
+		if (_Dragging is not { } index || args.ClientX == _ClientX && args.ClientY == _ClientY)
+		{
+			return;
+		}
+
+		var step = (args.ShiftKey ? 0.1 : 1.0) / _Scale;
+		_X += (args.ClientX - _ClientX) * step / (Curves.GraphX(1.0) - Curves.GraphX(0.0));
+		_Y -= (args.ClientY - _ClientY) * step / (Curves.GraphY(0.0) - Curves.GraphY(1.0));
+		(_ClientX, _ClientY) = (args.ClientX, args.ClientY);
+		if (index < 0)
+		{
+			await OnInput.InvokeAsync((Math.Clamp(_X, -1.0, 1.0), args.ShiftKey));
+		}
+		else if (index < Curve.Points.OrEmpty().Length)
+		{
+			await SetAsync(PointEdits.Move(Curve, index, _X, _Y, args.ShiftKey ? 3 : 2), $"point{index}");
+		}
+	}
+
+	private void UpAsync(PointerEventArgs args)
+	{
+		if (_Dragging is not null)
+		{
+			_Dragging = null;
+			Work.EndStep();
+		}
+	}
+
+	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

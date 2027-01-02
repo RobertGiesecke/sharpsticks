@@ -89,7 +89,7 @@ public static class ModifierWords
 		ModifierChainDto chain => SharedUses.Count(chain.Steps.OrEmpty().Length, "step"),
 		CustomModifierDto custom => work.Kinds.Find(custom.Type, custom.Package)?.Schema is { } schema ? CustomText.Name(schema) : CustomText.Name(custom.Type),
 		CurveReferenceDto => "The same as another",
-		_ => "Not supported",
+		_ => AxisModifierFields.NameOf(modifier) ?? "Not supported",
 	};
 
 	public static string About(Workspace work, ModifierDto modifier)
@@ -102,6 +102,12 @@ public static class ModifierWords
 				return levers.IsEmpty ? RouteModifier.Sides(document, blend) : $"{RouteModifier.Sides(document, blend)}, {ModifierStages.LeverNames(levers, new(document))}";
 			case SmoothingDto smoothing:
 				return SmoothingFields.Say(smoothing);
+			case PointCurveDto points:
+				return AxisModifierFields.Say(points);
+			case RoundDeadzoneDto deadzone:
+				return AxisModifierFields.Say(deadzone, new(document));
+			case TrimDto trim:
+				return AxisModifierFields.Say(trim, new(document));
 			case WhenPressedDto pressed:
 				return $"{ModifierStages.Buttons(pressed, new(document))}: {RouteModifier.Shape(document, ModifierStages.WhenHeld(pressed))}";
 			case AxisValueDto other:

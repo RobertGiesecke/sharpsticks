@@ -29,6 +29,7 @@ public static class ComputedInputs
 	public static string Name(ProfileDocument document, ComputedSourceDto source) => source.Name is { Length: > 0 } name ? name
 		: States.Is(source) ? States.Name(document, source)
 		: BuiltInSources.IsAxis(source) ? ValueAxes.Name(document, source)
+		: BuiltInSources.IsMoved(source) ? MovedAxes.Name(document, source)
 		: CustomText.Name(source.Type);
 
 	/// <summary>The same for one that may also be read directly: then it is what its extension calls it.</summary>

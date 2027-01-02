@@ -114,7 +114,7 @@ public static partial class PickerRoutes
 
 	/// <summary>Not for merged axes, fine axes and absolute from relative: they have two inputs or outputs, each with a question of its own.</summary>
 	public static bool CanChangeInput(RouteDto route) =>
-		route is ButtonRouteDto or MacroRouteDto or ZonesRouteDto or AxisRouteDto or AxisToMouseRouteDto or AxisToScrollRouteDto;
+		route is ButtonRouteDto or MacroRouteDto or ZonesRouteDto or StepsRouteDto or AxisRouteDto or AxisToMouseRouteDto or AxisToScrollRouteDto;
 
 	/// <summary>Not for a macro or several zones: each of their lines has its own output.</summary>
 	public static bool CanChangeOutput(RouteDto route) =>
@@ -122,7 +122,7 @@ public static partial class PickerRoutes
 
 	public static PickerPage ChangeInput(Workspace work, RouteDto route) =>
 		PickerControls.InputOfRoute(work, "Choose an input",
-			route is ButtonRouteDto or MacroRouteDto ? PickerControls.IsButton : PickerControls.IsAxis, picked =>
+			route is ButtonRouteDto or MacroRouteDto ? PickerControls.IsButton : route is StepsRouteDto ? PickerControls.IsPosition : PickerControls.IsAxis, picked =>
 			{
 				work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current =>
 					RouteReading.MovePositions(document, current, RouteReading.WithChoice(document, current, WithSource(document, current, picked.Value)), work.Kinds)));
@@ -222,6 +222,7 @@ public static partial class PickerRoutes
 		ButtonRouteDto button => button.Source,
 		MacroRouteDto macro => macro.Source,
 		ZonesRouteDto zones => zones.Source,
+		StepsRouteDto steps => steps.Source,
 		AxisRouteDto axis => axis.Source,
 		AxisToMouseRouteDto mouse => mouse.Source,
 		AxisToScrollRouteDto scroll => scroll.Source,
@@ -241,6 +242,7 @@ public static partial class PickerRoutes
 		(ButtonRouteDto button, ButtonSourceDto chosen) => button with { Source = PressWays.Replaced(button.Source, chosen) },
 		(MacroRouteDto macro, ButtonSourceDto chosen) => macro with { Source = PressWays.Replaced(macro.Source, chosen) },
 		(ZonesRouteDto zones, AxisSourceDto chosen) => zones with { Source = Moved(document, zones.Source, chosen) },
+		(StepsRouteDto steps, AxisSourceDto chosen) => steps with { Source = Moved(document, steps.Source, chosen) },
 		(_, AxisSourceDto chosen) when RouteModifier.Source(route) is { } before =>
 			RouteModifier.WithSource(route, Moved(document, before, chosen)),
 		_ => route,

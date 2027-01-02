@@ -74,9 +74,9 @@
 }
 else
 {
-	// The "output" of a macro or of several zones is only a count; their list is below. A macro can have a name instead.
+	// The "output" of a macro or of several zones is only a count; their list is below, as are the two outputs of steps. A macro can have a name instead.
 	var isMacro = route is MacroRouteDto;
-	var hasOutput = !isMacro && row.Block is null && (PickerRoutes.CanChangeOutput(route) || output.Rename is not null || output.Origin != output.Name);
+	var hasOutput = !isMacro && route is not StepsRouteDto && row.Block is null && (PickerRoutes.CanChangeOutput(route) || output.Rename is not null || output.Origin != output.Name);
 	// Without a name of the user's, the name is only what the button chooses.
 	var isFixed = hasOutput && output.Rename is null && (output.Control is not null || route is ButtonRouteDto { Target: MouseMoveTargetDto } or ZonesRouteDto { Zones: [{ Target: MouseMoveTargetDto }] }) && PickerRoutes.CanChangeOutput(route);
 	// The name is that of the button, whatever has to be done with it. That is in the line below.
@@ -316,7 +316,7 @@ else
 else
 {
 	// A zones route has "Reads" in the line with its other settings.
-	var choices = route is ZonesRouteDto || RouteKinds.Of(route) is not null ? [] : RouteReading.Uses(document, route).Where(static use => use.HasChoice).ToList();
+	var choices = route is ZonesRouteDto or StepsRouteDto || RouteKinds.Of(route) is not null ? [] : RouteReading.Uses(document, route).Where(static use => use.HasChoice).ToList();
 	if (choices.Count > 0)
 	{
 		<div class="four settings" id="settings">
@@ -377,6 +377,9 @@ else
 			<DetailsKinds @key="route.Id" Work="Work" Route="route" View="View" ReadOnly="isInherited" LacksInput="DeviceWaits.OfInput(Work, row.Line) is { Lacks: not null }" IsMoved="_Controls.IsMoved" Raw="_Controls.Raw" OnRaw="(moved, value) => { _Controls.Move(moved, value); StateHasChanged(); }"
 			              Lever="_Controls.MovedLever(route.Id)" OnLever="value => { _Controls.MoveLever(route.Id, value); StateHasChanged(); }"/>
 			<PickerDialog @ref="_Dialog"/>
+			break;
+		case StepsRouteDto steps:
+			<StepsDetails @key="route.Id" Work="Work" Route="steps" ReadOnly="isInherited"/>
 			break;
 		case SplitAxisRouteDto split:
 			<SplitDetails @key="route.Id" Work="Work" Route="split" View="View" ReadOnly="isInherited" LacksInput="DeviceWaits.OfInput(Work, row.Line) is { Lacks: not null }" IsMoved="_Controls.IsMoved" Raw="_Controls.Raw" OnRaw="(moved, value) => { _Controls.Move(moved, value); StateHasChanged(); }"/>

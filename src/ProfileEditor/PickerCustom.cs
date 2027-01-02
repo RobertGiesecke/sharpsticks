@@ -87,6 +87,7 @@ public static class PickerCustom
 					Choose = () => NewInput(work, typed, schemas, done, refuse),
 				},
 			},
+			..takesAxis && numbers != NumberKinds.Values ? [MovedAxes.Item(work, done)] : ImmutableArray<PickerItem>.Empty,
 			..CanCreate(work) ? new[] { new PickerItem { Text = NewText(CustomCategories.Source), IsNew = true, Choose = () => New(work, CustomCategories.Source) } } : [],
 		];
 	}
@@ -181,21 +182,21 @@ public static class PickerCustom
 		],
 	};
 
-	public static bool CanAddInput(Workspace work) => CanCreate(work) || Schemas(work, CustomCategories.Source).Any();
-
 	/// <summary>A new computed input without a route, from the Inputs list.</summary>
 	/// <param name="work">The profile.</param>
 	/// <param name="added">Gets its id.</param>
 	public static PickerPage AddInput(Workspace work, Action<string> added)
 	{
 		string? id = null;
-		var page = NewInput(work, string.Empty, [..Schemas(work, CustomCategories.Source)], picked =>
+		var page = NewInput(work, string.Empty, [..Schemas(work, CustomCategories.Source)], Done);
+		return page with { Next = () => FirstDevice(work, id), Items = [..page.Items, MovedAxes.Item(work, Done), ..CanCreate(work) ? new[] { new PickerItem { Text = NewText(CustomCategories.Source), IsNew = true, Choose = () => New(work, CustomCategories.Source) } } : []] };
+
+		PickerPage? Done(Picked<object> picked)
 		{
 			work.Edit(picked.Apply);
 			added(id = ComputedInputs.IdIn(picked.Value)!);
 			return null;
-		});
-		return page with { Next = () => FirstDevice(work, id), Items = [..page.Items, ..CanCreate(work) ? new[] { new PickerItem { Text = NewText(CustomCategories.Source), IsNew = true, Choose = () => New(work, CustomCategories.Source) } } : []] };
+		}
 	}
 
 	private static ImmutableArray<CustomSchema> StateSchemas(Workspace work) => [..Schemas(work, CustomCategories.Source).Where(static schema => schema.Output == CustomOutputs.Button)];

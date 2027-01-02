@@ -177,6 +177,8 @@ public static class RouteKinds
 				};
 			case MergeResult.Further:
 				return merged with { Mode = MergeMode.Max, First = FromEndToEnd(document, merged.First, kinds), Second = FromEndToEnd(document, merged.Second, kinds) };
+			case MergeResult.Farther:
+				return merged with { Mode = MergeMode.FartherFromCenter };
 			default:
 				return merged with { Mode = null };
 		}

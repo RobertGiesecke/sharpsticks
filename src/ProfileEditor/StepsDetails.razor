@@ -1,0 +1,90 @@
+@* The details of a route that presses something for each part of the travel of an axis. *@
+@{
+	var text = new RouteText(Work.Document);
+	var source = RouteReading.Source(Work.Document, Route, Work.Kinds);
+}
+@if (source is not (null or IUnsupportedDto))
+{
+	<div class="four settings" id="settings">
+		<SourceSettings Work="Work" Route="Route" Source="Route.Source" ReadOnly="ReadOnly" KeepsPositions="true"/>
+	</div>
+	<LiveWatch/>
+	<StepsBar Work="Work" Source="Route.Source" Count="StepsFields.CountOf(Route)"/>
+}
+<div class="four three settings" id="steps-settings">
+	<DetailsNumber Id="steps-every" Label="Every, %" Action="Edit how long a step is" Tip="How much of the whole travel one step is. 5 % makes 20 steps." Value="Math.Round(StepsFields.EveryOf(Route) * 100.0, 2)" Step="1" Min="0.1" Max="100" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+	               OnChange="value => Set(Route with { Every = value is { } percent && Math.Round(percent / 100.0, 4) is var every && every != StepsFields.EveryOf(_Plain) ? every : null }, nameof(Route.Every))"/>
+	<DetailsNumber Id="steps-margin" Label="@StepsFields.Margin.Label" Action="Edit the margin of the steps" Tip="How far past the edge of a step the axis has to go before it counts, so that an axis that trembles there doesn’t press again and again. Empty is the usual one, in gray." Value="Route.Margin" Usual="StepsFields.Margin.Usual" Step="0.005" Min="0" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+	               OnChange="value => Set(Route with { Margin = value }, nameof(Route.Margin))"/>
+	<DetailsNumber Id="steps-pulse" Label="@StepsFields.Pulse.Label" Action="Edit how long a step presses" Tip="How long the output is pressed for each step, in milliseconds. Empty is the usual time, in gray." Value="Route.PulseMs" Usual="StepsFields.Pulse.Usual" Step="10" Min="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+	               OnChange="value => Set(Route with { PulseMs = value }, nameof(Route.PulseMs))"/>
+</div>
+<div class="steps-outputs">
+	@Output(text, StepsRouteDto.MorePath, StepsFields.MoreLabel, Route.More)
+	@Output(text, StepsRouteDto.LessPath, StepsFields.LessLabel, Route.Less)
+</div>
+<LiveSwitch RouteId="@Route.Id" Preview="LivePreview.For(Work, Route, Values)" ShowsIdle="true"/>
+
+@code {
+	private static readonly StepsRouteDto _Plain = new() { Id = string.Empty, Layer = string.Empty, Source = new ComputedAxisSourceDto { Source = string.Empty } };
+
+	[Inject] private Microsoft.JSInterop.IJSRuntime Js { get; set; } = null!;
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public StepsRouteDto Route { get; set; } = null!;
+	[Parameter] public bool ReadOnly { get; set; }
+
+	private RenderFragment Output(RouteText text, string part, string label, ButtonTargetDto? target)
+	{
+		var id = $"steps-{part}";
+		var index = Work.Document.Routes.OrEmpty().IndexOf(Route);
+		return @<div class="steps-output">
+			<span class="d">@label</span>
+			<PickerButton Id="@id" Class="@(target is null ? "b pick-what d" : "b pick-what")" Menu="route-change-output" MenuPart="@label.ToLowerInvariant()" Action="@($"Choose what is pressed {label.ToLowerInvariant()}…")" Title="@(target is null ? "Nothing is pressed that way. Click to choose an output." : "Pressed once for each step that way. Click to choose another output.")" Of="@(target is null ? null : new CardSubject.Control(text.Target(target)))" Disabled="ReadOnly"
+			              Page="@(() => Ask(part, label, target))">@(target is null ? RouteText.NoOutput : text.Target(target).Name)</PickerButton>
+			<span>@if (target is not null)
+				{
+					<ControlLink End="text.Target(target)" IsIcon="true" Menu="route-go-output"/>
+				}</span>
+			@if (target is not null && !ReadOnly)
+			{
+				<button type="button" class="q" id="@($"{id}-remove")" title="Press nothing that way." aria-label="@($"{label}: no output")" data-action="@($"Press nothing {label.ToLowerInvariant()}")" @onclick="() => RemoveAsync(part, id)">×</button>
+			}
+			else
+			{
+				<span></span>
+			}
+			@if (target is ScrollTargetDto wheel)
+			{
+				<div class="step-notches steps-wide"><ScrollNotches Id="@($"{id}-notches")" Amount="wheel.Amount" Unit="wheel.Unit" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+				     OnChange="now => Set(With(Route, part, wheel with { Amount = now.Amount, Unit = now.Unit }), part)"/></div>
+			}
+			@if (target is CustomButtonTargetDto custom)
+			{
+				<div class="steps-wide"><OutputSettings @key="@($"{part} {custom.Type}")" Work="Work" Target="custom" Path="@(string.Create(CultureInfo.InvariantCulture, $"routes[{index}].{part}"))" ReadOnly="ReadOnly"
+				                OnChange="(changed, edit) => Work.Edit(now => RouteModifier.Replace(edit.Prepare?.Invoke(now) ?? now, Route.Id, current => current is StepsRouteDto of ? With(of, part, changed) : current), edit.Key)"/></div>
+			}
+		</div>;
+	}
+
+	internal static StepsRouteDto With(StepsRouteDto steps, string part, ButtonTargetDto? target) => part == StepsRouteDto.MorePath ? steps with { More = target } : steps with { Less = target };
+
+	private PickerPage Ask(string part, string label, ButtonTargetDto? target) => PickerControls.Output(Work, $"What is pressed {label.ToLowerInvariant()}?", PickerControls.IsButton, picked =>
+	{
+		Work.Edit(document => RouteModifier.Replace(picked.Apply(document), Route.Id, current => current is StepsRouteDto steps ? With(steps, part, (ButtonTargetDto)picked.Value) : current));
+		return null;
+	}) with { InUse = PickerExpressions.InUse(Work.Document, target) };
+
+	private async Task RemoveAsync(string part, string id)
+	{
+		Work.EndStep();
+		Set(With(Route, part, null));
+		// The button that was pressed is gone.
+		await Task.Yield();
+		ModeDom.Focus(Js, id);
+	}
+
+	private void Set(StepsRouteDto changed, string? field = null) =>
+		Work.Edit(document => RouteModifier.Replace(document, changed.Id, before => RouteReading.WithChoice(document, before, changed)), field is null ? null : $"route.{field}:{changed.Id}");
+}

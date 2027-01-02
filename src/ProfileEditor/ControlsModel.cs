@@ -1051,6 +1051,11 @@ public sealed class ControlsModel
 			return source.Name is { Length: > 0 } ? $"from {ValueAxes.ValueOf(_Document, source) ?? "a value"}" : null;
 		}
 
+		if (BuiltInSources.IsMoved(source))
+		{
+			return source.Name is { Length: > 0 } ? MovedAxes.By(_Document, source) : null;
+		}
+
 		var schema = ComputedInputs.Schema(_Work.Kinds, source);
 		var name = schema is not null && CustomText.Name(schema) is var type && ComputedInputs.Name(_Document, source) != type ? type : null;
 		if (name is not null && ComputedInputs.OfferedName(_Document, _Work.Kinds, source) is { } offered)
@@ -1235,6 +1240,7 @@ public sealed class ControlsModel
 			FineAxisRouteDto fine => [Id(fine.Source)],
 			AbsoluteRelativeRouteDto relative => [Id(relative.Source)],
 			SplitAxisRouteDto split => [Id(split.Source)],
+			StepsRouteDto steps => [Id(steps.Source)],
 			_ => [],
 		};
 		return ids.OfType<ControlId>();
@@ -1285,6 +1291,9 @@ public sealed class ControlsModel
 				AddSource(split.Source);
 				AddModifier(split.Lower.Modifier, "curve", 0);
 				AddModifier(split.Upper.Modifier, "curve", 0);
+				break;
+			case StepsRouteDto steps:
+				AddSource(steps.Source);
 				break;
 			case MacroRouteDto macro:
 				found.AddRange(InSteps(macro.OnPress).Concat(InSteps(macro.OnRelease)).Select(static id => (id, "step")));
@@ -1346,6 +1355,16 @@ public sealed class ControlsModel
 					AddSource(value.Source);
 					AddModifier(value.Modifier, role, depth + 1);
 					break;
+				case RoundDeadzoneDto deadzone:
+					Add(Id(deadzone.Other), "deadzone");
+					break;
+				case TrimDto trim:
+					foreach (var button in new[] { trim.Hold, trim.More, trim.Less, trim.Reset }.OfType<ButtonSourceDto>())
+					{
+						Add(Id(button), "trim");
+					}
+
+					break;
 				case ModifierChainDto chain:
 					foreach (var step in chain.Steps.OrEmpty())
 					{
@@ -1381,6 +1400,7 @@ public sealed class ControlsModel
 			FineAxisRouteDto fine => [fine.Fine, fine.Coarse],
 			AbsoluteRelativeRouteDto relative => [relative.Decrease, relative.Increase],
 			SplitAxisRouteDto split => [split.Upper.Target, split.Lower.Target],
+			StepsRouteDto steps => [steps.Less, steps.More],
 			_ => [],
 		})).OfType<object>().Where(target => PickerFree.KindOf(target) == kind);
 
@@ -1399,6 +1419,7 @@ public sealed class ControlsModel
 			FineAxisRouteDto fine => [Id(fine.Coarse), Id(fine.Fine)],
 			AbsoluteRelativeRouteDto relative => [Id(relative.Increase), Id(relative.Decrease)],
 			SplitAxisRouteDto split => RouteSources.AxisOutputs(split).Select(target => (ControlId?)Id(target)),
+			StepsRouteDto steps => StepsFields.Targets(steps).Select(target => Id(target)),
 			_ => [],
 		};
 		return ids.OfType<ControlId>().Distinct();

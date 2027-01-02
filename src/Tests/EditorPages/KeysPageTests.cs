@@ -40,6 +40,7 @@ public sealed partial class KeysPageTests
 		("ExpressionEditor.razor", "Alt+ArrowDown", "expression", ".mod-grip", "Alt+Down"),
 		("ExpressionEditor.razor", "Ctrl+d", "expression", ".mod-grip", "Ctrl+D"),
 		("ExpressionEditor.razor", "Delete", "expression", ".mod-grip", "Delete removes"),
+		("PointCurveEditor.razor", "Delete", "points", "[id^=points-remove]", "(Delete in the graph)"),
 		("AxisZonesBar.razor", "Ctrl+a", "zones", "#zones-equal", "Ctrl+A"),
 		("ControlsList.razor", "F2", "inputs", "aside input[data-action^='Rename input']", "(F2)"),
 		("ControlsList.razor", "Alt+1", "inputs", "[data-scope]", "(Alt+1)"),
@@ -97,6 +98,11 @@ public sealed partial class KeysPageTests
 				await page.ClickAsync("main [data-route=roll]");
 				await page.ClickAsync("#add-step");
 				await page.PressAsync("Enter");
+				break;
+			case "points":
+				await page.ClickAsync("[data-mode=landing]");
+				await page.ClickAsync("main [data-route=landing-yaw]");
+				await page.ClickAsync("#use-points");
 				break;
 			case "shared":
 				await page.ClickAsync("#tab-modifiers");

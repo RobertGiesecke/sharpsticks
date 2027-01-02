@@ -138,7 +138,7 @@ public static class States
 			case BuiltInSources.AxisZone:
 				// In the range that the axis has now, as its bar shows them. With another deadzone it has no place there, and keeps its own numbers.
 				var zone = ZoneLinks.AxisNow(document, state, null) is { } axis ? ZoneLinks.As(document, state, axis, null) ?? state : state;
-				return $"{Source(BuiltInSources.AxisIn(state), "Missing axis")}{(isInverted ? " outside" : null)} {Edge(zone, Setting.Min)} to {Edge(zone, Setting.Max)}";
+				return $"{Source(BuiltInSources.AxisIn(state), "Missing axis")}{(isInverted ? " outside" : null)} {Edge(zone, Setting.Min)} to {Edge(zone, Setting.Max)}{BuiltInSources.EntryOf(zone) switch { ComesFrom.Below => " from below", ComesFrom.Above => " from above", _ => null }}";
 			case BuiltInSources.ValueZone:
 				var value = BuiltInSources.AxisIn(state);
 				var edges = Number(state, Setting.Min) is { } min && Number(state, Setting.Max) is { } max ? ValueNumbers.Zone(min, max, value is null ? null : CustomNames.UnitOf(document, value)) : "?";
@@ -344,7 +344,8 @@ public static class States
 	public static StateEntry? FindZone(ProfileDocument document, StateZone zone) => All(document).FirstOrDefault(entry =>
 		entry.State.Type == zone.Type && entry.State.Inverted == true == zone.Inverted
 		&& Number(entry.State, Setting.Min) == zone.Min && Number(entry.State, Setting.Max) == zone.Max
-		&& BuiltInSources.AxisIn(entry.State) == zone.Axis);
+		// One that only counts from one side is another one.
+		&& BuiltInSources.EntryOf(entry.State) is null && BuiltInSources.AxisIn(entry.State) == zone.Axis);
 
 	/// <summary>All zones on the axis of this one, with itself and as <see cref="OnAxis"/> has them. Only it alone if it has no axis.</summary>
 	public static ImmutableArray<StateEntry> OnSameAxis(ProfileDocument document, string id, CustomKinds? kinds)
@@ -539,5 +540,5 @@ public static class States
 	}
 
 	internal static JsonNode? Node(AxisSourceDto source) => JsonSerializer.SerializeToNode(source, ProfileJsonContext.Default.AxisSourceDto);
-	private static JsonNode? Node(ButtonSourceDto source) => JsonSerializer.SerializeToNode(source, ProfileJsonContext.Default.ButtonSourceDto);
+	internal static JsonNode? Node(ButtonSourceDto source) => JsonSerializer.SerializeToNode(source, ProfileJsonContext.Default.ButtonSourceDto);
 }

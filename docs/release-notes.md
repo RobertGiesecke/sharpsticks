@@ -121,6 +121,10 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - A tab for everything with a name that several routes can use: curves, blends, smoothing, lists of steps and the modifiers of extensions. It shows what uses each of them, and you edit one there as in a route. If you remove one that is used, each route gets its own copy, or another one that you choose.
 - All settings of a blend have a field. Those that most people never need, such as a curve for the lever, are below "Advanced".
 - Several modifiers one after the other, as a list of steps that you drag, also from one list to another. "Add step" asks what the step should do: a curve, smoothing, a blend, or one that has a name already. Hold Ctrl to copy. The graph shows one step or all of them.
+- A curve through your own points: drag them in the graph, double-click to add one, press Delete to remove one, or type the numbers. “Use points instead” begins with the curve that is there.
+- A round deadzone for the two axes of a stick, and a trim with buttons. An axis that stays where it is until a small stick or two buttons move it, such as a throttle.
+- Steps of an axis: a press for each part of its travel, such as every 5 %. A zone can count only if the axis comes from below or from above.
+- “Measure” on an axis of a device: move it to both ends and let go, and a worn axis reaches its ends and its center again. An output axis can have a place “At the start”.
 - States: a part of an axis, a running program or another button can be used like a button, in routes, macros and modes. An extension can add states of its own, such as what a game reports, and says there why it has no data.
 - Macros that can be pressed again while they run, that move the mouse, and whose steps can be dragged.
 - Macros can repeat: a number of times, while held, or until pressed again. Their steps can also wait for the next press or until the button is let go, move an axis over some time, play a sound, say a text, start another profile or stop this one. Other macros can be kept waiting until one is done.

@@ -289,7 +289,7 @@ public sealed class LiveMessageTests
 
 		Assert.False(LiveProblemsReader.TryRead([..message, 0], out _));
 		// Another kind of part, from a newer app.
-		message[LiveMessage.HeaderSize + sizeof(ushort)] = 6;
+		message[LiveMessage.HeaderSize + sizeof(ushort)] = (byte)SetupPartKind.Companion + 1;
 		Assert.False(LiveProblemsReader.TryRead(message, out _));
 
 		writer.BeginProblems(_Layout);

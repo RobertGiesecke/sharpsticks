@@ -419,7 +419,7 @@ public static class ModifierStages
 	{
 		return depth <= 8 && Resolve(document, modifier).Modifier switch
 		{
-			CurveDto or BlendedCurveDto or SmoothingDto => true,
+			CurveDto or BlendedCurveDto or SmoothingDto or PointCurveDto or RoundDeadzoneDto or TrimDto => true,
 			WhenPressedDto pressed => In(pressed.Pressed) || In(pressed.NotPressed),
 			AxisValueDto axis => In(axis.Modifier),
 			ModifierChainDto chain => chain.Steps.OrEmpty().Any(In),
@@ -435,10 +435,13 @@ public static class ModifierStages
 	/// <summary>What is there, and then a smoothing. A straight line doesn't stay in front of it.</summary>
 	/// <param name="current">As it is in its place: a shared one stays shared.</param>
 	/// <returns>The modifier, and which of its steps the smoothing is. 0 if it is no list.</returns>
-	public static (ModifierDto Modifier, int Step) Smoothed(ModifierDto? current) => current switch
+	public static (ModifierDto Modifier, int Step) Smoothed(ModifierDto? current) => Followed(current, new SmoothingDto());
+
+	/// <summary>The same with any other modifier after what is there.</summary>
+	public static (ModifierDto Modifier, int Step) Followed(ModifierDto? current, ModifierDto added) => current switch
 	{
-		ModifierChainDto { Name: null } chain => (chain with { Steps = chain.Steps.OrEmpty().Add(new SmoothingDto()) }, chain.Steps.OrEmpty().Length),
-		_ => StepEdits.Start(current, new SmoothingDto()),
+		ModifierChainDto { Name: null } chain => (chain with { Steps = chain.Steps.OrEmpty().Add(added) }, chain.Steps.OrEmpty().Length),
+		_ => StepEdits.Start(current, added),
 	};
 
 	/// <summary>The value of another axis in place of what comes in.</summary>
@@ -474,7 +477,7 @@ public static class ModifierStages
 		ModifierChainDto => RouteModifier.Shape(document, modifier),
 		CustomModifierDto custom => custom.Name ?? CustomText.Name(custom.Type),
 		IUnsupportedDto unsupported => unsupported.Description,
-		_ => NewKinds.Name(modifier) ?? "Modifier",
+		_ => modifier.Name ?? AxisModifierFields.NameOf(modifier) ?? "Modifier",
 	};
 
 	public static string Buttons(WhenPressedDto pressed, RouteText text) =>

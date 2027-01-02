@@ -31,6 +31,9 @@ public static class Curves
 	/// </summary>
 	public static IRuntimeAxisModifier Runtime(AxisCurve curve) => new Plotted(curve);
 
+	/// <inheritdoc cref="Runtime(AxisCurve)"/>
+	public static IRuntimeAxisModifier Runtime(PointsCurve curve) => new Plotted(curve);
+
 	/// <summary>An input that is passed on as it is.</summary>
 	private sealed record PlotInput : IAxisSource
 	{

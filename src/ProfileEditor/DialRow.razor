@@ -1,0 +1,62 @@
+@* One setting in the grid of .smooth-dials: its label, a slider, a field and the unit. *@
+<label for="@Id" class="d" title="@Tip">@Label</label>
+<input type="range" id="@($"{Id}-slide")" data-action="" aria-label="@Label" title="@Tip" min="@DetailsText.Number(Min)" max="@DetailsText.Number(Most)" step="@DetailsText.Number(Step)" disabled="@ReadOnly"
+       @bind:get="DetailsText.Number(Shown)" @bind:set="SlideAsync" @bind:event="oninput" @onchange="OnDone"/>
+<DetailsNumber Id="@Id" IsBare="true" Label="@Label" Action="@($"Edit {char.ToLowerInvariant(Label[0])}{Label[1..]}{Of}")" Tip="@Tip" Value="@(IsGray ? (double?)null : Value)" Usual="@(IsGray || CanBeEmpty ? Usual ?? Value : (double?)null)" Step="Step" Min="Min" Max="Limit ?? Most" ReadOnly="ReadOnly" OnDone="OnDone" OnChange="OnChange"/>
+<span class="d small smooth-unit">@Unit@if (CanGoBack && !ReadOnly)
+	{
+		<button type="button" class="q" id="@($"{Id}-usual")" title="Back to the usual value." aria-label="@($"{Label}: back to the usual value")" @onclick="BackAsync">×</button>
+	}</span>
+
+@code {
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public string Label { get; set; } = null!;
+	[Parameter] public string? Tip { get; set; }
+	[Parameter] public string Unit { get; set; } = "%";
+
+	/// <summary>For the search: what it is a setting of, with a space before it.</summary>
+	[Parameter] public string? Of { get; set; }
+
+	/// <summary>The number on the page, also if the profile doesn't say it.</summary>
+	[Parameter, EditorRequired] public double Value { get; set; }
+
+	/// <summary>The profile doesn't say it, so the field is empty and shows in gray what applies.</summary>
+	[Parameter] public bool IsGray { get; set; }
+
+	/// <summary>An emptied field goes back to what applies without it.</summary>
+	[Parameter] public bool CanBeEmpty { get; set; }
+
+	/// <summary>What applies without it, if that isn't <see cref="Value"/>.</summary>
+	[Parameter] public double? Usual { get; set; }
+
+	[Parameter] public double Min { get; set; }
+
+	/// <summary>Where the slider ends.</summary>
+	[Parameter] public double Most { get; set; } = 100.0;
+
+	/// <summary>What the field takes, if that is more.</summary>
+	[Parameter] public double? Limit { get; set; }
+
+	[Parameter] public double Step { get; set; } = 1.0;
+
+	/// <summary>There is a button that takes the number away.</summary>
+	[Parameter] public bool CanGoBack { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Null is the usual value.</summary>
+	[Parameter, EditorRequired] public EventCallback<double?> OnChange { get; set; }
+
+	[Parameter] public EventCallback OnDone { get; set; }
+
+	private double Shown => Math.Clamp(Value, Min, Most);
+
+	private Task SlideAsync(string? text) =>
+		double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value != Shown ? OnChange.InvokeAsync(value) : Task.CompletedTask;
+
+	private async Task BackAsync()
+	{
+		await OnChange.InvokeAsync(null);
+		await OnDone.InvokeAsync();
+	}
+}

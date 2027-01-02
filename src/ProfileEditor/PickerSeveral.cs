@@ -13,6 +13,9 @@ public enum MergeResult
 	/// <summary>Either of them works, and the one that is pushed further counts.</summary>
 	Further,
 
+	/// <summary>Either of them works, and the one that is farther from its center counts.</summary>
+	Farther,
+
 	/// <summary>The second one corrects the first.</summary>
 	Sum,
 }
@@ -41,6 +44,7 @@ public static partial class PickerRoutes
 			Item(RouteKind.Merged, MergeText, "two inputs, one output, such as two pedals and one rudder", () => Merge(work, source, added)),
 			Item(RouteKind.Split, SplitText, "one input, two outputs, such as one seesaw and two brakes", () => Split(work, source, added)),
 			Item(null, "Zones", "parts of the axis press buttons", () => Make(work, source, new(new Zones()), added)),
+			Steps(work, source, added),
 			Item(RouteKind.Fine, "Fine axis…", "small values go to an output of their own", () => Two(work, source, RouteKind.Fine, added)),
 			Item(RouteKind.Relative, "Absolute from relative…", "two outputs push a value of the game to where the axis is", () => Two(work, source, RouteKind.Relative, added)),
 		];
@@ -71,6 +75,7 @@ public static partial class PickerRoutes
 		[
 			new() { Text = "One goes left, the other right", Sub = "two pedals make one rudder", Choose = () => done(MergeResult.Opposite) },
 			new() { Text = "The one that is pushed further counts", Sub = "two brakes, either one works", Choose = () => done(MergeResult.Further) },
+			new() { Text = "The one farther from its center counts", Sub = "two sticks that can both fly", Choose = () => done(MergeResult.Farther) },
 			new() { Text = "Both add up", Sub = "a second stick corrects the first one", Choose = () => done(MergeResult.Sum) },
 			PickerItem.Cancel,
 		],

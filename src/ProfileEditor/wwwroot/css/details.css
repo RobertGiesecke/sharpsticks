@@ -204,3 +204,32 @@
 .ss aside .joined.many > .b { border-radius: 0; margin-left: -1px; padding: 0 7px; }
 .ss aside .joined.many > .b:first-child { border-radius: 3px 0 0 3px; margin-left: 0; }
 .ss aside .joined.many > .b:last-child { border-radius: 0 3px 3px 0; }
+/* A curve with points: the knobs in its graph, and the table with their numbers. */
+.ss aside .curve-point { cursor: grab; outline: none; }
+.ss aside .curve-point:active { cursor: grabbing; }
+.ss aside .curve-point:focus-visible > .knob { stroke: var(--tx); stroke-width: 3; }
+.ss aside .curve-mirrored { pointer-events: none; }
+.ss aside .points-line { gap: 4px 12px; }
+.ss aside .at-end { margin-left: auto; }
+.ss aside .points-table { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 2px 12px; padding: 6px 12px 8px; outline: none; }
+.ss aside .points-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) 16px; gap: 6px; align-items: center; padding: 1px 4px; border-radius: 3px; }
+.ss aside .points-row.on { background: var(--sel); }
+.ss aside .points-row input { width: 100%; min-width: 0; padding: 0 5px; appearance: textfield; }
+.ss aside .points-row input::-webkit-inner-spin-button { display: none; }
+.ss aside .points-row .q, .ss aside .use-points .q { padding: 0; }
+.ss aside .use-points { padding: 4px 12px 0; }
+/* A round deadzone and a trim. */
+.ss aside .round-zone { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; }
+.ss aside .round-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.ss aside .round-body { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
+.ss aside .round-graph { flex: none; width: 168px; height: 168px; display: block; background: var(--bg); touch-action: none; user-select: none; }
+.ss aside .round-body > .smooth-dials { flex: 1 1 220px; grid-template-columns: auto minmax(0, 1fr) 62px 30px; }
+.ss .trim-buttons, .ss aside .steps-output { display: grid; grid-template-columns: 124px minmax(0, 1fr) 16px 16px; gap: 4px 8px; align-items: center; }
+.ss .trim-buttons .q, .ss aside .steps-output .q { padding: 0; }
+.ss .trim-buttons > .pick-what, .ss aside .steps-output > .pick-what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ss aside .va > .tune { padding: 0; }
+/* Steps of an axis. */
+.ss aside .steps-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px 12px 0; }
+.ss aside .steps-bar > svg { width: 100%; height: 18px; display: block; }
+.ss aside .steps-outputs { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; }
+.ss aside .steps-wide { grid-column: 1 / -1; }

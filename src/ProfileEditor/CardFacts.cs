@@ -836,6 +836,18 @@ public sealed record CardFacts
 				yield return new("Kind", SmoothingFields.Name);
 				yield return new("Settings", SmoothingFields.Say(smoothing));
 				break;
+			case PointCurveDto points:
+				yield return new("Kind", AxisModifierFields.PointsName);
+				yield return new("Values", AxisModifierFields.Say(points));
+				break;
+			case RoundDeadzoneDto deadzone:
+				yield return new("Kind", AxisModifierFields.RoundName);
+				yield return new("Settings", AxisModifierFields.Say(deadzone, text));
+				break;
+			case TrimDto trim:
+				yield return new("Kind", AxisModifierFields.TrimName);
+				yield return new("Buttons", AxisModifierFields.Say(trim, text));
+				break;
 			case WhenPressedDto pressed:
 				yield return new("Kind", "Changes while a button is held");
 				yield return new("Button", string.Join(", ", pressed.Buttons.OrEmpty().Select(button => text.Source(button).Full)));

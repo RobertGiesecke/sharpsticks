@@ -124,6 +124,13 @@ else if (Of is null)
 				               OnChange="value => SetEdge(isEnd: true, value!.Value, nameof(Setting.Max))"/>
 				<DetailsNumber Id="@Field(id!, Setting.Margin)" Action="Edit the margin of the zone of the state" Label="@SettingFields.Margin.Label" Tip="How far past an edge the axis must go before the state changes back. Keeps it from flickering." Value="States.Number(shown!, Setting.Margin)"
 				               Usual="SettingFields.Margin.Usual * (ReferenceEquals(shown, state) ? 1.0 : ZoneLinks.Share(Work.Document, state, readAxis!, Work.Kinds))" Step="0.01" Min="0" OnDone="Work.EndStep" OnChange="SetMargin"/>
+				<label class="state-from" title="@ZoneFrom.Tip(BuiltInSources.EntryOf(shown!))"><span class="d small">@ZoneFrom.Label</span>
+					<select class="f" id="@Field(id!, Setting.From)" data-action="from which side the zone of the state counts" @bind:get="ZoneFrom.Of(BuiltInSources.EntryOf(shown!))" @bind:set="value => EditShown(zone => ZoneFrom.With(zone, ZoneFrom.Read(value)), nameof(Setting.From))">
+						@foreach (var (choice, words) in ZoneFrom.Choices)
+						{
+							<option value="@choice" title="@ZoneFrom.Tip(ZoneFrom.Read(choice))">@words</option>
+						}
+					</select></label>
 			</div>
 			@if (ZoneLinks.Routes(Work, id!) is { Count: > 0 } sharing)
 			{

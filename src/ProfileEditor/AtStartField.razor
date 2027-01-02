@@ -1,0 +1,27 @@
+@* Where an output axis is when the profile starts, in the details of the axis in the Outputs tab. *@
+<label class="at-start" title="Where this axis is when the profile starts, until its input is moved. Leave it empty, and it is where its input is.">
+	<span class="d">@AtStart.Label</span>
+	<input class="f m" id="at-start" type="number" min="-1" max="1" step="0.05" placeholder="not set" aria-invalid="@Fields?.Invalid("at-start")" data-action="Set where the axis is at the start" data-about="from −1 to 1" value="@(Position is { } at ? DetailsText.Number(at) : string.Empty)" @onchange="Set" @onblur="Work.EndStep"/>
+</label>
+
+@code {
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public AxisTargetDto Target { get; set; } = null!;
+
+	private double? Position => AtStart.Of(Work.Document.Outputs?.GetValueOrDefault(Target.Output), Target.Axis);
+
+	private void Set(ChangeEventArgs args)
+	{
+		var (typed, target) = ((string?)args.Value, Target);
+		double? position = double.TryParse(typed, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number) ? number : null;
+		if (position is null && !string.IsNullOrWhiteSpace(typed))
+		{
+			return;
+		}
+
+		Work.Edit(document => AtStart.With(document, target, position));
+		Work.EndStep();
+	}
+}

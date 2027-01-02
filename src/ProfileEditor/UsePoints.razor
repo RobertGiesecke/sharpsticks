@@ -1,0 +1,27 @@
+@* Below the four numbers of a curve: turns it into one with points, which begins as the curve there is. *@
+@inject Microsoft.JSInterop.IJSRuntime Js
+<div class="use-points"><button type="button" class="q" id="@($"use-points{Key}")" data-action="@($"Use points instead of the four numbers{Of}")" title="The curve stays as it is, and gets points that you can drag anywhere." disabled="@ReadOnly" @onclick="UseAsync">Use points instead</button></div>
+
+@code {
+	[Parameter] public string Key { get; set; } = string.Empty;
+
+	/// <summary>For the search: which curve it is, with a space before it.</summary>
+	[Parameter] public string? Of { get; set; }
+
+	/// <summary>The points are only in the table then.</summary>
+	[Parameter] public bool HidesGraph { get; set; }
+
+	/// <summary>What the ids of the elements of the curve with points end with, if that isn't <see cref="Key"/>.</summary>
+	[Parameter] public string? NewKey { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+	[Parameter, EditorRequired] public EventCallback OnUse { get; set; }
+
+	private async Task UseAsync()
+	{
+		await OnUse.InvokeAsync();
+		// This button is gone.
+		await Task.Yield();
+		ModeDom.Focus(Js, HidesGraph ? $"points-in{NewKey ?? Key}-0" : PointCurveEditor.PointId(NewKey ?? Key, 0));
+	}
+}

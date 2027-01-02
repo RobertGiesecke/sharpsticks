@@ -26,12 +26,18 @@ public readonly record struct StagePlace(string? Stage, string Field)
 	public static StagePlace? In(ProfileDocument document, ModifierDto? modifier, ImmutableArray<string> inside) => In(document, modifier, inside, string.Empty, null);
 
 	internal static ImmutableArray<string> Names(IEnumerable<ProblemPlace.Part> parts) =>
-		[..parts.Select(static part => part is { Name: "steps", Index: { } step } ? ModifierSlots.Step(step) : part.Name)];
+		[..parts.Select(static part => part is { Name: "steps", Index: { } step } ? ModifierSlots.Step(step) : part is { Name: "points", Index: { } point } ? string.Create(CultureInfo.InvariantCulture, $"points[{point}]") : part.Name)];
 
 	private static StagePlace? In(ProfileDocument document, ModifierDto? modifier, ImmutableArray<string> inside, string key, string? stage)
 	{
 		// Of the curve of a lever, the page shows which one it is, and the numbers of one that is only for this blend.
 		var curve = inside.IndexOf(CurveTunes.FactorCurve);
+		var point = (int?)null;
+		if (curve < 0)
+		{
+			(inside, point) = AxisModifierFields.Whole(inside);
+		}
+
 		var parts = curve >= 0 ? inside[..curve] : inside.IsEmpty ? inside : inside[..^1];
 		if (inside.IsEmpty || curve < 0 && !BlendFields.IsName(inside[^1]))
 		{
@@ -58,7 +64,8 @@ public readonly record struct StagePlace(string? Stage, string Field)
 				: new(stage, blend.FactorCurve is CurveDto && inside.Length == curve + 2 && CurveNumbers.IdOf(inside[^1], key + ModifierStages.LeverCurveKey) is { } number ? number : $"blend-lever-curve{key}");
 		}
 
-		return BlendFields.Find(node, inside[^1]) is { } found ? new(stage, found.Id + key) : null;
+		return BlendFields.Find(node, inside[^1]) is not { } found ? null
+			: new(stage, point is { } index && node is PointCurveDto points && index < points.Points.OrEmpty().Length ? string.Create(CultureInfo.InvariantCulture, $"points-in{key}-{index}") : found.Id + key);
 	}
 
 	/// <returns>The part, what its ids add to those around it, and its name if it has to be opened.</returns>

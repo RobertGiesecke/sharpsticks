@@ -1,0 +1,86 @@
+@* Both axes of a stick from above, with the circle in which nothing moves and the one where the travel ends. *@
+@using Microsoft.JSInterop
+@inherits LivePart
+@inject IJSRuntime Js
+<svg id="@($"round-graph{IdEnd}")" class="round-graph" viewBox="0 0 168 168" role="img" aria-label="@($"Where the stick is: {Names.This} left to right, {Names.Other} bottom to top")"
+     @onpointerdown="DownAsync" @onpointermove="MoveAsync" @onpointerup="() => _IsDown = false" @onpointercancel="() => _IsDown = false">
+	<path d="M84 8V160M8 84H160M8 8H160V160H8Z" stroke="var(--line)" fill="none"/>
+	<circle id="@($"round-outer-circle{IdEnd}")" cx="84" cy="84" r="@F(Outer * Half)" fill="none" stroke="var(--ac)" stroke-width="1.5"/>
+	<circle id="@($"round-inner-circle{IdEnd}")" cx="84" cy="84" r="@F(Inner * Half)" fill="var(--line)" stroke="var(--ac)" stroke-width="1.5"/>
+	@if (!double.IsNaN(_X) && !double.IsNaN(_Y))
+	{
+		<circle id="@($"round-dot{IdEnd}")" cx="@F(Middle + Math.Clamp(_X, -1.0, 1.0) * Half)" cy="@F(Middle - Math.Clamp(_Y, -1.0, 1.0) * Half)" r="4.5" fill="var(--live)" style="pointer-events: none"/>
+	}
+</svg>
+
+@code {
+	private const double Middle = 84.0;
+	private const double Half = 76.0;
+
+	private double _X;
+	private double _Y;
+	private bool _IsDown;
+	private AxisPlace? _Place;
+	private (ProfileDocument Document, AxisSourceDto Source)? _Of;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public double Inner { get; set; }
+	[Parameter, EditorRequired] public double Outer { get; set; }
+
+	/// <summary>The other axis.</summary>
+	[Parameter, EditorRequired] public AxisSourceDto Source { get; set; } = null!;
+
+	/// <summary>What the two axes are called.</summary>
+	[Parameter, EditorRequired] public (string This, string Other) Names { get; set; }
+
+	/// <summary>The live values of the deadzone.</summary>
+	[Parameter] public LiveFlow? Flow { get; set; }
+
+	/// <summary>Where the two are while nothing is live.</summary>
+	[Parameter] public (double This, double Other) Simulated { get; set; }
+
+	[Parameter] public string IdEnd { get; set; } = string.Empty;
+
+	/// <summary>The stick was moved in the picture, and whether in fine steps.</summary>
+	[Parameter] public EventCallback<(double This, double Other, bool Fine)> OnPoint { get; set; }
+
+	protected override string? AlsoKey => _Place?.Key;
+
+	protected override void OnParametersSet()
+	{
+		if (_Of is not { } known || !ReferenceEquals(known.Document, Work.Document) || !Equals(known.Source, Source))
+		{
+			(_Of, _Place) = ((Work.Document, Source), new(Work, Source));
+		}
+
+		base.OnParametersSet();
+	}
+
+	protected override bool Update()
+	{
+		var before = (_X, _Y);
+		(_X, _Y) = Flow?.At(Sample) is var (input, _) ? (input, _Place?.Read(Values) ?? Simulated.Other) : Simulated;
+		return before != (_X, _Y);
+	}
+
+	private Task DownAsync(PointerEventArgs args)
+	{
+		if (args.Button != 0)
+		{
+			return Task.CompletedTask;
+		}
+
+		_IsDown = true;
+		return PointAsync(args, DetailsRect.Capture(Js, $"round-graph{IdEnd}", args.PointerId));
+	}
+
+	private Task MoveAsync(PointerEventArgs args) => _IsDown ? PointAsync(args, DetailsRect.Of(Js, $"round-graph{IdEnd}")) : Task.CompletedTask;
+
+	private Task PointAsync(PointerEventArgs args, DetailsRect rect)
+	{
+		var scale = Math.Max(rect.Width, 1.0) / 168.0;
+		return OnPoint.InvokeAsync((Math.Clamp(((args.ClientX - rect.Left) / scale - Middle) / Half, -1.0, 1.0), Math.Clamp((Middle - (args.ClientY - rect.Top) / scale) / Half, -1.0, 1.0), args.ShiftKey));
+	}
+
+	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

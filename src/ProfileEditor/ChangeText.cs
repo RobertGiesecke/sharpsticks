@@ -228,7 +228,7 @@ public sealed record ChangeText(string Item, string Setting)
 				var which = input is { } known ? InputNames.Shown(ours.Devices?.GetValueOrDefault(path[1]) ?? theirs.Devices?.GetValueOrDefault(path[1]), known)
 					: path[2] == "hats" ? $"Hat {control}"
 					: control;
-				return rest is [] ? which : $"{which}, {Lower(rest is ["neutral", ..] ? RestText.Label : CustomText.Words(rest[^1]))}";
+				return rest is [] ? which : $"{which}, {Lower(rest is ["neutral", ..] ? RestText.Label : rest is ["ends", ..] ? AxisMeasuring.Label : CustomText.Words(rest[^1]))}";
 			case ["devices", _, "axes"]:
 				return SettingFields.Axes;
 			case ["devices", _, "buttons"]:
@@ -261,6 +261,10 @@ public sealed record ChangeText(string Item, string Setting)
 				return SmoothingFields.Name;
 			case ["outputs", _, "smoothed", var smoothed, .. var number]:
 				return $"{AxisWord(smoothed)}, {Lower(number is [var setting] && SmoothingFields.Find(setting) is { } dial ? dial.Field.Label : SmoothingFields.Name)}";
+			case ["outputs", _, "atStart"]:
+				return AtStart.Label;
+			case ["outputs", _, "atStart", var started]:
+				return $"{AxisWord(started)}, {Lower(AtStart.Label)}";
 			case ["outputs", _, "whilePaused"]:
 				return PausedText.Label;
 			case ["outputs", _, "whilePaused", var paused, ..]:
@@ -454,8 +458,9 @@ public sealed record ChangeText(string Item, string Setting)
 		var (device, output) = (document.Devices?.GetValueOrDefault(alias), document.Outputs?.GetValueOrDefault(alias));
 		return path switch
 		{
-			["devices", _, "axes"] => List((device?.Axes ?? ImmutableSortedDictionary<string, DeviceAxisDto>.Empty).Where(static axis => axis.Value is not { Name: null, Neutral: null }).Select(static axis => $"{AxisWord(axis.Key)} {Axis(axis.Value)}")),
-			["devices", _, "axes", var axis] when device?.Axes?.GetValueOrDefault(axis) is { Neutral: not null } known => Axis(known),
+			["devices", _, "axes"] => List((device?.Axes ?? ImmutableSortedDictionary<string, DeviceAxisDto>.Empty).Where(static axis => axis.Value is not { Name: null, Neutral: null, Ends: null }).Select(static axis => $"{AxisWord(axis.Key)} {Axis(axis.Value)}")),
+			["devices", _, "axes", var axis] when device?.Axes?.GetValueOrDefault(axis) is { } known && known is not { Neutral: null, Ends: null } => Axis(known),
+			["devices", _, "axes", var axis, "ends", ..] => AxisMeasuring.Of(device?.Axes?.GetValueOrDefault(axis)?.Ends),
 			["devices", _, "axes", var axis, "neutral", ..] => RestText.Of(device?.Axes?.GetValueOrDefault(axis)?.Neutral),
 			["devices", _, "buttons"] => List((device?.Buttons?.Values ?? []).Select(static button => button.Name)),
 			["devices", _, "identities"] => device?.Identities is { IsEmpty: false } identities ? string.Join(", ", identities.Values.Select(static identity => identity.ProductName)) : NoDevice,
@@ -464,12 +469,14 @@ public sealed record ChangeText(string Item, string Setting)
 			["outputs", _, "buttonNames"] => List(output?.ButtonNames?.Values ?? []),
 			["outputs", _, "smoothed"] => output?.Smoothed is { IsEmpty: false } smoothed ? string.Join(", ", smoothed.Select(static axis => $"{AxisWord(axis.Key)}: {SmoothingFields.Say(axis.Value)}")) : SmoothingFields.Say(null),
 			["outputs", _, "smoothed", var axis] => SmoothingFields.Say(output?.Smoothed?.GetValueOrDefault(axis)),
+			["outputs", _, "atStart"] => output?.AtStart is { IsEmpty: false } starts ? string.Join(", ", starts.Select(static axis => $"{AxisWord(axis.Key)}: {AtStart.Of(axis.Value)}")) : AtStart.Of(null),
+			["outputs", _, "atStart", var axis] => AtStart.Of(output?.AtStart is { } known && known.TryGetValue(axis, out var at) ? at : null),
 			["outputs", _, "whilePaused"] => output?.WhilePaused is { IsEmpty: false } paused ? string.Join(", ", paused.Select(static axis => $"{AxisWord(axis.Key)}: {PausedText.Of(axis.Value)}")) : PausedText.Of(null),
 			["outputs", _, "whilePaused", var axis, ..] => PausedText.Of(output?.WhilePaused?.GetValueOrDefault(axis)),
 			_ => null,
 		};
 
-		static string Axis(DeviceAxisDto axis) => $"{(axis.Name is null ? null : $"“{axis.Name}”")}{(axis.Neutral is null ? null : $" rests at {RestText.Of(axis.Neutral).ToLowerInvariant()}")}".Trim();
+		static string Axis(DeviceAxisDto axis) => $"{(axis.Name is null ? null : $"“{axis.Name}”")}{(axis.Neutral is null ? null : $" rests at {RestText.Of(axis.Neutral).ToLowerInvariant()}")}{(axis.Ends is null ? null : $" measured {AxisMeasuring.Of(axis.Ends)}")}".Trim();
 	}
 
 	private static string List(IEnumerable<string?> names) => string.Join(", ", names.Where(static name => !string.IsNullOrEmpty(name))) is { Length: > 0 } text ? text : "none";
