@@ -10,8 +10,7 @@ namespace SharpSticks.Tests;
 /// without a change here. A part that would be an error is made up again.
 /// </summary>
 /// <param name="seed">What it is made from.</param>
-/// <param name="hasAll">Also with what doesn't run yet, see <see cref="NotBuiltKinds"/>.</param>
-internal sealed class RandomDocument(int seed, bool hasAll = false)
+internal sealed class RandomDocument(int seed)
 {
 	private const int DeepestLevel = 3;
 
@@ -19,7 +18,7 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 	private static readonly ImmutableArray<CustomSchema> _Custom =
 	[
 		..CustomTypes.All.Select(static kind => kind.Schema)
-			.Where(static schema => schema.Type.StartsWith("globals.") || schema.Type is "test.burst" or "test.buttonAxis" or "test.bothHeld" or "test.distance"),
+			.Where(static schema => schema.Type.StartsWith("globals.") || schema.Type is "test.burst" or "test.buttonAxis" or "test.bothHeld" or "test.distance" or "test.measured"),
 	];
 
 	private static readonly double[] _Numbers = [0, 0.05, 0.25, 0.5, 0.75, 1, -0.5, -1, 1.5, 3, 20, 400];
@@ -28,7 +27,7 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 	private readonly HashSet<string> _Kinds = [];
 	private readonly List<string> _Layers = ["main"];
 	private readonly List<string> _Curves = [];
-	private readonly List<string> _Computed = [];
+	private readonly List<string> _Computed = ["height"];
 	private readonly List<string> _Routes = [];
 	private int _Count;
 
@@ -53,7 +52,7 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 			    "vjoy": { "deviceId": 1, "buttonCount": 16, "hatCount": 1, "axes": ["x", "y", "z", "rx"] }
 			  },
 			  "namedSettings": { "taps": { "type": "tapTimes" }, "zones": { "type": "zoneSettings", "values": { "margin": 0.1 } }, "macros": { "type": "macroTimes" } },
-			  "curves": {}, "computed": {}, "layers": [{ "id": "main" }], "layerControls": [], "routes": [], "readBack": []
+			  "curves": {}, "computed": { "height": { "type": "test.measured", "settings": { "of": "height" } } }, "layers": [{ "id": "main" }], "layerControls": [], "routes": [], "readBack": []
 			}
 			""")!.AsObject();
 
@@ -132,9 +131,9 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 	{
 		if (type == typeof(ComputedSourceDto))
 		{
-			var schema = One([..BuiltInSources.All.Select(static kind => kind.Schema).Where(schema => Has($"computed.{schema.Type}")), .._Custom.Where(static schema => schema.Category == CustomCategories.Source)]);
+			var schema = One([..BuiltInSources.All.Select(static kind => kind.Schema), .._Custom.Where(static schema => schema.Category == CustomCategories.Source)]);
 			_Kinds.Add($"computed.{schema.Type}");
-			return new() { ["type"] = schema.Type, ["settings"] = Values(schema, level, often) };
+			return new() { ["type"] = schema.Type, ["settings"] = Values(schema.Properties, level, often) };
 		}
 
 		if (type == typeof(RangeLimitDto))
@@ -158,7 +157,7 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 		if (info.PolymorphismOptions is { } polymorphism)
 		{
 			var kinds = polymorphism.DerivedTypes.Where(kind => (string)kind.TypeDiscriminator! != UnsupportedKind.Discriminator
-				&& (accepted.IsDefaultOrEmpty || accepted.Contains((string)kind.TypeDiscriminator!)) && Has($"{type.Name}.{kind.TypeDiscriminator}")).ToArray();
+				&& (accepted.IsDefaultOrEmpty || accepted.Contains((string)kind.TypeDiscriminator!))).ToArray();
 			// The first ones have nothing inside, or only few levels of it.
 			var chosen = level > DeepestLevel ? kinds.First(static kind => kind.DerivedType != typeof(CurveReferenceDto)) : One(kinds);
 			_Kinds.Add($"{type.Name}.{chosen.TypeDiscriminator}");
@@ -169,12 +168,12 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 				var category = type == typeof(ModifierDto) ? CustomCategories.Modifier : chosen.DerivedType == typeof(CustomActionDto) ? CustomCategories.MacroAction : CustomCategories.Output;
 				var schema = One([.._Custom.Where(schema => schema.Category == category)]);
 				_Kinds.Add($"custom.{schema.Type}");
-				(result["type"], result["values"]) = (schema.Type, Values(schema, level, often));
+				(result["type"], result["values"]) = (schema.Type, Values(schema.Properties, level, often));
 				return result;
 			}
 		}
 
-		foreach (var property in info.Properties.Where(property => property is { Set: not null, IsExtensionData: false } && Has($"{info.Type.Name}.{property.Name}")))
+		foreach (var property in info.Properties.Where(property => property is { Set: not null, IsExtensionData: false }))
 		{
 			if ((property.IsRequired || _Random.NextDouble() < often) && Value(property.PropertyType, property.Name, level, often, id) is { } value)
 			{
@@ -200,7 +199,6 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 		return result;
 	}
 
-	private bool Has(string part) => hasAll || !NotBuiltKinds.NotRunning.Contains(part);
 
 	private JsonNode? Value(Type type, string name, int level, double often, string? id)
 	{
@@ -273,15 +271,23 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 		return type.Namespace == typeof(RouteDto).Namespace ? Object(type, level + 1, often) : null;
 	}
 
-	private JsonObject Values(CustomSchema schema, int level, double often)
+	private JsonObject Values(ImmutableArray<CustomSettingSchema> settings, int level, double often)
 	{
 		var values = new JsonObject();
-		foreach (var setting in schema.Properties.OrEmpty().Where(setting => setting.Required || _Random.NextDouble() < Math.Max(often, 0.3)))
+		foreach (var setting in settings.OrEmpty().Where(setting => setting.Required || _Random.NextDouble() < Math.Max(often, 0.3)))
 		{
-			values[setting.Name] = setting.List ? new JsonArray([..Enumerable.Range(0, _Random.Next(4)).Select(_ => Single(setting))]) : Single(setting);
+			values[setting.Name] = setting is { List: true, Name: BuiltInSources.Settings.Points } ? Points() : setting.List ? new JsonArray([..Enumerable.Range(0, _Random.Next(4)).Select(_ => Single(setting))]) : Single(setting);
 		}
 
 		return values;
+
+		// By chance, they would hardly ever rise from one end to the other.
+		JsonArray Points()
+		{
+			var places = One<double[]>([[0.0, 1.0], [0.0, 0.5, 1.0], [-1.0, 0.0, 1.0]]);
+			double[] numbers = [.._Numbers.OrderBy(_ => _Random.Next()).Take(places.Length).Order()];
+			return [..places.Zip(numbers, static (at, number) => new JsonObject { [BuiltInSources.Settings.Number] = number, [BuiltInSources.Settings.At] = at })];
+		}
 
 		JsonNode Single(CustomSettingSchema setting) => setting.Value switch
 		{
@@ -298,6 +304,8 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 			CustomValueKinds.Modifier => Object(typeof(ModifierDto), level + 1, often, accepted: setting.Accepts),
 			CustomValueKinds.MacroAction => Object(typeof(MacroActionDto), level + 1, often, accepted: setting.Accepts),
 			CustomValueKinds.AxisSource => Object(typeof(AxisSourceDto), level + 1, often, accepted: setting.Accepts),
+			CustomValueKinds.ValueSource => new JsonObject { [ProfileJson.Discriminator] = "computed", ["source"] = One(_Computed) },
+			CustomValueKinds.Parts => Values(setting.Parts, level + 1, often),
 			CustomValueKinds.ButtonSource => Object(typeof(ButtonSourceDto), level + 1, often, accepted: setting.Accepts),
 			CustomValueKinds.ButtonTarget => Object(typeof(ButtonTargetDto), level + 1, often, accepted: setting.Accepts),
 			_ when setting.Integer || setting.Value is CustomValueKinds.Integer or CustomValueKinds.ButtonNumber => _Random.Next(1, 9),

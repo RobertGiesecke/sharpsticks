@@ -21,7 +21,5 @@ public static partial class ProfileScript
 			return Call($"{(IsJoined(button) ? $"({button})" : button)}.{press.How}", arguments);
 		}
 
-		/// <summary>For what a script can say as soon as the library has it.</summary>
-		private static NotWrittenException NotBuilt(string what) => new($"SharpSticks can't write {what} yet.");
 	}
 }

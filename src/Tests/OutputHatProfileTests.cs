@@ -98,7 +98,8 @@ public sealed class OutputHatProfileTests : IDisposable
 	[Fact]
 	public void AWholeDevice_BecomesItsRoutes()
 	{
-		var declared = DeclaredOutputDevices.Register(1, 16, [Axis.X], hatCount: 1);
+		// It stays declared for all other tests, and none of them has this number.
+		var declared = DeclaredOutputDevices.Register(69, 16, [Axis.X], hatCount: 1);
 		var exported = ProfileExporter.Export(new()
 		{
 			Name = "Test", Script = @"C:\Users\someone\test.cs", Routes = [_Stick.RouteAllTo(declared)],

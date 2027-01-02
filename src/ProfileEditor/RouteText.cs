@@ -487,6 +487,8 @@ public sealed class RouteText(ProfileDocument document)
 	{
 		PressDto press => ("Press", Target(new OutputButtonTargetDto { Output = press.Output, Button = press.Button }).Name),
 		ReleaseDto release => ("Release", Target(new OutputButtonTargetDto { Output = release.Output, Button = release.Button }).Name),
+		PressHatDto hat => ("Press", Target(new OutputHatTargetDto { Output = hat.Output, Hat = hat.Hat, Direction = hat.Direction }).Name),
+		ReleaseHatDto hat => ("Release", Target(new OutputHatTargetDto { Output = hat.Output, Hat = hat.Hat, Direction = hat.Direction }).Name),
 		WaitDto wait => ("Wait", $"{wait.DurationMs.ToString("0.##", CultureInfo.InvariantCulture)} ms"),
 		PressKeyDto key => ("Press", Label(key.Key)),
 		ReleaseKeyDto key => ("Release", Label(key.Key)),
@@ -503,7 +505,7 @@ public sealed class RouteText(ProfileDocument document)
 		PressCustomDto press => ("Press", Target(press.Target).Name),
 		ReleaseCustomDto release => ("Release", Target(release.Target).Name),
 		CustomActionDto custom => (CustomText.Name(custom.Type), string.Empty),
-		_ => MacroStepNames.Of(action, this) ?? NewKinds.Step(action, this) ?? (action.GetType().Name, string.Empty),
+		_ => MacroStepNames.Of(action, this) ?? (action.GetType().Name, string.Empty),
 	};
 
 	/// <summary>Everything that a macro can hold down could be taken for one of these: the named buttons of the outputs, and what the steps of the macros press.</summary>

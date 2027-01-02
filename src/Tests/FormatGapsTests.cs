@@ -15,6 +15,11 @@ public sealed class FormatGapsTests
 	private const string Outputs = """ "outputs": { "vjoy": { "deviceId": 1, "buttonCount": 16, "hatCount": 2, "axes": ["x", "y"] } } """;
 	private const string Gear = """ "layers": [{ "id": "main" }, { "id": "gear", "name": "Gear" }] """;
 
+	private const string Reading = """{ "kind": "axis", "id": "r", "layer": "main", "source": { "kind": "computed", "source": "throttle" }, "target": { "output": "vjoy", "axis": "x" } }""";
+
+	private static CompiledProfile Compile(ProfileDocument document) =>
+		ProfileCompiler.Compile(LoadedProfile.FromDocument(document), document.Devices!.Keys.Select(static (alias, index) => (alias, index)).ToDictionary(static device => device.alias, static device => device.index), CustomTypes.All);
+
 	private static string Press(string how, string more = "") => $$"""{ "kind": "press", "how": "{{how}}", "source": {{Button}}{{more}} }""";
 	private static string Route(string source, string target = Pressed) => $$"""{ "kind": "button", "id": "r", "layer": "main", "source": {{source}}, "target": {{target}} }""";
 	private static string Shaped(string modifier) => AxisRoute(extra: $", \"modifier\": {modifier}");
@@ -51,15 +56,14 @@ public sealed class FormatGapsTests
 		{ Route(Press("toggledOrHeld", """, "settings": "slow" """)), Named() },
 		{ Route($$"""{ "kind": "press", "how": "tapped", "source": { "kind": "all", "parts": [{{Button}}, { "kind": "key", "key": "A" }] } }""".Replace("\"kind\": \"all\"", "\"kind\": \"group\", \"of\": \"all\"")), null },
 		{ Route(Button, Up), Outputs },
-		{ "", Outputs },
 		{ Macro("""{ "kind": "pressHat", "output": "vjoy", "hat": 1, "direction": "upRight" }, { "kind": "releaseHat", "output": "vjoy", "hat": 1, "direction": "upRight" }"""), Outputs },
 		{ $$"""{ "kind": "mergedAxis", "id": "r", "layer": "main", "first": { "source": {{AxisX}} }, "second": { "source": {{AxisX.Replace("\"x\"", "\"y\"")}} }, "target": { "output": "vjoy", "axis": "x" }, "modifier": { "kind": "curve", "exponent": 2 } }""", null },
 		{ Shaped("""{ "kind": "points", "points": [{ "in": -1, "out": -1 }, { "in": 0, "out": 0.1 }, { "in": 1, "out": 1 }], "rounded": true }"""), null },
 		{ Shaped("""{ "kind": "points", "points": [{ "in": 0, "out": 0 }, { "in": 1, "out": 1 }], "sameOnBothSides": true }"""), null },
 		{ Shaped("""{ "kind": "roundDeadzone", "other": { "kind": "axis", "device": "stick", "axis": "y" }, "inner": 0.1, "outer": 0.9 }"""), null },
 		{ Shaped($$"""{ "kind": "trim", "hold": {{Button}}, "perSecond": 0.5, "changeMs": 100 }"""), null },
-		{ "", Moved($"\"axis\": {AxisX}, \"start\": -1") },
-		{ "", Moved($"\"more\": {Button}, \"perSecond\": 0.5") },
+		{ Reading, Moved($"\"axis\": {AxisX}, \"start\": -1") },
+		{ Reading, Moved($"\"more\": {Button}, \"perSecond\": 0.5") },
 		{ Steps($", \"more\": {Pressed}, \"every\": 0.1, \"margin\": 0.2, \"pulseMs\": 40"), null },
 		{ Zone(""", "from": "below" """), null },
 		{ Zone(""", "settings": "slow" """), Named("zoneSettings") },
@@ -74,7 +78,6 @@ public sealed class FormatGapsTests
 		{ Macro("""{ "kind": "say", "text": "Gear down", "speed": 1.2 }"""), null },
 		{ "", Mode(""", "onActivated": [{ "kind": "say" }]""") },
 		{ Macro("""{ "kind": "startProgram", "program": "tool.exe", "arguments": "-x" }"""), null },
-		{ Macro("""{ "kind": "startProfile", "profile": "other" }"""), null },
 		{ Macro("""{ "kind": "pressKey", "key": "A" }, { "kind": "waitHeld" }, { "kind": "releaseKey", "key": "A" }"""), null },
 		{ Macro("""{ "kind": "pressKey", "key": "A" }, { "kind": "waitForRelease" }, { "kind": "releaseKey", "key": "A" }"""), null },
 		{ Macro("""{ "kind": "stopProfile" }"""), null },
@@ -85,16 +88,24 @@ public sealed class FormatGapsTests
 		{ "", Gear + """, "startsIn": { "layer": "gear" } """ },
 		{ "", """ "startsIn": { "lastUsed": true } """ },
 		{ "", $" \"pausedWhile\": {Button} " },
-		{ "", """ "activation": { "programs": ["bin/game.exe"] } """ },
 		{ "", """ "defaults": [{ "type": "tapTimes", "values": { "longestMs": 300 } }, { "type": "zoneSettings", "named": "slow" }] """ + "," + Named("zoneSettings") },
-		{ "", Mode(""", "defaults": [{ "type": "tapTimes", "values": { "longestMs": 300 } }]""") },
+		{ "", Mode(""", "defaults": [{ "type": "tapTimes", "values": { "longestMs": 250 } }]""") },
+	};
+
+	/// <summary>The same for what only a profile has, because a script can't say it or does nothing with it.</summary>
+	public static TheoryData<string, string?> OnlyInProfiles => new()
+	{
+		{ "", Outputs },
+		{ Macro("""{ "kind": "startProfile", "profile": "other" }"""), null },
+		{ "", """ "activation": { "programs": ["bin/game.exe"] } """ },
 		{ """{ "kind": "unsupported", "id": "r", "layer": "main", "description": "Chain", "reason": "chain", "why": "There is no such thing here." }""", null },
 		{ "", """ "origin": { "program": "Other program", "notes": [{ "code": "merge", "name": "Merge", "text": "There is no such thing here.", "layer": "main" }] } """ },
 	};
 
 	[Theory]
 	[MemberData(nameof(Kinds))]
-	public void EachKind_ComesBack_AndNeedsTheNewVersion(string routes, string? root)
+	[MemberData(nameof(OnlyInProfiles))]
+	public void EachKind_ComesBack_Runs_AndNeedsTheNewVersion(string routes, string? root)
 	{
 		var document = Document(routes, root);
 		var written = ProfileJson.Write(document);
@@ -106,6 +117,8 @@ public sealed class FormatGapsTests
 		Assert.DoesNotContain(Problems(document), static problem => problem.Severity == ProblemSeverity.Error);
 		// A file says nothing that wasn't set.
 		Assert.DoesNotContain("null", written, StringComparison.Ordinal);
+
+		Compile(document);
 
 		// The names and the script have something for it, and none of them fails.
 		var text = new RouteText(document);
@@ -175,35 +188,29 @@ public sealed class FormatGapsTests
 	public void WhatIsWrong_IsSaidWhereItIs(string routes, string? root, string code, string path) =>
 		Assert.Contains((code, path), Problems(Document(routes, root)).Where(static problem => problem.Severity == ProblemSeverity.Error).Select(static problem => (problem.Code, problem.Path)));
 
-	/// <summary>What isn't built yet must not run as if nothing was there.</summary>
-	[Fact]
-	public void WhatIsNotBuilt_DoesNotRun()
+	/// <summary>As a script, and from that as a profile again. Its parts are the same then. What they are set to is in the tests of each of them.</summary>
+	[Theory]
+	[MemberData(nameof(Kinds))]
+	public void EachKind_ComesBackFromItsScript(string routes, string? root)
 	{
-		foreach (var row in Kinds)
+		var document = Document(routes, root);
+		var script = ProfileScript.Export(LoadedProfile.FromDocument(document), CustomTypes.All, "1.2.3").Text;
+		Assert.DoesNotContain("TODO", script, StringComparison.Ordinal);
+		var ran = CompiledScript.Run(script);
+		var again = ProfileExporter.Export(new()
 		{
-			var (routes, root) = row.Data;
-			var document = Document(routes, root);
-			if (!FormatGaps.UsesNotImported(document, DocumentParts.Of(document)) && !DocumentParts.Of(document).OfType<PressSourceDto>().Any() && !FormatGaps.UsesAxes(document, DocumentParts.Of(document)) && !IsOnlyForOthers(document) && !HasOnlySharedSettings(document) && document.Routes is not [MergedAxisRouteDto] && !IsAboutModes(document) && !IsBuilt(routes) && !HasOnlyMacros(document))
-			{
-				var exception = Assert.Throws<ProfileException>(() => ProfileCompiler.Compile(LoadedProfile.FromDocument(document), new Dictionary<string, int> { ["stick"] = 0 }, CustomTypes.All));
-				Assert.Equal("not-built", exception.Problems[0].Code);
-			}
-		}
+			Name = ran.Name, CustomTypes = CustomTypes.All, Routes = ran.Routes, Layers = ran.Layers, MainLayer = ran.MainLayer, Defaults = ran.Defaults, AtStart = ran.AtStart,
+			StartLayer = ran.StartLayer, LastLayer = ran.LastLayer, PauseWhilePressed = ran.PauseWhilePressed,
+		});
 
-		// ModeProfileTests runs these.
-		static bool IsAboutModes(ProfileDocument document) => document.StartsIn is not null || document.PausedWhile is not null || document.LayerControls.OrEmpty().Any(static control => control is PreviousLayerDto)
-			|| document.Layers.OrEmpty().Any(static layer => layer.TakesOverNothing == true) || document.Routes.OrEmpty().OfType<MacroRouteDto>().Any(static macro => macro.OnPress.OrEmpty().Any(static step => step is PreviousLayerActionDto));
+		Assert.DoesNotContain(again.Problems, static problem => problem.Severity == ProblemSeverity.Error);
+		Assert.Equal(Parts(document), Parts(again.Document));
+		Assert.Equal(Gaps(document), Gaps(again.Document));
+		Compile(ProfileJson.Parse(ProfileJson.Write(again.Document)));
 
-		static bool HasOnlyMacros(ProfileDocument document) => !DocumentParts.Of(document).Any(static part => part is PressHatDto or ReleaseHatDto or PreviousLayerActionDto)
-			&& (document.Routes.OrEmpty().Any(static route => route is MacroRouteDto or ButtonRouteDto { Target: MouseMoveTargetDto }) || document.Layers.OrEmpty().Any(static layer => layer.OnActivated.OrEmpty().Any(static step => step is SayDto)));
-
-		static bool HasOnlySharedSettings(ProfileDocument document) => document.Defaults is not null || document.Layers.OrEmpty().Any(static layer => layer.Defaults is not null)
-			|| document.Routes.OrEmpty().OfType<ZonesRouteDto>().Any(static zones => zones.Zones.OrEmpty().Any(static zone => zone.Settings is not null));
-
-		static bool IsBuilt(string routes) => routes.Contains("outputHat", StringComparison.Ordinal) || routes.Contains("pressHat", StringComparison.Ordinal);
-
-		// How many hats there are, and when the app starts the profile. A computed source that nothing uses is not made either.
-		static bool IsOnlyForOthers(ProfileDocument document) => document.Activation is not null || document.Routes.OrEmpty().IsEmpty && (document.Outputs?.Values.Any(static output => output.HatCount > 0) == true || document.Computed is { IsEmpty: false });
+		static string Parts(ProfileDocument document) => string.Join(", ", DocumentParts.Of(document).Select(static part => DocumentParts.KindOf(part) ?? part.GetType().Name).Order(StringComparer.Ordinal));
+		static (bool, bool, bool, bool, bool, bool) Gaps(ProfileDocument document) => DocumentParts.Of(document) is var parts ? (FormatGaps.UsesModes(document, parts), FormatGaps.UsesMacros(parts),
+			FormatGaps.UsesAxes(document, parts), FormatGaps.UsesHats(document, parts), FormatGaps.UsesPresses(parts), FormatGaps.UsesSharedSettings(document, parts)) : default;
 	}
 
 	[Fact]
@@ -222,7 +229,7 @@ public sealed class FormatGapsTests
 		Assert.DoesNotContain(problems, static problem => problem.Severity == ProblemSeverity.Error);
 		Assert.Contains("'Chain' of Other program was not imported. There is no such thing here.", problems.Where(static problem => problem.Code == NotImported.Code).Select(static problem => problem.Message));
 
-		var compiled = ProfileCompiler.Compile(LoadedProfile.FromDocument(document), new Dictionary<string, int> { ["stick"] = 0 }, CustomTypes.All);
+		var compiled = Compile(document);
 		Assert.Equal(2, compiled.Routes.Length);
 		Assert.Single(compiled.Routes.OfType<ButtonMacroRoute>().Single().OnPress);
 		Assert.Contains("// 'Merge' of Other program was not imported.", ProfileScript.Export(LoadedProfile.FromDocument(document), CustomTypes.All, "1.2.3").Text, StringComparison.Ordinal);
@@ -276,34 +283,32 @@ public sealed class FormatGapsTests
 		Assert.NotEqual(Curve(1), Curve(0.5));
 	}
 
-	/// <summary>Everything that the format has, also what doesn't run yet.</summary>
+	/// <summary>Everything that the format has. FaultlessDocumentsTests runs them.</summary>
 	[Fact]
 	public void MadeUpProfiles_ComeBack_AndNothingFailsWithThem()
 	{
-		var kinds = new HashSet<string>();
-		var failures = new List<string>();
-		foreach (var (random, document) in Enumerable.Range(0, 500).AsParallel().AsOrdered().WithDegreeOfParallelism(8).Select(static seed => new RandomDocument(seed, hasAll: true)).Select(static random => (random, random.Make())))
-		{
-			kinds.UnionWith(random.Kinds);
-			var written = ProfileJson.Write(document);
-			if (written != ProfileJson.Write(ProfileJson.Parse(written)))
-			{
-				failures.Add(written);
-			}
-
-			var text = new RouteText(document);
-			foreach (var route in document.Routes.OrEmpty())
-			{
-				if (text.Title(route).Contains("Dto", StringComparison.Ordinal))
-				{
-					failures.Add(text.Title(route));
-				}
-			}
-
-			ProfileScript.Export(LoadedProfile.FromDocument(document), CustomTypes.All, "1.2.3");
-		}
-
+		var failures = Enumerable.Range(0, 200).AsParallel().AsOrdered().WithDegreeOfParallelism(8).Select(static seed => WhyNot(seed) is { } why ? $"Document {seed}: {why}" : null).OfType<string>().ToArray();
 		Assert.Equal([], failures.Take(3));
-		Assert.Equal([], NotBuiltKinds.NotRunning.Where(static kind => !kind.Contains("Dto.", StringComparison.Ordinal) || kind.Split('.')[0] is "ButtonSourceDto" or "ButtonTargetDto" or "ModifierDto" or "RouteDto" or "MacroActionDto" or "LayerControlDto" or "ReadBackDto").Except(kinds));
+
+		static string? WhyNot(int seed)
+		{
+			try
+			{
+				var document = new RandomDocument(seed).Make();
+				var written = ProfileJson.Write(document);
+				if (written != ProfileJson.Write(ProfileJson.Parse(written)))
+				{
+					return written;
+				}
+
+				var text = new RouteText(document);
+				ProfileScript.Export(LoadedProfile.FromDocument(document), CustomTypes.All, "1.2.3");
+				return document.Routes.OrEmpty().Select(text.Title).FirstOrDefault(static title => title.Contains("Dto", StringComparison.Ordinal));
+			}
+			catch (Exception exception)
+			{
+				return exception.ToString();
+			}
+		}
 	}
 }

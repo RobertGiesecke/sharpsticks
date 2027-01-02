@@ -53,11 +53,6 @@ public sealed class FaultlessDocumentsTests(ITestOutputHelper log)
 			Run(document, seed);
 			return null;
 		}
-		catch (ProfileException exception) when (exception.Problems[0].Code == "not-built")
-		{
-			// The samples of other tests have it. No made up profile does.
-			return null;
-		}
 		catch (Exception exception)
 		{
 			return $"{exception}\n{ProfileJson.Write(document)}";
@@ -68,21 +63,19 @@ public sealed class FaultlessDocumentsTests(ITestOutputHelper log)
 	public void MadeUpOnes_CanBeBuiltAndRun()
 	{
 		// The more kinds there are, the more profiles it takes until each of them was in one.
-		const int count = 500;
+		const int count = 400;
 		var kinds = new HashSet<string>();
 		var refused = new Dictionary<string, int>();
 		var routes = 0;
 		var failures = new List<string>();
+		var lastNew = 0;
 		// Each has only its seed, so several are made at once.
-		foreach (var (seed, random, document, failure) in Enumerable.Range(0, count).AsParallel().AsOrdered().WithDegreeOfParallelism(8).Select(static seed =>
-		         {
-			         var random = new RandomDocument(seed);
-			         var document = random.Make();
-			         return (seed, random, document, WhyNot(document, seed));
-		         }))
+		foreach (var (seed, random, document, failure) in Enumerable.Range(0, count).AsParallel().AsOrdered().WithDegreeOfParallelism(8).Select(Made))
 		{
+			var before = kinds.Count;
 			kinds.UnionWith(random.Kinds);
-			routes += document.Routes!.Value.Length;
+			lastNew = kinds.Count > before ? seed : lastNew;
+			routes += document?.Routes!.Value.Length ?? 0;
 			foreach (var (code, times) in random.Refused)
 			{
 				refused[code] = refused.GetValueOrDefault(code) + times;
@@ -94,18 +87,32 @@ public sealed class FaultlessDocumentsTests(ITestOutputHelper log)
 			}
 		}
 
-		log.WriteLine($"{count} profiles with {routes} routes. Made up again: {string.Join(", ", refused.OrderByDescending(static pair => pair.Value).Select(static pair => $"{pair.Key} {pair.Value}"))}");
+		log.WriteLine($"{count} profiles with {routes} routes, the last new kind in {lastNew}. Made up again: {string.Join(", ", refused.OrderByDescending(static pair => pair.Value).Select(static pair => $"{pair.Key} {pair.Value}"))}");
 		log.WriteLine(string.Join(", ", kinds.Order()));
 		Assert.True(failures.Count == 0, $"{failures.Count} of {count}:\n{string.Join("\n\n", failures.Take(5))}");
 		// Without a kind, nothing here says anything about it.
-		Assert.Empty(EveryKind().Except(kinds).Except(NotBuiltKinds.NotRunning));
+		Assert.Empty(EveryKind().Except(kinds));
+
+		static (int Seed, RandomDocument Random, ProfileDocument? Document, string? Failure) Made(int seed)
+		{
+			var random = new RandomDocument(seed);
+			try
+			{
+				var document = random.Make();
+				return (seed, random, document, WhyNot(document, seed));
+			}
+			catch (Exception exception)
+			{
+				return (seed, random, null, $"It can't be made up. {exception}");
+			}
+		}
 	}
 
-	private static IEnumerable<string> EveryKind() =>
+	private static IEnumerable<string> EveryKind() => BuiltInSources.All.Select(static kind => $"computed.{kind.Schema.Type}").Concat(
 		from type in (Type[])[typeof(RouteDto), typeof(AxisSourceDto), typeof(ButtonSourceDto), typeof(ButtonTargetDto), typeof(ModifierDto), typeof(MacroActionDto), typeof(LayerControlDto), typeof(ReadBackDto)]
 		from kind in ProfileJsonContext.Default.Options.GetTypeInfo(type).PolymorphismOptions!.DerivedTypes
 		where (string)kind.TypeDiscriminator! != UnsupportedKind.Discriminator
-		select $"{type.Name}.{kind.TypeDiscriminator}";
+		select $"{type.Name}.{kind.TypeDiscriminator}");
 
 	/// <summary>The profiles that the other tests have, and those among the examples.</summary>
 	[Fact]

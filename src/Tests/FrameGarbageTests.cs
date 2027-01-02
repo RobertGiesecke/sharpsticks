@@ -118,6 +118,77 @@ public sealed class FrameGarbageTests : IDisposable
 		});
 	}
 
+	/// <summary>Ways to press, hats, what moves axes, macros that repeat and times that are set once, all in one setup.</summary>
+	[Fact]
+	public void EverythingOfFormat15_InOneSetup()
+	{
+		var hats = _Fakes.AddOutputDevice().AddAxis(Axis.X).AddAxis(Axis.Y).AddAxis(Axis.Z).AddButtons(12).AddHats(2).Build();
+		var (x, y, slider) = (_Stick.BindAxis(Axis.X), _Stick.BindAxis(Axis.Y), _Stick.BindAxis(Axis.Slider1));
+		var (deadzone, other) = RoundDeadzone.ForBoth(x, y);
+		IButtonSource Button(int button) => _Stick.BindButton(button);
+		var wait = Macros.WaitFor(FromTicks(6 * TicksPerMillisecond));
+		var alone = new Layer("alone") { TakesOverNothing = true }.Defaults(new TapTimes { LongestMs = 20 });
+		using var runtime = _Fakes.BuildRuntime(new()
+		{
+			Name = "test", ConnectedDevices = _Fakes.InputDevices, InputSynthesizer = _Synthesizer, Layers = [alone], AtStart = [hats.BindAxis(Axis.Z).StartAt(-1)],
+			Defaults = [new TapTimes { LongestMs = 30, HeldMs = 10, SecondPressMs = 30, PulseMs = 8 }, new MacroTimes { PauseMs = 5 }, new ZoneSettings { PulseMs = 8 }],
+			Routes =
+			[
+				x.RouteTo(_Output.BindAxis(Axis.X), modifier: deadzone.Then(new PointsCurve { Points = [default, new(0.5, 0.2), new(1, 1)], Rounded = true, SameOnBothSides = true })),
+				y.RouteTo(_Output.BindAxis(Axis.Y), modifier: other.Then(new Trim { Hold = Button(1), More = Button(2), Less = Button(3) })),
+				new MovedAxis { MovedBy = slider, More = Button(4) }.RouteTo(_Output.BindAxis(Axis.Rx)),
+				x.MergeWith(y, new() { OutputBinding = _Output.BindAxis(Axis.Ry), Mode = MergeMode.CloserToCenter }),
+				slider.RouteSteps(new() { More = hats.BindButton(1), Less = hats.BindHat(2, HatDirection.Down) }),
+				slider.RouteWhenInRange(0.2, 0.6, hats.BindButton(2), new() { Entry = ZoneEntry.FromBelow, Mode = AxisZoneTriggerMode.Pulse }),
+				Button(1).Tapped().RouteTo(hats.BindHat(1, HatDirection.Up)),
+				Button(1).HeldFor().RouteTo(hats.BindHat(1, HatDirection.Right)),
+				Button(2).PressedTwice().RouteTo(hats.BindButton(3)),
+				Button(2).PressedOnce().RouteTo(hats.BindButton(4)),
+				Button(3).Toggled().RouteTo(hats.BindButton(5)),
+				Button(3).ToggledOrHeld().RouteTo(hats.BindButton(6)),
+				Button(4).PressedWhile(Button(1)).RouteTo(hats.BindButton(7)),
+				Button(4).RouteToMouseMove(MouseMoveDirection.Right),
+				new ButtonMacroRoute
+				{
+					Binding = Button(5), Repeat = MacroRepeat.WhileHeld(),
+					OnPress = [hats.BindHat(2, HatDirection.Left).Press(), wait, hats.BindHat(2, HatDirection.Left).Release(), hats.BindAxis(Axis.X).MoveTo(0.5, FromTicks(8 * TicksPerMillisecond))],
+				},
+				new ButtonMacroRoute { Binding = Button(6), Repeat = MacroRepeat.Times(3), OthersWait = true, OnPress = [hats.BindButton(8).Press(), wait, hats.BindButton(8).Release()] },
+				new ButtonMacroRoute { Binding = Button(7), OnPress = [hats.BindButton(9).Press(), Macros.WaitForRelease(), hats.BindButton(9).Release(), Macros.WaitForNextPress(FromTicks(200 * TicksPerMillisecond)), Macros.WaitWhileHolding()] },
+				x.RouteTo(hats.BindAxis(Axis.Y)).In(alone),
+				Button(8).UseLayer(alone),
+			],
+		});
+		var (pushed, pressed) = (0, 0);
+		AssertNoGarbage(runtime, frame =>
+		{
+			pushed |= (hats.GetHat(1) is { } first ? 1 << (int)first : 0) | (hats.GetHat(2) is { } second ? 1 << (int)second : 0);
+			for (var button = 1; button <= 9; button++)
+			{
+				pressed |= hats.GetButtonState(button) ? 1 << button : 0;
+			}
+
+			_Stick.SetAxisValue(Axis.X, frame % 20 / 10.0 - 1.0);
+			_Stick.SetAxisValue(Axis.Y, frame % 14 / 7.0 - 1.0);
+			_Stick.SetAxisValue(Axis.Slider1, frame % 40 / 20.0 - 1.0);
+			_Stick.SetButtonState(1, frame % 23 is < 2 or (> 9 and < 16));
+			_Stick.SetButtonState(2, frame % 30 is < 2 or 4 or 5 or 18);
+			_Stick.SetButtonState(3, frame % 11 < 4);
+			_Stick.SetButtonState(4, frame % 13 < 8);
+			_Stick.SetButtonState(5, frame % 40 < 20);
+			_Stick.SetButtonState(6, frame % 40 == 25);
+			_Stick.SetButtonState(7, frame % 9 < 4);
+			_Stick.SetButtonState(8, frame % 60 > 52);
+		});
+
+		// Each of them did something, or nothing was measured.
+		Assert.Equal((1 << 10) - 2, pressed);
+		foreach (var direction in (HatDirection[])[HatDirection.Up, HatDirection.Right, HatDirection.Down, HatDirection.Left])
+		{
+			Assert.NotEqual(0, pushed & (1 << (int)direction));
+		}
+	}
+
 	[Fact]
 	public void LayerChanges_AndWhatTheyDo()
 	{
