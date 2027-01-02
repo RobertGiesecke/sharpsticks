@@ -38,7 +38,7 @@ try {
     # On GitHub, each failed test is named on the page of the run. Its log can only be read after a login.
     & dotnet test src/Tests/Tests.csproj --no-build --no-restore @properties | ForEach-Object {
         $_
-        if ($env:GITHUB_ACTIONS -and "$_" -match '^\s*(\[xUnit.*\]\s+)?(?<name>SharpSticks\.\S.*?)\s+\[FAIL\]') { "::error title=Failed test::$($Matches.name)" }
+        if ($env:GITHUB_ACTIONS -and "$_" -match '^\s*Failed (?<name>SharpSticks\.\S.*?) \[[^\]]+\]\s*$') { "::error title=Failed test::$($Matches.name)" }
         elseif ($env:GITHUB_ACTIONS -and "$_" -match '^\s*(Unhandled exception|---> |The active test run was aborted|Test host process crashed)') { "::error title=The tests ended early::$("$_".Trim())" }
     }
     if ($LASTEXITCODE -ne 0) { throw "The tests failed ($LASTEXITCODE)" }
@@ -61,5 +61,9 @@ try {
         finally { $archive.Dispose() }
     }
     Write-Host "Validated $($packages.Count) packages at version $Version"
+}
+catch {
+    if ($env:GITHUB_ACTIONS) { "::error title=The build stopped::$($_.Exception.Message)" }
+    throw
 }
 finally { Pop-Location }
