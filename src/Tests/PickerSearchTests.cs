@@ -54,4 +54,15 @@ public sealed class PickerSearchTests
 		];
 		Assert.Equal(["Hat 1", "Look up", "Zoom", "Throttle arm, step 1"], SearchItems.Find(items, SearchGroup.All, "hat 1").Select(static hit => hit.Item.Title));
 	}
+
+	[Fact]
+	public void WhoTypesAWholeName_GetsThatFirst()
+	{
+		SearchItem[] items =
+		[
+			new(SearchGroup.Actions, "Show all programs of versions") { IsHere = true }, new(SearchGroup.Actions, "Versions of packages"), new(SearchGroup.Actions, "Show versions"), new(SearchGroup.Modes, "Show old versions"),
+		];
+		Assert.Equal("Show versions", SearchItems.Find(items, SearchGroup.All, "versions")[0].Item.Title);
+		Assert.Equal("Show versions", SearchItems.Find(items, SearchGroup.All, "Show Versions")[0].Item.Title);
+	}
 }

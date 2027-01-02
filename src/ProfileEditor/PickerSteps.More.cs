@@ -12,9 +12,10 @@ public static partial class PickerSteps
 	public const string PlaySound = "Play a sound";
 	public const string StartProgram = "Start a program";
 
-	private static IEnumerable<PickerItem> Waits(StepsPlace place, Action<Picked<ModeStep>> done)
+	private static IEnumerable<PickerItem> Waits(Workspace work, StepsPlace place, Action<Picked<ModeStep>> done)
 	{
-		yield return Now("Wait as long as a key is held", "the time that is set once for all macros", [], new WaitHeldDto(), done);
+		var usual = SharedSettingLevels.Number(work, SharedValue.Of(SharedSettingTypes.Macros, "heldMs") with { Mode = work.Layer.Id });
+		yield return Now("Wait the usual time", string.Create(CultureInfo.InvariantCulture, $"as set in Defaults, now {usual:0.##} ms"), ["as long as a key is held"], new WaitHeldDto(), done);
 		if (place == StepsPlace.MacroPress)
 		{
 			yield return Now(NextPress, "the steps after it run with the next press", ["chain", "sequence", "one after the other"], new WaitForPressDto(), done);
@@ -48,7 +49,7 @@ public static partial class PickerSteps
 	/// <summary>The steps of this file, each as an answer that puts it at the end of the steps for the press of a macro.</summary>
 	internal static IEnumerable<PickerItem> Offers(Workspace work, string routeId)
 	{
-		return [..Waits(StepsPlace.MacroPress, Add), ..More(work, StepsPlace.MacroPress, Add)];
+		return [..Waits(work, StepsPlace.MacroPress, Add), ..More(work, StepsPlace.MacroPress, Add)];
 
 		void Add(Picked<ModeStep> step) => work.Edit(document => RouteModifier.Replace(step.Apply(document), routeId,
 			route => route is MacroRouteDto macro ? macro with { OnPress = [..macro.OnPress.OrEmpty(), ..step.Value.Actions] } : route));

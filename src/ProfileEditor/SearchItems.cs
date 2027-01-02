@@ -252,7 +252,7 @@ public static class SearchItems
 	}
 
 	/// <summary>
-	/// The lines that match, best first: at the start, at the start of a word, inside of one, and then
+	/// The lines that match, best first: the whole name, at the start, at the start of a word, inside of one, and then
 	/// with gaps. Another name that has the text in one piece comes before those with gaps, too. Of those that match as well as each other, what can be done here comes first and what can't be
 	/// done now last. Without a text, everything about what is selected is at the top.
 	/// </summary>
@@ -279,7 +279,7 @@ public static class SearchItems
 			}
 			else if (hits is not null)
 			{
-				found.Add((new(item, hits), IsAbout(item, query) ? -1 : Score(item.Title, hits)));
+				found.Add((new(item, hits), IsAbout(item, query) ? -2 : IsWhole(item, query) ? -1 : Score(item.Title, hits)));
 			}
 			else if (item.Also is { } also && ControlsFilter.Match(also, query) is { } others)
 			{
@@ -320,6 +320,11 @@ public static class SearchItems
 	private const int Gaps = 8;
 
 	private static int OfOther(int score) => score < Alike ? IsOther + score : 1000 + score;
+
+	/// <summary>The whole name is typed, for an action also without its verb: "versions" for "Show versions", before "Show all programs of versions".</summary>
+	private static bool IsWhole(SearchItem item, string query) => query.Length > 0
+		&& (item.Title.Equals(query, StringComparison.OrdinalIgnoreCase)
+			|| item.Group == SearchGroup.Actions && item.Title.IndexOf(' ') is > 0 and var verb && item.Title.AsSpan(verb + 1).Equals(query, StringComparison.OrdinalIgnoreCase));
 
 	/// <summary>At least the first word of the name is typed. Before that it could be anything.</summary>
 	private static bool IsAbout(SearchItem item, string query) => item.About is { } about && about.StartsWith(query, StringComparison.OrdinalIgnoreCase)

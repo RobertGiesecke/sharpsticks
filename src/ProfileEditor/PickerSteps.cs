@@ -39,7 +39,7 @@ public static partial class PickerSteps
 		ImmutableArray<PickerItem> steps =
 		[
 			Other("Wait", "a pause before the next step", () => Wait(UsualWaitMs, done)),
-			..Waits(place, done),
+			..Waits(work, place, done),
 			Other("Enter a mode", "until a step leaves it", () => Mode(work, true, done)),
 			Other("Leave a mode", "that a step has entered", () => Mode(work, false, done)),
 			Other("Go to the next of several modes", "each time the step runs", () => Cycle(work, [], done)),

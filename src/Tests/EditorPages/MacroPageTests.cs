@@ -37,6 +37,19 @@ public sealed class MacroPageTests
 	}
 
 	[Fact]
+	public async Task TheUsualTime_SaysHowLongThatIsNow()
+	{
+		await using var page = await OpenAsync(string.Empty, parts: """ "defaults": [{ "type": "macroTimes", "values": { "heldMs": 50 } }] """);
+		await page.ClickAsync("#macro-press-add");
+		await page.FillAsync("#picker-text", "usual time");
+		Assert.Contains("as set in Defaults, now 50 ms", page.Text("#picker"), StringComparison.Ordinal);
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Macro(page).OnPress is [WaitHeldDto]);
+		await AddAsync(page, "as long as a key is held");
+		await page.UntilAsync(() => Macro(page).OnPress is [WaitHeldDto, WaitHeldDto]);
+	}
+
+	[Fact]
 	public async Task ARepeat_IsChosen_WithItsNumberAndItsPause()
 	{
 		await using var page = await OpenAsync("""{ "kind": "wait", "durationMs": 30 }""", parts: """ "defaults": [{ "type": "macroTimes", "values": { "pauseMs": 250 } }] """);

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 
 namespace SharpSticks.InputSynthesis.Calls;
 
@@ -103,6 +104,9 @@ public abstract class SoundCall(PlaySoundCall call) : BackgroundCall
 {
 	private SoundData? _Sound;
 
+	/// <summary>What <see cref="PlayAside"/> has started last.</summary>
+	private Task _Aside = Task.CompletedTask;
+
 	private SoundData Load() => SoundData.Load(call.File, ReadOther).At(call.Volume);
 
 	protected sealed override void GetReady() => _Sound = Load();
@@ -120,6 +124,68 @@ public abstract class SoundCall(PlaySoundCall call) : BackgroundCall
 	/// <summary>Reads a file that isn't a simple WAV file.</summary>
 	protected abstract SoundData ReadOther(string path);
 
-	/// <summary>Returns when it is through, or soon after <see cref="BackgroundCall.IsOver"/>.</summary>
+	/// <summary>Returns when it is through, or soon after <see cref="BackgroundCall.IsOver"/>. Never later than after <see cref="LongestTime"/>.</summary>
 	protected abstract void Play(SoundData sound, int number);
+
+	/// <summary>After that nobody waits for the end any longer.</summary>
+	protected virtual TimeSpan LongestTime(SoundData sound) => CallLimits.OfSound(sound);
+
+	/// <summary>
+	/// For a system whose calls only come back when they want to. They get a thread of their own, which is left alone if they don't. The next
+	/// sound waits until it has come back after all, and isn't played if it never does.
+	/// </summary>
+	/// <param name="sound">The sound, for its length.</param>
+	/// <param name="number">See <see cref="BackgroundCall.Work"/>.</param>
+	/// <param name="play">Plays it. Gets whether it has to end.</param>
+	protected void PlayAside(SoundData sound, int number, Action<Func<bool>> play)
+	{
+		var longest = LongestTime(sound);
+		if (!WaitFor(_Aside, number, longest))
+		{
+			return;
+		}
+
+		var hasToEnd = false;
+		var aside = _Aside = Task.Factory.StartNew(() => play(() => Volatile.Read(ref hasToEnd)), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+		try
+		{
+			if (WaitFor(aside, number, longest))
+			{
+				aside.GetAwaiter().GetResult();
+			}
+		}
+		finally
+		{
+			Volatile.Write(ref hasToEnd, true);
+		}
+	}
+
+	/// <returns>False if the work was over before.</returns>
+	private bool WaitFor(Task task, int number, TimeSpan longest)
+	{
+		if (task.IsCompleted)
+		{
+			return true;
+		}
+
+		task.ContinueWith(_ => Changed.Set(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+		var began = Stopwatch.GetTimestamp();
+		while (!task.IsCompleted)
+		{
+			if (IsOver(number))
+			{
+				return false;
+			}
+
+			var left = longest - Stopwatch.GetElapsedTime(began);
+			if (left <= TimeSpan.Zero)
+			{
+				throw new InvalidOperationException(CallLimits.SoundNotThrough);
+			}
+
+			Changed.WaitOne(left);
+		}
+
+		return true;
+	}
 }

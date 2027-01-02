@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using SharpSticks.InputSynthesis.Calls;
 
@@ -85,14 +86,22 @@ internal sealed partial class WindowsSoundCall(PlaySoundCall call) : SoundCall(c
 					throw new InvalidOperationException("The sound could not be played.");
 				}
 
-				while ((Volatile.Read(ref header.Flags) & HeaderDone) == 0 && !IsOver(number))
+				var (began, longest) = (Stopwatch.GetTimestamp(), LongestTime(sound));
+				var left = longest;
+				while ((Volatile.Read(ref header.Flags) & HeaderDone) == 0 && !IsOver(number) && left > TimeSpan.Zero)
 				{
-					Changed.WaitOne();
+					Changed.WaitOne(left);
+					left = longest - Stopwatch.GetElapsedTime(began);
 				}
 
+				var isTooLong = (Volatile.Read(ref header.Flags) & HeaderDone) == 0 && !IsOver(number);
 				// Without it, the header can't be given back before the end.
 				waveOutReset(device);
 				waveOutUnprepareHeader(device, &header, size);
+				if (isTooLong)
+				{
+					throw new InvalidOperationException(CallLimits.SoundNotThrough);
+				}
 			}
 		}
 		finally

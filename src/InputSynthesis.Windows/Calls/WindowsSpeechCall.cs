@@ -57,6 +57,7 @@ internal sealed unsafe class WindowsSpeechCall(SpeakCall call) : BackgroundCall
 
 		((delegate* unmanaged[Stdcall]<nint, int, int>)voice[SetRate])(voice.Pointer, RateOf(call.Speed));
 		((delegate* unmanaged[Stdcall]<nint, ushort, int>)voice[SetVolume])(voice.Pointer, (ushort)Math.Round(Math.Clamp(call.Volume, 0.0, 1.0) * 100));
+		using var turn = SpeechTurns.OfThisProcess.Begin(call);
 		fixed (char* text = call.Text)
 		{
 			if (Say(voice, text, Async | IsNotXml) < 0)
@@ -70,6 +71,12 @@ internal sealed unsafe class WindowsSpeechCall(SpeakCall call) : BackgroundCall
 				{
 					Say(voice, null, Async | StopFirst);
 					return;
+				}
+
+				if (turn.IsTooLong)
+				{
+					Say(voice, null, Async | StopFirst);
+					throw new InvalidOperationException(CallLimits.VoiceNotThrough);
 				}
 			}
 		}

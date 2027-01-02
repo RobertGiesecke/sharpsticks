@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -107,7 +106,10 @@ internal sealed partial class LinuxSoundCall(PlaySoundCall call) : SoundCall(cal
 		}
 	}
 
-	protected override void Play(SoundData sound, int number)
+	// Each call of libpulse may wait for a server or a device that doesn't answer.
+	protected override void Play(SoundData sound, int number) => PlayAside(sound, number, hasToEnd => PlayNow(sound, hasToEnd));
+
+	private static void PlayNow(SoundData sound, Func<bool> hasToEnd)
 	{
 		var format = new PulseFormat { Format = Signed16Bits, Rate = (uint)sound.Rate, Channels = (byte)sound.Channels };
 		nint connection;
@@ -130,7 +132,7 @@ internal sealed partial class LinuxSoundCall(PlaySoundCall call) : SoundCall(cal
 			var part = Math.Max(1, sound.Rate / PartsPerSecond) * sound.Channels;
 			for (var start = 0; start < sound.Samples.Length; start += part)
 			{
-				if (IsOver(number))
+				if (hasToEnd())
 				{
 					pa_simple_flush(connection, out _);
 					return;
@@ -153,10 +155,24 @@ internal sealed partial class LinuxSoundCall(PlaySoundCall call) : SoundCall(cal
 }
 
 /// <summary>Says a text with spd-say, the program of speech-dispatcher, which most desktops have.</summary>
-internal sealed class LinuxSpeechCall(SpeakCall call) : BackgroundCall
+/// <param name="call">What to say.</param>
+/// <param name="start">Starts spd-say.</param>
+/// <param name="turns">The time that the texts have.</param>
+internal sealed class LinuxSpeechCall(SpeakCall call, Func<ProcessStartInfo, ISpeechProgram> start, SpeechTurns turns) : BackgroundCall
 {
+	//TODO: speak the protocol of speech-dispatcher itself, over $XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock. CANCEL SELF then ends only our own text, and
+	// the end of a text comes with the number of its message, so nothing has to be guessed from its length.
 	private const string Program = "spd-say";
-	private const string Missing = "This PC can't speak: speech-dispatcher (spd-say) is not installed.";
+	internal const string Missing = "This PC can't speak: speech-dispatcher (spd-say) is not installed.";
+
+	/// <summary>How long a text goes on after somebody wants it to end.</summary>
+	private const int LookEveryMs = 30;
+
+	private const int LongestSilenceMs = 1000;
+
+	public LinuxSpeechCall(SpeakCall call) : this(call, SpeechProgram.Start, SpeechTurns.OfThisProcess)
+	{
+	}
 
 	internal static ProcessStartInfo CommandFor(SpeakCall call)
 	{
@@ -191,31 +207,64 @@ internal sealed class LinuxSpeechCall(SpeakCall call) : BackgroundCall
 
 	protected override void Work(int number)
 	{
-		Process process;
-		try
+		using var turn = turns.Begin(call);
+		using var program = start(CommandFor(call));
+		while (!program.WaitForExit(LookEveryMs))
 		{
-			process = Process.Start(CommandFor(call))!;
-		}
-		catch (Win32Exception exception)
-		{
-			throw new InvalidOperationException(Missing, exception);
-		}
-
-		using (process)
-		{
-			while (!process.WaitForExit(30))
+			if (IsOver(number))
 			{
-				if (IsOver(number))
-				{
-					process.Kill();
-					return;
-				}
+				End(program);
+				return;
 			}
 
-			if (process.ExitCode != 0)
+			if (turn.IsTooLong)
 			{
-				throw new InvalidOperationException("This PC can't speak: speech-dispatcher doesn't answer.");
+				End(program);
+				throw new InvalidOperationException(CallLimits.VoiceNotThrough);
 			}
+		}
+
+		if (program.ExitCode != 0)
+		{
+			throw new InvalidOperationException("This PC can't speak: speech-dispatcher doesn't answer.");
+		}
+
+		// After a text that was ended early, --wait comes back at once for the next one, which is still being said then.
+		var usual = CallLimits.UsualOfSpeech(call);
+		if (turn.Elapsed >= usual / 4)
+		{
+			return;
+		}
+
+		while (turn.Elapsed < usual)
+		{
+			if (IsOver(number))
+			{
+				Silence();
+				return;
+			}
+
+			Changed.WaitOne(LookEveryMs);
+		}
+	}
+
+	private void End(ISpeechProgram program)
+	{
+		// Through at this very moment: what speaks now isn't ours.
+		if (!program.WaitForExit(0))
+		{
+			program.Kill();
+			Silence();
+		}
+	}
+
+	/// <summary>The voice goes on without the program that has asked for the text. This ends whatever it says now, also for a screen reader, so only call it while it says a text of ours.</summary>
+	private void Silence()
+	{
+		using var program = start(new(Program) { UseShellExecute = false, ArgumentList = { "-S" } });
+		if (!program.WaitForExit(LongestSilenceMs))
+		{
+			program.Kill();
 		}
 	}
 }
