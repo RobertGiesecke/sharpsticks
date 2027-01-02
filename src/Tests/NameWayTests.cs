@@ -7,7 +7,8 @@ public sealed class NameWayTests
 {
 	[Theory]
 	[InlineData("Trigger, tapped", "tapped", "Trigger", ", ")]
-	[InlineData("Trigger not tapped", "not tapped", "Trigger", " ")]
+	[InlineData("Trigger, tapped, inverted", "tapped, inverted", "Trigger", ", ")]
+	[InlineData("Button 13, inverted", "inverted", "Button 13", ", ")]
 	[InlineData("Main: from Trigger, pressed while not Pinky", "pressed while not Pinky", "Main: from Trigger", ", ")]
 	public void ANameIsSplit_BeforeTheWay(string text, string way, string name, string between)
 	{

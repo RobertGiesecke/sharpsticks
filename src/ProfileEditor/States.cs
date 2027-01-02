@@ -149,10 +149,9 @@ public static class States
 				return Tree(state) is { } tree ? ExpressionText.Describe(document, tree, depth) : "Missing expression";
 			default:
 				var read = BuiltInSources.ButtonIn(state);
-				// "Trigger, tapped", and turned around "Trigger not tapped".
-				var way = IsHeld(state) && read is PressSourceDto pressed ? PressWays.Text(document, pressed, depth + 1) : null;
-				var button = Source(way is not null && isInverted ? PressWays.Button(read) : read, "Missing button");
-				return way is not null ? isInverted ? $"{button} not {way}" : button : IsHeld(state) ? $"{button}{(isInverted ? " not" : null)} held" : $"{button} switched {(isInverted ? "off" : "on")}";
+				// "Trigger, tapped", and turned around "Trigger, tapped, inverted". A "not" before the way would read like a part of it.
+				var button = Source(read, "Missing button");
+				return !IsHeld(state) ? $"{button} switched {(isInverted ? "off" : "on")}" : isInverted ? $"{button}, {Inverted}" : read is PressSourceDto ? button : $"{button} held";
 		}
 
 		string Source(object? source, string missing)
@@ -180,11 +179,19 @@ public static class States
 		}
 	}
 
-	/// <summary>How the button of a state counts, as <see cref="Describe(ProfileDocument, ComputedSourceDto)"/> says it at its end: "tapped", or "not tapped". Null for everything else.</summary>
-	public static string? WayOf(ProfileDocument document, ComputedSourceDto state) =>
-		state.Type == BuiltInSources.ButtonState && IsHeld(state) && BuiltInSources.ButtonIn(state) is PressSourceDto press
-			? $"{(state.Inverted == true ? "not " : null)}{PressWays.Text(document, press, 1)}"
-			: null;
+	/// <summary>How the button of a state counts, as <see cref="Describe(ProfileDocument, ComputedSourceDto)"/> says it at its end: "tapped", "tapped, inverted", or "inverted" alone. Null for everything else.</summary>
+	public static string? WayOf(ProfileDocument document, ComputedSourceDto state)
+	{
+		if (state.Type != BuiltInSources.ButtonState || !IsHeld(state))
+		{
+			return null;
+		}
+
+		var way = BuiltInSources.ButtonIn(state) is PressSourceDto press ? PressWays.Text(document, press, 1) : null;
+		return state.Inverted != true ? way : way is null ? Inverted : $"{way}, {Inverted}";
+	}
+
+	private const string Inverted = "inverted";
 
 	/// <summary>A zone where its axis or value is named already: "Low", or "1 to 2".</summary>
 	internal static string ShortZone(ProfileDocument document, ComputedSourceDto zone)

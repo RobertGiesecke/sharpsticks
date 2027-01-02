@@ -23,8 +23,10 @@
    end of the row. */
 .ss .way-line { display: grid; grid-template-columns: subgrid; position: relative; overflow: visible; }
 .ss .way-line > .way-room { grid-column: 1; overflow: visible; }
-/* A name that is cut has a little more room than it needs, which would be a gap before the comma. */
-.ss .way-room .cut { margin-right: -3px; }
+/* A name that can be cut has a little more room than it needs, which would be a gap before the comma. Only in one line: below each other, the name would lose it and
+   be cut although there is room. */
+.ss .way-room :has(> .cut) + .way-in { margin-left: clamp(-3px, (var(--whole) - .5px - 100cqi) * 999, 0px); }
+.ss .way-room :has(> .cut) + .way-in.small { margin-left: clamp(0px, (100cqi - var(--whole) + .5px) * 999, 5px); }
 .ss .row.ctl:has(> .way-line) { padding-block: 3px; }
 .ss .way-line .way-below { position: absolute; left: 0; top: 0; max-width: 100%; }
 .ss .rt-row > .way-line { grid-column: 2 / -1; }

@@ -127,7 +127,7 @@ public sealed class PressPageTests
 	[InlineData("", "Trigger", ", tapped", "tapped")]
 	[InlineData("""
 		"inverted": true,
-		""", "Trigger", " not tapped", "not tapped")]
+		""", "Trigger", ", tapped, inverted", "tapped, inverted")]
 	[InlineData("""
 		"name": "Shot",
 		""", "Shot", "Trigger, tapped", "Trigger, tapped")]
@@ -138,6 +138,20 @@ public sealed class PressPageTests
 			""");
 		await page.ClickAsync("#tab-states");
 		AssertTwoPlaces(page, "main .row.ctl", name, behind, below);
+	}
+
+	/// <summary>In the list of states and where one of them is the input of a route.</summary>
+	[Fact]
+	public async Task AnInvertedButton_SaysSoBehindItsName()
+	{
+		await using var page = await OpenAsync("", """
+			"computed": { "up": { "type": "buttonState", "inverted": true, "settings": { "how": "held", "button": { "kind": "button", "device": "right", "button": 1 } } } }
+			""", """
+			{ "kind": "button", "id": "up", "layer": "main", "source": { "kind": "computed", "source": "up" }, "target": { "kind": "outputButton", "output": "vjoy", "button": 40 } }
+			""");
+		AssertTwoPlaces(page, "main [data-route=up]", "Trigger", ", inverted", "inverted");
+		await page.ClickAsync("#tab-states");
+		AssertTwoPlaces(page, "main .row.ctl", "Trigger", ", inverted", "inverted");
 	}
 
 	private static void AssertTwoPlaces(EditorPage page, string row, string name, string behind, string below)

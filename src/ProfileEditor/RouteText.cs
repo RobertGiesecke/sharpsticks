@@ -44,7 +44,9 @@ public sealed record Endpoint(
 	public string? Way { get; init; }
 
 	/// <summary>The same with the buttons alone, for a text that has the way in another place.</summary>
-	public Endpoint WithoutWay => Pressed ?? (Parts.IsEmpty ? this : this with { Parts = [..Parts.Select(static end => end.WithoutWay)] });
+	public Endpoint WithoutWay => Pressed ?? (!Parts.IsEmpty ? this with { Parts = [..Parts.Select(static end => end.WithoutWay)] }
+		// A state without a name of the user's.
+		: NameWay.Of(Name, Way) is { } split ? this with { Name = split.Name, Way = null } : this);
 
 	/// <summary>It has no name of the user's, and what it is stands in place of that.</summary>
 	public bool IsAutomatic { get; init; }
@@ -404,7 +406,7 @@ public sealed class RouteText(ProfileDocument document)
 		? AxisOfUnlisted(state) is { } axis
 			? new(States.Name(document, state), axis, axis, IsNamed: true, (changed, to) => States.Rename(changed, id, to)) { Control = control, IsAutomatic = state.Name is null or "" }
 			: new(States.Name(document, state), States.GroupName, $"{States.GroupName}, {States.Label(document, id)}", IsNamed: true,
-				(changed, to) => States.Rename(changed, id, to)) { Control = control, IsAutomatic = state.Name is null or "" }
+				(changed, to) => States.Rename(changed, id, to)) { Control = control, IsAutomatic = state.Name is null or "", Way = state.Name is null or "" ? States.WayOf(document, state) : null }
 		: ComputedInputs.Find(document, id) is not { } source ? new("Missing input", ComputedInputs.GroupName, $"{ComputedInputs.GroupName}, missing")
 		: DirectSources.IsDirect(id) ? CustomNames.Direct(document, source) with { Control = control }
 		: new(ComputedInputs.Name(document, source), ComputedInputs.GroupName,
