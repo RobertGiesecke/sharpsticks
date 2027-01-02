@@ -37,6 +37,7 @@ public static class FactoryExtensions
 			SmoothedOutputs = options.SmoothedOutputs,
 			Defaults = options.Defaults,
 			DefaultsOfThisPc = options.DefaultsOfThisPc,
+			Companions = options.Companions,
 			MainLayer = options.MainLayer,
 			StartLayer = options.StartLayer,
 			LastLayer = options.LastLayer,

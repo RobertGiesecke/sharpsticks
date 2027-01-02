@@ -28,9 +28,11 @@ public static partial class ProfileScript
 				yield return Try(() => [$"PauseWhilePressed = {Source(paused)}"], "what pauses the profile");
 			}
 
-			foreach (var companion in _Document.Companions.OrEmpty())
+			var companions = Lines(_Document.Companions.OrEmpty().Select(companion =>
+				Try(() => [Custom(companion)], $"“{customTypes.Find(companion, CustomCategories.Companion)?.Schema.Label ?? companion.Type}”")), 1);
+			if (companions.Length > 0)
 			{
-				yield return Try(() => throw NotBuilt("an extension that runs with the profile"), $"“{companion.Type}”");
+				yield return [$"Companions =\n[\n{companions}]"];
 			}
 
 			foreach (var (id, output) in _Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty)

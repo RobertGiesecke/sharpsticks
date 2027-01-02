@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace SharpSticks.Profiles;
 
@@ -37,6 +38,12 @@ public sealed record CompanionDto : ICustomDto
 	public string? Package { get; init; }
 
 	public required JsonObject Settings { get; init; }
+
+	/// <summary>Which one it is: a profile has each only once. What is wrong with it has this name too, see <see cref="SetupPartKind.Companion"/>.</summary>
+	[JsonIgnore]
+	public string Key => KeyOf(Type, Package);
+
+	internal static string KeyOf(string type, string? package) => package is null ? type : $"{package.ToLowerInvariant()}/{type}";
 
 	JsonObject ICustomDto.Values => Settings;
 	string ICustomDto.ValuesName => "settings";

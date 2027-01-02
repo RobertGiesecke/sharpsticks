@@ -202,7 +202,6 @@ public static partial class ProfileCompiler
 		public CompiledProfile Run()
 		{
 			CheckAtStart();
-			CheckModesMore();
 			var layers = _Document.Layers.OrEmpty();
 			var main = layers.First(static layer => ProfileIds.IsMain(layer.Id));
 			var compiled = new CompiledProfile
@@ -227,6 +226,7 @@ public static partial class ProfileCompiler
 				SynthesizesInput = SynthesizesInput(),
 				Defaults = ToDefaults(_Document.Defaults),
 				DefaultsOfThisPc = ToDefaultsOfThisPc(),
+				Companions = Companions(),
 			};
 			ImmutableSortedSet<string> usedDevices = [.._UsedDevices];
 			var unusedStates = UnusedStates();

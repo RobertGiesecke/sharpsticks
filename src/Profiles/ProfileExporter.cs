@@ -29,6 +29,9 @@ public sealed record ProfileExportSource
 	/// <summary>A profile always has those of the PC. Here they only count for what a layer makes of them.</summary>
 	public SettingsOfThisPc? DefaultsOfThisPc { get; init; }
 
+	/// <summary>What runs for as long as the setup does.</summary>
+	public ImmutableArray<IProfileCompanion> Companions { get; init; } = [];
+
 	/// <summary>Only its actions count.</summary>
 	public Layer? MainLayer { get; init; }
 

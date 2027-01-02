@@ -14,7 +14,7 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 	public const string Tag = ExtensionTags.Extension;
 
 	/// <summary>What a package has in its tags too if it has an importer, see <see cref="IPackageFeed.SearchImportersAsync"/>.</summary>
-	public const string ImportTag = "sharpsticks-import";
+	public const string ImportTag = ExtensionTags.Import;
 
 	private const string Index = "https://api.nuget.org/v3/index.json";
 	private const string SearchService = "SearchQueryService";
