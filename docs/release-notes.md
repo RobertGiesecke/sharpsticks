@@ -19,7 +19,6 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - A modifier that moves by itself, such as one that fades or smooths, goes on when no input moves, also inside another modifier. Inside a blend, merged axes or the value of another axis it used to stop halfway.
 - A smoothed lever of a blend (`LeverSmoothingTimeConstant`) now arrives at its end without `Stateful` too. Before, the output could stop short of it when the lever stood still.
 - The overlay (`SharpSticks.Overlay.Integration` and what belongs to it) has its own repository now, github.com/SharpSticks/SharpSticks.Overlay, and its own version. A script that uses it needs at least `0.1.0-preview.4` of it.
-
 - Buttons of a vJoy device that are held when a script ends are let go. They used to stay pressed until something else wrote them.
 
 ### New for scripts
@@ -60,7 +59,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - The app can start when you log in. Its menu has a switch for that, and so has the Settings page.
 - A profile can start with a program and pause while that program isn't in front. If several profiles fit, the order on the Settings page decides. While you still have to choose one, a sound tells you, which you can turn off there. A profile you start yourself runs until you stop it, start another one, or choose Automatic in the tray menu.
 - Several profiles can be paused at the same time, and only one runs. A paused profile keeps its mode, and its outputs unless the running one needs them. The editor shows its live inputs in that mode.
-- When a profile stops, it releases its buttons on the vJoy device, and its axes stay where they are. If its process was killed, the app releases the buttons. Profiles never write the hats of a vJoy device, so those stay as they are.
+- When a profile stops, it releases its buttons on the vJoy device, and its axes stay where they are. If its process was killed, the app releases the buttons and the hats.
 - On a PC that can't tell which window is in front, such as Linux with Wayland, a profile that pauses out of focus or has a state "program in front" runs all the same: "in front" then counts as true while the program runs. The editor says so with a warning on that PC only.
 - The editor opens in the browser from the tray app and edits everything without code: modes, routes, curves and blends, macros, zones, devices and names.
 - "Export profile…" saves a profile with its devices as one file for another PC, also with the pictures of the devices. A file with pictures needs this version there. For an older one, export without pictures.

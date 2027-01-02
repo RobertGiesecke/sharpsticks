@@ -19,7 +19,6 @@ Windows comes first. Most of this page hasn't run on a Linux machine: the Linux 
 - **Start with the PC** (`AutostartEntry`): a `.desktop` file in `~/.config/autostart`.
 - **Second start opens the running editor** (`RunningEditorFile`).
 - **Opening code** in an editor: finding the installed editors reads Start menu shortcuts and file associations, which is Windows only. What Linux finds is unchecked.
-
 - **Hats of a virtual stick** (`LinuxOutputDevice.SetHatState`): two axes each, from `ABS_HAT0X` on. Tested with a made-up device that notes what is written to it. Whether games and Steam see them as hats is unchecked.
 
 ## Device IDs
