@@ -47,7 +47,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - `MovedAxis` is an axis that stays where it is until a small stick or two buttons move it, such as a throttle.
 - `lever.RouteSteps(...)` presses a button or a key for each step that an axis moves up, and another one for each step down.
 - A zone can count only if the axis comes from below or from above, with `Entry`.
-- Merged axes have two more modes: `FartherFromCenter` and `CloserToCenter`.
+- Merged axes have two more modes: `FartherFromCenter` and `CloserToCenter`. `Modifier` in `MergeAxesOptions` is for what comes out of both, such as one curve for a rudder of two toe brakes.
 - `BuildOptions.AtStart` puts output axes somewhere until somebody moves them: `AtStart = [vJoy.BindAxis(Axis.Z).StartAt(-1)]`.
 - `WithEnds` says where a worn axis really ends and rests. What is left of its travel is then all of it.
 - Zones, toggles and inverted buttons as inputs. `InEqualZones` divides an axis into several zones of the same width.
@@ -91,7 +91,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Listen: press or move a control and the editor finds it, also on a device the profile doesn't have yet or that you plug in just then. Where a key or a mouse button fits, it finds those too.
 - Listen and the lists for choosing an input also take a key you press in the editor itself, and the right and middle mouse buttons. Tab, Enter, Escape, the arrows, F2, anything with Ctrl or Alt, and the left, back and forward mouse buttons keep what they do in the editor: press those while another window is in front.
 - Every list of outputs begins with the next free one: the one after the output that you used last, and the lowest free one. A new route is Insert, the button, and Enter.
-- Routes that merge two axes, split one into two halves, make an axis finer, or turn a relative axis into an absolute one. "Add route" has them under "More than one input or output" once you have chosen an axis, and merging and splitting are also in the menu of a right-click on an axis and in the search. After the second axis of a merge, you choose what should come out: one goes left and the other right, the one that is pushed further counts, or both add up. The details show both inputs and the result.
+- Routes that merge two axes, split one into two halves, make an axis finer, or turn a relative axis into an absolute one. "Add route" has them under "More than one input or output" once you have chosen an axis, and merging and splitting are also in the menu of a right-click on an axis and in the search. After the second axis of a merge, you choose what should come out: one goes left and the other right, the one that is pushed further counts, or both add up. The details show both inputs and the result. What comes out can have a modifier of its own: click "Comes out" below the two inputs.
 - An axis that is split, such as one seesaw for two brakes, has both halves in one graph. An older version doesn't open a profile with one.
 - “When” beside a button says how it counts: held down, tapped, held longer, pressed twice, pressed once, switched by each press, switched by a tap or while held, or pressed while something else is true. It is there for routes, macros, modes, states and everything else that takes a button. “Add what a longer press does…” gives the button of a route a second function. An older version doesn't open a profile that uses this.
 - Stages that are active only while a button is held.

@@ -137,7 +137,7 @@ public sealed class LivePreview
 
 	public string Note(LiveSample sample) => Stages(sample) is null ? AppliedNote : PreviewNote;
 
-	private static bool HasOtherCurves(ProfileDocument document, ProfileDocument running, RouteDto route)
+	internal static bool HasOtherCurves(ProfileDocument document, ProfileDocument running, RouteDto route)
 	{
 		var (now, applied) = (document.Curves, running.Curves);
 		return !ReferenceEquals(now, applied)

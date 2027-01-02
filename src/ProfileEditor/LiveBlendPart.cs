@@ -26,7 +26,10 @@ public abstract class LiveBlendPart : LivePart
 	[Parameter] public string? LeverKey { get; set; }
 
 	// The running profile reports a route when its values change. A lever can move without that.
-	protected override string? AlsoKey => LeverKey;
+	protected override string? AlsoKey => LeverKey ?? AlsoFollow;
+
+	/// <summary>Another live control that the values around it depend on, such as the second input of a merged axis.</summary>
+	[CascadingParameter(Name = nameof(AlsoFollow))] public string? AlsoFollow { get; set; }
 
 	/// <summary>Brings the blend that applies up to now.</summary>
 	/// <returns>The curve of the live blend, if the route is live and the page can draw it.</returns>

@@ -342,6 +342,10 @@ public static class StageMath
 		return simulator.Stages(first).Output;
 	}
 
+	/// <summary>The same as it goes into the modifier of the merged axis. Nothing is limited before that.</summary>
+	public static double Together(MergeMode mode, double first, double second) =>
+		double.IsNaN(first) || double.IsNaN(second) ? double.NaN : MergeMath.Combine(mode, first, second);
+
 	/// <summary>Which of the two outputs of a fine axis gets a value, as the library decides it for one that comes from the center.</summary>
 	/// <param name="fine">The route.</param>
 	/// <param name="value">What comes out of its curve.</param>
@@ -503,6 +507,7 @@ public static class ModifierStages
 	public static ModifierDto? Get(RouteDto route, string slot) => (route, slot) switch
 	{
 		(MergedAxisRouteDto merged, ModifierSlots.Second) => merged.Second.Modifier,
+		(MergedAxisRouteDto merged, ModifierSlots.Result) => merged.Modifier,
 		(MergedAxisRouteDto merged, _) => merged.First.Modifier,
 		(FineAxisRouteDto fine, _) => fine.Modifier,
 		(SplitAxisRouteDto split, ModifierSlots.Upper) => split.Upper.Modifier,
@@ -513,6 +518,7 @@ public static class ModifierStages
 	public static RouteDto Set(RouteDto route, string slot, ModifierDto? modifier) => (route, slot) switch
 	{
 		(MergedAxisRouteDto merged, ModifierSlots.Second) => merged with { Second = merged.Second with { Modifier = modifier } },
+		(MergedAxisRouteDto merged, ModifierSlots.Result) => merged with { Modifier = modifier },
 		(MergedAxisRouteDto merged, _) => merged with { First = merged.First with { Modifier = modifier } },
 		(FineAxisRouteDto fine, _) => fine with { Modifier = modifier },
 		(SplitAxisRouteDto split, ModifierSlots.Upper) => split with { Upper = split.Upper with { Modifier = modifier } },
@@ -524,6 +530,6 @@ public static class ModifierStages
 	public static string Path(ProfileDocument document, RouteDto route, string slot)
 	{
 		var index = document.Routes.OrEmpty().IndexOf(route).ToString(CultureInfo.InvariantCulture);
-		return route is SplitAxisRouteDto ? $"routes[{index}].{slot}.modifier" : route is MergedAxisRouteDto ? $"routes[{index}].{(slot == ModifierSlots.Second ? "second" : "first")}.modifier" : $"routes[{index}].modifier";
+		return $"routes[{index}].{string.Join('.', ModifierSlots.PathOf(route, slot))}";
 	}
 }

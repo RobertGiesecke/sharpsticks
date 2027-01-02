@@ -62,6 +62,7 @@
 /* A label can need two lines. The fields of a row line up all the same. */
 .ss aside .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; align-items: end; }
 .ss aside .settings { align-items: end; }
+.ss aside #merge-swap { grid-column: span 2; justify-self: start; }
 .ss aside .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ss aside .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* All in one row if there is room for their numbers, otherwise three in a row. */

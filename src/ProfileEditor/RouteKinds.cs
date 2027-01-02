@@ -232,7 +232,7 @@ public static class RouteKinds
 			AxisRouteDto axis => new(axis.Source, axis.Target) { Scale = axis.Scale, Offset = axis.Offset, Modifier = axis.Modifier },
 			MergedAxisRouteDto merged => new(merged.First.Source, merged.Target)
 			{
-				Scale = merged.First.Scale, Offset = merged.First.Offset, Modifier = merged.First.Modifier,
+				Scale = merged.First.Scale, Offset = merged.First.Offset, Modifier = Together(merged.First.Modifier, merged.Modifier),
 			},
 			FineAxisRouteDto fine => new(fine.Source, fine.Coarse) { SecondTarget = fine.Fine, Scale = fine.Scale, Offset = fine.Offset, Modifier = fine.Modifier },
 			AbsoluteRelativeRouteDto relative => new(relative.Source, relative.Increase) { SecondTarget = relative.Decrease },
@@ -241,6 +241,15 @@ public static class RouteKinds
 			SplitAxisRouteDto { Upper.Target: { } upper } split => new(split.Source, upper) { Modifier = split.Upper.Modifier },
 			_ => null,
 		};
+
+		/// <summary>The first input went through both, one after the other, and it does so without the second one too.</summary>
+		private static ModifierDto? Together(ModifierDto? first, ModifierDto? result) =>
+			result is null ? first
+			: first is null || first == new CurveDto() ? result
+			: new ModifierChainDto { Steps = [..StepsOf(first), ..StepsOf(result)] };
+
+		// A list with a name stays one.
+		private static ImmutableArray<ModifierDto> StepsOf(ModifierDto modifier) => modifier is ModifierChainDto { Name: null } list ? list.Steps.OrEmpty() : [modifier];
 	}
 }
 

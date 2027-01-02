@@ -13,6 +13,7 @@ public readonly record struct StagePlace(string? Stage, string Field)
 	/// <returns>Null if the path leads to something else.</returns>
 	public static StagePlace? Of(ProfileDocument document, RouteDto route, ImmutableArray<string> path) => path switch
 	{
+		["modifier", .. var inside] when route is MergedAxisRouteDto => In(document, ModifierStages.Get(route, ModifierSlots.Result), inside, ModifierSlots.KeyOf(ModifierSlots.Result), ModifierSlots.Result),
 		["modifier", .. var inside] => In(document, ModifierStages.Get(route, string.Empty), inside, string.Empty, null),
 		["first", "modifier", .. var inside] => In(document, ModifierStages.Get(route, string.Empty), inside, string.Empty, null),
 		["second", "modifier", .. var inside] => In(document, ModifierStages.Get(route, ModifierSlots.Second), inside, $"-{ModifierSlots.Second}", ModifierSlots.Second),

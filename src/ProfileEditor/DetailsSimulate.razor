@@ -3,8 +3,8 @@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
 <label class="simulate" title="Move the input without touching the device. Hold Shift for finer steps.">
-	<span>Simulate input</span>
-	<input id="sim" data-action="Simulate the input" type="range" min="-100" max="100" step="any" @bind:get="DetailsText.Number(Percent)" @bind:set="Set" @bind:event="oninput"
+	<span>@Label</span>
+	<input id="@Id" data-action="@Action" type="range" min="-100" max="100" step="any" @bind:get="DetailsText.Number(Percent)" @bind:set="Set" @bind:event="oninput"
 	       @onkeydown="OnKey" @onkeyup="() => { _Nudge = 0.0; }"
 	       @onpointerdown="OnDown" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp"/>
 </label>
@@ -14,6 +14,14 @@
 
 	private double _Nudge;
 	private (double ClientX, double Percent, double PerPixel)? _Fine;
+
+	/// <summary>Of the slider. Another one than usual where there are two of them.</summary>
+	[Parameter] public string Id { get; set; } = "sim";
+
+	[Parameter] public string Label { get; set; } = "Simulate input";
+
+	/// <summary>For the search.</summary>
+	[Parameter] public string Action { get; set; } = "Simulate the input";
 
 	/// <summary>-1 to 1.</summary>
 	[Parameter] public double Value { get; set; }
@@ -48,7 +56,7 @@
 		_Nudge = 0.0;
 		if (args is { ShiftKey: true, Button: 0 })
 		{
-			var place = DetailsRect.Capture(Js, "sim", args.PointerId);
+			var place = DetailsRect.Capture(Js, Id, args.PointerId);
 			_Fine = (args.ClientX, Percent, 0.1 * 200.0 / Math.Max(40.0, place.Width - 16.0));
 		}
 	}

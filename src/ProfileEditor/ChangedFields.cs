@@ -88,7 +88,7 @@ internal static class ChangedFields
 		{
 			if (In(modifier, 0) is { } path)
 			{
-				return [..slot.Length > 0 ? [slot, "modifier"] : ImmutableArray.Create("modifier"), ..path];
+				return [..ModifierSlots.PathOf(route, slot), ..path];
 			}
 		}
 

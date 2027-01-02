@@ -223,7 +223,7 @@ public sealed class RouteRowsBuilder
 	{
 		ZonesRouteDto { Zones: { IsDefaultOrEmpty: false } zones } => string.Join(", ", zones.Select(Range)),
 		// Each of the two inputs has its own.
-		MergedAxisRouteDto merged => $"{Shape(document, merged.First.Modifier)} / {Shape(document, merged.Second.Modifier)}",
+		MergedAxisRouteDto merged => $"{Shape(document, merged.First.Modifier)} / {Shape(document, merged.Second.Modifier)}{(merged.Modifier is null ? null : $", then {Shape(document, merged.Modifier)}")}",
 		SplitAxisRouteDto split => $"{Shape(document, split.Lower.Modifier)} / {Shape(document, split.Upper.Modifier)}",
 		_ => HasShape(route) ? Shape(document, Modifier(route)) : string.Empty,
 	};

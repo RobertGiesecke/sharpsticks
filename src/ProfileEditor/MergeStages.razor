@@ -1,0 +1,54 @@
+@* The values on the way through what is shown of a merged axis: one of its inputs, or both together. What comes out at the end is above, beside the bars. *@
+@inherits LivePart
+@{
+	var live = Sample is { IsLive: true } sample ? sample : null;
+}
+<div class="stages halves" id="stages">
+	@if (Slot == ModifierSlots.Result)
+	{
+		<div title="What both inputs are together. This goes into the curve."><div class="d small">Together</div><div class="m" id="merge-together">@DetailsText.Live(live is null ? Together : Flow.At(live)?.Input ?? double.NaN)</div></div>
+	}
+	else
+	{
+		var (raw, normalized, scaled, curved, _) = live is null ? Simulated : Live(live);
+		<div title="What the device reports."><div class="d small">Raw</div><div class="m">@DetailsText.Live(raw)</div></div>
+		<div title="After deadzone, invert and range."><div class="d small">Normalized</div><div class="m">@DetailsText.Live(normalized)</div></div>
+		<div title="After scale and offset. This goes into the curve."><div class="d small">Scaled</div><div class="m">@DetailsText.Live(scaled)</div></div>
+		<div title="What comes out of the curve."><div class="d small">Curved</div><div class="m">@DetailsText.Live(curved)</div></div>
+	}
+</div>
+
+@code {
+	/// <summary>See <see cref="ModifierSlots"/>.</summary>
+	[Parameter, EditorRequired] public string Slot { get; set; } = string.Empty;
+
+	/// <summary>The input that is shown, as the route reads it.</summary>
+	[Parameter] public AxisSourceDto? Source { get; set; }
+
+	/// <summary>The live values of what is shown.</summary>
+	[Parameter, EditorRequired] public LiveFlow Flow { get; set; } = null!;
+
+	/// <summary>Those of the input while nothing is live.</summary>
+	[Parameter] public AxisStages Simulated { get; set; }
+
+	/// <summary>What both are together then.</summary>
+	[Parameter] public double Together { get; set; }
+
+	/// <summary>What the first or the second gives for what goes into its curve. True is the second.</summary>
+	[Parameter, EditorRequired] public Func<bool, double, double> Shaped { get; set; } = null!;
+
+	private bool IsSecond => Slot == ModifierSlots.Second;
+
+	/// <summary>The route reports only the first input, and is silent while the second one changes nothing.</summary>
+	[CascadingParameter(Name = nameof(LiveBlendPart.AlsoFollow))] public string? AlsoFollow { get; set; }
+
+	protected override string? AlsoKey => AlsoFollow;
+
+	private AxisStages Live(LiveSample live)
+	{
+		var raw = !IsSecond ? live.Raw : Source is DeviceAxisSourceDto axis ? Values!.Controls.Of(axis) : null;
+		var scaled = Flow.At(live)?.Input ?? double.NaN;
+		var normalized = raw is { } at && Source is not null ? AxisMath.Normalize(at, Source) : !IsSecond ? live.Normalized ?? double.NaN : double.NaN;
+		return new(raw ?? double.NaN, normalized, scaled, double.IsNaN(scaled) ? double.NaN : Shaped(IsSecond, scaled), double.NaN);
+	}
+}

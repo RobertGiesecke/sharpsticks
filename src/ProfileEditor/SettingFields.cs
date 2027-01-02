@@ -261,6 +261,7 @@ public static class SettingFields
 
 		Add<MergedAxisRouteDto>(nameof(MergedAxisRouteDto.Mode), Combine);
 		Add<MergedAxisRouteDto>(nameof(MergedAxisRouteDto.Target), new ItemField<MergedAxisRouteDto>("Output", static (document, route) => Name(document, route.Target)));
+		Add<MergedAxisRouteDto>(nameof(MergedAxisRouteDto.Modifier), new ItemField<MergedAxisRouteDto>("Comes out, curve", static (document, route) => Name(document, route.Modifier)));
 		Add<MergedInputDto>(nameof(MergedInputDto.Source), new ItemField<MergedInputDto>("Input", static (document, input) => Name(document, input.Source)));
 		Add<MergedInputDto>(nameof(MergedInputDto.Scale), Scale);
 		Add<MergedInputDto>(nameof(MergedInputDto.Offset), Offset);

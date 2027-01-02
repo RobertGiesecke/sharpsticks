@@ -15,7 +15,7 @@ namespace SharpSticks.ProfileEditor;
 /// It counts the steps as they run, see <see cref="ModifierChains.StepsThatRun"/>. A modifier of the route is some of them that
 /// follow each other: one, or all those of a list.
 /// </remarks>
-public sealed class LiveFlow
+public sealed partial class LiveFlow
 {
 	/// <summary>What the values of a whole modifier are taken from.</summary>
 	private sealed record Origin
@@ -32,6 +32,12 @@ public sealed class LiveFlow
 
 		/// <summary>The running profile reports what these steps do. Not for those inside of another modifier.</summary>
 		public bool IsReported { get; init; }
+
+		/// <summary>How many steps the running profile reports before these: the merge, for what comes out of a merged axis.</summary>
+		public int Before { get; init; }
+
+		/// <summary>The share that the running profile reports for the route is that of these steps, although it says nothing else of them.</summary>
+		public bool HasShare { get; init; }
 
 		/// <summary>How many steps the running profile has here.</summary>
 		public int Running { get; init; }
@@ -76,10 +82,9 @@ public sealed class LiveFlow
 		var modifier = ModifierStages.Get(route, slot);
 		var steps = ModifierChains.StepsThatRun(document, modifier);
 		var origin = new Origin { Document = document, Kinds = work.Kinds, Modifier = modifier, Steps = steps, Input = static _ => null, IsOff = isOff };
-		// The values of a route with two inputs are those of the first one.
-		if (slot == ModifierSlots.Second)
+		if (route is MergedAxisRouteDto merged)
 		{
-			return new(origin, 0, steps.Length);
+			return OfMerged(work, merged, slot, values, origin);
 		}
 
 		var running = values is not null && ReferenceEquals(values.Work, work) ? values.Source! : work.Applied;
@@ -88,8 +93,7 @@ public sealed class LiveFlow
 			return new(origin, 0, steps.Length);
 		}
 
-		// Of merged axes the running profile only says what comes out of the whole curve.
-		origin = origin with { IsReported = route is not MergedAxisRouteDto, Idle = idle };
+		origin = origin with { IsReported = true, Idle = idle };
 		var (now, before) = (Reading.Of(document, route, work.Kinds), Reading.Of(running, applied, work.Kinds));
 		Func<LiveSample, double?> fromRaw = now.Source is { } source && before.Source is { } old && DetailsInput.Key(source) == DetailsInput.Key(old)
 			? sample => sample.Raw is { } raw ? now.At(raw) : null
@@ -231,9 +235,10 @@ public sealed class LiveFlow
 
 	/// <summary>The share of the precision side, if this is a blend. Null if the running profile doesn't say.</summary>
 	public double? Share(LiveSample sample) =>
-		!_Origin.IsReported || _To - _From != 1 ? null
-		: _Origin is { Running: 1, Steps.Length: 1 } ? sample.Blend
-		: _To <= _Origin.Same && sample.Steps.Count == _Origin.Running ? sample.Steps[_From].Blend
+		_Origin.HasShare && _To - _From == 1 ? sample.Blend
+		: !_Origin.IsReported || _To - _From != 1 ? null
+		: _Origin is { Running: 1, Steps.Length: 1, Before: 0 } ? sample.Blend
+		: _To <= _Origin.Same && sample.Steps.Count == _Origin.Before + _Origin.Running ? sample.Steps[_Origin.Before + _From].Blend
 		: null;
 
 	private double? Input(LiveSample sample) => Value(sample, _From);
@@ -246,9 +251,9 @@ public sealed class LiveFlow
 			return _Origin.Input(sample);
 		}
 
-		if (_Origin.IsReported && count <= _Origin.Same && sample.Steps.Count == _Origin.Running)
+		if (_Origin.IsReported && count <= _Origin.Same && sample.Steps.Count == _Origin.Before + _Origin.Running)
 		{
-			return sample.Steps[count - 1].Output;
+			return sample.Steps[_Origin.Before + count - 1].Output;
 		}
 
 		// Also without a report of single steps the profile says what comes out of the last one.

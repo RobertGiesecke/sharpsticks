@@ -107,6 +107,11 @@ public static class ProblemField
 			case "source":
 				return PickerRoutes.ButtonOf(route) is not null ? PressWays.FieldOf("p-when", Names(rest, 1)) ?? "origin-in" : rest.Count > 1 ? OfSource(rest[1].Name, "origin-in") : "origin-in";
 			case "first" or "second":
+				if (rest.Count > 1 && rest[1].Name == "modifier")
+				{
+					return $"stage-select{(name == "second" ? ModifierSlots.KeyOf(name) : null)}";
+				}
+
 				// The settings of both inputs share their fields, so only the input itself can be told apart.
 				return rest.Count > 1 && rest[1].Name == "source" ? name == "first" ? "origin-in" : "origin-in2" : null;
 			case "target" when rest.Count > 1 && rest[1].Name == "amount":
@@ -133,6 +138,8 @@ public static class ProblemField
 				return $"{(name == "onPress" ? "macro-press" : "macro-release")}-{Text(ProblemPlace.StepOf(ProblemPlace.StepsOf(document, route), name, action))}-{PartOfStep(rest)}";
 			case "zones" when index is { } zone:
 				return $"zone-{Text(zone)}-{(rest.Count < 2 ? "to" : OfZone(rest[1].Name, rest.Count > 2 ? rest[2].Name : null) ?? "to")}";
+			case "modifier" when route is MergedAxisRouteDto:
+				return $"stage-select{ModifierSlots.KeyOf(ModifierSlots.Result)}";
 			case "modifier":
 				return OfModifier(rest.GetRange(1, rest.Count - 1));
 			default:

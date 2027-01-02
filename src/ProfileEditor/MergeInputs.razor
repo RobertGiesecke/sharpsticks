@@ -4,13 +4,13 @@
 	var rest = Rest;
 }
 <div class="merge-inputs" id="merge-inputs">
-	<span class="d small blend-title">Each input has its own settings and curve</span>
-	<button class="b @(IsSecond ? null : "on")" id="tab-first" data-action="@(IsSecond ? "Show the first input of the merge" : "")" title="The settings and the curve of the first input." @onclick="() => OnTab.InvokeAsync(false)">@Names.First</button>
+	<span class="d small blend-title">Click one to see its curve and settings</span>
+	<button class="b @(Slot.Length == 0 ? "on" : null)" id="tab-first" data-action="@(Slot.Length == 0 ? "" : "Show the first input of the merge")" title="The settings and the curve of the first input." @onclick="() => OnTab.InvokeAsync(string.Empty)">@Names.First</button>
 	@Value("merge-first", _First, rest)
-	<button class="b @(IsSecond ? "on" : null)" id="tab-second" data-action="@(IsSecond ? "" : "Show the second input of the merge")" title="The settings and the curve of the second input." @onclick="() => OnTab.InvokeAsync(true)">@Names.Second</button>
+	<button class="b @(Slot == ModifierSlots.Second ? "on" : null)" id="tab-second" data-action="@(Slot == ModifierSlots.Second ? "" : "Show the second input of the merge")" title="The settings and the curve of the second input." @onclick="() => OnTab.InvokeAsync(ModifierSlots.Second)">@Names.Second</button>
 	@Value("merge-second", _Second, rest)
-	<span class="d small merge-what">Comes out</span>
-	@Value("merge-result", _Result, rest)
+	<button class="b @(Slot == ModifierSlots.Result ? "on" : null)" id="tab-result" data-action="@(Slot == ModifierSlots.Result ? "" : "Show what comes out of the merge")" title="One curve for both inputs together, such as for the rudder that two toe brakes make." @onclick="() => OnTab.InvokeAsync(ModifierSlots.Result)">Comes out</button>
+	@Value("merge-result", _Result, After(rest) is var end && double.IsFinite(end) ? end : rest)
 </div>
 
 @code {
@@ -23,10 +23,10 @@
 	/// <summary>What the two inputs are called.</summary>
 	[Parameter, EditorRequired] public (string First, string Second) Names { get; set; }
 
-	/// <summary>The settings of the second input are shown, and not those of the first.</summary>
-	[Parameter] public bool IsSecond { get; set; }
+	/// <summary>Which of the three is shown below, see <see cref="ModifierSlots"/>.</summary>
+	[Parameter, EditorRequired] public string Slot { get; set; } = string.Empty;
 
-	[Parameter] public EventCallback<bool> OnTab { get; set; }
+	[Parameter] public EventCallback<string> OnTab { get; set; }
 
 	/// <summary>The route has changes that the running profile doesn't know.</summary>
 	[Parameter] public bool IsChanged { get; set; }
@@ -37,6 +37,15 @@
 	/// <summary>What one of them gives where it is, from -1 to 1 over its travel. True is the second.</summary>
 	[Parameter, EditorRequired] public Func<bool, double, double> Curved { get; set; } = null!;
 
+	/// <summary>The same for what goes into its curve.</summary>
+	[Parameter, EditorRequired] public Func<bool, double, double> Shaped { get; set; } = null!;
+
+	/// <summary>What the output gets for what both are together.</summary>
+	[Parameter, EditorRequired] public Func<double, double> After { get; set; } = null!;
+
+	/// <summary>The live value of both together.</summary>
+	[Parameter, EditorRequired] public LiveFlow Together { get; set; } = null!;
+
 	// The running profile reports only the first input. The devices say where the second one is.
 	protected override ImmutableArray<string> MoreKeys => Merged.Second.Source is DeviceAxisSourceDto axis ? [LiveControls.KeyOf(axis)] : [];
 
@@ -45,14 +54,15 @@
 		var before = (_First, _Second, _Result);
 		if (Sample is { IsLive: true } live)
 		{
-			_First = !IsChanged ? live.Modified ?? double.NaN : live.Raw is { } raw ? Curved(false, raw) : double.NaN;
+			_First = !IsChanged && live.Scaled is { } scaled ? Shaped(false, scaled) : live.Raw is { } raw ? Curved(false, raw) : double.NaN;
 			_Second = Merged.Second.Source is DeviceAxisSourceDto axis && Values!.Controls.Of(axis) is { } other ? Curved(true, other) : double.NaN;
-			_Result = !IsChanged ? live.Position ?? live.Output ?? double.NaN : Merge();
+			_Result = !IsChanged ? live.Position ?? live.Output ?? double.NaN
+				: After(Together.At(live) is ({ } both, _) && !double.IsNaN(both) ? both : Merge());
 		}
 		else
 		{
 			(_First, _Second) = Simulated;
-			_Result = Merge();
+			_Result = After(Merge());
 		}
 
 		return before != (_First, _Second, _Result);
@@ -66,8 +76,8 @@
 
 	private bool GoesBelowZero(bool isSecond) => Curved(isSecond, -1.0) < 0.0 || Curved(isSecond, 1.0) < 0.0;
 
-	private double Merge() => StageMath.Merge(Merged.Mode ?? SettingFields.Combine.Usual, _First, _Second);
+	private double Merge() => StageMath.Together(Merged.Mode ?? SettingFields.Combine.Usual, _First, _Second);
 
 	private static RenderFragment Value(string id, double value, double rest) =>
-		@<text><LiveMark Class="merge-bar" IsButton="false" Style="@(double.IsNaN(value) ? null : LiveBar.OfAxis(Math.Clamp(value, -1.0, 1.0), rest))"/><span class="m @(id == "merge-result" ? "live" : null)" id="@id" title="@(id == "merge-result" ? "What the game receives: both inputs combined." : "What this input gives, after its own settings and curve.")">@DetailsText.Live(value)</span></text>;
+		@<text><LiveMark Class="merge-bar" IsButton="false" Style="@(double.IsNaN(value) ? null : LiveBar.OfAxis(Math.Clamp(value, -1.0, 1.0), rest))"/><span class="m @(id == "merge-result" ? "live" : null)" id="@id" title="@(id == "merge-result" ? "What the game receives." : "What this input gives, after its own settings and curve.")">@DetailsText.Live(value)</span></text>;
 }

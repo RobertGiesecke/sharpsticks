@@ -123,6 +123,7 @@ public static class RouteReading
 		{
 			First = merged.First with { Modifier = WithInner(merged.First.Modifier, "first.modifier", change) },
 			Second = merged.Second with { Modifier = WithInner(merged.Second.Modifier, "second.modifier", change) },
+			Modifier = WithInner(merged.Modifier, "modifier", change),
 		},
 		FineAxisRouteDto fine => fine with
 		{

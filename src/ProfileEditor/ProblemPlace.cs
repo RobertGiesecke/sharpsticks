@@ -40,7 +40,8 @@ public static class ProblemPlace
 		switch (part)
 		{
 			case "routes" when document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route:
-				return place with { Mode = route.Layer, Route = route.Id, Stage = StagePlace.Of(document, route, StagePlace.Names(Split(problem.Path).Skip(1)))?.Stage };
+				var inRoute = StagePlace.Names(Split(problem.Path).Skip(1));
+				return place with { Mode = route.Layer, Route = route.Id, Stage = StagePlace.Of(document, route, inRoute)?.Stage ?? ModifierSlots.OpenedFor(route, inRoute) };
 			case "layers" when id is not null:
 				return place with { Mode = id };
 			case "layerControls" when document.LayerControls.OrEmpty().FirstOrDefault(control => ProfileIds.Comparer.Equals(control.Id, id)) is { } control:
@@ -112,6 +113,12 @@ public static class ProblemPlace
 		{
 			case "routes" when root.Index is { } index && document.Routes.OrEmpty() is var routes && index < routes.Length:
 				words.Add(new RouteText(document).Title(routes[index]));
+				if (routes[index] is MergedAxisRouteDto && parts is [_, { Name: "modifier" }, ..])
+				{
+					// Its inputs have a curve each too.
+					words.Add("what comes out");
+				}
+
 				AddRest(words, document, parts, 1, StepsOf(document, routes[index]));
 				break;
 			case "layers" when root.Index is { } index && document.Layers.OrEmpty() is var layers && index < layers.Length:

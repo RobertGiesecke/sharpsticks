@@ -169,7 +169,7 @@ public static class DetailsCurves
 
 	private static IEnumerable<ModifierDto?> ModifiersOf(RouteDto route) => route switch
 	{
-		MergedAxisRouteDto merged => [merged.First.Modifier, merged.Second.Modifier],
+		MergedAxisRouteDto merged => [merged.First.Modifier, merged.Second.Modifier, merged.Modifier],
 		FineAxisRouteDto fine => [fine.Modifier, ..fine.SwitchAxes.OrEmpty()],
 		SplitAxisRouteDto split => [split.Lower.Modifier, split.Upper.Modifier],
 		_ => [RouteModifier.Get(route)],

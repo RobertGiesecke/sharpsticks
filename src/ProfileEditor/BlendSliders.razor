@@ -7,7 +7,14 @@
 	var tip = $"Pull the lever without touching the device, to see the blend.{(!Holds && ModifierStages.Blends(Work.Document, Modifier).Any(static blend => blend.Stateful == true) ? NotHeld : null)}";
 }
 <div class="@(levers.IsEmpty && !hasFactor ? null : "sliders")">
-	<LiveSwitch RouteId="@RouteId" Preview="Preview" ShowsIdle="ShowsIdle"><DetailsSimulate Value="Value" OnChange="OnValue"/></LiveSwitch>
+	<LiveSwitch RouteId="@RouteId" Preview="Preview" ShowsIdle="ShowsIdle">@if (Inputs is null)
+	{
+		<DetailsSimulate Value="Value" OnChange="OnValue"/>
+	}
+	else
+	{
+		@Inputs
+	}</LiveSwitch>
 	@for (var number = 0; number < levers.Length; number++)
 	{
 		var (at, entry) = (Number(number), levers[number]);
@@ -44,6 +51,9 @@
 	[Parameter, EditorRequired] public double Value { get; set; }
 
 	[Parameter] public EventCallback<double> OnValue { get; set; }
+
+	/// <summary>In place of the slider for the input, where several inputs count.</summary>
+	[Parameter] public RenderFragment? Inputs { get; set; }
 
 	/// <summary>Where an axis is, from -1 to 1 over its travel.</summary>
 	[Parameter, EditorRequired] public Func<AxisSourceDto, double> Raw { get; set; } = null!;

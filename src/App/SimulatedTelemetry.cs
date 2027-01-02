@@ -602,6 +602,13 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 		private IEnumerable<string> StepsOf(RouteDto route)
 		{
+			if (route is MergedAxisRouteDto { Modifier: { } result })
+			{
+				// The merge itself is the first one.
+				var after = ModifierChains.StepsThatRun(_Document, result).Length;
+				return Enumerable.Range(0, after > 0 ? after + 1 : 0).Select(LiveSteps.Name);
+			}
+
 			var count = ModifierChains.StepsThatRun(_Document, route switch
 			{
 				AxisRouteDto axis => axis.Modifier,
@@ -910,13 +917,28 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				{
 					// The message has the way of the first input. The second one only shows in the output.
 					var first = Axis(merged.First.Source, merged.First.Scale ?? 1.0, merged.First.Offset ?? 0.0, merged.First.Modifier);
-					double? none = null;
-					var second = Apply(merged.Second.Modifier, Normalized(merged.Second.Source, seconds) * (merged.Second.Scale ?? 1.0) + (merged.Second.Offset ?? 0.0), seconds, ref none, 0);
-					var curved = first.Modified ?? 0.0;
-					double? merge = isActive
-						? Math.Clamp(MergeMath.Combine(merged.Mode ?? MergeMode.Sum, curved, second), -1.0, 1.0)
-						: null;
-					return first with { Output = merge, First = new("target", first.Scaled, first.Modified, merge) };
+					if (!isActive)
+					{
+						return first with { First = new("target", null, null, null) };
+					}
+
+					var after = ModifierChains.StepsThatRun(_Document, merged.Modifier);
+					var together = Together(seconds);
+					var sent = Through(after, after.Length, Together, seconds, isExact: !isWantedOnly);
+					var output = Math.Clamp(sent, -1.0, 1.0);
+					return first with
+					{
+						Modified = sent, Output = output, First = new("target", first.Scaled, sent, output),
+						Steps = after.IsEmpty ? default : new([new(first.Scaled ?? 0.0, together, null), ..Samples(after, Together)]),
+					};
+
+					double Together(double at) => MergeMath.Combine(merged.Mode ?? MergeMode.Sum, Given(merged.First, at), Given(merged.Second, at));
+
+					double Given(MergedInputDto input, double at)
+					{
+						double? none = null;
+						return Apply(input.Modifier, Normalized(input.Source, at) * (input.Scale ?? 1.0) + (input.Offset ?? 0.0), at, ref none, 0);
+					}
 				}
 				case FineAxisRouteDto fine:
 				{
@@ -1031,13 +1053,10 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				};
 			}
 
-			Steps Steps(ImmutableArray<ModifierDto> steps, Func<double, double> input)
-			{
-				if (steps.Length < 2)
-				{
-					return default;
-				}
+			Steps Steps(ImmutableArray<ModifierDto> steps, Func<double, double> input) => steps.Length < 2 ? default : new(Samples(steps, input));
 
+			ImmutableArray<StepSample> Samples(ImmutableArray<ModifierDto> steps, Func<double, double> input)
+			{
 				var value = input(seconds);
 				var samples = ImmutableArray.CreateBuilder<StepSample>(steps.Length);
 				foreach (var (index, step) in steps.Index())
@@ -1053,7 +1072,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					value = result;
 				}
 
-				return new(samples.MoveToImmutable());
+				return samples.MoveToImmutable();
 			}
 		}
 

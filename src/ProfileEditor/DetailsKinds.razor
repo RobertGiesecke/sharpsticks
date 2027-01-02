@@ -13,16 +13,20 @@
 	case MergedAxisRouteDto merged:
 	{
 		var text = new RouteText(document);
-		var isSecond = _Second == id;
+		var slot = _Merged.RouteId == id ? _Merged.Slot : string.Empty;
+		var (isSecond, isResult) = (slot == ModifierSlots.Second, slot == ModifierSlots.Result);
 		var path = isSecond ? RouteSources.Second : RouteSources.First;
-		var slot = isSecond ? ModifierSlots.Second : string.Empty;
 		var shown = isSecond ? merged.Second : merged.First;
 		var (first, second) = (Stages(merged, RouteSources.First), Stages(merged, RouteSources.Second));
 		var mode = merged.Mode ?? SettingFields.Combine.Usual;
 		var stages = isSecond ? second : first;
 		var source = RouteReading.Source(document, merged, path, Work.Kinds);
+		var names = (First: text.Source(merged.First.Source).Name, Second: text.Source(merged.Second.Source).Name);
+		var together = StageMath.Together(mode, first.Curved, second.Curved);
+		var flow = LiveFlow.For(Work, merged, slot, Values);
+		Func<bool, double, double> shaped = (isOther, scaled) => StageMath.Apply(document, (isOther ? merged.Second : merged.First).Modifier, scaled, View.Inputs, Work.Kinds);
 		<div class="four settings" id="merge-settings">
-			<label class="wide" title="How the two values become one, after each went through its own curve. Nothing follows the merge."><span class="d small">@SettingFields.Combine.Label</span>
+			<label class="wide" title="How the two values become one, after each went through its own curve. What comes out can have a curve too: click “Comes out”."><span class="d small">@SettingFields.Combine.Label</span>
 				<select id="merge-mode" class="f" data-action="how the two inputs are combined" disabled="@ReadOnly" @bind:get="mode.ToString()" @bind:set="value => SetMode(merged, value)">
 					@foreach (var (choice, words) in SettingFields.Combine.Choices)
 					{
@@ -35,15 +39,30 @@
 			}
 			<span class="d small merge-tip" id="merge-tip">@MergeTip(mode)</span>
 		</div>
-		<MergeInputs RouteId="@id" Merged="merged" Names="(text.Source(merged.First.Source).Name, text.Source(merged.Second.Source).Name)" IsSecond="isSecond" OnTab="second => { _Second = second ? id : null; }"
-		             IsChanged="preview is not null" Simulated="(first.Curved, second.Curved)" Curved="(isOther, raw) => Curved(merged, isOther, raw)"/>
+		<MergeInputs RouteId="@id" Merged="merged" Names="names" Slot="@slot" OnTab="to => { _Merged = (id, to); }" Together="LiveFlow.For(Work, merged, ModifierSlots.Result, Values)"
+		             IsChanged="preview is not null" Simulated="(first.Curved, second.Curved)" Curved="(isOther, raw) => Curved(merged, isOther, raw)" Shaped="shaped"
+		             After="value => AxisArithmetic.Output(StageMath.Apply(document, merged.Modifier, value, View.Inputs, Work.Kinds))"/>
 		<LiveWatch @key="Work"/>
+		<CascadingValue Name="@nameof(LiveBlendPart.AlsoFollow)" Value="@(isSecond || isResult ? (merged.Second.Source as DeviceAxisSourceDto) is { } other ? LiveControls.KeyOf(other) : null : null)">
 		<div class="blend-inside">
-			<DetailsStage @key="path" Work="Work" RouteId="@id" View="View" Flow="LiveFlow.For(Work, merged, slot, Values)" ReadOnly="ReadOnly" Input="stages.Scaled" IsUnsigned="source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned }"
-			              Modifier="shown.Modifier" Path="@ModifierStages.Path(document, merged, slot)" Key="@(isSecond ? "-second" : string.Empty)" OnView="StateHasChanged"
-			              Label="Curve" Where="@(isSecond ? "of the second input" : "of the first input")" OnInput="change => Simulate(source, change.Value, shown.Scale, shown.Offset, change.Fine)"
-			              Get="now => ModifierIn(now, id, slot)" Put="(changed, modifier) => RouteModifier.Replace(changed, id, route => ModifierStages.Set(route, slot, modifier))"/>
-			@if (shown.Source is not IUnsupportedDto)
+			@if (isResult)
+			{
+				<DetailsStage @key="slot" Work="Work" RouteId="@id" View="View" Flow="flow" IsInList="true" ReadOnly="ReadOnly" Input="together"
+				              Modifier="merged.Modifier" Path="@ModifierStages.Path(document, merged, slot)" Key="@ModifierSlots.KeyOf(slot)" OnView="StateHasChanged" Label="Curve" Where="of what comes out"
+				              Get="now => ModifierIn(now, id, slot)" Put="(changed, modifier) => RouteModifier.Replace(changed, id, route => ModifierStages.Set(route, slot, modifier))"/>
+				@if (Values is { IsRunning: true } tuned && !ReadOnly)
+				{
+					<TuneSwitch Tuning="tuned.Tuning"/>
+				}
+			}
+			else
+			{
+				<DetailsStage @key="slot" Work="Work" RouteId="@id" View="View" Flow="flow" IsInList="true" ReadOnly="ReadOnly" Input="stages.Scaled" IsUnsigned="source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned }"
+				              Modifier="shown.Modifier" Path="@ModifierStages.Path(document, merged, slot)" Key="@ModifierSlots.KeyOf(slot)" OnView="StateHasChanged"
+				              Label="Curve" Where="@(isSecond ? "of the second input" : "of the first input")" OnInput="change => Simulate(source, change.Value, shown.Scale, shown.Offset, change.Fine)"
+				              Get="now => ModifierIn(now, id, slot)" Put="(changed, modifier) => RouteModifier.Replace(changed, id, route => ModifierStages.Set(route, slot, modifier))"/>
+			}
+			@if (!isResult && shown.Source is not IUnsupportedDto)
 			{
 				<div class="four settings" id="settings">
 					<SourceSettings Work="Work" Route="merged" Path="@path" Source="shown.Source" ReadOnly="ReadOnly" Name="@(isSecond ? "second input" : "first input")">
@@ -55,9 +74,26 @@
 				</div>
 			}
 		</div>
-		<LiveStages RouteId="@id" Preview="preview" Simulated="stages" OutputText="DetailsText.Live" HasOutput="false"/>
+		<MergeStages RouteId="@id" Slot="@slot" Source="source" Flow="flow" Simulated="stages" Together="together" Shaped="shaped"/>
+		</CascadingValue>
 		<SmoothedLine Work="Work" Route="merged"/>
-		@if (source is not null)
+		@if (isResult)
+		{
+			var (one, another) = (RouteReading.Source(document, merged, RouteSources.First, Work.Kinds), RouteReading.Source(document, merged, RouteSources.Second, Work.Kinds));
+			<BlendSliders Work="Work" RouteId="@id" Preview="preview" Modifier="merged.Modifier" Value="0" Raw="Raw" OnRaw="OnRaw">
+				<Inputs>
+					@if (one is not null and not IUnsupportedDto)
+					{
+						<DetailsSimulate Label="@($"Simulate {names.First}")" Action="@($"Simulate {names.First}")" Value="Raw(one)" OnChange="value => OnRaw(one, value)"/>
+					}
+					@if (another is not null and not IUnsupportedDto)
+					{
+						<DetailsSimulate Id="sim-second" Label="@($"Simulate {names.Second}")" Action="@($"Simulate {names.Second}")" Value="Raw(another)" OnChange="value => OnRaw(another, value)"/>
+					}
+				</Inputs>
+			</BlendSliders>
+		}
+		else if (source is not null)
 		{
 			<BlendSliders Work="Work" RouteId="@id" Preview="preview" Modifier="shown.Modifier" Value="stages.Raw" OnValue="value => OnRaw(source, value)" Raw="Raw" OnRaw="OnRaw"/>
 		}
@@ -261,8 +297,8 @@
 }
 
 @code {
-	// The route whose second input is shown.
-	private string? _Second;
+	// What is shown of which merged axis, see ModifierSlots. Another route starts with its first input.
+	private (string? RouteId, string Slot) _Merged = (null, string.Empty);
 
 	// The groups somebody opened.
 	private readonly Dictionary<string, bool> _Open = [];
@@ -293,10 +329,10 @@
 
 	protected override void OnParametersSet()
 	{
-		// A link to the curve of the second input opens that one.
+		// A link to the curve of the second input, or to that of what comes out, opens that one.
 		if (Work.Stage is { } stage && stage.RouteId == Route.Id && !ReferenceEquals(stage, _Stage))
 		{
-			_Second = stage.Has(ModifierSlots.Second) ? Route.Id : null;
+			_Merged = (Route.Id, stage.Has(ModifierSlots.Second) ? ModifierSlots.Second : stage.Has(ModifierSlots.Result) ? ModifierSlots.Result : string.Empty);
 		}
 
 		_Stage = Work.Stage;

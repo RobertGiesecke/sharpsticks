@@ -136,6 +136,7 @@ public sealed record UndoneSpot
 				["first" or "second", "source"] or ["first" or "second", "source", "device" or "axis"] => new() { Place = place, Field = rest[0] == "first" ? "origin-in" : "origin-in2" },
 				["onPress"] => new() { Place = place, Field = "macro-press" },
 				["onRelease"] => new() { Place = place, Field = "macro-release" },
+				_ when ModifierSlots.OpenedFor(route, rest) is { } opened => OfMerged(place, route, opened, rest, row),
 				["modifier"] or ["modifier", "curve" or "kind"] => new() { Place = place, Field = "curve-select", Elsewhere = row },
 				["modifier", "values", var setting, ..] when OfValue($"routes[{index}].modifier.values.{setting}", rest) is var field => new() { Place = place, Elsewhere = [ById(field)], Field = field },
 				_ when StagePlace.Of(_Now, route, rest) is { } found => new() { Place = place with { Stage = found.Stage }, Field = found.Field },
@@ -158,6 +159,31 @@ public sealed record UndoneSpot
 				["switchThreshold"] => new() { Place = place, Field = "f-threshold" },
 				[var other] when route is AbsoluteRelativeRouteDto => new() { Place = place, Field = $"r-{other}" },
 				_ => new() { Place = place },
+			};
+		}
+
+		/// <summary>One of the modifiers of a merged axis, which has to be opened first.</summary>
+		private UndoneSpot OfMerged(Place place, RouteDto route, string opened, ImmutableArray<string> rest, ImmutableArray<string> row)
+		{
+			var slot = opened == ModifierSlots.First ? string.Empty : opened;
+			var (key, inside) = (ModifierSlots.KeyOf(slot), rest[(rest.IndexOf("modifier") + 1)..]);
+			if (StagePlace.Of(_Now, route, rest) is { } found)
+			{
+				return new() { Place = place with { Stage = found.Stage ?? opened }, Field = found.Field };
+			}
+
+			var there = place with { Stage = opened };
+			if (inside is ["values", var setting, ..])
+			{
+				var field = OfValue($"{ModifierStages.Path(_Now, route, slot)}.values.{setting}", ["modifier", ..inside]);
+				return new() { Place = there, Elsewhere = [ById(field)], Field = field };
+			}
+
+			return inside switch
+			{
+				["steps", ..] => new() { Place = there, Field = $"stage-steps{key}" },
+				[var number] when CurveNumbers.IdOf(number, key) is { } ofCurve => new() { Place = there, Field = ofCurve },
+				_ => new() { Place = there, Field = $"stage-select{key}", Elsewhere = inside.IsEmpty ? row : [] },
 			};
 		}
 

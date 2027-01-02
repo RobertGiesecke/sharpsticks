@@ -316,7 +316,9 @@ internal sealed class LiveRun : IProfileTelemetry
 
 	private IEnumerable<string> StepsOf(ProfileDocument profile, RouteDto route)
 	{
-		var count = IsOldLibrary || route is MergedAxisRouteDto ? 0 : ModifierChains.StepsThatRun(profile, ProfileEditor.ModifierStages.Get(route, string.Empty)).Length;
+		var count = IsOldLibrary ? 0 : ModifierChains.StepsThatRun(profile, ProfileEditor.ModifierStages.Get(route, route is MergedAxisRouteDto ? ProfileEditor.ModifierSlots.Result : string.Empty)).Length;
+		// The merge itself is the first step, if something follows it.
+		count += route is MergedAxisRouteDto && count > 0 ? 1 : 0;
 		return Enumerable.Range(0, count > 1 ? count : 0).Select(LiveSteps.Name);
 	}
 

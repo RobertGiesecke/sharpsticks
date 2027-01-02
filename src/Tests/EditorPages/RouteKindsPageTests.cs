@@ -46,7 +46,7 @@ public sealed class RouteKindsPageTests
 			First: { Source: DeviceAxisSourceDto { Axis: Axis.X }, Modifier: CurveReferenceDto }, Second: { Source: DeviceAxisSourceDto { Axis: Axis.Z }, Modifier: null },
 		});
 		Assert.StartsWith("X + Twist", page.Text("main [data-route=roll] .nm"), StringComparison.Ordinal);
-		Assert.Equal(["Sum", "Average", "Min", "Max", "Multiply"], page.All("#merge-mode option").Select(static option => option.Text));
+		Assert.Equal(["Sum", "Average", "Min", "Max", "Multiply", "Farther from center", "Closer to center"], page.All("#merge-mode option").Select(static option => option.Text));
 		await page.ChooseAsync("#merge-mode", "Max");
 		Assert.Contains("Combine the two inputs: average", await page.ActionsAsync("combine the two inputs"));
 

@@ -343,6 +343,7 @@ public sealed record ChangeText(string Item, string Setting)
 		{
 			var part = path[index] switch
 			{
+				"modifier" when index == 2 && (SettingFields.At(ours, path[..2]) ?? SettingFields.At(theirs, path[..2])) is MergedAxisRouteDto => "Comes out",
 				"first" when index == 2 => "First input",
 				"second" when index == 2 => "Second input",
 				ModifierSlots.Lower when index == 2 => RouteSources.LowerLabel,
