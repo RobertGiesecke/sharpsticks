@@ -66,7 +66,7 @@ internal sealed partial class ProfileStore
 	{
 		try
 		{
-			return ProfileJson.Parse(SafeRead.Text(profilePath)) is { DeviceFile: { } name } document && LoadedProfile.IsPlainFileName(name)
+			return ProfileJson.Parse(catalog.Texts.Read(profilePath)) is { DeviceFile: { } name } document && LoadedProfile.IsPlainFileName(name)
 				? (document.Devices, ReadDeviceFile(name).Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
 				: (null, null);
 		}
@@ -105,7 +105,7 @@ internal sealed partial class ProfileStore
 			lock (_Gate)
 			{
 				// Never over a profile, or over anything else that happens to be in the folder.
-				var was = SafeRead.TextOrNull(path);
+				var was = catalog.Texts.ReadOrNull(path);
 				if (was is not null && !IsDeviceFile(name, was))
 				{
 					throw NoDeviceFile(name);
@@ -206,7 +206,7 @@ internal sealed partial class ProfileStore
 		{
 			try
 			{
-				var text = SafeRead.Text(path);
+				var text = catalog.Texts.Read(path);
 				if (IsDeviceFile(path, text))
 				{
 					files[Path.GetFileName(path)] = text;
@@ -233,20 +233,7 @@ internal sealed partial class ProfileStore
 	private static bool IsNamedAsDeviceFile(string path) => path.EndsWith(DeviceFileExtension, StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>Whether the file has devices and no profile. Where nobody can tell, because it is half written or broken, its name says it.</summary>
-	private static bool IsDeviceFile(string path, string text)
-	{
-		try
-		{
-			using var document = JsonDocument.Parse(text);
-			return document.RootElement.ValueKind == JsonValueKind.Object
-			       && document.RootElement.TryGetProperty("fileKind", out var kind) && kind.ValueKind == JsonValueKind.String
-			       && kind.GetString() == DeviceFileDocument.DevicesFileKind;
-		}
-		catch (JsonException)
-		{
-			return IsNamedAsDeviceFile(path);
-		}
-	}
+	private bool IsDeviceFile(string path, string text) => catalog.Texts.FactsOf(text).IsDevices ?? IsNamedAsDeviceFile(path);
 
 	/// <exception cref="ProfileException">The name is no plain name of a JSON file. It comes from the browser.</exception>
 	private string DeviceFilePath(string name) =>

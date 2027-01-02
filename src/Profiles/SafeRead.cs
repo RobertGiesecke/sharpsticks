@@ -29,14 +29,15 @@ public static class SafeRead
 	public static string Text(string path) => Text(path, Thread.Sleep);
 
 	/// <param name="wait">Lets this time pass after each time it couldn't be read.</param>
-	internal static string Text(string path, Action<TimeSpan> wait)
+	/// <param name="read">Reads it without waiting. Null for <see cref="TextAtOnce"/>.</param>
+	internal static string Text(string path, Action<TimeSpan> wait, Func<string, string>? read = null)
 	{
 		var search = new Search(path, _Gap);
 		while (true)
 		{
 			try
 			{
-				return ReadNow(path, wait);
+				return ReadNow(path, wait, read);
 			}
 			catch (FileNotFoundException) when (search.GoesOn())
 			{
@@ -55,7 +56,8 @@ public static class SafeRead
 	public static string? TextOrNull(string path) => TextOrNull(path, Thread.Sleep);
 
 	/// <param name="wait">Lets this time pass after each time it couldn't be read.</param>
-	internal static string? TextOrNull(string path, Action<TimeSpan> wait)
+	/// <param name="read">Reads it without waiting. Null for <see cref="TextAtOnce"/>.</param>
+	internal static string? TextOrNull(string path, Action<TimeSpan> wait, Func<string, string>? read = null)
 	{
 		var search = new Search(path, TimeSpan.Zero);
 		while (true)
@@ -65,7 +67,7 @@ public static class SafeRead
 			{
 				try
 				{
-					return ReadNow(path, wait);
+					return ReadNow(path, wait, read);
 				}
 				catch (FileNotFoundException)
 				{
@@ -94,14 +96,14 @@ public static class SafeRead
 		return reader.ReadToEnd();
 	}
 
-	private static string ReadNow(string path, Action<TimeSpan> wait)
+	private static string ReadNow(string path, Action<TimeSpan> wait, Func<string, string>? read)
 	{
 		var start = Stopwatch.GetTimestamp();
 		while (true)
 		{
 			try
 			{
-				return TextAtOnce(path);
+				return read is null ? TextAtOnce(path) : read(path);
 			}
 			catch (IOException exception) when (IsInUse(exception) && Stopwatch.GetElapsedTime(start) < _Limit)
 			{

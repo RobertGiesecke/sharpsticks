@@ -90,7 +90,7 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 				            {
 					            Severity = ProblemSeverity.Error, Code = "profile.single", Path = string.Empty, Message = $"No other file has the id of {file} anymore.",
 				            });
-				SafeWrite.Replace(entry.Path, ProfileJson.Write(ProfileJson.Parse(SafeRead.Text(entry.Path)) with { Id = newId }) + "\n");
+				SafeWrite.Replace(entry.Path, ProfileJson.Write(ProfileJson.Parse(catalog.Texts.Read(entry.Path)) with { Id = newId }) + "\n");
 			}
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -108,7 +108,7 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 
 		try
 		{
-			return SafeRead.Text(entry.Path);
+			return catalog.Texts.Read(entry.Path);
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
@@ -121,7 +121,7 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 	{
 		try
 		{
-			return ProfileJson.ParseDevices(SafeRead.Text(Path.Combine(catalog.Folder, name)));
+			return ProfileJson.ParseDevices(catalog.Texts.Read(Path.Combine(catalog.Folder, name)));
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
@@ -196,7 +196,7 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		var entries = catalog.Read();
 		foreach (var entry in Readable(entries))
 		{
-			now.TryAdd(entry.Id!, new(entry.Path, entry.Name, SafeRead.Text(entry.Path)) { HasTwin = entry.HasTwin });
+			now.TryAdd(entry.Id!, new(entry.Path, entry.Name, catalog.Texts.Read(entry.Path)) { HasTwin = entry.HasTwin });
 		}
 
 		var deviceFiles = RefreshDeviceFiles();

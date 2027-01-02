@@ -74,18 +74,7 @@ internal sealed partial class ProfileStore
 
 	private DateTime DayOf(DateTimeOffset time) => TimeZoneInfo.ConvertTime(time, Clock.LocalTimeZone).Date;
 
-	private static bool IsReadableLibrary(string text)
-	{
-		try
-		{
-			ProfileJson.ParseDevices(text);
-			return true;
-		}
-		catch (ProfileException)
-		{
-			return false;
-		}
-	}
+	private bool IsReadableLibrary(string text) => catalog.Texts.FactsOf(text).IsReadable;
 
 	/// <summary>Null if it is gone or can't be read.</summary>
 	private string? ReadCopy(string name, StoredVersion copy)
@@ -133,7 +122,7 @@ internal sealed partial class ProfileStore
 			{
 				var name = FindLibrary();
 				var path = DeviceFilePath(name);
-				if (SafeRead.TextOrNull(path) is { } text)
+				if (catalog.Texts.ReadOrNull(path) is { } text)
 				{
 					if (IsReadableLibrary(text))
 					{
@@ -163,7 +152,7 @@ internal sealed partial class ProfileStore
 			{
 				var name = FindLibrary();
 				var path = DeviceFilePath(name);
-				if (SafeRead.TextOrNull(path) != json || kept is not null && !File.Exists(AsidePath(name, kept)))
+				if (catalog.Texts.ReadOrNull(path) != json || kept is not null && !File.Exists(AsidePath(name, kept)))
 				{
 					return false;
 				}

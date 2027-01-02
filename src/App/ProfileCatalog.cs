@@ -56,6 +56,9 @@ internal sealed class ProfileCatalog(string folder)
 
 	public string Folder => folder;
 
+	/// <summary>What is in the files of the folder itself, not in those of its subfolders.</summary>
+	public FileTexts Texts { get; } = new();
+
 	/// <summary>A test lets it leave a file out.</summary>
 	internal Func<string, IEnumerable<string>> List { get; init; } = static folder => Directory.EnumerateFiles(folder, "*.json");
 
@@ -112,6 +115,7 @@ internal sealed class ProfileCatalog(string folder)
 			else
 			{
 				_Known.TryRemove(path, out _);
+				Texts.Forget(path);
 			}
 		}
 
@@ -123,7 +127,7 @@ internal sealed class ProfileCatalog(string folder)
 	{
 		try
 		{
-			var text = _WithoutAccess.ContainsKey(path) ? SafeRead.TextAtOnce(path) : SafeRead.Text(path);
+			var text = _WithoutAccess.ContainsKey(path) ? Texts.ReadAtOnce(path) : Texts.Read(path);
 			_WithoutAccess.TryRemove(path, out _);
 			if (_Known.TryGetValue(path, out var last) && last.Text == text && (last.Entry is null || last.Entry.Path == path))
 			{

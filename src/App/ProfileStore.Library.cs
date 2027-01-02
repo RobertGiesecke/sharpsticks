@@ -33,8 +33,13 @@ internal sealed partial class ProfileStore
 	/// </summary>
 	private string FindLibrary()
 	{
-		var files = ReadDeviceFiles();
 		var (known, joined) = ReadLibraryName();
+		if (known is not null && IsThere(known))
+		{
+			return known;
+		}
+
+		var files = ReadDeviceFiles();
 		if (known is not null && files.ContainsKey(known))
 		{
 			return known;
@@ -65,7 +70,21 @@ internal sealed partial class ProfileStore
 		return found;
 
 		static bool IsUsualName(string name) => string.Equals(name, DeviceLibrary.FileName, StringComparison.OrdinalIgnoreCase);
-		static int SizeOf(string text) => IsReadableLibrary(text) ? ProfileJson.Write(ProfileJson.ParseDevices(text)).Length : 0;
+		int SizeOf(string text) => catalog.Texts.FactsOf(text).Size;
+	}
+
+	/// <summary>Whether a device file is there, without a look at the others. False if that isn't certain.</summary>
+	private bool IsThere(string name)
+	{
+		try
+		{
+			var path = Path.Combine(catalog.Folder, name);
+			return File.Exists(path) && IsDeviceFile(path, catalog.Texts.Read(path));
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			return false;
+		}
 	}
 
 	/// <summary>How many branches of all profiles follow each device file, as the user sees them: with changes that aren't applied yet. Under the gate.</summary>
