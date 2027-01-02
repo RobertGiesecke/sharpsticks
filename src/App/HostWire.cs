@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SharpSticks.InputAbstractions;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
@@ -45,6 +46,9 @@ internal sealed record HostRequest
 	/// <summary>What the types offer for each of <see cref="Devices"/>.</summary>
 	public const string Entries = "entries";
 
+	/// <summary>An importer reads <see cref="Import"/>. The app ends the program after that.</summary>
+	public const string ImportFile = "import";
+
 	/// <summary>Nobody waits for the answer to <see cref="Target"/> any more. Has no answer itself.</summary>
 	public const string Cancel = "cancel";
 
@@ -66,6 +70,14 @@ internal sealed record HostRequest
 
 	/// <summary>By alias.</summary>
 	public ImmutableSortedDictionary<string, DeviceDescription>? Devices { get; init; }
+
+	public ProfileImportRequest? Import { get; init; }
+
+	/// <summary>The importer that reads it, and its package.</summary>
+	public string? Importer { get; init; }
+
+	/// <inheritdoc cref="Importer"/>
+	public string? Package { get; init; }
 
 	public static JsonElement ToElement(LoadedProfile profile)
 	{
@@ -110,6 +122,8 @@ internal sealed record HostMessage
 
 	/// <summary>The answer to <see cref="HostRequest.Preview"/>.</summary>
 	public GridAnswer? Grid { get; init; }
+
+	public ProfileImportResult? Imported { get; init; }
 
 	/// <summary>The code threw something unexpected.</summary>
 	public HostFailure? Failure { get; init; }

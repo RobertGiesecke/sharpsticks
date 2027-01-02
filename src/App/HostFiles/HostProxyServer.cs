@@ -192,6 +192,8 @@ internal sealed class HostProxyServer
 				return new() { Problems = HostProblem.From(ProfileValidator.Validate(Profile(request), kinds)) };
 			case HostRequest.Preview:
 				return new() { Grid = CustomGrid.Answer(kinds, request.Grid!, cancellation) };
+			case HostRequest.ImportFile:
+				return new() { Imported = ImporterCode.Run(kinds, request.Importer!, request.Package, request.Import!) };
 			case HostRequest.Open:
 				Remove(request.Instance);
 				var opened = SimulatedPart.Open(Profile(request), kinds);

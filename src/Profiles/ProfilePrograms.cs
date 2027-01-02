@@ -148,6 +148,9 @@ public sealed record AppSettingsDocument
 
 	/// <summary>The id of the profile that runs while no program of any profile does. Null: none.</summary>
 	public string? WhenNoProgramFits { get; init; }
+
+	/// <summary>For the import of files of other programs.</summary>
+	public ImportsDto? Imports { get; init; }
 }
 
 public interface IAppSettings

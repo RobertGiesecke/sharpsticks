@@ -55,6 +55,7 @@ internal sealed class AppEditor : IProfileNews, IDisposable
 			Programs = automation,
 			Running = supervisor,
 			Scripts = ScriptImport.Create(feed),
+			Imports = new(automation.Settings),
 			PackageFolder = CustomCommand.Packages().FolderOf,
 			ShowFolder = CodePrograms.Show,
 			ShowFile = CodePrograms.ShowFile,

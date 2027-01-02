@@ -14,6 +14,12 @@ public interface IPackageFeed
 	/// <exception cref="ProfileException">There is no answer.</exception>
 	Task<ImmutableArray<FoundPackage>> SearchAsync(string text, CancellationToken cancellation);
 
+	/// <summary>As <see cref="SearchAsync"/>, for those that read files of other programs.</summary>
+	/// <param name="text">What the user typed. Empty for all.</param>
+	/// <param name="cancellation">Ends the search.</param>
+	/// <exception cref="ProfileException">There is no answer.</exception>
+	Task<ImmutableArray<FoundPackage>> SearchImportersAsync(string text, CancellationToken cancellation) => Task.FromResult(ImmutableArray<FoundPackage>.Empty);
+
 	/// <summary>One package, whatever it says about itself.</summary>
 	/// <returns>Null if there is none with this id.</returns>
 	/// <exception cref="ProfileException">There is no answer.</exception>

@@ -23,6 +23,9 @@ internal sealed partial class ProfileAutomation(Func<ImmutableArray<ProfileEntry
 	private readonly Lock _Gate = new();
 	private readonly SemaphoreSlim _Turn = new(1, 1);
 
+	/// <summary>For the others that keep something in the same file.</summary>
+	public IAppSettings Settings => settings;
+
 	private ImmutableArray<ProfileEntry> _Profiles = [];
 	private ImmutableDictionary<string, ProfileRunStatus> _Statuses = ImmutableDictionary.Create<string, ProfileRunStatus>(StringComparer.OrdinalIgnoreCase);
 	private ImmutableArray<string> _Asking = [];

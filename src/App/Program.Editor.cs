@@ -80,6 +80,7 @@ internal static partial class Program
 			Programs = automation,
 			Running = run is null ? null : plugs,
 			Scripts = ScriptImport.Create(feed),
+			Imports = new(automation?.Settings ?? new AppSettingsFile(AppSettingsFile.DefaultPath)),
 			PackageFolder = simulatedBuilds is null ? CustomCommand.Packages().FolderOf : simulatedBuilds.FolderOf,
 			ShowFolder = simulatedBuilds is null ? CodePrograms.Show : static folder => Console.WriteLine($"show {folder}"),
 			ShowFile = simulatedBuilds is null ? CodePrograms.ShowFile : static file => Console.WriteLine($"show {file}"),

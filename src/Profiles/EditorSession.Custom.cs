@@ -141,7 +141,7 @@ public sealed partial class EditorSession
 	{
 		if (type is not ("custom.get" or "custom.open"))
 		{
-			return Extensions(type, root, id);
+			return Importers(type, root, id) ?? Extensions(type, root, id);
 		}
 
 		if (Services.Custom is not { } custom)

@@ -143,6 +143,11 @@ public sealed partial class EditorSession
 			name = name[..MaxNameLength];
 		}
 
+		if (AskWhich(ref document, text, root, id) is { } which)
+		{
+			return which;
+		}
+
 		// Not before it is clear that something is imported.
 		var asNew = root.TryGetProperty("asNew", out var asNewElement) && asNewElement.ValueKind == JsonValueKind.True;
 		if (Text(root, "update") is null && !asNew && FromSameSetup(document) is { } existing)
@@ -325,7 +330,7 @@ public sealed partial class EditorSession
 	/// </summary>
 	private string ImportScript(JsonElement root, long? id)
 	{
-		if (Services.Scripts is not { } scripts || Push is not { } push)
+		if (Services.Scripts is not { } scripts || Push is null)
 		{
 			return Error(id, "script.unavailable", "Scripts can't be imported here.");
 		}
@@ -336,29 +341,46 @@ public sealed partial class EditorSession
 		}
 
 		var update = Text(root, "update");
+		return BeginImport(id, async (progress, stop) =>
+		{
+			var text = await scripts.ExportAsync(path, update, progress, stop).ConfigureAwait(false);
+			Remember(scripts, path, text);
+			return text;
+		});
+	}
+
+	/// <param name="id">Of the request, which is answered at once.</param>
+	/// <param name="read">Gives the text of a profile. Gets where to tell a step, one of <see cref="IScriptImporter"/>, and what it prints.</param>
+	private string BeginImport(long? id, Func<Action<string, string?>, CancellationToken, Task<string>> read)
+	{
+		if (Push is not { } push)
+		{
+			return Error(id, "script.unavailable", "Nothing can be imported here.");
+		}
+
 		var stop = new CancellationTokenSource();
 		lock (_ScriptGate)
 		{
 			if (_Script is not null)
 			{
 				stop.Dispose();
-				return Error(id, "script.busy", "Another script is still being imported.");
+				return Error(id, "script.busy", "Another file is still being imported.");
 			}
 
 			_Script = stop;
 		}
 
 		OnClose(StopScript);
-		_ = Task.Run(() => RunScriptAsync(scripts, path, update, push, stop));
+		_ = Task.Run(() => RunImportAsync(read, push, stop));
 		return Reply(id, static _ => { });
 	}
 
-	private async Task RunScriptAsync(IScriptImporter scripts, string path, string? update, Action<string> push, CancellationTokenSource stop)
+	private async Task RunImportAsync(Func<Action<string, string?>, CancellationToken, Task<string>> read, Action<string> push, CancellationTokenSource stop)
 	{
 		string result;
 		try
 		{
-			var text = await scripts.ExportAsync(path, update,
+			var text = await read(
 				(step, detail) => push(Message("script.progress", null, json =>
 				{
 					json.WriteString("step", step);
@@ -367,7 +389,6 @@ public sealed partial class EditorSession
 						json.WriteString("detail", detail);
 					}
 				})), stop.Token).ConfigureAwait(false);
-			Remember(scripts, path, text);
 			result = Message("script.exported", null, json => json.WriteString("text", text));
 		}
 		catch (OperationCanceledException)

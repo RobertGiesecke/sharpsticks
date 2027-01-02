@@ -92,6 +92,8 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 		_Offers.Clear();
 		_About.Clear();
 		_OnlineAbout.Clear();
+		_OnlineOffers.Clear();
+		_OnlineImporters.Clear();
 		_NotAllowed.Clear();
 		_Scripts.Clear();
 		_Migrated = null;
@@ -124,6 +126,16 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 		foreach (var item in Items("online"))
 		{
 			_OnlineAbout[Required(item, "package")] = About(item);
+			if (item.TryGetProperty("offers", out var offers))
+			{
+				_OnlineOffers[Required(item, "package")] = [..offers.EnumerateArray().Select(CustomSchema.Read)];
+			}
+
+			if (Is(item, "importer", false))
+			{
+				_OnlineImporters.Add(Required(item, "package"));
+			}
+
 			if (Is(item, "agreed", false))
 			{
 				_Agreed.Add(Required(item, "package"));
@@ -373,7 +385,7 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 		{
 			if (!_Local.Exists(package => IsSame(package.Id, id) && IsSame(package.Version, version)))
 			{
-				return null;
+				return _Agreed.Contains(id) && _OnlineOffers.TryGetValue(id, out var online) ? [..online.Select(schema => schema with { Package = id })] : null;
 			}
 
 			ImmutableArray<CustomSchema> types = _Offers.TryGetValue(id, out var listed) ? listed

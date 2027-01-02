@@ -13,6 +13,9 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 	/// <summary>What a package has in its tags to be found here. The projects that the app creates have it.</summary>
 	public const string Tag = ExtensionTags.Extension;
 
+	/// <summary>What a package has in its tags too if it has an importer, see <see cref="IPackageFeed.SearchImportersAsync"/>.</summary>
+	public const string ImportTag = "sharpsticks-import";
+
 	private const string Index = "https://api.nuget.org/v3/index.json";
 	private const string SearchService = "SearchQueryService";
 	private const string VersionsService = "PackageBaseAddress";
@@ -32,14 +35,18 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 	private string? _Search;
 	private string? _Versions;
 
-	public async Task<ImmutableArray<FoundPackage>> SearchAsync(string text, CancellationToken cancellation)
+	public Task<ImmutableArray<FoundPackage>> SearchAsync(string text, CancellationToken cancellation) => SearchAsync(Tag, text, cancellation);
+
+	public Task<ImmutableArray<FoundPackage>> SearchImportersAsync(string text, CancellationToken cancellation) => SearchAsync(ImportTag, text, cancellation);
+
+	private async Task<ImmutableArray<FoundPackage>> SearchAsync(string tag, string text, CancellationToken cancellation)
 	{
 		// With previews, because many extensions have nothing else yet. They only count where there is no release.
 		var all = new Dictionary<string, FoundPackage>(StringComparer.OrdinalIgnoreCase);
 		for (var answer = 0; answer < MaxAnswers; answer++)
 		{
-			var (found, count) = await AskAsync($"tags:{Tag} {Plain(text)}".TrimEnd(), MaxFound, cancellation, withPreviews: true, skip: answer * MaxFound).ConfigureAwait(false);
-			foreach (var package in found.Where(static package => package.Tags.Contains(Tag)).Select(Useful).OfType<FoundPackage>())
+			var (found, count) = await AskAsync($"tags:{tag} {Plain(text)}".TrimEnd(), MaxFound, cancellation, withPreviews: true, skip: answer * MaxFound).ConfigureAwait(false);
+			foreach (var package in found.Where(package => package.Tags.Contains(tag)).Select(Useful).OfType<FoundPackage>())
 			{
 				all.TryAdd(package.Id, package);
 			}

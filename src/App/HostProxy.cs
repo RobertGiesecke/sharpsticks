@@ -66,6 +66,12 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 
 	public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromMinutes(2);
 
+	/// <summary>Whose code it is, for the messages. Begins a sentence.</summary>
+	public string Whose { get; init; } = "Your own code";
+
+	/// <inheritdoc cref="Whose"/>
+	public string Program { get; init; } = "The program with your own code";
+
 	/// <summary>Something lives in the program that must not be lost.</summary>
 	public Func<bool> IsNeeded { get; init; } = static () => false;
 
@@ -109,8 +115,8 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 		}
 	}
 
-	private static ProfileException Thrown(HostFailure failure, bool isAboutAll = false) =>
-		new(Problem(isAboutAll ? "custom.crashed" : ModifierFailure.ThrownCode, $"Your own code failed: {failure.Message}"));
+	private ProfileException Thrown(HostFailure failure, bool isAboutAll = false) =>
+		new(Problem(isAboutAll ? "custom.crashed" : ModifierFailure.ThrownCode, $"{Whose} failed: {failure.Message}"));
 
 	/// <summary>
 	/// Passes a step or a sweep of something open on, with other numbers in its header and without a look at the rest. There are many
@@ -155,7 +161,7 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 				}
 				catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
 				{
-					throw new ProfileException(Problem("custom.crashed", $"The program with your own code doesn’t start: {exception.Message}"));
+					throw new ProfileException(Problem("custom.crashed", $"{Program} doesn’t start: {exception.Message}"));
 				}
 
 				_Session = session = new(process) { Errors = LastErrorAsync(process.Errors), Progress = Clock.GetTimestamp() };
@@ -215,7 +221,7 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 		}
 
 		// The answer may come just now. Then nothing hangs, and what was opened must stay.
-		End(session, Problem("custom.timeout", $"Your own code didn’t answer within {AnswerTimeout.TotalSeconds:0} seconds."), isCrash: true, onlyIfWaiting: longest);
+		End(session, Problem("custom.timeout", $"{Whose} didn’t answer within {AnswerTimeout.TotalSeconds:0} seconds."), isCrash: true, onlyIfWaiting: longest);
 	}
 
 	// By itself, because the lambda would make an object with each question.
@@ -251,7 +257,7 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 		if (session.End is null)
 		{
 			var text = session.Errors.Wait(TimeSpan.FromSeconds(1)) ? session.Errors.Result : string.Empty;
-			End(session, Problem("custom.crashed", $"The program with your own code ended unexpectedly. {text}".Trim()), isCrash: true);
+			End(session, Problem("custom.crashed", $"{Program} ended unexpectedly. {text}".Trim()), isCrash: true);
 		}
 	}
 

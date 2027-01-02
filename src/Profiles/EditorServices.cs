@@ -17,6 +17,12 @@ public sealed record EditorServices
 	/// <summary>Imports the setup of a C# script. Needs the .NET SDK.</summary>
 	public IScriptImporter? Scripts { get; init; }
 
+	/// <summary>What is remembered from one file of another program to the next. Without it, nothing is.</summary>
+	public ImportMemory? Imports { get; init; }
+
+	/// <summary>Where files of other programs are looked for.</summary>
+	public ImportedFolders ImportFolders { get; init; } = new();
+
 	/// <summary>What is connected to this PC. Without it, the editor shows only what the profile knows.</summary>
 	public IDeviceSource? Devices { get; init; }
 

@@ -370,6 +370,12 @@ internal sealed partial class CustomBuilds(
 	private ImmutableArray<Entry> EntriesOf(ProfileDocument document, ExtensionRecord record)
 	{
 		ImmutableArray<PackageDto> listed = [..document.Packages ?? []];
+		if (IsForImport(document))
+		{
+			// Somebody else's code that doesn't build must not keep a file from being read.
+			return [..listed.Select(static package => new Entry(package, false))];
+		}
+
 		var restored = listed.Where(package => package.Global && IsHere(package)).ToArray();
 		return
 		[

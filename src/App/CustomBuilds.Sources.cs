@@ -91,7 +91,7 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 
 	private readonly PackageOffers _Offers = new();
 
-	public ImmutableArray<CustomSchema>? OffersOf(string id, string version) => files.PathOf(id, version) is { } path ? _Offers.Of(path, id) : null;
+	public ImmutableArray<CustomSchema>? OffersOf(string id, string version) => (files.PathOf(id, version) ?? files.CachedPathOf(id, version)) is { } path ? _Offers.Of(path, id) : null;
 
 	public PackageAbout? AboutOf(string id, string version) => files.AboutOf(id, version);
 	public bool IsFromFeed(string id, string version) => files.IsFromFeed(id, version);

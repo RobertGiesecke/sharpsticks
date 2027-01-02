@@ -93,6 +93,12 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 	/// <summary>NuGet has unpacked this version once, and would use that again.</summary>
 	public bool IsCached(string id, string version) => Directory.Exists(CacheOf(id, version));
 
+	/// <summary>The file that NuGet has downloaded once. Null if there is none.</summary>
+	public string? CachedPathOf(string id, string version) =>
+		PackageVersion.IsId(id) && PackageVersion.IsVersion(version) && Path.Combine(CacheOf(id, PackageVersion.Release(version)), NameOf(id, PackageVersion.Release(version)).ToLowerInvariant()) is var path && File.Exists(path)
+			? path
+			: null;
+
 	/// <summary>See <see cref="IExtensionPackages.IsFromFeed"/>. NuGet notes in its own folder where it has got a package from.</summary>
 	public bool IsFromFeed(string id, string version)
 	{

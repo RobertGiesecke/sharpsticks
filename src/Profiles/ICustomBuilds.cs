@@ -76,6 +76,27 @@ public interface ICustomBuilds
 	/// <exception cref="ProfileException">The modifier has errors, the build failed, or the program doesn't start.</exception>
 	Task<IOpenModifier> OpenAsync(LoadedProfile prepared, ModifierListener listener, CancellationToken cancellation);
 
+	/// <summary>The importers in a package, which is built for that. The user has allowed it.</summary>
+	/// <exception cref="ProfileException">The build failed.</exception>
+	Task<ImmutableArray<CustomSchema>> ImportersAsync(PackageDto package, CancellationToken cancellation) => Task.FromResult(ImmutableArray<CustomSchema>.Empty);
+
+	/// <summary>
+	/// Has an importer read a file, in a program of its own that ends after that. Builds its package first, and only that one.
+	/// </summary>
+	/// <param name="package">The package of the importer.</param>
+	/// <param name="type">Which one of it. Null: the one that takes a file with this name.</param>
+	/// <param name="request">The file.</param>
+	/// <param name="began">It is built and begins to read.</param>
+	/// <param name="cancellation">Ends the program.</param>
+	/// <exception cref="ProfileException">
+	/// The build failed, the user hasn't allowed the package yet, or the code throws, crashes, or takes longer than two minutes.
+	/// </exception>
+	Task<ProfileImportResult> ImportAsync(PackageDto package, string? type, ProfileImportRequest request, Action? began, CancellationToken cancellation) =>
+		throw new ProfileException(new ProfileProblem
+		{
+			Severity = ProblemSeverity.Error, Code = ImporterCode.UnavailableCode, Path = string.Empty, Message = "Files of other programs can’t be imported here.",
+		});
+
 	/// <summary>
 	/// From now on, a change of the code builds it again, and <see cref="Changed"/> tells this follower, until
 	/// <see cref="Unfollow"/>. Replaces the profile that it followed before.
