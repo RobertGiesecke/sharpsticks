@@ -315,7 +315,7 @@ public static class PlaceText
 		{
 			{ Axis: { } axis } => isInput ? text.Source(new DeviceAxisSourceDto { Device = id, Axis = axis }) : text.Target(new AxisTargetDto { Output = id, Axis = axis }),
 			{ Button: { } button } => isInput ? text.Source(new DeviceButtonSourceDto { Device = id, Button = button }) : text.Target(new OutputButtonTargetDto { Output = id, Button = button }),
-			{ Hat: { } hat, Direction: { } direction } when isInput => text.Source(new HatSourceDto { Device = id, Hat = hat, Direction = direction }),
+			{ Hat: { } hat, Direction: { } direction } => isInput ? text.Source(new HatSourceDto { Device = id, Hat = hat, Direction = direction }) : text.Target(new OutputHatTargetDto { Output = id, Hat = hat, Direction = direction }),
 			_ => null,
 		};
 		return end is null ? null : end.IsNamed ? end.Name : $"{end.Group} {end.Name}";

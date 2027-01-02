@@ -469,6 +469,9 @@ public sealed record UndoneSpot
 				["name"] => new() { Place = place, Field = "device-name" },
 				["deviceId"] => new() { Place = place, Field = "device-assign" },
 				["buttonCount"] => new() { Place = place, Field = "device-buttons" },
+				["hatCount"] => new() { Place = place, Field = "device-hat-count" },
+				["hatNames", var name, "directions", var way, ..] when int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var hat) && HatDto.TryParseDirection(way, out var direction) =>
+					OfName(EditorTab.Outputs, ControlsModel.DeviceGroup(id), RouteText.HatName(hat, direction)),
 				["axisNames", var name] when Enum.TryParse<Axis>(name, ignoreCase: true, out var axis) => OfName(EditorTab.Outputs, ControlsModel.DeviceGroup(id), ControlsModel.Label(axis)),
 				["buttonNames", var name] when int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var button) => OfName(EditorTab.Outputs, ControlsModel.DeviceGroup(id), ControlsModel.ButtonLabel(button)),
 				["smoothed", var name, .. var number] when ControlNames.TryParseAxis(name, out var smoothed) => new()

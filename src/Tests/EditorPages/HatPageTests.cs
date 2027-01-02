@@ -52,7 +52,9 @@ public sealed class HatPageTests
 		await using var page = await EditorPage.OpenAsync(Profile());
 		await page.ClickAsync("#route-add");
 		await page.FillAsync("#picker-text", "Hat 1");
-		Assert.Equal(8, page.All("#pick-list .pick-row").Count(static row => row.Text.StartsWith("Hat 1", StringComparison.Ordinal)));
+		// All of it at once comes first.
+		Assert.StartsWith("Hat 1, all directions", page.All("#pick-list .pick-row")[0].Text, StringComparison.Ordinal);
+		Assert.Equal(1 + 8, page.All("#pick-list .pick-row").Count(static row => row.Text.StartsWith("Hat 1", StringComparison.Ordinal)));
 		await page.FillAsync("#picker-text", "Hat 1 down left");
 		await page.PressAsync("Enter");
 		await page.FillAsync("#picker-text", "Button 9");

@@ -289,22 +289,17 @@ public sealed class Workspace
 		}
 	}
 
-	private object? _LastAxis;
-	private object? _LastButton;
+	private readonly Dictionary<FreeKind, object> _LastOutputs = [];
 
-	/// <summary>The output that was chosen last since the profile was opened. Null if none was.</summary>
-	internal object? LastOutput(bool isAxis) => isAxis ? _LastAxis : _LastButton;
+	/// <summary>The output of a kind that was chosen last since the profile was opened. Null if none was.</summary>
+	internal object? LastOutput(FreeKind kind) => _LastOutputs.GetValueOrDefault(kind);
 
 	/// <summary>Remembers for <see cref="LastOutput"/> that the user has chosen an output.</summary>
 	internal void Chose(object output)
 	{
-		if (output is AxisTargetDto)
+		if (PickerFree.KindOf(output) is { } kind)
 		{
-			_LastAxis = output;
-		}
-		else if (output is OutputButtonTargetDto)
-		{
-			_LastButton = output;
+			_LastOutputs[kind] = output;
 		}
 	}
 

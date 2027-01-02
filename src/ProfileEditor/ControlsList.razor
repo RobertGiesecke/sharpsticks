@@ -66,6 +66,11 @@ else
 	{
 		<button class="q" id="output-add" data-action="Add output…" title="An output that an extension brings and that shows something by rules." @onclick="@(() => _Picker.Open(PickerCustom.AddOutput(Work, id => RevealOrigin(ValueOutputEdits.Origin(id))), "controls"))">Add output</button>
 	}
+	@if (IsOutputs && VirtualStick is { } stick)
+	{
+		<button class="q" id="outputs-route-all" disabled="@(RouteEverything.WhyNot(Work.Document) is not null)" data-why="@RouteEverything.WhyNot(Work.Document)" title="Send everything of a device that has no route yet to this virtual stick. You see the list first."
+		        @onclick="@(() => _Everything.Open(null, stick, "controls"))">@PickerRoutes.EverythingText</button>
+	}
 	@if (IsComputed && PickerCustom.CanAddInput(Work))
 	{
 		<button class="q" id="computed-add" data-action="New computed input…" title="An axis or a button that code works out from other inputs." @onclick="AddComputed">New computed input</button>
@@ -174,6 +179,7 @@ else if (!IsOutputs && !IsStates)
 	</LiveScreen>
 </div>
 <PickerDialog @ref="_Picker"/>
+<RouteEverything @ref="_Everything" Work="Work"/>
 @if (!IsOutputs && DevicesView.Of(Work).Question is { } question)
 {
 	<DevicesPicker @key="question" Question="question" Host="Values?.Host" OnClose="CloseQuestion"/>
@@ -262,6 +268,11 @@ else if (!IsOutputs && !IsStates)
 		: IsOutputs ? $"The profile has no output of {Group!.Name} yet. Choose one as the output of a route, and it is listed here."
 		: Group!.Wait is not null ? $"The profile has no control of {Group.Name} yet. Assign it to a connected device in the Devices tab. Then everything that device has is listed here."
 		: $"{Group.Name} has no axis and no button that this PC can read.";
+
+	private RouteEverything _Everything = null!;
+
+	/// <summary>The id of the virtual stick whose outputs are listed. Null for the mouse, the keyboard and the extensions.</summary>
+	private string? VirtualStick => Work.Document.Outputs?.Keys.FirstOrDefault(id => ControlsModel.DeviceGroup(id) == _Place.Group);
 
 	private bool IsComputed => !IsOutputs && _Place.Group == ComputedInputs.Group;
 

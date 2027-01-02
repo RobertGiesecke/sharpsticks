@@ -40,6 +40,8 @@
 						        @onclick="() => DevicesQuestions.AssignInput(Work, row)">@(model.Identity(row.Id!, model.System) is null ? "Choose device…" : "Assign to another device…")</button>
 					}
 					<button class="b" id="device-inputs" data-menu="device-show-inputs" title="Every button and axis of this device. (Enter)" @onclick="() => Show(row, false)">Show inputs</button>
+					<button class="b" id="device-route-all" data-menu="device-route-all" disabled="@(RouteEverything.WhyNot(Work.Document) is not null)" data-why="@RouteEverything.WhyNot(Work.Document)" title="Send everything that has no route yet to a virtual stick. You see the list first."
+					        @onclick="@(() => _Everything.Open(row.Id, null, "device-route-all"))">@PickerRoutes.EverythingText</button>
 					@if (!isReadOnly && WhyKept(model, row) is { } why)
 					{
 						<button hidden disabled data-menu="device-remove" data-why="@why">Remove from profile</button>
@@ -162,7 +164,7 @@
 				</div>
 				@Lacks(row, true)
 				<div class="dv-axes">
-					<span class="d">Axes and buttons the profile expects</span>
+					<span class="d">Axes, buttons and hats the profile expects</span>
 					<div class="dv-buttons">
 						@foreach (var axis in Enum.GetValues<Axis>())
 						{
@@ -174,11 +176,17 @@
 					</div>
 					<label class="dv-count"><span class="d">@SettingFields.Buttons.Label</span><input class="f m" id="device-buttons" aria-invalid="@Fields?.Invalid("device-buttons")" data-action="Edit number of buttons" type="number" min="0" max="128" step="1"
 						title="How many buttons the virtual device has." value="@output.ButtonCount" @oninput="args => SetButtons(row, args)" @onblur="Work.EndStep"/></label>
-					@if (model.Slot(output.DeviceId) is { Axes: { } slotAxes } slot && !Agrees(output, slotAxes, slot.ButtonCount))
+					<label class="dv-count"><span class="d">@SettingFields.Hats.Label</span><input class="f m" id="device-hat-count" aria-invalid="@Fields?.Invalid("device-hat-count")" data-action="Edit number of hats" type="number" min="0" max="@OutputHatTargetDto.MaxHats" step="1"
+						title="@($"How many hats the virtual device has, up to {OutputHatTargetDto.MaxHats}.")" value="@(output.HatCount ?? 0)" @oninput="args => SetHats(row, args)" @onblur="Work.EndStep"/></label>
+					@if (row.Lacks.IsEmpty && OutputHats.HowToAdd(model.Slot(output.DeviceId), output.HatCount ?? 0) is { } missing)
+					{
+						<span class="live" id="device-hats-missing">The virtual device has fewer hats. @missing</span>
+					}
+					@if (model.Slot(output.DeviceId) is { Axes: { } slotAxes } slot && !Agrees(output, slotAxes, slot))
 					{
 						<div class="dv-buttons"><span>The device is set up differently.</span>
-							<button class="q" id="device-take" data-action="Take the axes and buttons from the virtual device" title="Use the axes and buttons that @row.Note has on this PC."
-							        @onclick="() => SetControls(row, slotAxes, slot.ButtonCount)">Take them from the device</button></div>
+							<button class="q" id="device-take" data-action="Take the axes, buttons and hats from the virtual device" title="Use the axes, buttons and hats that @row.Note has on this PC."
+							        @onclick="() => SetControls(row, slotAxes, slot.ButtonCount, slot.HatCount ?? output.HatCount)">Take them from the device</button></div>
 					}
 				</div>
 				break;
@@ -197,6 +205,7 @@
 				break;
 		}
 	</div>
+	<RouteEverything @ref="_Everything" Work="Work"/>
 	@foreach (var system in Systems(model, row))
 	{
 		<section aria-label="@system.Title" class="dv-system" data-system="@system.System" data-about="@($"{row.Name}, {system.Title}")" @key="system.System">
@@ -239,6 +248,7 @@ else
 		public ImmutableArray<(string Label, string Value)> Facts { get; init; } = [];
 	}
 
+	private RouteEverything _Everything = null!;
 	private DevicesView _View = null!;
 	private Workspace? _Shown;
 
@@ -409,33 +419,41 @@ else
 			: [..Enum.GetValues<Axis>().Where(axis => row.Controls.Any(line => line.Origin == RouteText.AxisName(axis)))];
 	}
 
-	private void SetControls(DevicesRow row, ImmutableArray<Axis> axes, int? buttons, string? key = null)
+	private void SetControls(DevicesRow row, ImmutableArray<Axis> axes, int? buttons, int? hats, string? key = null)
 	{
 		if (key is null)
 		{
 			Work.EndStep();
 		}
 
-		Work.Edit(document => DevicesEdits.SetOutputControls(document, row.Id!, axes, buttons), key);
+		Work.Edit(document => DevicesEdits.SetOutputControls(document, row.Id!, axes, buttons, hats), key);
 	}
 
 	private void ToggleAxis(DevicesRow row, Axis axis)
 	{
 		var output = _View.Model.Outputs[row.Id!];
 		var axes = output.Axes.OrEmpty();
-		SetControls(row, axes.Contains(axis) ? axes.Remove(axis) : [..axes.Append(axis).Order()], output.ButtonCount);
+		SetControls(row, axes.Contains(axis) ? axes.Remove(axis) : [..axes.Append(axis).Order()], output.ButtonCount, output.HatCount);
 	}
 
 	private void SetButtons(DevicesRow row, ChangeEventArgs args)
 	{
 		if (int.TryParse((string?)args.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var count))
 		{
-			SetControls(row, _View.Model.Outputs[row.Id!].Axes.OrEmpty(), Math.Min(count, 128), $"device-buttons/{row.Key}");
+			SetControls(row, _View.Model.Outputs[row.Id!].Axes.OrEmpty(), Math.Min(count, 128), _View.Model.Outputs[row.Id!].HatCount, $"device-buttons/{row.Key}");
 		}
 	}
 
-	private static bool Agrees(OutputDto output, ImmutableArray<Axis> axes, int? buttons) =>
-		output.ButtonCount == buttons && output.Axes.OrEmpty().Order().SequenceEqual(axes.Order());
+	private void SetHats(DevicesRow row, ChangeEventArgs args)
+	{
+		if (int.TryParse((string?)args.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var count))
+		{
+			SetControls(row, _View.Model.Outputs[row.Id!].Axes.OrEmpty(), _View.Model.Outputs[row.Id!].ButtonCount, Math.Min(count, OutputHatTargetDto.MaxHats), $"device-hat-count/{row.Key}");
+		}
+	}
+
+	private static bool Agrees(OutputDto output, ImmutableArray<Axis> axes, OutputSlot slot) =>
+		output.ButtonCount == slot.ButtonCount && (slot.HatCount is not { } hats || hats == (output.HatCount ?? 0)) && output.Axes.OrEmpty().Order().SequenceEqual(axes.Order());
 
 	/// <summary>The axes that something in the profile uses and that have no range.</summary>
 	private static Axis[] Unset(DevicesModel model, DevicesRow row, ImmutableArray<Axis> axes) =>
@@ -492,6 +510,10 @@ else
 						<a class="q nm dv-asks" href="@cards.Href(place)" draggable="false" data-use="@route.Id" title="Go to this route." data-action="@($"Go to route {title}")"
 						   @onclick="args => cards.FollowAsync(args, () => cards.GoAsync(new CardStep(place)))">used by @title</a>
 					}
+				}
+				@if (outputs && OutputHats.HowToAdd(_View.Model.Slot(row.Slot), OutputHats.Highest(row.Lacks)) is { } how)
+				{
+					<span id="device-hats-missing">@how</span>
 				}
 			</div>
 		}
@@ -603,6 +625,7 @@ else
 					("Vendor : product", $"{VirtualOutputProducts.UinputVendorId:X4} : {VirtualOutputProducts.UinputProductBase | row.Slot:X4}"),
 					("Axes", "As the profile needs"),
 					("Buttons", "As the profile needs"),
+					(SettingFields.Hats.Label, "As the profile needs"),
 				],
 			};
 		}
@@ -619,7 +642,8 @@ else
 		{
 			Status = isHere ? slot?.Status == OutputSlotStatus.Busy ? "Used by another program" : row.Status : null,
 			Tone = isHere ? row.Tone : "d",
-			Facts = slot is null ? facts : [..facts, (SettingFields.Axes, DevicesModel.AxisNames(slot.Axes.OrEmpty())), (SettingFields.Buttons.Label, $"{slot.ButtonCount ?? 0}")],
+			Facts = slot is null ? facts : [..facts, (SettingFields.Axes, DevicesModel.AxisNames(slot.Axes.OrEmpty())), (SettingFields.Buttons.Label, $"{slot.ButtonCount ?? 0}"),
+				..slot.HatCount is { } hats ? [(SettingFields.Hats.Label, slot.FourWayHatCount is > 0 and var fourWay ? $"{hats}, and {fourWay} with only four directions" : $"{hats}")] : ImmutableArray<(string, string)>.Empty],
 		};
 	}
 

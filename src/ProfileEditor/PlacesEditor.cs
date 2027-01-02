@@ -1102,6 +1102,12 @@ public partial class Editor
 		}
 
 		yield return Do("Add route…", $"to {ModeTree.Name(work.Layer)}", AddRoute, "Insert");
+		if (_Tab is not (EditorTab.Devices or EditorTab.Outputs) && RouteEverything.WhyNot(work.Document) is null)
+		{
+			// Those two tabs have buttons for it.
+			yield return Do(PickerRoutes.EverythingText, "of a device to a virtual stick", () => _Everything.Open(null, null, "routes-list"));
+		}
+
 		yield return Do(Shows(OverPage.Settings) ? "Close the settings" : "Settings", "of SharpSticks, for all profiles: which profile goes first", Shows(OverPage.Settings) ? CloseSettings : ShowSettings);
 		yield return Do("Choose a button that goes back to the previous mode…", "with each press", () => _Asker.Open(PickerModes.Back(work, null), "controls"));
 		if (_Tab != EditorTab.Profile)

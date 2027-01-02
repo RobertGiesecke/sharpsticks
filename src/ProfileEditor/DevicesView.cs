@@ -565,7 +565,7 @@ public sealed class DevicesModel
 			(_, null) => ("Not set up", "bad", "vJoy has no device with this number. Add it in “Configure vJoy”, or choose another one."),
 			_ => ("Not checked", "d", "It is set up. Whether another program uses it is not known."),
 		};
-		var lacks = Lacking(lines, slot?.Axes, slot?.ButtonCount, null);
+		var lacks = Lacking(lines, slot?.Axes, slot?.ButtonCount, slot?.HatCount);
 		return new(DevicesSection.Outputs, PlaceText.OutputKey(id), output.ShownName, SlotName(output.DeviceId))
 		{
 			Id = id,
@@ -592,7 +592,7 @@ public sealed class DevicesModel
 			_ => ("Not checked", "d", "It is set up. Whether another program uses it is not known."),
 		};
 		var note = slot is not null
-			? $"{Count(slot.ButtonCount ?? 0, "button")}, {Count(slot.Axes.OrEmpty().Length, "axis", "axes")}"
+			? $"{Count(slot.ButtonCount ?? 0, "button")}, {Count(slot.Axes.OrEmpty().Length, "axis", "axes")}{(slot.HatCount is > 0 and var hats ? $", {Count(hats, "hat")}" : null)}"
 			: System == DeviceMatching.Linux ? "Created when a profile uses it" : "Its axes and buttons are not known here";
 		return new(DevicesSection.OtherOutputs, SlotKey(number), SlotName(number), note)
 		{
@@ -628,6 +628,7 @@ public sealed class DevicesModel
 		[
 			..lines.Where(line => (line.InProfile || line.End.IsNamed)
 			                      && (line.Control is HatSourceDto hat ? hat.Hat > hats
+				                      : line.Control is OutputHatTargetDto pushed ? pushed.Hat > hats
 				                      : Button(line) is { } button ? button > buttons
 				                      : has?.Contains(line.Origin) == false)),
 		];

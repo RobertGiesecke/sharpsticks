@@ -18,8 +18,6 @@ internal static class NotBuiltKinds
 	/// <summary>Settings that the comparison of versions shows with the word of the file, until their fields have words in SettingFields.</summary>
 	public static readonly IReadOnlySet<string> WithoutWords = new HashSet<string>
 	{
-		// Hats and the whole device.
-		"OutputDto.hatCount", "OutputDto.hatNames", "HatDto.directions", "PressHatDto.output", "ReleaseHatDto.output",
 		// Axes.
 		"PointCurveDto.rounded", "PointCurveDto.sameOnBothSides", "CurvePointDto.in", "CurvePointDto.out", "RoundDeadzoneDto.inner", "RoundDeadzoneDto.outer",
 		"TrimDto.perPress", "TrimDto.perSecond", "TrimDto.changeMs", "StepsRouteDto.every", "StepsRouteDto.margin", "StepsRouteDto.pulseMs", "StepsRouteDto.settings",

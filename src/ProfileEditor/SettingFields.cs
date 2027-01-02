@@ -219,6 +219,7 @@ public static class SettingFields
 		Key<ComputedButtonSourceDto>(nameof(ComputedButtonSourceDto.Source)), Key<UnsupportedButtonSourceDto>(nameof(UnsupportedButtonSourceDto.Description)),
 		Key<AxisTargetDto>(nameof(AxisTargetDto.Output)), Key<AxisTargetDto>(nameof(AxisTargetDto.Axis)),
 		Key<OutputButtonTargetDto>(nameof(OutputButtonTargetDto.Output)), Key<OutputButtonTargetDto>(nameof(OutputButtonTargetDto.Button)),
+		Key<OutputHatTargetDto>(nameof(OutputHatTargetDto.Output)), Key<OutputHatTargetDto>(nameof(OutputHatTargetDto.Hat)), Key<OutputHatTargetDto>(nameof(OutputHatTargetDto.Direction)),
 		Key<KeyTargetDto>(nameof(KeyTargetDto.Key)), Key<MouseButtonTargetDto>(nameof(MouseButtonTargetDto.Button)),
 		Key<ScrollTargetDto>(nameof(ScrollTargetDto.Direction)), Key<CustomButtonTargetDto>(nameof(CustomButtonTargetDto.Type)), Key<CustomButtonTargetDto>(nameof(CustomButtonTargetDto.Package)), Key<UnsupportedButtonTargetDto>(nameof(UnsupportedButtonTargetDto.Description)),
 		Key<CurveReferenceDto>(nameof(CurveReferenceDto.Curve)),
@@ -392,6 +393,7 @@ public static class SettingFields
 		Add<OutputDto>(nameof(OutputDto.DeviceId), new NumberField("Virtual device", null));
 		Add<OutputDto>(nameof(OutputDto.Axes), new ItemField<OutputDto>(Axes, static (_, output) => Names(output.Axes)));
 		Add<OutputDto>(nameof(OutputDto.ButtonCount), Buttons);
+		Add<OutputDto>(nameof(OutputDto.HatCount), Hats);
 
 		Add<PackageDto>(nameof(PackageDto.Version), new ItemField<PackageDto>(Version, static (_, package) => VersionOf(package)));
 		Add<PackageDto>(nameof(PackageDto.Follow), new ItemField<PackageDto>(Version, static (_, package) => VersionOf(package)));

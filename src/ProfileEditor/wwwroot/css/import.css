@@ -48,3 +48,12 @@
 /* Which device library stays, and what that does. */
 .ss .join-keep { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; margin-bottom: 4px; }
 .ss .join-line { overflow-wrap: anywhere; }
+/* "Route everything…": a line per input with where it goes. */
+.ss .ev-ends { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 16px; padding: 4px 10px 0; }
+.ss .ev-ends label { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; align-items: center; }
+.ss .ev-list { max-height: 360px; overflow-y: auto; padding: 4px 10px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.ss .ev-kind { display: block; margin-top: 6px; }
+.ss .ev-line { display: grid; grid-template-columns: auto minmax(0, 1fr) 16px minmax(0, 1fr); gap: 6px; align-items: center; min-height: 24px; }
+.ss .ev-line input, .ss .ev-all input { margin: 0; }
+.ss .send-output { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ss .send-output .small { flex: 1 1 160px; }

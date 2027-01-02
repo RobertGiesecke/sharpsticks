@@ -312,7 +312,7 @@ public static class LibraryEdits
 	/// </summary>
 	public static ImmutableSortedDictionary<string, OutputDto>? OutputsForNew(ImmutableSortedDictionary<string, OutputDto>? outputs) =>
 		outputs?.ToImmutableSortedDictionary(static output => output.Key,
-			static output => new OutputDto { DeviceId = output.Value.DeviceId, Name = output.Value.Name, Axes = output.Value.Axes, ButtonCount = output.Value.ButtonCount },
+			static output => new OutputDto { DeviceId = output.Value.DeviceId, Name = output.Value.Name, Axes = output.Value.Axes, ButtonCount = output.Value.ButtonCount, HatCount = output.Value.HatCount },
 			outputs.KeyComparer);
 
 	/// <summary>Makes the library of this PC anew where it is gone or can't be read. The app keeps the file that can't be read.</summary>

@@ -286,6 +286,12 @@ public static class PickerSearch
 			first = filter.Length == 0 || Looseness(rows[best].Item) <= Looseness(rows[first].Item) ? best : first;
 		}
 
+		// "Hat 1 down" is that one, and not "Hat 1 down right", which comes before it.
+		if (filter.Length > 0 && first < rows.Count && !IsAllOf(rows[first].Item) && Enumerable.Range(0, rows.Count).FirstOrDefault(index => IsAllOf(rows[index].Item), -1) is >= 0 and var exact)
+		{
+			return exact;
+		}
+
 		if (filter.Length == 0 || rows.Count == 0 || Looseness(rows[first].Item) < 2)
 		{
 			return first;
@@ -302,6 +308,8 @@ public static class PickerSearch
 		}
 
 		return closest;
+
+		bool IsAllOf(PickerItem item) => item is { IsNew: false, IsAside: false, Refusal: null } && item.Text.Equals(filter, StringComparison.CurrentCultureIgnoreCase);
 
 		// "Button 2" is all of button 2, a part of button 27, and scattered in "Button 12".
 		int Looseness(PickerItem item) =>

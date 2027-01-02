@@ -145,7 +145,7 @@ public static class DevicesEdits
 		var outputs = document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty;
 		return document with
 		{
-			Outputs = outputs.Add(id, new() { DeviceId = number, Name = name, Axes = slot?.Axes, ButtonCount = slot?.ButtonCount }),
+			Outputs = outputs.Add(id, new() { DeviceId = number, Name = name, Axes = slot?.Axes, ButtonCount = slot?.ButtonCount, HatCount = Hats(slot?.HatCount) }),
 		};
 	}
 
@@ -164,9 +164,9 @@ public static class DevicesEdits
 		{
 			var swapped = document.Outputs[other];
 			document = ChangeOutput(document, other, output =>
-				output with { DeviceId = old.DeviceId, Axes = old.Axes, ButtonCount = old.ButtonCount });
+				output with { DeviceId = old.DeviceId, Axes = old.Axes, ButtonCount = old.ButtonCount, HatCount = old.HatCount });
 			return ChangeOutput(document, id, output =>
-				output with { DeviceId = number, Axes = swapped.Axes, ButtonCount = swapped.ButtonCount });
+				output with { DeviceId = number, Axes = swapped.Axes, ButtonCount = swapped.ButtonCount, HatCount = swapped.HatCount });
 		}
 
 		return ChangeOutput(document, id, output => output with
@@ -174,13 +174,17 @@ public static class DevicesEdits
 			DeviceId = number,
 			Axes = slot?.Axes ?? output.Axes,
 			ButtonCount = slot?.ButtonCount ?? output.ButtonCount,
+			HatCount = slot?.HatCount is { } hats ? Hats(hats) : output.HatCount,
 		});
 	}
 
-	public static ProfileDocument SetOutputControls(ProfileDocument document, string id, ImmutableArray<Axis> axes, int? buttons) =>
-		ChangeOutput(document, id, output => output.ButtonCount == buttons && output.Axes.OrEmpty().SequenceEqual(axes)
+	public static ProfileDocument SetOutputControls(ProfileDocument document, string id, ImmutableArray<Axis> axes, int? buttons, int? hats) =>
+		ChangeOutput(document, id, output => output.ButtonCount == buttons && (output.HatCount ?? 0) == (hats ?? 0) && output.Axes.OrEmpty().SequenceEqual(axes)
 			? output
-			: output with { Axes = axes, ButtonCount = buttons });
+			: output with { Axes = axes, ButtonCount = buttons, HatCount = Hats(hats) });
+
+	/// <summary>A virtual stick without hats says nothing about them in the file, as before there were any.</summary>
+	private static int? Hats(int? count) => count is null or 0 ? null : Math.Min(count.Value, OutputHatTargetDto.MaxHats);
 
 	/// <summary>An id for a new input device. The ids of the library's other devices are not free: the device would become one of them.</summary>
 	public static string NewInputId(ProfileDocument document, string name) =>

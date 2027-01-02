@@ -397,6 +397,8 @@ public static class ProblemPlace
 			"deviceId" => "device number",
 			"buttonCount" => "number of buttons",
 			"buttonNames" => $"name of button {control}",
+			"hatCount" => "number of hats",
+			"hatNames" => parts.Count > 5 ? $"name of hat {control}, direction {parts[5].Name}" : $"names of hat {control}",
 			"axisNames" => $"name of axis {AxisWords(control)}",
 			"smoothed" => $"smoothing of axis {AxisWords(control)}",
 			"whilePaused" => $"axis {AxisWords(control)} while paused",

@@ -211,7 +211,7 @@ public sealed class MenusPageTests
 		Task<string[]> MenuAsync(string device) => page.MenuAsync(Row(page, "#devices-list .dv", device));
 
 		Assert.Equal(
-			["Show inputs [Enter]", "Rename [F2]", "Assign to another device…", "/ Add hat switch", "Add button with stages", "Add scroll wheel", "/ Save to the library", "Remove from profile (Something in this profile still uses it.)"],
+			["Show inputs [Enter]", "Route everything…", "Rename [F2]", "Assign to another device…", "/ Add hat switch", "Add button with stages", "Add scroll wheel", "/ Save to the library", "Remove from profile (Something in this profile still uses it.)"],
 			await MenuAsync("Right stick"));
 		await CloseAsync(page);
 		Assert.Equal("devices-list", page.FocusedId);

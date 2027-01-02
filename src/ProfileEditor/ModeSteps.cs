@@ -161,7 +161,7 @@ public static class ModeSteps
 		{
 			what = step.Actions[0] switch
 			{
-				PressDto or ReleaseDto when new RouteText(document).Target(step.Actions[0]) is { Group.Length: > 0 } output => $"{output.Group} · {output.Name}",
+				PressDto or ReleaseDto or PressHatDto or ReleaseHatDto when new RouteText(document).Target(step.Actions[0]) is { Group.Length: > 0 } output => $"{output.Group} · {output.Name}",
 				ScrollDto scroll when SettingFields.Notches(scroll.Amount, scroll.Unit) is var notches => $"{what}, {notches} {(notches == "1" ? "notch" : "notches")}",
 				_ => what,
 			};

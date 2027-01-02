@@ -297,6 +297,7 @@ else
 			          OnPick="PickMode" OnAdd="AddModeFromList" OnSetUp="SetUpMode" OnShow="ShowModes" OnClose="CloseModes"/>
 		}
 		<PickerDialog @ref="_Asker"/>
+		<RouteEverything @ref="_Everything" Work="work"/>
 		<ControlCard Cards="_Cards" Work="work" Host="_Host"/>
 		@if (_Menu is { } menu)
 		{
@@ -388,6 +389,7 @@ else
 
 	// For questions that can be asked from every tab.
 	private PickerDialog _Asker = null!;
+	private RouteEverything _Everything = null!;
 	private EventCallback<DragEventArgs> _OnDrag;
 	private HostConnection? _Host;
 	private string? _Failure;
@@ -864,7 +866,7 @@ else
 	private void AskForId(Workspace work)
 	{
 		// Another question comes first. The next answer of the app brings this one again.
-		if (_OldDraft is not null || _Search is not null || _AsksToRun || _Export is not null || _Asker is not { IsOpen: false }
+		if (_OldDraft is not null || _Search is not null || _AsksToRun || _Export is not null || _Asker is not { IsOpen: false } || _Everything is { IsOpen: true }
 		    || work.Code!.Extensions is not { Doing: null } list || list.Old.FirstOrDefault(old => !_AskedForId.Contains(old.Folder)) is not { } next)
 		{
 			return;

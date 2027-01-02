@@ -446,7 +446,17 @@ public sealed class RouteText(ProfileDocument document)
 			case OutputHatTargetDto hat:
 				var word = HatName(hat.Hat, hat.Direction);
 				var given = OutputOf(hat.Output)?.HatNames?.GetValueOrDefault(Key(hat.Hat))?.Directions?.GetValueOrDefault(HatDto.Key(hat.Direction))?.Name;
-				return new(given ?? word, Output(hat.Output), $"{Output(hat.Output)}, {word}", given is not null);
+				return new(given ?? word, Output(hat.Output), $"{Output(hat.Output)}, {word}", given is not null,
+					Rename(hat.Output, (output, to) => output with
+					{
+						HatNames = Set(output.HatNames, Key(hat.Hat), current => (current ?? new()) with
+						{
+							Directions = Set((current ?? new()).Directions, HatDto.Key(hat.Direction), _ => new() { Name = to }, static _ => true),
+						}, static whole => whole.Directions is null),
+					}))
+				{
+					Control = OutputOf(hat.Output) is null ? null : hat, Points = hat.Direction,
+				};
 			case MouseMoveTargetDto move:
 				var towards = string.Create(CultureInfo.InvariantCulture, $"Move mouse towards {move.Direction:0.#}°");
 				return new(towards, "Mouse", $"Mouse, {towards}", IsNamed: true);
@@ -489,7 +499,8 @@ public sealed class RouteText(ProfileDocument document)
 
 	/// <summary>Everything that a macro can hold down could be taken for one of these: the named buttons of the outputs, and what the steps of the macros press.</summary>
 	public IEnumerable<string> HeldNames() =>
-		(document.Outputs?.Values.SelectMany(static output => output.ButtonNames?.Values ?? []) ?? [])
+		(document.Outputs?.Values.SelectMany(static output => (output.ButtonNames?.Values ?? [])
+				.Concat((output.HatNames?.Values ?? []).SelectMany(static hat => hat.Directions?.Values ?? []).Select(static way => way.Name).OfType<string>())) ?? [])
 			.Concat(document.Routes.OrEmpty().OfType<MacroRouteDto>().SelectMany(static macro => macro.OnPress.OrEmpty().Concat(macro.OnRelease.OrEmpty()))
 				.Select(Target).OfType<Endpoint>().Select(static target => target.Name))
 			.Distinct().Order(StringComparer.Ordinal);

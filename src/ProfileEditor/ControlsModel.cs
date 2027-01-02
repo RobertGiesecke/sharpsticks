@@ -412,11 +412,13 @@ public sealed class ControlsModel
 			: null;
 	}
 
-	public static ImmutableArray<ControlGroup> Outputs(Workspace work)
+	/// <param name="work">The profile.</param>
+	/// <param name="allDirections">Also the diagonals of a hat that nothing uses and that have no name, for whoever chooses an output. The list leaves those out.</param>
+	public static ImmutableArray<ControlGroup> Outputs(Workspace work, bool allDirections = false)
 	{
 		var model = new ControlsModel(work);
 		model.CollectOutputs();
-		return model.OutputGroups();
+		return model.OutputGroups(allDirections);
 	}
 
 	/// <summary>Where the list finds the input or output of a route. Null if it isn't in the list.</summary>
@@ -1074,7 +1076,7 @@ public sealed class ControlsModel
 		return ComputedInputs.OfferedName(_Document, _Work.Kinds, entry.Value) is { } offered ? line with { Words = [..line.Words, offered] } : line;
 	}
 
-	private ImmutableArray<ControlGroup> OutputGroups()
+	private ImmutableArray<ControlGroup> OutputGroups(bool allDirections)
 	{
 		var groups = ImmutableArray.CreateBuilder<ControlGroup>();
 		foreach (var (id, output) in _Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty)
@@ -1096,6 +1098,11 @@ public sealed class ControlsModel
 					.Select(target => Line(new(group, Label(target.Axis)), _Text.Target(target)) with { Control = target }),
 				..Buttons(group, output.ButtonCount, output.ButtonNames?.Keys)
 					.Select(button => LineOf(new OutputButtonTargetDto { Output = id, Button = button })),
+				..HatRows.Hats(output.HatCount ?? 0, output.HatNames?.Keys, UsedNumbers(group, "Hat "), [])
+					.SelectMany(hat => Enum.GetValues<HatDirection>().Select(direction => new OutputHatTargetDto { Output = id, Hat = hat, Direction = direction }))
+					.Where(target => HatRows.Has(target.Direction, output.HatNames?.GetValueOrDefault(target.Hat.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+						_Usages.ContainsKey(Id(target)!.Value), allDirections))
+					.Select(LineOf),
 			]));
 		}
 
@@ -1350,20 +1357,25 @@ public sealed class ControlsModel
 		}
 	}
 
-	/// <summary>The output axes or buttons of all routes, those of the route that was added last first.</summary>
-	internal static IEnumerable<object> OutputsFromLast(Workspace work, bool areAxes) =>
+	/// <summary>The outputs of one kind of all routes, those of the route that was added last first.</summary>
+	internal static IEnumerable<object> OutputsFromLast(Workspace work, FreeKind kind) =>
 		work.Document.Routes.OrEmpty().Reverse().SelectMany(route => (IEnumerable<object?>)(route switch
 		{
 			ButtonRouteDto button => [button.Target],
 			AxisRouteDto axis => [axis.Target],
 			ZonesRouteDto zones => zones.Zones.OrEmpty().Reverse().Select(static zone => zone.Target),
-			MacroRouteDto macro => macro.OnPress.OrEmpty().Concat(macro.OnRelease.OrEmpty()).Reverse().OfType<PressDto>().Select(static press => new OutputButtonTargetDto { Output = press.Output, Button = press.Button }),
+			MacroRouteDto macro => macro.OnPress.OrEmpty().Concat(macro.OnRelease.OrEmpty()).Reverse().Select(static action => (object?)(action switch
+			{
+				PressDto press => new OutputButtonTargetDto { Output = press.Output, Button = press.Button },
+				PressHatDto press => new OutputHatTargetDto { Output = press.Output, Hat = press.Hat, Direction = press.Direction },
+				_ => null,
+			})),
 			MergedAxisRouteDto merged => [merged.Target],
 			FineAxisRouteDto fine => [fine.Fine, fine.Coarse],
 			AbsoluteRelativeRouteDto relative => [relative.Decrease, relative.Increase],
 			SplitAxisRouteDto split => [split.Upper.Target, split.Lower.Target],
 			_ => [],
-		})).OfType<object>().Where(target => areAxes ? target is AxisTargetDto : target is OutputButtonTargetDto);
+		})).OfType<object>().Where(target => PickerFree.KindOf(target) == kind);
 
 	private IEnumerable<ControlId> Targets(RouteDto route)
 	{
@@ -1393,6 +1405,8 @@ public sealed class ControlsModel
 		{
 			PressDto press => [Id(new OutputButtonTargetDto { Output = press.Output, Button = press.Button })],
 			ReleaseDto release => [Id(new OutputButtonTargetDto { Output = release.Output, Button = release.Button })],
+			PressHatDto press => [Id(new OutputHatTargetDto { Output = press.Output, Hat = press.Hat, Direction = press.Direction })],
+			ReleaseHatDto release => [Id(new OutputHatTargetDto { Output = release.Output, Hat = release.Hat, Direction = release.Direction })],
 			PressKeyDto key => [Id(new KeyTargetDto { Key = key.Key })],
 			ReleaseKeyDto key => [Id(new KeyTargetDto { Key = key.Key })],
 			PressMouseButtonDto mouse => [Id(new MouseButtonTargetDto { Button = mouse.Button })],
@@ -1446,6 +1460,7 @@ public sealed class ControlsModel
 	private ControlId? Id(ButtonTargetDto target) => target switch
 	{
 		OutputButtonTargetDto button => new(DeviceGroup(button.Output), $"Button {button.Button}"),
+		OutputHatTargetDto hat => new(DeviceGroup(hat.Output), RouteText.HatName(hat.Hat, hat.Direction)),
 		KeyTargetDto key => Id(key.Key),
 		MouseButtonTargetDto mouse => new(MouseGroup, MouseButtonLabel((int)mouse.Button)),
 		ScrollTargetDto scroll => new(MouseGroup, $"Wheel {scroll.Direction.ToString().ToLowerInvariant()}"),

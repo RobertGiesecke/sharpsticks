@@ -595,7 +595,7 @@ public sealed record CardFacts
 		if (isOutput)
 		{
 			var output = model.Outputs[row.Id!];
-			lines = [("Device", row.Note), ("Has", $"{output.Axes.OrEmpty().Length} axes, {output.ButtonCount} buttons")];
+			lines = [("Device", row.Note), ("Has", $"{output.Axes.OrEmpty().Length} axes, {output.ButtonCount} buttons{(output.HatCount switch { null or 0 => null, 1 => ", 1 hat", var hats => $", {hats} hats" })}")];
 		}
 		else if (row.Section is DevicesSection.Inputs or DevicesSection.OtherInputs)
 		{

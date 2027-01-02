@@ -257,7 +257,7 @@ public static class PickerControls
 		var ofExtensions = accepts(new CustomButtonTargetDto { Type = string.Empty, Values = [] })
 			? PickerCustom.Items(work, CustomCategories.Output, offer => done(new(PickerCustom.NewOutput(work.Document, offer))))
 			: [];
-		return Controls(work, "output", title, [..Lines(ControlsModel.Outputs(work), accepts).Where(static entry => !entry.Line.IsNewOfType)], picked =>
+		return Controls(work, "output", title, [..Lines(ControlsModel.Outputs(work, allDirections: true), accepts).Where(static entry => !entry.Line.IsNewOfType)], picked =>
 		{
 			work.Chose(picked.Value);
 			return done(picked);
@@ -478,9 +478,9 @@ public static class PickerControls
 	private static ImmutableArray<PickerItem> NextFree(Workspace work, ImmutableArray<(ControlGroup Group, ControlLine Line)> lines,
 		Func<ControlLine, Func<Picked<object>, PickerPage?>, PickerPage?> choose, Func<Picked<object>, PickerPage?> done, Func<object, string?>? warn, bool isForBoth = false)
 	{
-		var axes = PickerFree.Of(work, lines, areAxes: true);
+		var axes = PickerFree.Of(work, lines, FreeKind.Axis);
 		// What Enter takes is the first line.
-		PickerItem[] all = [..axes.Select(Item), ..PickerFree.Of(work, lines, areAxes: false).Select(Item).Select(item => item with { OnlyFiltered = axes.Length > 0 && !isForBoth })];
+		PickerItem[] all = [..axes.Select(Item), ..PickerFree.Of(work, lines, FreeKind.Button).Concat(PickerFree.Of(work, lines, FreeKind.Hat)).Select(Item).Select(item => item with { OnlyFiltered = axes.Length > 0 && !isForBoth })];
 		return [..all.OrderBy(static item => item.Refusal is not null)];
 
 		PickerItem Item(FreeOutput free)
@@ -489,7 +489,7 @@ public static class PickerControls
 			{
 				return new()
 				{
-					Text = $"No free {(free.IsAxis ? "axis" : "button")} left on {free.Group.Name}", Group = PickerFree.Heading, KeepsHeading = true,
+					Text = $"No free {(free.Kind switch { FreeKind.Axis => "axis", FreeKind.Hat => "direction of a hat", _ => "button" })} left on {free.Group.Name}", Group = PickerFree.Heading, KeepsHeading = true,
 					Refusal = new("everything is used or has a name"), Choose = static () => null,
 				};
 			}
@@ -594,7 +594,7 @@ public static class PickerControls
 	private static MarkedControl MarkOf((ControlGroup Group, ControlLine Line) entry) => new(entry.Group.Id, entry.Line, entry.Line.Control is AxisTargetDto or ButtonTargetDto);
 
 	// Two routes of one mode can't move the same output axis, so the list says which ones are taken.
-	private static string Category(ControlLine line) => IsTaken(line) ? "in use here" : line.Number is not null ? "Value" : IsAxis(line.Control!) ? "Axis" : line.IsZone ? "Zone" : line.IsState ? "State" : "Button";
+	private static string Category(ControlLine line) => IsTaken(line) ? "in use here" : line.Number is not null ? "Value" : IsAxis(line.Control!) ? "Axis" : line.IsZone ? "Zone" : line.IsState ? "State" : line.Control is OutputHatTargetDto ? "Hat" : "Button";
 
 	private static bool IsTaken(ControlLine line) => line is { Control: AxisTargetDto, IsOwn: true };
 }

@@ -251,6 +251,12 @@ public sealed record ChangeText(string Item, string Setting)
 				return $"{AxisWord(named)}, name";
 			case ["outputs", _, "buttonNames", var numbered]:
 				return $"Button {numbered}, name";
+			case ["outputs", _, "hatNames"]:
+				return "Names of hats";
+			case ["outputs", _, "hatNames", var ofHat, "directions", var towards, ..]:
+				return $"Hat {ofHat} {(towards is not null && HatDto.TryParseDirection(towards, out var pushed) ? RouteText.DirectionName(pushed) : towards)}, name";
+			case ["outputs", _, "hatNames", var ofHat, ..]:
+				return $"Hat {ofHat}, names";
 			case ["outputs", _, "smoothed"]:
 				return SmoothingFields.Name;
 			case ["outputs", _, "smoothed", var smoothed, .. var number]:
@@ -497,6 +503,9 @@ public sealed record ChangeText(string Item, string Setting)
 			// A name is all that a hat has, itself or for its directions.
 			["devices", var having, "hats"] => document.Devices?.GetValueOrDefault(having)?.Hats is { } hats ? Named(hats) : "none",
 			["devices", var having, "hats", var hat, "directions"] => List((document.Devices?.GetValueOrDefault(having)?.Hats?.GetValueOrDefault(hat)?.Directions?.Values ?? []).Select(static way => way.Name)),
+			["outputs", var having, "hatNames"] => document.Outputs?.GetValueOrDefault(having)?.HatNames is { } hats ? Named(hats) : "none",
+			["outputs", var having, "hatNames", var hat] => document.Outputs?.GetValueOrDefault(having)?.HatNames?.GetValueOrDefault(hat) is { } names ? List((names.Directions?.Values ?? []).Select(static way => way.Name)) : "none",
+			["outputs", var having, "hatNames", var hat, "directions"] => List((document.Outputs?.GetValueOrDefault(having)?.HatNames?.GetValueOrDefault(hat)?.Directions?.Values ?? []).Select(static way => way.Name)),
 			["devices", _, "groups"] => groups is null ? "none" : string.Join(", ", groups.Keys.Select(id => GroupName(document, path[1], id))),
 			["devices", _, "groups", var id, .. var rest] when rest is [] or ["name"] => GroupName(document, path[1], id) ?? "none",
 			["devices", _, "groups", var id, "kind"] => groups?.GetValueOrDefault(id) is { } group ? GroupParts.KindName(group.Kind) : null,
@@ -580,6 +589,7 @@ public sealed record ChangeText(string Item, string Setting)
 			&& (rest.Length > 0 || JsonNode.Parse(other) is JsonObject { Count: 1 } item && item.ContainsKey("name"))
 			&& string.IsNullOrEmpty(path[2] == "axes" ? document.Devices?.GetValueOrDefault(alias)?.Axes?.GetValueOrDefault(control)?.Name : document.Devices?.GetValueOrDefault(alias)?.Buttons?.GetValueOrDefault(control)?.Name),
 		["outputs", _, "axisNames" or "buttonNames", _] => true,
+		["outputs", _, "hatNames", _, ..] => true,
 		["devices", _, "hats", _, ..] => path[^1] == "name",
 		_ => false,
 	};

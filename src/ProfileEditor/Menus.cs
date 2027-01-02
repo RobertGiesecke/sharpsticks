@@ -151,6 +151,7 @@ public static class Menus
 			[
 				new("device-show-inputs", "Show inputs"),
 				new("device-show-outputs", "Show outputs"),
+				new("device-route-all"),
 				new("device-add"),
 				new("device-use"),
 				new("device-rename", "Rename"),

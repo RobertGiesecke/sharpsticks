@@ -18,7 +18,7 @@ public static partial class PickerRoutes
 	/// <param name="work">The profile.</param>
 	/// <param name="added">Called when the new route is there and selected.</param>
 	public static PickerPage Add(Workspace work, Action? added = null) =>
-		PickerControls.InputOfRoute(work, "New route: choose an input", static _ => true, source => AddFrom(work, source, added));
+		WithWholeHats(work, PickerControls.InputOfRoute(work, "New route: choose an input", static _ => true, source => AddFrom(work, source, added)), added);
 
 	/// <summary>The input or the output is known already, as in the lists of controls.</summary>
 	public static PickerPage AddWith(Workspace work, object control, Action? added = null) => control is AxisSourceDto or ButtonSourceDto
@@ -32,6 +32,11 @@ public static partial class PickerRoutes
 			(document, target) => source.Value is AxisSourceDto axis
 				? document with { Routes = document.Routes.OrEmpty().Add(FromAxis(document, "\0new", work.Layer.Id, axis, target)) }
 				: document);
+		if (source.Value is HatSourceDto hat)
+		{
+			return OfDirection(work, page, source, hat, added);
+		}
+
 		return source.Value is not AxisSourceDto ? page : page with
 		{
 			// Below the free outputs, which Enter takes, and above all others, which can be many.

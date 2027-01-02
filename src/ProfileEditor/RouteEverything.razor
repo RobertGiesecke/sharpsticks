@@ -1,0 +1,199 @@
+@* "Route everything…": what of a device has no route yet, and where each of it would go. Every line can be taken out. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@if (_IsOpen)
+{
+	var chosen = Chosen();
+	var routes = chosen.Sum(static line => line.Kind == FreeKind.Hat ? PickerRoutes.MainDirections.Length : 1);
+	var mode = ModeTree.Name(Work.Layer);
+	<div class="pp-back" id="everything-dialog">
+		<span tabindex="0" @onfocus="@(() => ModeDom.Focus(Js, "everything-no"))"></span>
+		<div class="pp-dialog" role="dialog" aria-modal="true" aria-labelledby="everything-title" @onkeydown="OnKey" @onkeydown:stopPropagation="true">
+			<p class="pp-note ex-title" id="everything-title">Route everything</p>
+			<div class="ev-ends">
+				<label><span class="d">From</span><select class="f" id="everything-device" value="@_Device" title="The device whose inputs get routes." @onchange="args => Choose((string?)args.Value, _Output)">
+					@foreach (var device in Devices())
+					{
+						<option value="@device.Key" @key="device.Key">@(device.Value.Name ?? "Not named")</option>
+					}
+				</select></label>
+				<label><span class="d">To</span><select class="f" id="everything-output" value="@_Output" title="The virtual stick that gets them." @onchange="args => Choose(_Device, (string?)args.Value)">
+					@foreach (var output in Outputs())
+					{
+						<option value="@output.Key" @key="output.Key">@output.Value.ShownName</option>
+					}
+				</select></label>
+			</div>
+			@if (_Lines.Count == 0)
+			{
+				<p class="pp-note d" id="everything-none">@(Outputs().Any() ? $"Everything on this device already does something in {mode}." : "The profile has no virtual stick yet. Add one on the Devices tab.")</p>
+			}
+			else
+			{
+				<p class="pp-note d">Everything without a use in @mode. It goes to the same number, or to the next free one.</p>
+				<div class="ev-list" id="everything-list">
+					<label class="ex-check ev-all"><input type="checkbox" id="everything-all" checked="@(chosen.Length == Possible)" @onchange="TakeAll"/>All</label>
+					@foreach (var kind in _Kinds)
+					{
+						var lines = _Lines.Where(line => line.Kind == kind).ToList();
+						if (lines.Count == 0)
+						{
+							continue;
+						}
+
+						<span class="d small ev-kind" @key="kind">@(kind switch { FreeKind.Axis => "Axes", FreeKind.Hat => "Hats", _ => "Buttons" })</span>
+						@foreach (var line in lines)
+						{
+							<label class="ev-line @(_Out.Contains(line.Key) || line.To is null ? "d" : null)" @key="line.Key"><input type="checkbox" id="@($"everything-{line.Key}")" checked="@(line.To is not null && !_Out.Contains(line.Key))" disabled="@(line.To is null)" @onchange="args => Take(line.Key, args.Value is true)"/>
+								<span class="nm">@line.From</span><span class="d" aria-hidden="true">→</span><span class="nm">@(line.Target ?? $"No free {(kind switch { FreeKind.Axis => "axis", FreeKind.Hat => "hat", _ => "button" })} left")</span></label>
+						}
+					}
+				</div>
+				@if (Note(chosen) is { } note)
+				{
+					<p class="pp-note" id="everything-counts">@note</p>
+				}
+				@if (Lack(chosen) is { } lack)
+				{
+					<p class="pp-note live" id="everything-lacks">The virtual stick doesn’t have all of this on this PC yet. @lack</p>
+				}
+			}
+			<div class="ex-buttons">
+				<button class="b on" id="everything-yes" disabled="@(routes == 0)" data-why="@(routes == 0 ? "nothing is chosen" : null)" title="You can undo this in one step." @onclick="Add">@(routes switch { 0 => "Add routes", 1 => "Add 1 route", _ => $"Add {routes} routes" })</button>
+				<button class="b" id="everything-no" title="Change nothing. (Escape)" @onclick="Close">Cancel</button>
+			</div>
+		</div>
+		<span tabindex="0" @onfocus="@(() => ModeDom.Focus(Js, "everything-device"))"></span>
+	</div>
+}
+
+@code {
+	private static readonly ImmutableArray<FreeKind> _Kinds = [FreeKind.Axis, FreeKind.Button, FreeKind.Hat];
+
+	private bool _IsOpen;
+	private bool _Focus;
+	private string? _Device;
+	private string? _Output;
+	private string? _Then;
+	private IReadOnlyList<EverythingLine> _Lines = [];
+
+	/// <summary>The lines that the user doesn't want.</summary>
+	private readonly HashSet<string> _Out = [];
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	public bool IsOpen => _IsOpen;
+
+	/// <summary>Why there is nothing to ask for. Null if there is.</summary>
+	public static string? WhyNot(ProfileDocument document) =>
+		document.Outputs is not { Count: > 0 } ? "the profile has no virtual stick" : document.Devices is not { Count: > 0 } ? "the profile has no device" : null;
+
+	/// <param name="device">The device to begin with. Null for the first one.</param>
+	/// <param name="output">The virtual stick to begin with. Null for the first one.</param>
+	/// <param name="then">The element that gets the focus afterwards.</param>
+	public void Open(string? device, string? output, string then)
+	{
+		(_IsOpen, _Focus, _Then) = (true, true, then);
+		Choose(device ?? Devices().Select(static entry => entry.Key).FirstOrDefault(), output ?? Outputs().Select(static entry => entry.Key).FirstOrDefault());
+		StateHasChanged();
+	}
+
+	private IEnumerable<KeyValuePair<string, DeviceDto>> Devices() => DevicesEdits.InOrder(Work.Document.Devices);
+	private IEnumerable<KeyValuePair<string, OutputDto>> Outputs() => Work.Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty;
+
+	private void Choose(string? device, string? output)
+	{
+		(_Device, _Output) = (device, output);
+		_Out.Clear();
+		_Lines = device is null || output is null ? [] : PickerRoutes.Everything(Work, device, output);
+	}
+
+	private int Possible => _Lines.Count(static line => line.To is not null);
+
+	private ImmutableArray<EverythingLine> Chosen() => [.._Lines.Where(line => line.To is not null && !_Out.Contains(line.Key))];
+
+	private void Take(string key, bool isTaken)
+	{
+		if (isTaken)
+		{
+			_Out.Remove(key);
+		}
+		else
+		{
+			_Out.Add(key);
+		}
+	}
+
+	private void TakeAll(ChangeEventArgs args)
+	{
+		_Out.Clear();
+		if (args.Value is not true)
+		{
+			_Out.UnionWith(_Lines.Select(static line => line.Key));
+		}
+	}
+
+	/// <summary>What the profile says of the virtual stick afterwards, if that is more than now.</summary>
+	private string? Note(ImmutableArray<EverythingLine> chosen)
+	{
+		var (buttons, hats) = PickerRoutes.Counts(chosen);
+		if (_Output is null || Work.Document.Outputs?.GetValueOrDefault(_Output) is not { } output)
+		{
+			return null;
+		}
+
+		string[] more =
+		[
+			..output.ButtonCount is { } has && buttons > has ? [$"{buttons} buttons instead of {has}"] : Array.Empty<string>(),
+			..hats > (output.HatCount ?? 0) ? [$"{(hats == 1 ? "1 hat" : $"{hats} hats")} instead of {(output.HatCount is > 0 and var before ? before : "none")}"] : Array.Empty<string>(),
+		];
+		return more.Length == 0 ? null : $"{output.ShownName} then has {string.Join(" and ", more)}.";
+	}
+
+	private string? Lack(ImmutableArray<EverythingLine> chosen)
+	{
+		if (_Output is null || Work.Document.Outputs?.GetValueOrDefault(_Output) is not { } output)
+		{
+			return null;
+		}
+
+		var (buttons, hats) = PickerRoutes.Counts(chosen);
+		return OutputHats.HowToAdd(DevicesView.Of(Work).Model.Slot(output.DeviceId), chosen.Where(static line => line.Kind == FreeKind.Axis).Select(static line => (Axis)line.To!.Value), buttons, hats);
+	}
+
+	private void Add()
+	{
+		var chosen = Chosen();
+		Close();
+		if (_Output is not null && !chosen.IsEmpty)
+		{
+			PickerRoutes.AddEverything(Work, _Output, chosen);
+		}
+	}
+
+	private void Close()
+	{
+		_IsOpen = false;
+		if (_Then is { } then)
+		{
+			ModeDom.Focus(Js, then);
+		}
+	}
+
+	private void OnKey(KeyboardEventArgs args)
+	{
+		if (args.Key == "Escape")
+		{
+			Close();
+		}
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_Focus)
+		{
+			_Focus = false;
+			ModeDom.Focus(Js, Chosen().IsEmpty ? "everything-no" : "everything-yes");
+		}
+	}
+}

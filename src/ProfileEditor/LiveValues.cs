@@ -157,6 +157,7 @@ public sealed class LiveSample
 	private static ButtonTargetDto? TargetOf(LiveLayout layout, LiveHeldControl held) => held.Kind switch
 	{
 		HeldControlKind.OutputButton => new OutputButtonTargetDto { Output = layout.Outputs[held.Output], Button = held.Number },
+		HeldControlKind.OutputHat when held.Hat is var (hat, direction) => new OutputHatTargetDto { Output = layout.Outputs[held.Output], Hat = hat, Direction = direction },
 		HeldControlKind.Key => new KeyTargetDto { Key = new(held.Number) },
 		HeldControlKind.ExtensionOutput => layout.Targets[held.Number],
 		_ when (InputSynthesis.Mouse.OutputMouseButton)held.Number is var button && Enum.IsDefined(button) => new MouseButtonTargetDto { Button = button },

@@ -53,6 +53,7 @@ public static class ProblemField
 			[{ Name: "devices" }, _, { Name: "groups" }, { Name: var group }, ..] => GroupId(group),
 			[{ Name: "outputs" }, _, { Name: "deviceId" }] => "device-assign",
 			[{ Name: "outputs" }, _, { Name: "buttonCount" }] => "device-buttons",
+			[{ Name: "outputs" }, _, { Name: "hatCount" }] => "device-hat-count",
 			[{ Name: "activation" }, { Name: "programs", Index: { } program }] => ProgramId(program),
 			_ => null,
 		};
