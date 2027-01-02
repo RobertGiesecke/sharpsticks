@@ -27,6 +27,17 @@ public readonly record struct ValueSourceSlot(int Index);
 /// <summary>Index of a registered <see cref="IButtonSource"/> in the per-frame <see cref="InputFrame"/>.</summary>
 public readonly record struct ButtonSourceSlot(int Index);
 
+/// <summary>Why a source has no value of its own.</summary>
+[Flags]
+internal enum LossCause : byte
+{
+	None = 0,
+	Device = 1,
+
+	/// <summary>An <see cref="IOutsideRuntimeSource"/> has no data.</summary>
+	Outside = 2,
+}
+
 /// <summary>
 /// The inputs of one frame. Before routes and modifiers run, the runtime evaluates every
 /// registered source exactly once into flat arrays (one tight loop per source kind);
@@ -65,6 +76,12 @@ public sealed class InputFrame
 	public double GetAxisValue(AxisSourceSlot slot) => _AxisValues[slot.Index];
 
 	public bool IsAxisAvailable(AxisSourceSlot slot) => _AxisAvailable[slot.Index];
+
+	/// <summary>By source, as the values. Null where nothing can be lost. Filled by the runtime, as the other arrays.</summary>
+	internal LossCause[]? AxesLost { get; init; }
+
+	/// <summary>Whether the axis only reads where it rests because its device or its data is gone. It is available then all the same.</summary>
+	internal bool IsAxisLost(AxisSourceSlot slot) => AxesLost is { } lost && lost[slot.Index] != LossCause.None;
 
 	/// <summary>The number as it was measured, in its own unit; 0 while there is none.</summary>
 	public double GetValue(ValueSourceSlot slot) => _AxisValues[slot.Index];

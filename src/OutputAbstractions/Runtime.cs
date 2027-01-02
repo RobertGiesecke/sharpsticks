@@ -738,7 +738,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_NextDevices = [.._DeviceSlots];
 		_AxisNeutral = [.._JoystickAxisSlots.Select(static slot => slot.Binding.NeutralValue)];
 		UseLacking(FindLacking(_DeviceSlots));
-		_Frame = new(_CurrentStates, _AxisValues, _AxisAvailable, _ButtonsPressed, _ButtonsAvailable);
+		_Frame = new(_CurrentStates, _AxisValues, _AxisAvailable, _ButtonsPressed, _ButtonsAvailable) { AxesLost = _AxisLost };
 		_AxisSourceRegistry.Dispose();
 		_ButtonSourceRegistry.Dispose();
 		_JoystickAxisSlotBuilder.Dispose();

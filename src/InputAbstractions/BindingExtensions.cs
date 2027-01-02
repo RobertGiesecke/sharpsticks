@@ -222,6 +222,19 @@ public static class BindingExtensions
 		};
 	}
 
+	/// <summary>
+	/// The opposite of <see cref="MergeWith"/>: the two halves of an axis move one output each, such as a seesaw for the
+	/// left and the right brake. See <see cref="SplitAxisOptions"/>.
+	/// </summary>
+	public static SplitAxisRoute SplitIntoHalves(
+		this IAxisSource binding,
+		SplitAxisOptions options) =>
+		new()
+		{
+			Binding = binding,
+			Options = options,
+		};
+
 	public static AbsoluteRelativeAxisRoute RouteAbsoluteRelative(
 		this IAxisSource binding,
 		AbsoluteRelativeAxisOptions options)

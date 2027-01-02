@@ -58,17 +58,6 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		public ushort Hats;
 	}
 
-	/// <summary>Why a source has no value of its own.</summary>
-	[Flags]
-	private enum LossCause : byte
-	{
-		None = 0,
-		Device = 1,
-
-		/// <summary>An <see cref="IOutsideRuntimeSource"/> has no data.</summary>
-		Outside = 2,
-	}
-
 	private readonly HeldButtons[] _Held;
 	private readonly bool _LostIsNeutral;
 

@@ -226,6 +226,25 @@ public sealed class FrameGarbageTests : IDisposable
 		Assert.True(inLayer > 50);
 	}
 
+	[Fact]
+	public void ASplitAxis_WithASmoothedHalf()
+	{
+		using var runtime = Build(_Stick.BindAxis(Axis.X).SplitIntoHalves(new()
+		{
+			Lower = new() { OutputBinding = _Output.BindAxis(Axis.X), Modifier = new AxisCurve { Exponent = 2.0 }.Smoothed(TimeSpan.FromMilliseconds(50)) },
+			Upper = new() { OutputBinding = _Output.BindAxis(Axis.Y) },
+			Gap = 0.05,
+		}));
+		var (lower, upper) = (0, 0);
+		AssertNoGarbage(runtime, frame =>
+		{
+			lower += _Output.GetAxisValue(Axis.X) > -1.0 ? 1 : 0;
+			upper += _Output.GetAxisValue(Axis.Y) > -1.0 ? 1 : 0;
+			_Stick.SetAxisValue(Axis.X, frame % 21 / 10.0 - 1.0);
+		});
+		Assert.True(lower > 0 && upper > 0);
+	}
+
 	[Theory]
 	[InlineData(FineAxisOverflow.CoarseTakesOver)]
 	[InlineData(FineAxisOverflow.StopAtEnd)]
