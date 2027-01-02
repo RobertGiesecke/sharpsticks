@@ -6,7 +6,8 @@
 	{
 		<button type="button" class="q" id="@StartId(Device)" data-action="Measure the ends of all axes…" data-why="@Why" disabled="@(Why is not null)" title="@Tip" @onclick="StartAsync">Measure the ends…</button>
 	}
-	<button type="button" class="q" id="travel-reset" data-action="Reset the lowest and highest positions" title="Reset the marks to where the axes are now." @onclick="() => Values?.ForgetTravel(ControlsModel.DeviceGroup(Device))">Reset</button></span></div>
+	<button type="button" class="q" id="travel-reset" data-action="Reset the lowest and highest positions" title="Reset the marks to where the axes are now." @onclick="() => Values?.ForgetTravel(ControlsModel.DeviceGroup(Device))">Reset</button></span>
+	<span class="d axis-rests">@RestText.Label</span></div>
 @if (_IsMeasuring)
 {
 	<div class="dv-detect dv-measure" id="@Id" data-measure="moving"><span class="measure-what">@AxisMeasuring.InstructionForAll</span>
@@ -26,9 +27,9 @@ else if (!_Ask.IsEmpty)
 		{
 			<button type="button" class="q" id="@($"{Id}-others")" data-action="Use only the axes that moved far" title="@(isSeveral ? "Keep the ends of the other axes, and leave these as they were." : "Keep the ends of the other axes, and leave this one as it was.")" @onclick="() => TakeAsync([.._Found.Except(_Ask)])">Only the others</button>
 		}
-		<button type="button" class="q" id="@($"{Id}-again")" data-action="Measure all axes again" data-why="@Why" title="Keep nothing of this, and move them once more." disabled="@(Why is not null)" @onclick="StartAsync">Measure again</button></span></div>
+		<button type="button" class="q" id="@($"{Id}-again")" data-action="Measure all axes again" data-why="@Why" title="Keep nothing of this, and move them once more." disabled="@(Why is not null)" @onclick="StartAsync">Measure again</button>
+		<button type="button" class="q" id="@($"{Id}-cancel")" data-action="Stop measuring" title="Leave everything as it was." @onclick="CancelAsync">Cancel</button></span></div>
 }
-<div class="dv-axis"><span class="d axis-range">Range</span><span class="d">@RestText.Label</span></div>
 
 @code {
 	private sealed record Measured(Axis Axis, AxisEndsDto Ends);

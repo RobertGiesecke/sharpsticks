@@ -27,14 +27,16 @@
 .ss .dv-name { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; }
 .ss .dv-title { font-weight: 600; }
 .ss .dv-buttons { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
-.ss .dv-axes { display: grid; grid-template-columns: 1fr; gap: 3px; }
+.ss .dv-axes { container: dv-axes / inline-size; display: grid; grid-template-columns: 1fr; gap: 3px; }
 .ss .dv-axis { display: grid; grid-template-columns: 52px minmax(0, 1fr) 132px 88px; gap: 4px 8px; align-items: center; }
 /* A long name is cut at its end and whole in its tooltip. Broken, it ended in the middle of a word. */
 .ss .dv-axis > :nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss .dv-detect { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ss .dv-detect .q { padding: 0; }
 .ss .dv-measure { gap: 0 8px; }
-.ss .dv-measure-end { display: flex; gap: 8px; }
+.ss .dv-measure-end { display: flex; flex-wrap: wrap; gap: 0 8px; }
+/* No room for it beside the links. What is below it says by its tooltip what it is. */
+@container dv-axes (max-width: 304px) { .ss .dv-axis > .axis-rests { display: none; } .ss .dv-axis > .axis-each { grid-column: 1 / -1; } }
 .ss .dv-count { display: grid; grid-template-columns: 52px 72px; gap: 8px; align-items: center; margin-top: 3px; }
 .ss .dv-lacks { display: flex; flex-direction: column; gap: 2px; }
 .ss .dv-lacks .q { text-align: left; padding: 0; }

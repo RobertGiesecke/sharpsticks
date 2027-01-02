@@ -12,7 +12,8 @@
 	{
 		<span class="measure-what" id="@($"{Id}-short")" title="@AxisMeasuring.AskTip">@AxisMeasuring.Ask(small)</span>
 		<span class="dv-measure-end"><button type="button" class="q" id="@($"{Id}-use")" data-action="Use what was measured" data-about="@Text" title="What it reached counts as the whole way." @onclick="() => TakeAsync(small)">Use it</button>
-		<button type="button" class="q" id="@($"{Id}-again")" data-action="Measure the axis again" data-about="@Text" data-why="@Why" title="Keep nothing of this, and move it once more." disabled="@(Why is not null)" @onclick="StartAsync">Measure again</button></span>
+		<button type="button" class="q" id="@($"{Id}-again")" data-action="Measure the axis again" data-about="@Text" data-why="@Why" title="Keep nothing of this, and move it once more." disabled="@(Why is not null)" @onclick="StartAsync">Measure again</button>
+		<button type="button" class="q" id="@($"{Id}-cancel")" data-action="Stop measuring" data-about="@Text" title="Leave everything as it was." @onclick="CancelAsync">Cancel</button></span>
 	}
 	else if (Ends is { } ends)
 	{
@@ -114,7 +115,7 @@
 
 	private Task CancelAsync()
 	{
-		_IsMeasuring = false;
+		(_IsMeasuring, _Short) = (false, null);
 		return FocusAsync("start");
 	}
 

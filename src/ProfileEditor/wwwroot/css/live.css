@@ -31,9 +31,9 @@
 .ss header #no-live-inputs { padding: 0; }
 .ss .axis-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ss .axis-head .q { height: 18px; }
-.ss .axis-each { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+.ss .axis-each { grid-column: 1 / -2; display: flex; align-items: center; gap: 8px; }
 .ss .axis-each .q { height: 18px; }
-.ss .axis-range { grid-column: 3; }
+.ss .axis-rests { grid-column: -2 / -1; }
 /* In the column of "Rests at", which is no wider than its words. */
 .ss .rest-now { justify-self: start; height: 18px; line-height: 18px; white-space: nowrap; }
 .ss .rest-now .q { padding: 0; height: 18px; }

@@ -34,6 +34,10 @@ public sealed class AxisMeasuringPageTests
 		Assert.Contains("It moved over only 17 % of its travel. Use that?", page.Text("#measure-pedals-z"), StringComparison.Ordinal);
 		Assert.Null(Ends(page, Axis.Z));
 		Assert.Equal("measure-pedals-z-use", page.FocusedId);
+		await page.ClickAsync("#measure-pedals-z-cancel");
+		Assert.Null(Ends(page, Axis.Z));
+		Assert.Equal("measure-pedals-z-start", page.FocusedId);
+		await MeasureAsync("#measure-pedals-z-start");
 		await MeasureAsync("#measure-pedals-z-again");
 		await page.ClickAsync("#measure-pedals-z-use");
 		await page.UntilAsync(() => Ends(page, Axis.Z) is { Min: -0.17, Max: 0.17 });
@@ -68,6 +72,13 @@ public sealed class AxisMeasuringPageTests
 		await page.ClickAsync("#measure-pedals-all-done");
 		Assert.Equal("Left toe moved over only 17 % of its travel. Use that?", page.Text("#measure-pedals-all-short"));
 		Assert.Null(Ends(page, Axis.Z));
+		await page.ClickAsync("#measure-pedals-all-cancel");
+		Assert.Null(Ends(page, Axis.Z));
+		Assert.Equal("measure-pedals-all-start", page.FocusedId);
+		await page.ClickAsync("#measure-pedals-all-start");
+		await MoveAsync(page, run, Axis.Z, -0.75, 0.75, 0.25);
+		await MoveAsync(page, run, Axis.Slider1, -0.17, 0.17, 0.0);
+		await page.ClickAsync("#measure-pedals-all-done");
 		await page.ClickAsync("#measure-pedals-all-others");
 		await page.UntilAsync(() => Ends(page, Axis.Z) == new AxisEndsDto { Min = -0.75, Max = 0.75, Rest = 0.25 });
 		Assert.Null(Ends(page, Axis.Slider1));

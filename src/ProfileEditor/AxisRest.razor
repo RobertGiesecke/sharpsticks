@@ -20,7 +20,7 @@
 }
 else if (Neutral is null)
 {
-	<span class="d" title="Choose a range first. The axis counts as resting in its center until then.">–</span>
+	<span class="d" title="Where the axis rests. Choose a range first: until then it counts as resting in its center.">–</span>
 }
 else
 {
@@ -44,7 +44,7 @@ else
 			@if (Neutral.Kind == NeutralKind.Value)
 			{
 				<input class="f m" type="number" min="-1" max="1" step="0.05" disabled="@ReadOnly" aria-label="Custom neutral position of @Name" data-action="Edit resting position"
-				       title="From −1, the low end, to 1, the high end. An axis that rests at an end has no center and becomes unsigned."
+				       title="Where the axis is when nobody touches it, from −1, the low end, to 1, the high end. An axis that rests at an end has no center and becomes unsigned."
 				       value="@((Neutral.Value ?? 0).ToString("0.###", CultureInfo.InvariantCulture))"
 				       @oninput="SetValue" @onblur="EndValue"/>
 			}
