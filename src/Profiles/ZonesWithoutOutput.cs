@@ -1,13 +1,13 @@
 namespace SharpSticks.Profiles;
 
-/// <summary>Zones without an output are no routes in the runtime.</summary>
+/// <summary>Zones without an output, and a split axis without one for any half, are no routes in the runtime.</summary>
 internal static class ZonesWithoutOutput
 {
 	/// <summary>
-	/// Whether the route has only such zones. A route that sends nothing takes nothing over: the inherited routes of its axis go
+	/// Whether the route is one without any output. A route that sends nothing takes nothing over: the inherited routes of its axis go
 	/// on, and those that it names in <see cref="RouteDto.Replaces"/> too, until its first zone gets an output.
 	/// </summary>
-	public static bool SendsNothing(this RouteDto route) => route is ZonesRouteDto { Bound.IsEmpty: true };
+	public static bool SendsNothing(this RouteDto route) => route is ZonesRouteDto { Bound.IsEmpty: true } or SplitAxisRouteDto { Lower.Target: null, Upper.Target: null };
 
 	/// <summary>The names that a route of the profile has in the runtime: its own, or those of its zones.</summary>
 	/// <param name="document">The profile.</param>
@@ -19,6 +19,11 @@ internal static class ZonesWithoutOutput
 			if (route is ZonesRouteDto zones && ProfileIds.Comparer.Equals(route.Id, id))
 			{
 				return zones.Bound.Select(static zone => zone.Id);
+			}
+
+			if (route is SplitAxisRouteDto && route.SendsNothing() && ProfileIds.Comparer.Equals(route.Id, id))
+			{
+				return [];
 			}
 
 			if ((route as ZonesRouteDto)?.Zones.OrEmpty().Any(zone => zone.Target is null && ProfileIds.Comparer.Equals(zone.Id, id)) == true)

@@ -50,11 +50,14 @@ public sealed record ProfileDocument
 	/// <summary>The version of a file where something is smoothed, see <see cref="SmoothingDto"/>.</summary>
 	public const int SmoothingFormatVersion = 13;
 
+	/// <summary>The version of a file with an axis that is split into two halves, see <see cref="SplitAxisRouteDto"/>.</summary>
+	public const int SplitFormatVersion = 14;
+
 	/// <summary>
 	/// A file with a higher version is refused. A profile is written with the lowest version that has everything in it,
 	/// so an app from before can still open all the others.
 	/// </summary>
-	public const int NewestFormatVersion = SmoothingFormatVersion;
+	public const int NewestFormatVersion = SplitFormatVersion;
 
 	public required int FormatVersion { get; init; }
 

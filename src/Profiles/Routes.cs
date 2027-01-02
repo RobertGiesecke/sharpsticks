@@ -12,6 +12,7 @@ namespace SharpSticks.Profiles;
 [JsonDerivedType(typeof(MergedAxisRouteDto), "mergedAxis")]
 [JsonDerivedType(typeof(FineAxisRouteDto), "fineAxis")]
 [JsonDerivedType(typeof(AbsoluteRelativeRouteDto), "absoluteRelative")]
+[JsonDerivedType(typeof(SplitAxisRouteDto), "split")]
 [JsonDerivedType(typeof(UnsupportedRouteDto), UnsupportedKind.Discriminator)]
 public abstract record RouteDto
 {
@@ -144,6 +145,43 @@ public sealed record MergedInputDto
 	public required AxisSourceDto Source { get; init; }
 	public double? Scale { get; init; }
 	public double? Offset { get; init; }
+	public ModifierDto? Modifier { get; init; }
+}
+
+/// <summary>
+/// The two halves of an axis move one output each. A profile with one has <see cref="ProfileDocument.SplitFormatVersion"/>.
+/// </summary>
+/// <inheritdoc cref="SplitAxisOptions"/>
+public sealed record SplitAxisRouteDto : NamelessRouteDto
+{
+	/// <summary>What the halves are called in the path of a problem or of a tuned curve.</summary>
+	public const string LowerPath = "lower";
+
+	/// <inheritdoc cref="LowerPath"/>
+	public const string UpperPath = "upper";
+
+	public required AxisSourceDto Source { get; init; }
+	public required SplitHalfDto Lower { get; init; }
+	public required SplitHalfDto Upper { get; init; }
+
+	/// <summary>Not set: in the middle of the range in which the input is read.</summary>
+	public double? SplitAt { get; init; }
+
+	public double? Gap { get; init; }
+
+	/// <summary>Not set: <see cref="SplitTravel.Whole"/>.</summary>
+	public SplitTravel? Travel { get; init; }
+
+	/// <summary>Both are positions in the range in which the input is read, as the edges of zones are.</summary>
+	internal bool HasPositions => SplitAt is not null || Gap is not (null or 0.0);
+}
+
+public sealed record SplitHalfDto
+{
+	/// <summary>What the half moves. Null: nothing yet.</summary>
+	public AxisTargetDto? Target { get; init; }
+
+	public bool? Invert { get; init; }
 	public ModifierDto? Modifier { get; init; }
 }
 

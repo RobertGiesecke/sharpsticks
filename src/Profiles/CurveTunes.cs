@@ -5,10 +5,18 @@ namespace SharpSticks.Profiles;
 /// <summary>
 /// Names the curves of a profile whose numbers can change while it runs, and puts new numbers into one. A shared
 /// curve is named by its id among the profile's curves, a route's own modifier by <see cref="OfRoute"/>, and a curve
-/// inside another modifier by <see cref="Inside"/>. What an output axis or an axis from a value is smoothed with is <see cref="OfOutput"/> and <see cref="OfAxis"/>.
+/// inside another modifier by <see cref="Inside"/>. For a split axis, the name of the route stands for where it is split, and
+/// its two modifiers are inside of it as <c>lower</c> and <c>upper</c>. What an output axis or an axis from a value is smoothed with is <see cref="OfOutput"/> and <see cref="OfAxis"/>.
 /// </summary>
 public static class CurveTunes
 {
+	/// <summary>The numbers of a split axis that can change while it runs. Not in any file: there they are in the route.</summary>
+	internal sealed record SplitNumbersDto : ModifierDto
+	{
+		public double? SplitAt { get; init; }
+		public double? Gap { get; init; }
+	}
+
 	private const string RoutePrefix = "route:";
 	private const string OutputPrefix = "output:";
 	private const string AxisPrefix = "axis:";
@@ -67,11 +75,29 @@ public static class CurveTunes
 			return parts.Length == 1 && document.Computed?.GetValueOrDefault(parts[0][AxisPrefix.Length..]) is { } made ? BuiltInSources.SmoothingIn(made) : null;
 		}
 
+		var inside = 1;
 		if (parts[0].StartsWith(RoutePrefix, StringComparison.Ordinal))
 		{
 			var routeId = parts[0][RoutePrefix.Length..];
-			at = document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, routeId)) switch
+			var route = document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, routeId));
+			if (route is SplitAxisRouteDto split)
 			{
+				if (parts.Length == 1)
+				{
+					return new SplitNumbersDto { SplitAt = split.SplitAt, Gap = split.Gap };
+				}
+
+				inside = 2;
+			}
+
+			at = route switch
+			{
+				SplitAxisRouteDto halves => parts[1] switch
+				{
+					SplitAxisRouteDto.LowerPath => halves.Lower.Modifier,
+					SplitAxisRouteDto.UpperPath => halves.Upper.Modifier,
+					_ => null,
+				},
 				AxisRouteDto axis => axis.Modifier,
 				AxisToMouseRouteDto mouse => mouse.Modifier,
 				AxisToScrollRouteDto scroll => scroll.Modifier,
@@ -84,7 +110,7 @@ public static class CurveTunes
 			at = document.Curves?.GetValueOrDefault(parts[0]);
 		}
 
-		foreach (var part in parts.AsSpan(1))
+		foreach (var part in parts.AsSpan(inside))
 		{
 			at = (at, part) switch
 			{
@@ -125,6 +151,7 @@ public static class CurveTunes
 				"linearShare" => value is >= 0.0 and <= 1.0,
 				"saturation" => value is > 0.0 and <= 1.0,
 				"followFastMoves" => value is >= 0.0 and <= 1.0,
+				"gap" => value >= 0.0,
 				"ignoreSpikesMs" => value >= 0.0 && value <= Smoothing.LongestSpike.TotalMilliseconds,
 				"offsetDecayMs" or "leverSmoothingMs" or "overMs" or "fallingMs" or "fullTravelMs" => value is >= 0.0 and <= LongestMs,
 				_ => true,
@@ -157,6 +184,8 @@ public static class CurveTunes
 				(BlendedCurveDto blended, "offsetFadeEnd") => blended with { OffsetFadeEnd = value },
 				(BlendedCurveDto blended, "offsetDecayMs") => blended with { OffsetDecayMs = value },
 				(BlendedCurveDto blended, "leverSmoothingMs") => blended with { LeverSmoothingMs = value },
+				(SplitNumbersDto split, "splitAt") => split with { SplitAt = value },
+				(SplitNumbersDto split, "gap") => split with { Gap = value },
 				(SmoothingDto smoothing, "ignoreSpikesMs") => smoothing with { IgnoreSpikesMs = value },
 				(SmoothingDto smoothing, "overMs") => smoothing with { OverMs = value },
 				(SmoothingDto smoothing, "followFastMoves") => smoothing with { FollowFastMoves = value },

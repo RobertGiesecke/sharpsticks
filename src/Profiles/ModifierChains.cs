@@ -102,6 +102,7 @@ internal sealed class ModifierSearch(string kind, Func<ModifierDto, bool> isOne)
 		AxisToScrollRouteDto scroll => IsIn(scroll.Modifier),
 		MergedAxisRouteDto merged => IsIn(merged.First.Modifier) || IsIn(merged.Second.Modifier),
 		FineAxisRouteDto fine => IsIn(fine.Modifier) || IsIn(fine.SwitchAxes.OrEmpty()),
+		SplitAxisRouteDto split => IsIn(split.Lower.Modifier) || IsIn(split.Upper.Modifier),
 		MacroRouteDto macro => IsIn(macro.OnPress) || IsIn(macro.OnRelease),
 		_ => false,
 	};

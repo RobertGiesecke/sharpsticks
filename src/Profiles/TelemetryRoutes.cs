@@ -7,7 +7,7 @@ internal sealed record TelemetryRoute
 	public required ImmutableArray<int> Numbers { get; init; }
 
 	/// <summary>
-	/// For a fine, absolute-relative or merged axis: one for each output axis, in the order in which the
+	/// For a fine, absolute-relative, merged or split axis: one for each output axis, in the order in which the
 	/// profile has them. The first is also in <see cref="Numbers"/>. Empty for every other route.
 	/// </summary>
 	public ImmutableArray<TelemetryPart> Parts { get; init; } = [];
@@ -62,6 +62,8 @@ internal static class TelemetryRoutes
 			// The same axis for both directions is one output.
 			AbsoluteRelativeAxisRoute { Options: var options } when options.IncreaseAxis == options.DecreaseAxis => [new("increase", first)],
 			AbsoluteRelativeAxisRoute { Options: var options } => [new("increase", first), ..Second("decrease", options.DecreaseAxis)],
+			SplitAxisRoute { Options: { Lower: null } } => [new(SplitAxisRouteDto.UpperPath, first)],
+			SplitAxisRoute { Options: var options } => [new(SplitAxisRouteDto.LowerPath, first), ..options.Upper is { } upper ? Second(SplitAxisRouteDto.UpperPath, upper.OutputBinding) : []],
 			AxisRoute { Modifier: MergeAxesModifier } => [new("target", first)],
 			_ => [],
 		};
@@ -107,6 +109,7 @@ internal static class TelemetryRoutes
 		(AxisRoute a, AxisRoute b) => a.OutputBinding == b.OutputBinding,
 		(FineAxisRoute a, AxisRoute b) => a.Options.CoarseAxis == b.OutputBinding,
 		(AbsoluteRelativeAxisRoute a, AxisRoute b) => a.Options.IncreaseAxis == b.OutputBinding,
+		(SplitAxisRoute a, AxisRoute b) => (a.Options.Lower ?? a.Options.Upper)?.OutputBinding == b.OutputBinding,
 		(AxisToMouseRoute a, AxisToMouseRoute b) => a.Source.Equals(b.Source) && a.Direction == b.Direction,
 		(AxisToScrollRoute a, AxisToScrollRoute b) => a.Source.Equals(b.Source) && a.Axis == b.Axis && a.Unit == b.Unit,
 		(AxisZoneRoute a, AxisZoneRoute b) => a.Source.Equals(b.Source) && a.Target.Equals(b.Target),

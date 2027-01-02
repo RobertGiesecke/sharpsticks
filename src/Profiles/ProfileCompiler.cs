@@ -344,6 +344,7 @@ public static partial class ProfileCompiler
 			],
 			FineAxisRouteDto fine => [ToFineAxis(fine)],
 			AbsoluteRelativeRouteDto relative => [ToAbsoluteRelative(relative)],
+			SplitAxisRouteDto split => split.SendsNothing() ? [] : [ToSplit(split)],
 			_ => throw Unknown(route),
 		};
 
@@ -420,6 +421,27 @@ public static partial class ProfileCompiler
 				Scale = fine.Scale ?? options.Scale,
 				Offset = fine.Offset ?? options.Offset,
 			});
+		}
+
+		private SplitAxisRoute ToSplit(SplitAxisRouteDto split)
+		{
+			var tuneId = TuneOf(split);
+			return Source(split.Source, split.HasPositions).SplitIntoHalves(new()
+			{
+				Id = tuneId,
+				Lower = Half(split.Lower, SplitAxisRouteDto.LowerPath),
+				Upper = Half(split.Upper, SplitAxisRouteDto.UpperPath),
+				SplitAt = split.SplitAt,
+				Gap = split.Gap ?? 0.0,
+				Travel = split.Travel ?? SplitTravel.Whole,
+			});
+
+			SplitHalfOptions? Half(SplitHalfDto half, string part) => half.Target is not { } target ? null : new()
+			{
+				OutputBinding = Target(target),
+				Modifier = Modifier(half.Modifier, Inside(tuneId, part)),
+				Invert = half.Invert ?? false,
+			};
 		}
 
 		private AbsoluteRelativeAxisRoute ToAbsoluteRelative(AbsoluteRelativeRouteDto dto)
@@ -618,6 +640,7 @@ public static partial class ProfileCompiler
 		private IAxisModifier? MakeModifier(ModifierDto? modifier, string? tuneId) => modifier switch
 		{
 			null => null,
+			CurveTunes.SplitNumbersDto numbers => SplitMath.Tuned(numbers.SplitAt, numbers.Gap ?? 0.0),
 			CurveReferenceDto reference => Referenced(reference),
 			CurveDto curve => IsLenient ? ToLenientCurve(curve) : ToCurve(curve) with { Id = tuneId },
 			BlendedCurveDto blended => ToBlended(blended, tuneId),

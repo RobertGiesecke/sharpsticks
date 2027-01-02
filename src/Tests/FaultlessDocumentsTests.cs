@@ -62,7 +62,7 @@ public sealed class FaultlessDocumentsTests(ITestOutputHelper log)
 	[Fact]
 	public void MadeUpOnes_CanBeBuiltAndRun()
 	{
-		const int count = 300;
+		const int count = 350;
 		var kinds = new HashSet<string>();
 		var refused = new Dictionary<string, int>();
 		var routes = 0;

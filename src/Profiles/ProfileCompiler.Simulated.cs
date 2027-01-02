@@ -6,7 +6,7 @@ namespace SharpSticks.Profiles;
 /// </summary>
 public sealed record SimulatedRoute
 {
-	/// <summary>One for a plain route; coarse then fine for a fine axis; increase then decrease for an absolute axis from a relative one.</summary>
+	/// <summary>One for a plain route; coarse then fine for a fine axis; increase then decrease for an absolute axis from a relative one; lower then upper for a split axis, also if one of them has no output yet.</summary>
 	public required ImmutableArray<AxisRoute> Parts { get; init; }
 
 	/// <summary>The device id that the parts use for each of the profile's devices, to move the inputs of modifiers.</summary>
@@ -205,8 +205,24 @@ public static partial class ProfileCompiler
 				[new() { Source = Source(scroll.Source, hasRouteSettings: false), OutputBinding = _NoOutput, Modifier = Modifier(scroll.Modifier) }],
 			AxisRouteDto or MergedAxisRouteDto or FineAxisRouteDto or AbsoluteRelativeRouteDto =>
 				ToUnlayeredRoutes(route).SelectMany(static made => made is ICombinedRoute combined ? combined.GetRoutes() : [made]).OfType<AxisRoute>(),
+			SplitAxisRouteDto split => ToSplit(Lenient(split)).GetRoutes().OfType<AxisRoute>(),
 			_ => [],
 		};
+
+		/// <summary>Both halves are drawn, also one without an output, and there is always a bit of travel left for each.</summary>
+		private SplitAxisRouteDto Lenient(SplitAxisRouteDto split)
+		{
+			var lowest = AxisArithmetic.Lowest(Source(split.Source, split.HasPositions));
+			var at = Math.Clamp(Number(split.SplitAt, SplitMath.Middle(lowest)), lowest + Smallest, 1.0 - Smallest);
+			return split with
+			{
+				Lower = split.Lower with { Target = new() { Output = string.Empty, Axis = Axis.X } },
+				Upper = split.Upper with { Target = new() { Output = string.Empty, Axis = Axis.Y } },
+				// The range is known by now. Without a position it could be another one.
+				SplitAt = split.HasPositions ? at : null,
+				Gap = Math.Clamp(Number(split.Gap, 0.0), 0.0, Math.Min(at - lowest, 1.0 - at) - Smallest / 2.0),
+			};
+		}
 
 		// The smallest exponent and saturation that are drawn. The library refuses zero and below.
 		private const double Smallest = 0.001;

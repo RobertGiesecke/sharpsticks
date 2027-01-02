@@ -68,7 +68,8 @@ public static class ProfileJson
 
 	private static ProfileDocument Stored(ProfileDocument document) => FollowedDevices.Stored(document) with
 	{
-		FormatVersion = Smoothings.IsIn(document) ? ProfileDocument.SmoothingFormatVersion
+		FormatVersion = document.Routes.OrEmpty().Any(static route => route is SplitAxisRouteDto) ? ProfileDocument.SplitFormatVersion
+			: Smoothings.IsIn(document) ? ProfileDocument.SmoothingFormatVersion
 			: document.Computed?.Values.Any(BuiltInSources.IsAxis) == true ? ProfileDocument.ValueAxisFormatVersion
 			: document.Computed?.Values.Any(static source => source is { Type: BuiltInSources.ValueZone, Package: null } or { IsListed: not null }) == true ? ProfileDocument.ValueZoneFormatVersion
 			: Expressions.HasRange(document) ? ProfileDocument.RangeFormatVersion
@@ -310,6 +311,7 @@ public static class MacroActionJson
 		typeof(CamelCaseEnumConverter<ProcessConditionKind>),
 		typeof(CamelCaseEnumConverter<ScrollAxis>),
 		typeof(CamelCaseEnumConverter<ScrollDirection>),
+		typeof(CamelCaseEnumConverter<SplitTravel>),
 		typeof(CamelCaseEnumConverter<UnfocusedBehavior>),
 		typeof(CamelCaseEnumConverter<WhenButtonPressedStateful>),
 	])]

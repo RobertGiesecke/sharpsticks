@@ -110,7 +110,7 @@ public static partial class ProfileScript
 
 			// From the end to the start, because each part says what the ones before it need.
 			var routes = Lines(_Document.LayerControls.OrEmpty().Select(control => Try(() => [Control(control)], $"the button for a mode “{control.Id}”"))
-				.Concat(_Document.Routes.OrEmpty().Select(route => Try(() => [..Route(route), ..Zones(route)], $"the route “{route.Id}”"))));
+				.Concat(_Document.Routes.OrEmpty().Select(route => Try(() => [..Route(route), ..Zones(route), ..route is SplitAxisRouteDto split ? HalvesWithoutOutput(split) : []], $"the route “{route.Id}”"))));
 			var valueOutputs = Lines(_Document.ValueOutputs.OrEmpty().Select(output => Try(() => [ValueOutput(output)], $"the output “{output.Name ?? output.Id}”")));
 			var layers = Grouped(ModesVariable, _Document.Layers.OrEmpty().Where(static layer => !ProfileIds.IsMain(layer.Id)).Select(layer => (_Layers[layer.Id][(ModesVariable.Length + 1)..], Layer(layer))));
 			var readBack = Lines(_Document.ReadBack.OrEmpty().Select((entry, index) => Try(() => [ReadBack(entry)], $"entry {index + 1} of what is read again on purpose")));

@@ -90,6 +90,7 @@ public static partial class ProfileScript
 			],
 			FineAxisRouteDto fine => [FineAxis(fine)],
 			AbsoluteRelativeRouteDto relative => [AbsoluteRelative(relative)],
+			SplitAxisRouteDto split => split.SendsNothing() ? [] : [Split(split)],
 			_ => throw Unknown(route),
 		};
 
@@ -124,6 +125,33 @@ public static partial class ProfileScript
 				Setting("Scale", fine.Scale),
 				Setting("Offset", fine.Offset),
 				Setting("Modifier", Modifier(fine.Modifier))) + ")";
+
+		private string Split(SplitAxisRouteDto split) => Source(split.Source, split.HasPositions)
+			+ ".SplitIntoHalves(new()" + Braces(
+				Setting("Lower", Half(split.Lower)),
+				Setting("Upper", Half(split.Upper)),
+				Setting("SplitAt", split.SplitAt),
+				Setting("Gap", split.Gap),
+				Option("Travel", split.Travel)) + ")";
+
+		private string? Half(SplitHalfDto half) => half.Target is not { } target ? null : "new()" + Braces(
+			Setting("OutputBinding", Target(target)),
+			Setting("Modifier", Modifier(half.Modifier)),
+			Setting("Invert", half.Invert));
+
+		/// <summary>A half that moves nothing yet is no part of a script, so a comment says that there is one.</summary>
+		private IEnumerable<string> HalvesWithoutOutput(SplitAxisRouteDto split)
+		{
+			foreach (var (half, name) in ((SplitHalfDto, string)[])[(split.Lower, "lower"), (split.Upper, "upper")])
+			{
+				if (half.Target is null)
+				{
+					var note = $"The {name} half of the route “{split.Id}” has no output yet, so the script has nothing for it.";
+					_Notes.Add(note);
+					yield return "//TODO: " + ScriptNames.Comment(note);
+				}
+			}
+		}
 
 		private string AbsoluteRelative(AbsoluteRelativeRouteDto dto) => Source(dto.Source, hasRouteSettings: false)
 			+ ".RouteAbsoluteRelative(new()" + Braces(

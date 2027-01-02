@@ -121,6 +121,7 @@ public readonly record struct AxisReading
 			FineAxisRouteDto fine => One("source", fine.Source, HasSettings(fine.Scale, fine.Offset)),
 			// Its input minimum and maximum are positions in the range the route reads, as the edges of zones are.
 			AbsoluteRelativeRouteDto relative => One("source", relative.Source, relative.SourceInputMinimum is not null || relative.SourceInputMaximum is not null),
+			SplitAxisRouteDto split => One("source", split.Source, split.HasPositions),
 			MergedAxisRouteDto merged =>
 			[
 				..One("first.source", merged.First.Source, HasSettings(merged.First.Scale, merged.First.Offset)),

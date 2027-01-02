@@ -264,8 +264,8 @@ public static partial class ProfileExporter
 
 		private static IEnumerable<IRoute> Expand(IRoute route) => route switch
 		{
-			// Their halves share one state, so a profile has them as one route too.
-			FineAxisRoute or AbsoluteRelativeAxisRoute => [route],
+			// Their two outputs belong together, so a profile has them as one route too.
+			FineAxisRoute or AbsoluteRelativeAxisRoute or SplitAxisRoute => [route],
 			ICombinedRoute combined => combined.GetRoutes().SelectMany(Expand),
 			_ => [route],
 		};
@@ -337,6 +337,8 @@ public static partial class ProfileExporter
 					return ToFineAxis(fine, id, layer);
 				case AbsoluteRelativeAxisRoute relative:
 					return ToAbsoluteRelative(relative, id, layer);
+				case SplitAxisRoute split:
+					return ToSplit(split, id, layer);
 				default:
 					return new UnsupportedRouteDto
 					{
@@ -375,6 +377,23 @@ public static partial class ProfileExporter
 				Scale = Unless(sign * o.Scale, defaults.Scale),
 				Offset = Unless(sign * o.Offset, defaults.Offset),
 				Modifier = Modifier(o.Modifier),
+			};
+		}
+
+		private SplitAxisRouteDto ToSplit(SplitAxisRoute route, string id, string layer)
+		{
+			var o = route.Options;
+			return new()
+			{
+				Id = id, Layer = layer, Source = Source(route.Binding), Lower = Half(o.Lower), Upper = Half(o.Upper),
+				SplitAt = o.SplitAt,
+				Gap = Unless(o.Gap, 0),
+				Travel = Unless(o.Travel, SplitTravel.Whole),
+			};
+
+			SplitHalfDto Half(SplitHalfOptions? half) => half is null ? new() : new()
+			{
+				Target = Target(half.OutputBinding), Invert = Unless(half.Invert, false), Modifier = Modifier(half.Modifier),
 			};
 		}
 
@@ -576,6 +595,10 @@ public static partial class ProfileExporter
 				case FineAxisRoute fine:
 					Count(fine.Options.Modifier, key, Label(fine.Binding), "");
 					CountAll(fine.Options.SwitchAxes, key + "|switch", Label(fine.Binding), " switch");
+					break;
+				case SplitAxisRoute split:
+					Count(split.Options.Lower?.Modifier, key + "|lower", Label(split.Binding), " lower");
+					Count(split.Options.Upper?.Modifier, key + "|upper", Label(split.Binding), " upper");
 					break;
 			}
 		}
@@ -899,6 +922,8 @@ public static partial class ProfileExporter
 			FineAxisRoute fine => $"fine|{Key(fine.Binding)}|{Key(fine.Options.CoarseAxis)}|{Key(fine.Options.FineAxis)}",
 			AbsoluteRelativeAxisRoute relative =>
 				$"relative|{Key(relative.Binding)}|{Key(relative.Options.IncreaseAxis)}|{Key(relative.Options.DecreaseAxis)}",
+			SplitAxisRoute { Options: var options } split =>
+				$"split|{Key(split.Binding)}|{(options.Lower is { } lower ? Key(lower.OutputBinding) : null)}|{(options.Upper is { } upper ? Key(upper.OutputBinding) : null)}",
 			_ => $"unsupported|{Describe(unit.Route)}",
 		};
 

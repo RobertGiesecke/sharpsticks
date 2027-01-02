@@ -59,7 +59,7 @@ public sealed record LayerReport
 	private sealed record Part(RouteStatus Status, object? Source, object? Target, bool IsExclusive)
 	{
 		/// <summary>A zone without an output is no route in the runtime, so it hides none.</summary>
-		public bool SendsNothing => Status.Zone is { Target: null };
+		public bool SendsNothing => Status is { Zone.Target: null } or { Zone: null, Route: SplitAxisRouteDto { Lower.Target: null, Upper.Target: null } };
 	}
 
 	/// <summary>The layer itself first, the main layer last.</summary>
@@ -287,6 +287,9 @@ public sealed record LayerReport
 				[ToAxis(keys.KeyOf(relative.Source), relative.Increase)],
 			AbsoluteRelativeRouteDto relative =>
 				[ToAxis(keys.KeyOf(relative.Source), relative.Increase), ToAxis(keys.KeyOf(relative.Source), relative.Decrease)],
+			SplitAxisRouteDto split when split.SendsNothing() => [Of(keys.KeyOf(split.Source), null)],
+			SplitAxisRouteDto split =>
+				[..((AxisTargetDto?[])[split.Lower.Target, split.Upper.Target]).OfType<AxisTargetDto>().Select(target => ToAxis(keys.KeyOf(split.Source), target))],
 			_ => [Of(null, null)],
 		};
 

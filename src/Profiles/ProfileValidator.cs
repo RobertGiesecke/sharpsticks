@@ -634,6 +634,9 @@ public static partial class ProfileValidator
 				case AbsoluteRelativeRouteDto relative:
 					CheckAbsoluteRelative(relative, path);
 					break;
+				case SplitAxisRouteDto split:
+					CheckSplit(split, path);
+					break;
 			}
 
 			CheckReadings(route, path);
@@ -749,6 +752,38 @@ public static partial class ProfileValidator
 			if (Smoothings.Differ(_Document, fine))
 			{
 				Warning("fine-axis.smoothing", path, "The two outputs are smoothed in different ways, so they don't add up while they move.");
+			}
+		}
+
+		private void CheckSplit(SplitAxisRouteDto split, string path)
+		{
+			CheckPosition(split.Source, $"{path}.source");
+			CheckHalf(split.Lower, $"{path}.{SplitAxisRouteDto.LowerPath}");
+			CheckHalf(split.Upper, $"{path}.{SplitAxisRouteDto.UpperPath}");
+			if (split is { Lower.Target: { } lower, Upper.Target: { } upper } && SameTarget(lower, upper))
+			{
+				Error("split.same-target", $"{path}.{SplitAxisRouteDto.UpperPath}.target", "The two halves need different output axes.");
+			}
+
+			var (low, high) = split.Source is DeviceAxisSourceDto axis && AxisReading.Of(profile.Devices, axis, split.HasPositions) is { IsChoiceMissing: false } reading
+				? (reading.Mode == AxisMode.Unsigned ? 0.0 : -1.0, 1.0)
+				: RangeOf(split.Source) ?? (-1.0, 1.0);
+			var at = split.SplitAt ?? SplitMath.Middle(low);
+			CheckRange(split.SplitAt, low, high, $"{path}.splitAt", includeMin: false, includeMax: false);
+			CheckRange(split.Gap, 0, double.MaxValue, $"{path}.gap");
+			if (at > low && at < high && split.Gap is >= 0.0 and var gap && gap >= Math.Min(at - low, high - at))
+			{
+				Error("split.no-travel", $"{path}.gap", $"The gap reaches the {(at - low <= high - at ? "lower" : "upper")} end of the input, so that half never moves anything. It has to be below {Text(Math.Round(Math.Min(at - low, high - at), 6))}.");
+			}
+
+			void CheckHalf(SplitHalfDto half, string halfPath)
+			{
+				if (half.Target is { } target)
+				{
+					CheckTarget(target, $"{halfPath}.target");
+				}
+
+				CheckModifier(half.Modifier, $"{halfPath}.modifier");
 			}
 		}
 
@@ -1152,6 +1187,11 @@ public static partial class ProfileValidator
 			AbsoluteRelativeRouteDto relative when SameTarget(relative.Increase, relative.Decrease) =>
 				[(relative.Increase, "increase")],
 			AbsoluteRelativeRouteDto relative => [(relative.Increase, "increase"), (relative.Decrease, "decrease")],
+			SplitAxisRouteDto split =>
+			[
+				..split.Lower.Target is { } lower ? [(lower, $"{SplitAxisRouteDto.LowerPath}.target")] : ImmutableArray<(AxisTargetDto, string)>.Empty,
+				..split.Upper.Target is { } upper ? [(upper, $"{SplitAxisRouteDto.UpperPath}.target")] : ImmutableArray<(AxisTargetDto, string)>.Empty,
+			],
 			_ => [],
 		};
 
