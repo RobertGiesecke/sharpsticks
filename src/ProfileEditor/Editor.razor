@@ -293,7 +293,7 @@ else
 		}
 		@if (_ModesAt is { } modesAt)
 		{
-			<ModeList Work="work" At="modesAt" IsRunning="@(Word == "running" && ShowsRunning)" PausedMode="@(ShowsRunning ? StartText.PausedMode(OpenProfile) : null)"
+			<ModeList Work="work" At="modesAt" IsRunning="@(Word == "running" && ShowsRunning)" PausedMode="@(ShowsRunning ? StartText.PausedMode(OpenProfile, StartMode.IdOf(work.Document)) : null)"
 			          OnPick="PickMode" OnAdd="AddModeFromList" OnSetUp="SetUpMode" OnShow="ShowModes" OnClose="CloseModes"/>
 		}
 		<PickerDialog @ref="_Asker"/>
