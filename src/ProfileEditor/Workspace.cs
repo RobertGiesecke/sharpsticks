@@ -1142,7 +1142,12 @@ public static class RouteModifier
 
 	/// <summary>One of the modifiers inside another.</summary>
 	private static string Part(ProfileDocument document, ModifierDto? modifier) =>
-		Count(document, modifier) ?? (modifier is BlendedCurveDto blend ? Sides(document, blend) : Shape(document, modifier));
+		Count(document, modifier) ?? InRow(document, modifier) ?? (modifier is BlendedCurveDto blend ? Sides(document, blend) : Shape(document, modifier));
+
+	/// <summary>"6 points" for a curve through them, where the room is for what it is like and not for what it is.</summary>
+	/// <returns>Null for everything else, and for one with a name.</returns>
+	internal static string? InRow(ProfileDocument document, ModifierDto? modifier) =>
+		SharedModifiers.Resolve(document, modifier) is PointCurveDto { Name: null } points ? SharedUses.Count(points.Points.OrEmpty().Length, "point") : null;
 
 	/// <summary>Several modifiers in a few words: "Stick, then Soft center", and from three steps on "Stick, then 2 more".</summary>
 	internal static string Steps(ModifierChainDto chain, Func<ModifierDto, string> name) => chain.Steps.OrEmpty() switch

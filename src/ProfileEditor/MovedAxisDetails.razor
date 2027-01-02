@@ -27,8 +27,8 @@
 		<TuneSwitch Tuning="tuned.Tuning"/>
 	}
 	<div class="smooth-dials">
-		<DialRow Id="@Field(Setting.PerSecond)" Label="@MovedAxes.Speed.Label" Of=" of this axis" Tip="@(by is null ? "How far it moves in a second while you hold a button. 100 % is from the center to an end." : "How far it moves in a second with the other axis at its end. 100 % is from the center to an end.")" Value="Math.Round(MovedAxes.SpeedOf(Source) * 100.0, 2)" Min="1" Most="400" Limit="100000" Step="1" OnDone="Work.EndStep"
-		         OnChange="value => Set(Setting.PerSecond, value is { } percent ? Math.Round(percent / 100.0, 4) : null)"/>
+		<DialRow Id="@Field(Setting.PerSecond)" Label="@MovedAxes.Speed.Label" Of=" of this axis" Tip="@(by is null ? "How much of the travel it moves in a second while you hold a button. 100 % is from one end to the other." : "How much of the travel it moves in a second with the other axis at its end. 100 % is from one end to the other.")" Value="AxisModifierFields.TravelPercent(MovedAxes.SpeedOf(Source))" Min="1" Most="200" Limit="100000" Step="1" OnDone="Work.EndStep"
+		         OnChange="value => Set(Setting.PerSecond, value is { } percent ? AxisModifierFields.Distance(percent) : null)"/>
 		<DialRow Id="@Field(Setting.Start)" Label="@MovedAxes.Start.Label" Of=" of this axis" Unit="" Tip="Where the axis is when the profile starts." Value="BuiltInSources.StartOf(Source)" IsGray="@(start is null)" CanBeEmpty="true" CanGoBack="@(start is not null)" Min="lowest" Most="highest" Step="0.01" OnDone="Work.EndStep"
 		         OnChange="value => Set(Setting.Start, value)"/>
 		<DialRow Id="@Field(Setting.Min)" Label="@MovedAxes.Lowest.Label" Of=" position of this axis" Unit="" Tip="It goes no further down than this." Value="lowest" Min="-1" Most="@Math.Round(highest - MovedAxes.Least, 4)" Step="0.01" OnDone="Work.EndStep" OnChange="value => Set(Setting.Min, value)"/>

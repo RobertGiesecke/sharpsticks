@@ -146,7 +146,7 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 		public bool IsContinuous =>
 			_Inner is IContinuousRuntimeModifier || _SwitchAxes.Any(static axis => axis is IContinuousRuntimeModifier);
 
-		public double? Blend => (_Inner as IBlendingRuntimeModifier)?.Blend;
+		public double? Blend => ModifierReport.Of(_Inner);
 
 		/// <summary>The half that comes first works them out, for both.</summary>
 		public StepRecorder? Steps => (_Inner as ISteppedRuntimeModifier)?.Steps;

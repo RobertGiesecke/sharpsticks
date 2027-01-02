@@ -5,13 +5,13 @@ using Setting = SharpSticks.Profiles.BuiltInSources.Settings;
 
 namespace SharpSticks.ProfileEditor;
 
-/// <summary>How far something goes, for a setting that is 1 from the center to an end.</summary>
+/// <summary>How far something goes, for a setting that is 1 from the center to an end. Said in percent of the whole travel.</summary>
 public sealed record PartField(string Label, double Usual) : SettingField(Label)
 {
 	public override string? Say(JsonNode? value) => value switch
 	{
-		null => AxisModifierFields.Percent(Usual),
-		JsonValue known when known.TryGetValue<double>(out var number) => AxisModifierFields.Percent(number),
+		null => AxisModifierFields.OfTravel(Usual),
+		JsonValue known when known.TryGetValue<double>(out var number) => AxisModifierFields.OfTravel(number),
 		_ => null,
 	};
 }
@@ -21,6 +21,9 @@ internal static class MovedAxes
 {
 	public const string Text = "Axis that stays where it is…";
 	public const string About = "moved by another axis or by two buttons, such as a throttle from a small stick";
+
+	/// <summary>What somebody may look for.</summary>
+	public static readonly ImmutableArray<string> Words = ["relative", "throttle", "speed", "rate"];
 
 	/// <summary>Less than this between the ends is no travel.</summary>
 	public const double Least = 0.05;
@@ -73,7 +76,7 @@ internal static class MovedAxes
 	/// <summary>The line in a list of inputs that makes a new one.</summary>
 	public static PickerItem Item(Workspace work, Func<Picked<object>, PickerPage?> done) => new()
 	{
-		Text = Text, Sub = About, Words = ["relative", "throttle", "speed", "rate"], IsNew = true, Choose = () => Ask(work, done),
+		Text = Text, Sub = About, Words = Words, IsNew = true, Choose = () => Ask(work, done),
 	};
 
 	/// <summary>Asks what moves the new axis.</summary>

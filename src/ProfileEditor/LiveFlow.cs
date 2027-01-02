@@ -42,6 +42,9 @@ public sealed partial class LiveFlow
 		/// <summary>How many steps the running profile has here.</summary>
 		public int Running { get; init; }
 
+		/// <summary>The only step that runs here is a trim. It can be another one than the page shows now.</summary>
+		public bool RunsTrim { get; init; }
+
 		/// <summary>How many of the first steps are as the running profile has them.</summary>
 		public int Same { get; init; }
 
@@ -116,7 +119,7 @@ public sealed partial class LiveFlow
 		origin = origin with { IdleInput = fromRaw };
 		if (ReferenceEquals(document, running))
 		{
-			return new(origin with { Input = static sample => sample.Scaled, Running = steps.Length, Same = steps.Length }, 0, steps.Length);
+			return new(origin with { Input = static sample => sample.Scaled, Running = steps.Length, Same = steps.Length, RunsTrim = IsTrim(document, steps) }, 0, steps.Length);
 		}
 
 		var isSame = now == before;
@@ -134,7 +137,7 @@ public sealed partial class LiveFlow
 		{
 			// After a change to another input, the reported position is still that of the old one.
 			Input = isSame ? static sample => sample.Scaled : fromRaw,
-			Running = runningSteps.Length, Same = same,
+			Running = runningSteps.Length, Same = same, RunsTrim = IsTrim(running, runningSteps),
 		}, 0, steps.Length);
 	}
 
@@ -234,7 +237,13 @@ public sealed partial class LiveFlow
 	}
 
 	/// <summary>The share of the precision side, if this is a blend. Null if the running profile doesn't say.</summary>
-	public double? Share(LiveSample sample) =>
+	public double? Share(LiveSample sample) => _Origin is { Running: 1, RunsTrim: true } ? null : Reported(sample);
+
+	/// <summary>Where the center is, if this is a trim. Null if the running profile doesn't say.</summary>
+	public double? Center(LiveSample sample) => _Origin is { Running: 1, RunsTrim: false } ? null : Reported(sample);
+
+	// It says the two in the same place.
+	private double? Reported(LiveSample sample) =>
 		_Origin.HasShare && _To - _From == 1 ? sample.Blend
 		: !_Origin.IsReported || _To - _From != 1 ? null
 		: _Origin is { Running: 1, Steps.Length: 1, Before: 0 } ? sample.Blend
@@ -331,6 +340,8 @@ public sealed partial class LiveFlow
 
 		bool In(ModifierDto? inner) => HasCode(document, inner, depth + 1);
 	}
+
+	private static bool IsTrim(ProfileDocument document, ImmutableArray<ModifierDto> steps) => steps is [var only] && ModifierStages.Resolve(document, only).Modifier is TrimDto;
 
 	/// <summary>Also through the shared ones that they use. An array of a modifier is only equal to itself, so their text decides.</summary>
 	private static bool AreSame(ProfileDocument document, ModifierDto modifier, ProfileDocument other, ModifierDto otherModifier)

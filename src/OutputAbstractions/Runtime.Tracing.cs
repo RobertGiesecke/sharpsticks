@@ -158,7 +158,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 					Scaled = scaled,
 					Modified = output,
 					Output = AxisArithmetic.Output(output),
-					Blend = (route.RuntimeModifier as IBlendingRuntimeModifier)?.Blend,
+					Blend = ModifierReport.Of(route.RuntimeModifier),
 				});
 			}
 
@@ -298,7 +298,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 				Scaled = value,
 				Modified = modified,
 				Output = AxisArithmetic.Output(modified),
-				Blend = (modifier as IBlendingRuntimeModifier)?.Blend,
+				Blend = ModifierReport.Of(modifier),
 			});
 		}
 

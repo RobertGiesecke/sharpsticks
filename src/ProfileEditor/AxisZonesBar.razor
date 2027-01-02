@@ -13,7 +13,7 @@
 		<defs><pattern id="@($"{Id}-gap")" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--up)"/><path d="M0 0V6" stroke="var(--rest-line)" stroke-width="2"/></pattern></defs>
 		<rect class="zone-gap" x="12" y="24" width="364" height="18" fill="@($"url(#{Id}-gap)")"><title>Nothing here. The next rule counts.</title></rect>
 	}
-	<LiveAxisZones Zones="Zones" Strip="Shown" Chosen="Choice.Ids" ValueOf="ValueOf" LiveKey="@LiveKey" AtId="@AtId" HasInput="OnInput.HasDelegate" Fill="Fill" Says="Says" SaysId="@SaysId"/>
+	<LiveAxisZones Zones="Zones" Strip="Shown" Chosen="Choice.Ids" ValueOf="ValueOf" Counts="Counts" LiveKey="@LiveKey" AtId="@AtId" HasInput="OnInput.HasDelegate" Fill="Fill" Says="Says" SaysId="@SaysId"/>
 	@if (!ReadOnly)
 	{
 		@* Above the zones, so that they stay where they are while the input moves. Inside of a zone each part belongs to that zone, also where two touch. *@
@@ -76,6 +76,9 @@
 
 	/// <inheritdoc cref="LiveAxisZones.ValueOf"/>
 	[Parameter, EditorRequired] public Func<LiveValues?, LiveSample?, (double? At, bool IsLive)> ValueOf { get; set; } = null!;
+
+	/// <inheritdoc cref="LiveAxisZones.Counts"/>
+	[Parameter] public Func<BarZone, LiveValues?, LiveSample?, bool?>? Counts { get; set; }
 
 	/// <inheritdoc cref="LiveAxisZones.LiveKey"/>
 	[Parameter] public string? LiveKey { get; set; }

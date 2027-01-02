@@ -1,0 +1,30 @@
+@* How far a trim has moved the center of its axis, while the profile runs. *@
+@inherits LivePart
+@if (_Now is { } now)
+{
+	<span class="d" title="How far the center is moved now, in percent of the travel from one end to the other. Plus is towards the upper end.">Trim now</span>
+	<span class="m live" id="@Id">@now</span>
+	<span></span>
+	<span></span>
+}
+
+@code {
+	private string? _Now;
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter] public LiveFlow? Flow { get; set; }
+
+	protected override bool Update()
+	{
+		var before = _Now;
+		_Now = Flow is { IsOff: false } flow && Sample is { IsLive: true } live && flow.Center(live) is { } center ? Text(center) : null;
+		return _Now != before;
+	}
+
+	/// <summary>"+12 %".</summary>
+	private static string Text(double center)
+	{
+		var percent = Math.Round(center * 50.0, 1);
+		return $"{(percent > 0.0 ? "+" : percent < 0.0 ? "−" : null)}{Math.Abs(percent).ToString("0.#", CultureInfo.InvariantCulture)} %";
+	}
+}

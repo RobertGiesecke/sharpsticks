@@ -33,6 +33,8 @@
 .ss .dv-axis > :nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss .dv-detect { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ss .dv-detect .q { padding: 0; }
+.ss .dv-measure { gap: 0 8px; }
+.ss .dv-measure-end { display: flex; gap: 8px; }
 .ss .dv-count { display: grid; grid-template-columns: 52px 72px; gap: 8px; align-items: center; margin-top: 3px; }
 .ss .dv-lacks { display: flex; flex-direction: column; gap: 2px; }
 .ss .dv-lacks .q { text-align: left; padding: 0; }

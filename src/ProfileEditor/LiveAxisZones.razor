@@ -3,6 +3,7 @@
 @inherits LivePart
 @{
 	var (value, isLive) = ValueOf(Values, Sample);
+	_Sides.Follow(isLive && value is not null);
 	var said = Says?.Invoke(value);
 	var half = Half(said ?? string.Empty);
 	var saidAt = value is { } shownAt ? Math.Clamp(Strip.X(shownAt), 12.0 + half, 376.0 - half) : 194.0;
@@ -33,8 +34,8 @@
 	{
 		var (from, to) = (Math.Min(Strip.X(zone.Min), Strip.X(zone.Max)), Math.Max(Strip.X(zone.Min), Strip.X(zone.Max)));
 		var isChosen = Chosen.Contains(zone.Id);
-		@* It says where the axis is, and not what is pressed. *@
-		var color = value is { } at && zone.IsInside(at) != zone.IsInverted ? "var(--live)" : "var(--ac)";
+		@* It says where the axis is, and not what is pressed. One that only counts from one side is lit when it counts. *@
+		var color = value is { } at && _Sides.Counts(zone, at, Counts?.Invoke(zone, Values, Sample)) != zone.IsInverted ? "var(--live)" : "var(--ac)";
 		@* One that does nothing yet has only its outline, and so has the middle of one that is true outside. *@
 		var isOutline = zone.DoesNothing || zone.IsInverted;
 		@if (zone.IsInverted && isChosen && Chosen.Length == 1)
@@ -99,12 +100,17 @@
 </g>
 
 @code {
+	private readonly ZoneSides _Sides = new();
+
 	[Parameter, EditorRequired] public ImmutableArray<BarZone> Zones { get; set; }
 	[Parameter, EditorRequired] public ZoneStrip Strip { get; set; }
 	[Parameter] public ImmutableArray<string> Chosen { get; set; } = [];
 
 	/// <summary>Where the axis is, in the range of the strip, and whether the device says so. Null if nobody knows.</summary>
 	[Parameter, EditorRequired] public Func<LiveValues?, LiveSample?, (double? At, bool IsLive)> ValueOf { get; set; } = null!;
+
+	/// <summary>For a zone that only counts from one side: whether it does while the axis is in it. Null if nobody says it, and then the page goes by what it has seen.</summary>
+	[Parameter] public Func<BarZone, LiveValues?, LiveSample?, bool?>? Counts { get; set; }
 
 	/// <summary>The route or the control whose live values draw it again.</summary>
 	[Parameter] public string? LiveKey { get; set; }

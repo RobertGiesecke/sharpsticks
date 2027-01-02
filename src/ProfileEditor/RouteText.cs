@@ -57,6 +57,9 @@ public sealed record Endpoint(
 	/// <summary>Set if the name is made of the names of several controls.</summary>
 	public ImmutableArray<Endpoint> Parts { get; init; } = [];
 
+	/// <summary>What the name of several controls has for this one, if its own would be that of another one too: "Left stick X".</summary>
+	public string? Told { get; init; }
+
 	/// <summary>Everything in it that can be a link.</summary>
 	public IEnumerable<Endpoint> Links => (Parts.IsEmpty ? [this] : Parts).Where(static end => end.Control is not null);
 
@@ -100,6 +103,11 @@ public sealed record Endpoint(
 			if (from < 0 || alone < from)
 			{
 				(name, from) = (end.Name, alone);
+			}
+
+			if (end.Told is { } told && text.IndexOf(told, Math.Max(at, start), StringComparison.Ordinal) is >= 0 and var there)
+			{
+				(name, from) = (told, there);
 			}
 
 			if (from < 0)
@@ -539,9 +547,18 @@ public sealed class RouteText(ProfileDocument document)
 	public static Endpoint Mouse(MouseDirection direction) =>
 		new($"Mouse {direction}", "Mouse", $"Mouse, {direction}", IsNamed: true) { Control = direction };
 
-	private static Endpoint Both(Endpoint first, Endpoint second, string between) =>
-		new($"{first.Name}{between}{second.Name}", first.Group == second.Group ? first.Group : string.Empty,
+	private static Endpoint Both(Endpoint first, Endpoint second, string between)
+	{
+		if (first.Name == second.Name && first.Group != second.Group)
+		{
+			(first, second) = (Tell(first), Tell(second));
+		}
+
+		return new($"{first.Told ?? first.Name}{between}{second.Told ?? second.Name}", first.Group == second.Group ? first.Group : string.Empty,
 			$"{first.Origin}{between}{second.Origin}", first.IsNamed && second.IsNamed) { Parts = [first, second] };
+
+		static Endpoint Tell(Endpoint end) => end.Group.Length == 0 ? end : end with { Told = $"{end.Group} {end.Name}" };
+	}
 
 	// Without the devices of a shared file, nobody can say that one is missing.
 	private object? Known(string alias, object control) => _OwnDevices && DeviceOf(alias) is null ? null : control;

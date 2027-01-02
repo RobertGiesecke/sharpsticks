@@ -21,7 +21,8 @@
 		var mode = merged.Mode ?? SettingFields.Combine.Usual;
 		var stages = isSecond ? second : first;
 		var source = RouteReading.Source(document, merged, path, Work.Kinds);
-		var names = (First: text.Source(merged.First.Source).Name, Second: text.Source(merged.Second.Source).Name);
+		var ends = text.Line(merged).Input.Parts;
+		var names = (First: ends[0].Told ?? ends[0].Name, Second: ends[1].Told ?? ends[1].Name);
 		var together = StageMath.Together(mode, first.Curved, second.Curved);
 		var flow = LiveFlow.For(Work, merged, slot, Values);
 		Func<bool, double, double> shaped = (isOther, scaled) => StageMath.Apply(document, (isOther ? merged.Second : merged.First).Modifier, scaled, View.Inputs, Work.Kinds);

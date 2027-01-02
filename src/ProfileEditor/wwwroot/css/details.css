@@ -221,6 +221,7 @@
 /* A round deadzone and a trim. */
 .ss aside .round-zone { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; }
 .ss aside .round-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.ss aside .round-differs { flex: 1 0 auto; }
 .ss aside .round-body { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
 .ss aside .round-graph { flex: none; width: 168px; height: 168px; display: block; background: var(--bg); touch-action: none; user-select: none; }
 .ss aside .round-body > .smooth-dials { flex: 1 1 220px; grid-template-columns: auto minmax(0, 1fr) 62px 30px; }

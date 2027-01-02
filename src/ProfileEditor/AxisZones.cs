@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
@@ -17,6 +18,9 @@ public sealed record BarZone(string Id, string Number, string Name, double Min, 
 
 	/// <summary>A state that is true outside of its edges.</summary>
 	public bool IsInverted { get; init; }
+
+	/// <summary>It only counts when the axis comes in from there. Null for both sides.</summary>
+	public ComesFrom? From { get; init; }
 
 	public bool IsInside(double value) => value >= Min && (HasEnd ? value <= Max : value < Max);
 }

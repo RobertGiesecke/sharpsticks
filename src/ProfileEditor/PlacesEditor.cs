@@ -852,11 +852,10 @@ public partial class Editor
 	private void AddComputed()
 	{
 		var work = _Work!;
-		_Asker.Open(PickerCustom.AddInput(work, id => _ = GoAsync(PlaceOf(work, EditorTab.Inputs) with
-		{
-			Route = null, Group = ComputedInputs.Group, Origin = ComputedInputs.Origin(id),
-		})), "controls");
+		_Asker.Open(PickerCustom.AddInput(work, id => GoToComputed(work, id)), "controls");
 	}
+
+	private void GoToComputed(Workspace work, string id) => _ = GoAsync(PlaceOf(work, EditorTab.Inputs) with { Route = null, Group = ComputedInputs.Group, Origin = ComputedInputs.Origin(id) });
 
 	private void AddState()
 	{
@@ -1108,6 +1107,11 @@ public partial class Editor
 		foreach (var ofMacro in MacroActions(work))
 		{
 			yield return ofMacro;
+		}
+
+		foreach (var ofAxis in AxisActions(work))
+		{
+			yield return ofAxis;
 		}
 
 		yield return Do("Add route…", $"to {ModeTree.Name(work.Layer)}", AddRoute, "Insert");

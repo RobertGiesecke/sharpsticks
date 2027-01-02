@@ -12,7 +12,7 @@ namespace SharpSticks.Profiles;
 /// <list type="bullet">
 /// <item><see cref="RouteSample.Scaled"/>: what goes into the step.</item>
 /// <item><see cref="RouteSample.Modified"/>: what comes out of it.</item>
-/// <item><see cref="RouteSample.Output"/>: the share of the precision curve in it, if it is a blend.</item>
+/// <item><see cref="RouteSample.Output"/>: the share of the precision curve in it, if it is a blend, or the center, if it is a trim.</item>
 /// </list>
 /// Nobody else reads or writes them by those names, see <see cref="ToPart"/> and <see cref="Read"/>.
 /// </remarks>

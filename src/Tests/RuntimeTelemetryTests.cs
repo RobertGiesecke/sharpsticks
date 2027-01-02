@@ -296,6 +296,22 @@ public sealed class RuntimeTelemetryTests
 		Assert.Equal(0.0, rig.Sample(RuntimeRouteKind.Axis).Blend);
 	}
 
+	/// <summary>It has no share, so the same place has its center.</summary>
+	[Fact]
+	public void TheCenterOfATrim_IsThere()
+	{
+		using var rig = new Rig();
+		rig.Build([], new AxisRoute
+		{
+			Source = rig.Stick.BindAxis(Axis.X), OutputBinding = rig.Output.BindAxis(Axis.X), Modifier = new Trim { More = rig.Stick.BindButton(1), Step = 0.1, Over = TimeSpan.Zero },
+		}).WatchAll();
+		rig.StepAndRead();
+		Assert.Equal(0.0, rig.Sample(RuntimeRouteKind.Axis).Blend);
+		rig.Stick.PressButton(1);
+		rig.StepAndRead();
+		Assert.Equal(0.1, rig.Sample(RuntimeRouteKind.Axis).Blend!.Value, 10);
+	}
+
 	[Fact]
 	public void Blend_IsFoundInsideOtherModifiers()
 	{

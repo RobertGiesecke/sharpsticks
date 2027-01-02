@@ -212,7 +212,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 						continue;
 					}
 
-					sample = SendsBlend ? sample : sample with { Blend = null };
+					sample = SendsBlend || sample.IsTrim ? sample : sample with { Blend = null };
 					if (isFull || sent[place] != sample)
 					{
 						sent[place] = sample;
@@ -385,6 +385,9 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		public double? Modified { get; init; }
 		public double? Output { get; init; }
 		public double? Blend { get; init; }
+
+		/// <summary><see cref="Blend"/> is the center of a trim.</summary>
+		public bool IsTrim { get; init; }
 
 		/// <summary>Where a smoothed output is. Null if it is where the route wants it.</summary>
 		public double? Position { get; init; }
@@ -1079,6 +1082,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					Modified = isActive ? modified : null,
 					Output = isActive ? Math.Clamp(modified, -1.0, 1.0) : null,
 					Blend = isActive ? blend : null,
+					IsTrim = all is [TrimDto],
 					Steps = isActive ? Steps(all, ScaledAt) : default,
 				};
 			}
@@ -1166,6 +1170,11 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					var radius = Math.Sqrt(value * value + across * across);
 					var (inside, outside) = (deadzone.Inner ?? RoundDeadzoneDto.UsualInner, deadzone.Outer ?? 1.0);
 					return radius <= inside ? 0.0 : Math.Clamp(value * ((radius - inside) / (outside - inside) / radius), -1.0, 1.0);
+				case TrimDto trim:
+					// As if somebody pressed its buttons now and then.
+					var center = trim is { Hold: null, More: null, Less: null } ? 0.0 : Math.Round(0.24 * Math.Sin(seconds / 3.0), 2);
+					blend = center;
+					return value + center;
 				case AxisValueDto axis:
 					var lever = axis.Source is DeviceAxisSourceDto known ? As(known, AxisReading.InModifier(_Document.Devices, known)) : axis.Source;
 					return Apply(axis.Modifier, Normalized(lever, seconds), seconds, ref blend, depth + 1);
@@ -1176,7 +1185,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					{
 						double? own = null;
 						value = Apply(step, value, seconds, ref own, depth + 1);
-						if (own is not null)
+						if (own is not null && step is not TrimDto)
 						{
 							blends++;
 							only = own;

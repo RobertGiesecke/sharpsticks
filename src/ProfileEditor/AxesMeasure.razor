@@ -1,0 +1,152 @@
+@* The heading of the axes of a device, and below it the measuring of all of them at once: each one that is moved gets its ends, and the others stay as they are. *@
+@using System.Collections.Immutable
+@inherits LivePart
+<div class="dv-axis"><span class="axis-each"><span class="d">Axes</span>
+	@if (!_IsMeasuring && _Ask.IsEmpty)
+	{
+		<button type="button" class="q" id="@StartId(Device)" data-action="Measure the ends of all axes…" data-why="@Why" disabled="@(Why is not null)" title="@Tip" @onclick="StartAsync">Measure the ends…</button>
+	}
+	<button type="button" class="q" id="travel-reset" data-action="Reset the lowest and highest positions" title="Reset the marks to where the axes are now." @onclick="() => Values?.ForgetTravel(ControlsModel.DeviceGroup(Device))">Reset</button></span></div>
+@if (_IsMeasuring)
+{
+	<div class="dv-detect dv-measure" id="@Id" data-measure="moving"><span class="measure-what">@AxisMeasuring.InstructionForAll</span>
+		@if (_Shown.Length > 0)
+		{
+			<span class="m small live" id="@($"{Id}-now")" title="How much of its travel each axis has covered so far.">@_Shown</span>
+		}
+		<span class="dv-measure-end"><button type="button" class="q" id="@($"{Id}-done")" data-action="Keep what was measured" data-why="@WhyNotDone" title="@(WhyNotDone is null ? "Keep the ends of the axes that you have moved. Let go of them first: where they are now is where they rest." : "No axis has moved far enough yet.")" disabled="@(WhyNotDone is not null)" @onclick="DoneAsync">Done</button>
+		<button type="button" class="q" id="@($"{Id}-cancel")" data-action="Stop measuring" title="Leave everything as it was." @onclick="CancelAsync">Cancel</button></span></div>
+}
+else if (!_Ask.IsEmpty)
+{
+	var isSeveral = _Ask.Length > 1;
+	<div class="dv-detect dv-measure" id="@Id" data-measure="asking"><span class="measure-what" id="@($"{Id}-short")" title="@AxisMeasuring.AskTip">@Question()</span>
+		<span class="dv-measure-end"><button type="button" class="q" id="@($"{Id}-use")" data-action="Use what was measured" title="What they reached counts as the whole way." @onclick="() => TakeAsync(_Found)">@(isSeveral ? "Use them" : "Use it")</button>
+		@if (_Found.Length > _Ask.Length)
+		{
+			<button type="button" class="q" id="@($"{Id}-others")" data-action="Use only the axes that moved far" title="@(isSeveral ? "Keep the ends of the other axes, and leave these as they were." : "Keep the ends of the other axes, and leave this one as it was.")" @onclick="() => TakeAsync([.._Found.Except(_Ask)])">Only the others</button>
+		}
+		<button type="button" class="q" id="@($"{Id}-again")" data-action="Measure all axes again" data-why="@Why" title="Keep nothing of this, and move them once more." disabled="@(Why is not null)" @onclick="StartAsync">Measure again</button></span></div>
+}
+<div class="dv-axis"><span class="d axis-range">Range</span><span class="d">@RestText.Label</span></div>
+
+@code {
+	private sealed record Measured(Axis Axis, AxisEndsDto Ends);
+
+	private bool _IsMeasuring;
+	private bool _CanRead;
+	private string _Shown = string.Empty;
+	private string? _Of;
+
+	// What was measured, while the page asks about those that moved over less than half of their travel.
+	private ImmutableArray<Measured> _Found = [];
+	private ImmutableArray<Measured> _Ask = [];
+
+	[Inject] private Microsoft.JSInterop.IJSRuntime Js { get; set; } = null!;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The id of the device in the profile.</summary>
+	[Parameter, EditorRequired] public string Device { get; set; } = null!;
+
+	[Parameter, EditorRequired] public ImmutableArray<Axis> Axes { get; set; } = [];
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>The id of the button that starts it.</summary>
+	public static string StartId(string device) => $"{AxisMeasuring.IdOf(device, "all")}-start";
+
+	private string Id => AxisMeasuring.IdOf(Device, "all");
+	private string? Why => ReadOnly ? AxisMeasuring.LibraryWhy : _CanRead ? null : "the positions of its axes can’t be read now";
+	private string? WhyNotDone => Found().IsEmpty ? "no axis has moved far enough yet" : null;
+
+	private string Tip => "For axes that don’t get all the way to their ends, or that don’t rest exactly in their center: you move them once, and what they reach counts as the whole way."
+	                      + (_CanRead || ReadOnly ? null : " Their positions can’t be read now.");
+
+	protected override string Key => KeyOf(Axes[0]);
+	protected override ImmutableArray<string> MoreKeys => [..Axes.Skip(1).Select(KeyOf)];
+
+	private string KeyOf(Axis axis) => LiveControl.KeyOf(ControlsModel.DeviceGroup(Device), ControlsModel.Label(axis));
+	private LiveControl? ControlOf(Axis axis) => Values?.Controls.Of(KeyOf(axis));
+	private string Name(Axis axis) => new RouteText(Work.Document).Source(new DeviceAxisSourceDto { Device = Device, Axis = axis }).Name;
+
+	private ImmutableArray<Measured> Found() => [..Axes.Select(axis => ControlOf(axis) is { } control && AxisMeasuring.From(control.ReportedTravel, control.Reported) is { } ends ? new Measured(axis, ends) : null!).Where(static found => found is not null)];
+
+	protected override void OnParametersSet()
+	{
+		if (_Of != Device)
+		{
+			(_Of, _IsMeasuring, _Found, _Ask) = (Device, false, [], []);
+		}
+
+		base.OnParametersSet();
+	}
+
+	protected override bool Update()
+	{
+		var before = (_CanRead, _Shown);
+		_CanRead = Axes.Any(axis => ControlOf(axis)?.Reported is not null);
+		// Without measuring, only whether they can be read makes a difference.
+		_Shown = _IsMeasuring && Found() is { IsEmpty: false } found ? string.Join(", ", found.Select(axis => Percent(axis))) : string.Empty;
+		return before != (_CanRead, _Shown);
+	}
+
+	private string Percent(Measured axis) => $"{Name(axis.Axis)} {AxisMeasuring.Covered(axis.Ends)} %";
+
+	private string Question() => _Ask is [var only] ? AxisMeasuring.Ask(only.Ends, Name(only.Axis))
+		: $"These moved over less than half of their travel: {string.Join(", ", _Ask.Select(Percent))}. Use that?";
+
+	private Task StartAsync()
+	{
+		foreach (var axis in Axes)
+		{
+			ControlOf(axis)?.ForgetReported();
+		}
+
+		(_IsMeasuring, _Found, _Ask) = (true, [], []);
+		Update();
+		return FocusAsync("done", "cancel");
+	}
+
+	private Task DoneAsync()
+	{
+		_Found = Found();
+		_Ask = [.._Found.Where(static axis => AxisMeasuring.IsShort(axis.Ends))];
+		if (_Ask.IsEmpty)
+		{
+			return TakeAsync(_Found);
+		}
+
+		_IsMeasuring = false;
+		return FocusAsync("use");
+	}
+
+	/// <summary>All of them are one step for undo.</summary>
+	private Task TakeAsync(ImmutableArray<Measured> found)
+	{
+		if (!found.IsEmpty)
+		{
+			Work.EndStep();
+			Work.Edit(document => found.Aggregate(document, (now, axis) => AxisMeasuring.Set(now, Device, axis.Axis, axis.Ends)));
+			Work.EndStep();
+		}
+
+		return CancelAsync();
+	}
+
+	private Task CancelAsync()
+	{
+		(_IsMeasuring, _Found, _Ask) = (false, [], []);
+		return FocusAsync("start");
+	}
+
+	/// <summary>The button that was pressed is gone.</summary>
+	private async Task FocusAsync(params string[] parts)
+	{
+		await Task.Yield();
+		foreach (var part in parts)
+		{
+			// One that is disabled doesn't take it.
+			ModeDom.Focus(Js, $"{Id}-{part}");
+		}
+	}
+}

@@ -60,9 +60,7 @@
 				@if (Axes(model, row) is { Length: > 0 } axes)
 				{
 					<div class="dv-axes">
-						<div class="dv-axis"><span class="axis-each"><span class="d">Axes</span>
-							<button class="q" id="travel-reset" data-action="Reset the lowest and highest positions" title="Reset the marks to where the axes are now." @onclick="() => Values?.ForgetTravel(ControlsModel.DeviceGroup(row.Id!))">Reset</button></span>
-							<span class="d">Range</span><span class="d">@RestText.Label</span></div>
+						<AxesMeasure Work="Work" Device="@(row.Id!)" Axes="axes" ReadOnly="isReadOnly"/>
 						@if (!isReadOnly && _View.StateOf(row.Id!) is DeviceState.Connected or DeviceState.Unknown && Unset(model, row, axes) is { Length: > 0 } unset)
 						{
 							@* One line for all of them. A hint under every axis read as five things being wrong. *@
@@ -85,7 +83,7 @@
 								<span class="d"><CardText Of="end">@name</CardText></span>
 								<span class="@(end.IsNamed ? null : "d")" title="@(end.IsNamed ? end.Name : null)"><ControlLink End="end" Text="@(end.IsNamed ? end.Name : "Not named")" Cut="@(end.IsNamed ? cuts[end.Name] : null)" IsWhole="true"/></span>
 								<AxisRest Work="Work" Device="@(row.Id!)" Axis="axis" Neutral="neutral" ReadOnly="isReadOnly" Suggests="@(control?.InProfile == true)"/>
-								<AxisMeasure Work="Work" Device="@(row.Id!)" Axis="axis" ReadOnly="isReadOnly"/>
+								<AxisMeasure Work="Work" Device="@(row.Id!)" Axis="axis" ReadOnly="isReadOnly" IsInList="true"/>
 							</div>
 						}
 					</div>

@@ -3,7 +3,7 @@ namespace SharpSticks.InputAbstractions;
 /// <summary>What one of several modifiers that apply one after the other did in a frame.</summary>
 /// <param name="Input">What it got: what the one before it gave.</param>
 /// <param name="Output">What it gave.</param>
-/// <param name="Blend">The share of the precision curve in it. Null if it isn't a blend.</param>
+/// <param name="Blend">The share of the precision curve in it, or the center of a trim. Null if it is neither.</param>
 public readonly record struct StepSample(double Input, double Output, double? Blend);
 
 /// <summary>A modifier that is several ones after the other, or has such in it as what works its value out.</summary>
@@ -44,7 +44,7 @@ internal sealed class StepRecorder(IRuntimeAxisModifier[] steps)
 	{
 		for (var index = 0; index < steps.Length; index++)
 		{
-			samples[index] = new(index == 0 ? _Input : _Outputs[index - 1], _Outputs[index], (steps[index] as IBlendingRuntimeModifier)?.Blend);
+			samples[index] = new(index == 0 ? _Input : _Outputs[index - 1], _Outputs[index], ModifierReport.Of(steps[index]));
 		}
 	}
 }

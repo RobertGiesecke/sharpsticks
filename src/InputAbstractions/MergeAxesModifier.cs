@@ -87,7 +87,7 @@ internal sealed record MergeAxesModifier : IAxisModifier,
 		private readonly IRuntimeAxisModifier? _SecondModifier = secondModifier;
 
 		// Of the first input, like the raw and normalized values of the route.
-		public double? Blend => (_FirstModifier as IBlendingRuntimeModifier)?.Blend;
+		public double? Blend => ModifierReport.Of(_FirstModifier);
 
 		public void SkipInactiveTime(long elapsedTicks)
 		{

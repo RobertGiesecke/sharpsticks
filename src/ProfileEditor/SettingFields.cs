@@ -472,7 +472,7 @@ public static class SettingFields
 
 		Add<StepsRouteDto>(nameof(StepsRouteDto.Source), new ItemField<StepsRouteDto>("Input", static (document, steps) => Name(document, steps.Source)));
 		Add<StepsRouteDto>(nameof(StepsRouteDto.Every), StepsFields.Every);
-		Add<StepsRouteDto>(nameof(StepsRouteDto.Margin), StepsFields.Margin);
+		Add<StepsRouteDto>(nameof(StepsRouteDto.Margin), StepsFields.MarginOfTravel);
 		Add<StepsRouteDto>(nameof(StepsRouteDto.PulseMs), StepsFields.Pulse);
 		Add<StepsRouteDto>(nameof(StepsRouteDto.More), StepsFields.More);
 		Add<StepsRouteDto>(nameof(StepsRouteDto.Less), StepsFields.Less);
@@ -580,7 +580,7 @@ public static class SettingFields
 
 	private static string Name(ProfileDocument document, AxisSourceDto source) => new RouteText(document).Source(source).Full;
 	private static string Name(ProfileDocument document, ButtonSourceDto source) => $"{new RouteText(document).Source(source).Full}{PressWays.Times(document, source)}";
-	private static string NameOrNone(ProfileDocument document, ButtonSourceDto? source) => source is null ? "none" : Name(document, source);
+	internal static string NameOrNone(ProfileDocument document, ButtonSourceDto? source) => source is null ? "none" : Name(document, source);
 	private static string Name(ProfileDocument document, AxisTargetDto target) => new RouteText(document).Target(target).Full;
 	private static string Name(ProfileDocument document, ButtonTargetDto target) => new RouteText(document).Target(target).Full;
 	private static string Name(ProfileDocument document, ModifierDto? modifier) => modifier is null || modifier.Equals(_Straight) ? "Linear" : ChangeWords.Modifier(document, modifier);

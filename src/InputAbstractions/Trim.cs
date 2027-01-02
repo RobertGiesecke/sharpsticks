@@ -124,7 +124,7 @@ public sealed record Trim : IAxisModifier
 		public Press Hold, More, Less, BackToZero;
 	}
 
-	private sealed record RuntimeModifier : StatefulRuntimeInputModifier<double, TrimState>, IRuntimeAxisModifier, ISuspendableRuntimeModifier, IHandsOverState, ITunableModifier
+	private sealed record RuntimeModifier : StatefulRuntimeInputModifier<double, TrimState>, IRuntimeAxisModifier, ISuspendableRuntimeModifier, IHandsOverState, ITunableModifier, ITrimmingRuntimeModifier
 	{
 		private readonly Trim _Built;
 		private readonly ITimeSource _Time;
@@ -144,6 +144,8 @@ public sealed record Trim : IAxisModifier
 
 			ButtonSourceSlot? Slot(IButtonSource? button) => button is null ? null : context.RegisterButtonSource(button);
 		}
+
+		public double Center => State.Center;
 
 		// The buttons stay those that were built.
 		public object? Prepare(IAxisModifier parameters) => parameters is Trim trim && trim.FindFault() is null ? trim : null;

@@ -25,7 +25,7 @@ public sealed class LiveOutput
 /// <summary>What one of several modifiers of a route does that apply one after the other.</summary>
 /// <param name="Input">What goes into it. Null while the running mode hides the route, like the others.</param>
 /// <param name="Output">What comes out of it.</param>
-/// <param name="Blend">The share of the precision curve in it. Null as well if it is no blended curve.</param>
+/// <param name="Blend">The share of the precision curve in it, or the center of a trim. Null as well if it is neither.</param>
 public readonly record struct LiveStep(double? Input, double? Output, double? Blend);
 
 /// <summary>The latest values of one route of the running profile. One instance per route, changed by each message.</summary>
@@ -1124,6 +1124,8 @@ public sealed class LiveValues : IDisposable
 
 	/// <param name="route">One whose input has no position. Of a merged axis that is only said of the first one, and it goes on with the second.</param>
 	private bool IsLost(RouteDto route) => RouteReading.InputAxis(route) is DeviceAxisSourceDto axis
+		// Steps never say where their axis is, only when they press.
+		&& (route is not StepsRouteDto || DeviceWaits.IsGone(Work!, axis))
 		&& (route is not MergedAxisRouteDto { Second.Source: var second }
 			|| second is DeviceAxisSourceDto other && (ProfileIds.Comparer.Equals(other.Device, axis.Device) || DeviceWaits.IsGone(Work!, other)));
 

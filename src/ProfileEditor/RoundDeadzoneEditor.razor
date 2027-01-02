@@ -15,10 +15,14 @@
 			<PickerButton Id="@($"round-other{Key}")" Action="@($"Change the other axis of the round deadzone{Of}…")" Class="b pick-what" Title="The other axis of the same stick. Click to choose another one." Of="other" Disabled="ReadOnly" Page="AskOther">@other.Name</PickerButton>
 			<ControlLink End="other" IsIcon="true"/>
 		</span>
-		@if (route is not null && CanUseForBoth)
+		@if (route is not null && CanUseForBoth && RoundDeadzones.RoutesOf(document, route, Deadzone) is var routes && (routes.IsEmpty || !routes.All(known => RoundDeadzones.HasSame(known, route, Deadzone))))
 		{
-			var routes = RoundDeadzones.RoutesOf(document, route, Deadzone);
-			var why = routes.IsEmpty ? $"no route in this mode reads {other.Name}" : routes.All(known => RoundDeadzones.HasSame(known, route, Deadzone)) ? $"{other.Name} has the same one already" : null;
+			var why = routes.IsEmpty ? $"no route in this mode reads {other.Name}" : null;
+			@if (routes.Where(known => !RoundDeadzones.HasSame(known, route, Deadzone)).Select(known => RoundDeadzones.Known(known, route)).FirstOrDefault(static known => known is not null) is { } known)
+			{
+				@* The button alone would not say what it changes there. *@
+				<span class="d small round-differs" id="@($"round-differs{Key}")">@Differs(other.Name, known)</span>
+			}
 			<button type="button" class="b at-end" id="@($"round-both{Key}")" data-action="Use this round deadzone for both axes" title="@(why is null ? $"Gives {other.Name} the same deadzone, with {own} as its other axis." : $"{char.ToUpperInvariant(why[0])}{why[1..]}.")" data-why="@why"
 			        disabled="@(ReadOnly || why is not null)" @onclick="() => Work.Edit(now => RoundDeadzones.ForBoth(now, route.Id, Deadzone))">Use for both axes</button>
 		}
@@ -70,6 +74,9 @@
 
 	/// <summary>The other axis was moved.</summary>
 	[Parameter] public EventCallback OnView { get; set; }
+
+	/// <summary>"Thumb vertical has 10 % and 90 %".</summary>
+	private static string Differs(string name, RoundDeadzoneDto other) => $"{name} has {AxisModifierFields.Percent(AxisModifierFields.InnerOf(other))} and {AxisModifierFields.Percent(AxisModifierFields.OuterOf(other))}";
 
 	private static double Shown(double value) => Math.Round(value * 100.0, 2);
 

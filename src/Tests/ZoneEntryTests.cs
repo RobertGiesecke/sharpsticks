@@ -66,6 +66,41 @@ public sealed class ZoneEntryTests : AxisFeaturesFixture
 		Assert.True(At(runtime, 0.4));
 	}
 
+	/// <summary>Nothing is past the end of an axis, so a zone there never counts from that side, also when the axis is in it from the first moment.</summary>
+	[Theory]
+	[InlineData(false, false, 0.0)]
+	[InlineData(false, true, 0.0)]
+	[InlineData(true, false, 0.0)]
+	[InlineData(true, true, 0.0)]
+	[InlineData(false, false, 0.9)]
+	[InlineData(false, true, 0.9)]
+	[InlineData(true, false, 0.9)]
+	[InlineData(true, true, 0.9)]
+	[InlineData(false, false, 1.0)]
+	[InlineData(true, true, 1.0)]
+	public void AtTheEndOfTheAxis_ItNeverCountsFromThere(bool isState, bool isLowEnd, double start)
+	{
+		var sign = isLowEnd ? -1.0 : 1.0;
+		var (axis, button, entry) = (Stick.BindAxis(Axis.X), Output.BindButton(1), isLowEnd ? ZoneEntry.FromBelow : ZoneEntry.FromAbove);
+		var (min, max) = isLowEnd ? (-1.0, -0.7) : (0.7, 1.0);
+		Stick.SetAxisValue(Axis.X, start * sign);
+		using var runtime = Build(isState ? axis.InZone(min, max, entry: entry).RouteTo(button) : axis.RouteWhenInRange(min, max, button, new() { Entry = entry }));
+		foreach (var position in (double[])[start, 0.9, 1.0, 0.8, 0.0, 0.8, 1.0, 0.69, 0.75])
+		{
+			Assert.False(At(runtime, position * sign));
+		}
+	}
+
+	/// <summary>The very end doesn't belong to this one, so the axis can come from there.</summary>
+	[Fact]
+	public void WithoutItsUpperEdge_ItCountsFromTheEnd()
+	{
+		using var runtime = Build(Stick.BindAxis(Axis.X).RouteWhenInRange(0.7, 1.0, Output.BindButton(1), new() { Entry = ZoneEntry.FromAbove, IncludeMax = false }));
+		Assert.False(At(runtime, 0.8));
+		Assert.False(At(runtime, 1.0));
+		Assert.True(At(runtime, 0.8));
+	}
+
 	[Theory, InlineData(false), InlineData(true)]
 	public void AnotherStateOfTheProfile_KnowsWhereItCameFrom(bool isState)
 	{

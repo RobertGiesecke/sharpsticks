@@ -84,6 +84,10 @@ public sealed class AxisModifiersPageTests
 	{
 		await using var page = await OpenAsync(Stick(Three));
 		Assert.Equal(3, page.All("#points-table .points-row").Count);
+		// In a field, the key deletes a digit.
+		await page.FocusAsync("#points-in-1");
+		await page.PressAsync("Delete");
+		await PointsAsync(page, (-1, -1), (0, 0), (1, 1));
 		await page.EnterAsync("#points-in-1", "0.4");
 		await page.EnterAsync("#points-out-1", "0.2");
 		await PointsAsync(page, (-1, -1), (0.4, 0.2), (1, 1));
@@ -159,10 +163,16 @@ public sealed class AxisModifiersPageTests
 		await page.EnterAsync("#round-outer", "90");
 		await page.UntilAsync(() => Stored(page) is RoundDeadzoneDto { Inner: 0.15, Outer: 0.9 });
 
+		Assert.False(page.Has("#round-differs"));
 		await page.ClickAsync("#round-both");
 		await page.UntilAsync(() => Stored(page, "two") is RoundDeadzoneDto { Other: DeviceAxisSourceDto { Axis: Axis.Rx }, Inner: 0.15, Outer: 0.9 });
-		Assert.True(page.One("#round-both").IsDisabled);
-		Assert.Contains("has the same one already", page.One("#round-both")["data-why"], StringComparison.Ordinal);
+		Assert.False(page.Has("#round-both"));
+		// The other one has others then.
+		await page.EnterAsync("#round-inner", "20");
+		await page.UntilAsync(() => page.Has("#round-both"));
+		Assert.Equal("Thumb vertical has 15 % and 90 %", page.Text("#round-differs"));
+		await page.ClickAsync("#undo");
+		await page.UntilAsync(() => !page.Has("#round-both"));
 		await page.ClickAsync("#undo");
 		await page.UntilAsync(() => Stored(page, "two") is null);
 	}
@@ -175,12 +185,90 @@ public sealed class AxisModifiersPageTests
 		await page.UntilAsync(() => Stored(page) is ModifierChainDto { Steps: [CurveDto, TrimDto] });
 		await page.ClickAsync("#trim-hold-step1");
 		await page.AnswerAsync("Trigger");
-		await page.EnterAsync("#trim-press-step1", "10");
+		// Of the whole travel, and the profile has it from the center to an end.
+		await page.EnterAsync("#trim-press-step1", "5");
 		await page.UntilAsync(() => Stored(page) is ModifierChainDto { Steps: [_, TrimDto { Hold: DeviceButtonSourceDto { Button: 1 }, PerPress: 0.1, More: null }] });
 		Assert.Contains("Trigger", page.Text("#trim-hold-step1"), StringComparison.Ordinal);
 		await page.ClickAsync("#trim-hold-step1-remove");
 		await page.UntilAsync(() => Stored(page) is ModifierChainDto { Steps: [_, TrimDto { Hold: null, PerPress: 0.1 }] });
 		Assert.Equal("trim-hold-step1", page.FocusedId);
+	}
+
+	[Theory, InlineData(false), InlineData(true)]
+	public async Task WhileItRuns_ATrimSaysWhereItIs(bool isInList)
+	{
+		const string trim = """{ "kind": "trim", "more": { "kind": "button", "device": "left", "button": 1 } }""";
+		var host = new EditorHost(Stick(isInList ? $$"""{ "kind": "chain", "steps": [{ "kind": "curve", "max": 0.5 }, {{trim}}] }""" : trim)) { IsRunning = true };
+		var run = new LiveRun(host);
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("main [data-route=one]");
+		if (isInList)
+		{
+			await page.ClickAsync("#stage-step-1-name");
+		}
+
+		foreach (var (center, text) in ((double, string)[])[(0.24, "+12 %"), (-0.05, "−2.5 %"), (0.0, "0 %")])
+		{
+			Say(center);
+			await page.UntilAsync(() => page.All("[id^=trim-now]").Any(shown => shown.Text == text));
+		}
+
+		void Say(double center)
+		{
+			if (isInList)
+			{
+				run.SetSteps("one", LiveRun.Axis(0.5), new StepSample(0.5, 0.25, null), new StepSample(0.25, 0.25 + center, center));
+			}
+			else
+			{
+				run.Set("one", LiveRun.Axis(0.5) with { Blend = center });
+			}
+		}
+	}
+
+	/// <summary>The profile says the share of a blend in the same place, and it runs as it was before the change.</summary>
+	[Fact]
+	public async Task ThatOfABlend_IsNoTrim()
+	{
+		var host = new EditorHost(Stick("""{ "kind": "blended", "normal": { "kind": "curve" }, "precision": { "kind": "curve", "max": 0.5 }, "factors": [{ "kind": "axisValue", "source": { "kind": "axis", "device": "left", "axis": "slider1", "mode": "unsigned" } }] }""")) { IsRunning = true };
+		var run = new LiveRun(host);
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("main [data-route=one]");
+		await page.ChooseAsync("#curve-select", "Linear");
+		await page.UntilAsync(() => Stored(page) is null);
+		await page.ChooseAsync("#curve-select", "Trim");
+		await page.UntilAsync(() => Stored(page) is TrimDto && page.Has("#trim-hold"));
+		run.Set("one", LiveRun.Axis(0.5) with { Blend = 0.4 });
+		await page.PassAsync(200);
+		Assert.False(page.Has("#trim-now"));
+	}
+
+	[Theory]
+	[InlineData("trim", "Add a trim…")]
+	[InlineData("curve with points", "Use a curve with points…")]
+	[InlineData("deadzone", "Add a round deadzone…")]
+	[InlineData("round deadzone", "Add a round deadzone…")]
+	public async Task TheSearchEverywhere_FindsThem(string words, string action)
+	{
+		await using var page = await EditorPage.OpenAsync(Stick());
+		await page.ClickAsync("#tab-devices");
+		Assert.Contains(action, await page.ActionsAsync(words));
+	}
+
+	[Fact]
+	public async Task TheSearch_AsksForTheRoute_OrAddsAStepToTheList()
+	{
+		await using var page = await EditorPage.OpenAsync(Stick());
+		await page.ClickAsync("#tab-devices");
+		await page.DoAsync("Add a trim");
+		Assert.Equal("For which route?", page.Question());
+		await page.AnswerAsync("Thumb horizontal");
+		await page.UntilAsync(() => Stored(page) is TrimDto && page.Has("#trim-hold"));
+		await page.ClickAsync("#add-step");
+		await page.PickAsync("Curve");
+		await page.UntilAsync(() => Stored(page) is ModifierChainDto);
+		await page.DoAsync("Add step: curve with points");
+		await page.UntilAsync(() => Stored(page) is ModifierChainDto { Steps: [TrimDto, CurveDto, PointCurveDto] });
 	}
 
 	[Theory]

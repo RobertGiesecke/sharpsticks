@@ -2,6 +2,7 @@
 @{
 	var text = new RouteText(Work.Document);
 	var source = RouteReading.Source(Work.Document, Route, Work.Kinds);
+	var travel = StepsFields.TravelOf(source);
 }
 @if (source is not (null or IUnsupportedDto))
 {
@@ -12,10 +13,10 @@
 	<StepsBar Work="Work" Source="Route.Source" Count="StepsFields.CountOf(Route)"/>
 }
 <div class="four three settings" id="steps-settings">
-	<DetailsNumber Id="steps-every" Label="Every, %" Action="Edit how long a step is" Tip="How much of the whole travel one step is. 5 % makes 20 steps." Value="Math.Round(StepsFields.EveryOf(Route) * 100.0, 2)" Step="1" Min="0.1" Max="100" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+	<DetailsNumber Id="steps-every" Label="Every, %" Action="Edit how long a step is" Tip="How much of the travel one step is. 5 % makes 20 steps." Value="Math.Round(StepsFields.EveryOf(Route) * 100.0, 2)" Step="1" Min="0.1" Max="100" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 	               OnChange="value => Set(Route with { Every = value is { } percent && Math.Round(percent / 100.0, 4) is var every && every != StepsFields.EveryOf(_Plain) ? every : null }, nameof(Route.Every))"/>
-	<DetailsNumber Id="steps-margin" Label="@StepsFields.Margin.Label" Action="Edit the margin of the steps" Tip="How far past the edge of a step the axis has to go before it counts, so that an axis that trembles there doesn’t press again and again. Empty is the usual one, in gray." Value="Route.Margin" Usual="StepsFields.Margin.Usual" Step="0.005" Min="0" ReadOnly="ReadOnly" OnDone="Work.EndStep"
-	               OnChange="value => Set(Route with { Margin = value }, nameof(Route.Margin))"/>
+	<DetailsNumber Id="steps-margin" Label="@MarginLabel" Action="Edit the margin of the steps" Tip="How much of the travel the axis has to go past the edge of a step before it counts, so that an axis that trembles there doesn’t press again and again. Empty is the usual one, in gray." Value="@(Route.Margin is { } margin ? Math.Round(margin / travel * 100.0, 2) : null)" Usual="@(Math.Round(StepsFields.Margin.Usual!.Value / travel * 100.0, 2))" Step="0.5" Min="0" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+	               OnChange="value => Set(Route with { Margin = value is { } percent ? Math.Round(percent / 100.0 * travel, 5) : null }, nameof(Route.Margin))"/>
 	<DetailsNumber Id="steps-pulse" Label="@StepsFields.Pulse.Label" Action="Edit how long a step presses" Tip="How long the output is pressed for each step, in milliseconds. Empty is the usual time, in gray." Value="Route.PulseMs" Usual="StepsFields.Pulse.Usual" Step="10" Min="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 	               OnChange="value => Set(Route with { PulseMs = value }, nameof(Route.PulseMs))"/>
 </div>
@@ -27,6 +28,8 @@
 
 @code {
 	private static readonly StepsRouteDto _Plain = new() { Id = string.Empty, Layer = string.Empty, Source = new ComputedAxisSourceDto { Source = string.Empty } };
+
+	private static readonly string MarginLabel = $"{StepsFields.Margin.Label}, %";
 
 	[Inject] private Microsoft.JSInterop.IJSRuntime Js { get; set; } = null!;
 	[CascadingParameter] public LiveValues? Values { get; set; }

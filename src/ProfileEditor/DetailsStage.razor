@@ -122,7 +122,7 @@
 		                     OnChange="change => Work.Edit(profile => PutNode(change.Prepare?.Invoke(profile) ?? profile, sharedId, change.Deadzone), EditKey(change.Setting, sharedId))"/>
 		break;
 	case TrimDto trim:
-		<TrimEditor @key="(Owner, Key)" Work="Work" Trim="trim" Key="@Key" Of="@of" ReadOnly="ReadOnly"
+		<TrimEditor @key="(Owner, Key)" Work="Work" Trim="trim" Key="@Key" Of="@of" RouteId="@RouteId" Flow="Flow" ReadOnly="ReadOnly"
 		            TuneId="@LiveTuning.IdAt(document, basePath)"
 		            OnChange="change => Work.Edit(profile => PutNode(change.Prepare?.Invoke(profile) ?? profile, sharedId, change.Trim), EditKey(change.Setting, sharedId))"/>
 		break;

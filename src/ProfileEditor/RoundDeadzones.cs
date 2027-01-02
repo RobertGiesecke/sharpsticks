@@ -17,6 +17,20 @@ public static class RoundDeadzones
 	public static bool HasSame(RouteDto other, RouteDto route, RoundDeadzoneDto deadzone) =>
 		RouteReading.InputAxis(route) is { } source && Equals(With(other, source, deadzone), other);
 
+	/// <summary>The round deadzone that a route of the other axis has with this route's input. Null if it has none.</summary>
+	public static RoundDeadzoneDto? Known(RouteDto other, RouteDto route)
+	{
+		var key = RouteReading.InputAxis(route) is { } source ? DetailsInput.Key(source) : null;
+		return ModifierStages.Get(other, string.Empty) switch
+		{
+			RoundDeadzoneDto known when Is(known) => known,
+			ModifierChainDto { Name: null } chain => chain.Steps.OrEmpty().OfType<RoundDeadzoneDto>().FirstOrDefault(Is),
+			_ => null,
+		};
+
+		bool Is(RoundDeadzoneDto known) => DetailsInput.Key(known.Other) == key;
+	}
+
 	/// <summary>The profile with the same deadzone in the routes of the other axis.</summary>
 	public static ProfileDocument ForBoth(ProfileDocument document, string routeId, RoundDeadzoneDto deadzone)
 	{

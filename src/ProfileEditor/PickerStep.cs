@@ -47,8 +47,8 @@ public static class PickerStep
 			done(new(new BlendedCurveDto { Normal = new CurveDto(), Precision = new CurveDto { Max = 0.5 }, Factors = [lever.Value] }, lever.Prepare), "Blend")));
 		yield return Of("Only while a button is held…", "does nothing without the button", () => Button(work, button => done(new(ModifierStages.WhileHeld(null, (ButtonSourceDto)button.Value), button.Prepare), "While held")));
 		yield return Of("Value of another axis…", "takes the place of what comes in", () => Axis(work, axis => done(axis, "Another axis")));
-		yield return Of($"{AxisModifierFields.RoundName}…", AxisModifierFields.RoundAbout, () => Other(work, other => done(new(new RoundDeadzoneDto { Other = other.Value }, other.Prepare), AxisModifierFields.RoundName))) with { Words = ["radial"] };
-		yield return Of(AxisModifierFields.TrimName, AxisModifierFields.TrimAbout, () => done(new(new TrimDto()), AxisModifierFields.TrimName)) with { Words = ["relative"] };
+		yield return Of($"{AxisModifierFields.RoundName}…", AxisModifierFields.RoundAbout, () => Other(work, other => done(new(new RoundDeadzoneDto { Other = other.Value }, other.Prepare), AxisModifierFields.RoundName))) with { Words = ["radial", "deadzone"] };
+		yield return Of(AxisModifierFields.TrimName, AxisModifierFields.TrimAbout, () => done(new(new TrimDto()), AxisModifierFields.TrimName)) with { Words = ["relative", "center"] };
 
 		static PickerItem Of(string text, string about, Func<PickerPage?> choose) => new() { Text = text, Sub = about, Choose = choose };
 	}

@@ -10,6 +10,10 @@ public static class AxisMeasuring
 {
 	public const string Label = "Measured ends";
 	public const string Instruction = "Move it all the way to both ends, then let go.";
+	public const string InstructionForAll = "Move each axis all the way to both ends, then let go.";
+	public const string WhyNotDone = "the axis hasn\u2019t moved far enough yet";
+	public const string LibraryWhy = "the device library can\u2019t be read";
+	public const string AskTip = "An axis that doesn\u2019t get all the way usually still covers most of it. If you haven\u2019t moved it to both ends, measure it again.";
 
 	public static readonly NumberField Lowest = new("Lowest position", null);
 	public static readonly NumberField Highest = new("Highest position", null);
@@ -30,6 +34,16 @@ public static class AxisMeasuring
 		var ends = new AxisEndsDto { Min = Math.Round(min, 3), Max = Math.Round(max, 3), Rest = Math.Round(Math.Clamp(rest, min, max), 3) };
 		return ends.ToEnds().FindFault() is null ? ends : null;
 	}
+
+	/// <summary>How much of the whole travel an axis has covered, in whole percent.</summary>
+	public static int Covered(AxisEndsDto ends) => (int)Math.Floor((ends.Max - ends.Min) * 50.0 + 1e-6);
+
+	/// <summary>Somebody may have let go too early, so the page asks before it takes them.</summary>
+	public static bool IsShort(AxisEndsDto ends) => Covered(ends) < 50;
+
+	/// <summary>"It moved over only 17 % of its travel. Use that?"</summary>
+	/// <param name="what">What moved.</param>
+	public static string Ask(AxisEndsDto ends, string what = "It") => $"{what} moved over only {Covered(ends).ToString(CultureInfo.InvariantCulture)} % of its travel. Use that?";
 
 	/// <summary>As the profile has it. Null if the axis wasn't measured.</summary>
 	public static AxisEndsDto? Of(DeviceDto? device, Axis axis) => device?.Axes?

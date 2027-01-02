@@ -7,7 +7,7 @@
 	[
 		..Route.Zones.Select((zone, index) => new BarZone(zone.Id, (index + 1).ToString(CultureInfo.InvariantCulture), $"Zone {index + 1}, {AxisZoneEdits.Text(zone.Min, zone.Max)}", zone.Min, zone.Max)
 		{
-			DoesNothing = zone is { Target: null, State: null }, HasEnd = zone.IncludeMax ?? true,
+			DoesNothing = zone is { Target: null, State: null }, HasEnd = zone.IncludeMax ?? true, From = zone.From,
 		}),
 	];
 	_Choice.Keep(zones);
@@ -18,7 +18,7 @@
 }
 <div class="zones">
 	<AxisZonesBar Id="zone-strip" Label="Zones on the axis" Zones="zones" Strip="strip" Choice="_Choice" ReadOnly="ReadOnly" LiveKey="@(_Axis is { } spot ? LiveControl.KeyOf(spot.Group, spot.Origin) : Route.Id)"
-	              ValueOf="At" OnInput="InputAsync"
+	              ValueOf="At" Counts="Counts" OnInput="InputAsync"
 	              OnEdges="edges => SetEdges(edges, true)" OnStep="Work.EndStep" OnChoose="StateHasChanged"/>
 	@if (!ReadOnly)
 	{
@@ -63,6 +63,9 @@
 
 	private (double? At, bool IsLive) At(LiveValues? values, LiveSample? sample) =>
 		LiveZones.Value(values, _Axis, Source) is { } alone ? (alone, true) : (LiveZones.Value(sample, Source, Value), sample is { HasInput: true });
+
+	private bool? Counts(BarZone bar, LiveValues? values, LiveSample? sample) =>
+		sample is { HasInput: true } && LiveZones.Value(sample, Source) is { } value && Route.Zones.FirstOrDefault(zone => zone.Id == bar.Id) is { } zone ? ZonePress.Counts(Route, zone, value, sample, values) : null;
 
 	private async Task InputAsync(double value)
 	{

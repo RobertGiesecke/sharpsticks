@@ -67,7 +67,7 @@ public sealed partial class LiveFlow
 		var hasReport = areInputsSame && steps.Length > 0;
 		return new(origin with
 		{
-			IsReported = true, Before = steps.Length > 0 ? 1 : 0, Running = steps.Length, Same = same,
+			IsReported = true, Before = steps.Length > 0 ? 1 : 0, Running = steps.Length, Same = same, RunsTrim = IsTrim(running, steps),
 			Input = sample => areInputsSame && steps.IsEmpty ? sample.Modified
 				: hasReport && sample.Steps.Count == steps.Length + 1 ? sample.Steps[0].Output
 				: first.Value(sample, first._To) is { } one && second.Value(sample, second._To) is { } other ? MergeMath.Combine(mode, one, other)

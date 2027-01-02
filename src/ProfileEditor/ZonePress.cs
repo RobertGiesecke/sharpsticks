@@ -12,6 +12,7 @@ public sealed class ZonePress
 	/// <summary>A tap can be too short to see.</summary>
 	private static readonly TimeSpan ShowFor = TimeSpan.FromMilliseconds(200);
 
+	private readonly ZoneSides _Sides = new();
 	private (ZoneDto Zone, bool IsLive)? _Known;
 	private bool _WasThere;
 	private long? _TappedAt;
@@ -30,7 +31,8 @@ public sealed class ZonePress
 	public bool Read(ZonesRouteDto route, ZoneDto zone, double value, LiveSample? sample, LiveValues? values, out TimeSpan? again)
 	{
 		again = null;
-		var isThere = LiveZones.IsActive(zone, value);
+		_Sides.Follow(sample is not null);
+		var isThere = _Sides.Counts(zone.Id, zone.From, zone.Min, LiveZones.IsInside(zone, value), value, Counts(route, zone, value, sample, values)) != (zone.Inverted ?? false);
 		if (!ZoneHow.IsTap(zone))
 		{
 			return isThere;
@@ -79,29 +81,36 @@ public sealed class ZonePress
 
 		TimeSpan Left(long? since, TimeSpan time) => since is { } start ? time - clock.GetElapsedTime(start) : TimeSpan.Zero;
 
-		// Null if the profile doesn't say it of this zone.
-		bool? Reported()
+		bool? Reported() => Says(route, zone, value, sample, values);
+	}
+
+	/// <summary>Whether a zone that only counts from one side counts while the axis is in it, as the running profile says it.</summary>
+	/// <returns>Null if that says nothing of it. Of a zone that taps, it only says when the tap is.</returns>
+	internal static bool? Counts(ZonesRouteDto route, ZoneDto zone, double value, LiveSample? sample, LiveValues? values) =>
+		zone is { From: not null, Target: not null } && !ZoneHow.IsTap(zone) && Says(route, zone, value, sample, values) is { } isPressed ? isPressed != (zone.Inverted ?? false) : null;
+
+	// Null if the profile doesn't say it of this zone.
+	private static bool? Says(ZonesRouteDto route, ZoneDto zone, double value, LiveSample? sample, LiveValues? values)
+	{
+		if (sample is not { Output: { } output } || values?.Work is not { } work || LivePreview.For(work, route, values) is not null)
 		{
-			if (sample is not { Output: { } output } || values.Work is not { } work || LivePreview.For(work, route, values) is not null)
-			{
-				return null;
-			}
-
-			if (output == 0.0)
-			{
-				return false;
-			}
-
-			var isOnlyOne = true;
-			foreach (var other in route.Zones)
-			{
-				if (other.Target is not null && other.Id != zone.Id)
-				{
-					isOnlyOne &= !ZoneHow.IsTap(other) && !LiveZones.IsActive(other, value);
-				}
-			}
-
-			return isOnlyOne ? true : null;
+			return null;
 		}
+
+		if (output == 0.0)
+		{
+			return false;
+		}
+
+		var isOnlyOne = true;
+		foreach (var other in route.Zones)
+		{
+			if (other.Target is not null && other.Id != zone.Id)
+			{
+				isOnlyOne &= !ZoneHow.IsTap(other) && !LiveZones.IsActive(other, value);
+			}
+		}
+
+		return isOnlyOne ? true : null;
 	}
 }

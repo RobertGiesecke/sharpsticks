@@ -25,12 +25,12 @@ public static class AxisModifierFields
 	public static readonly ItemField<RoundDeadzoneDto> Inner = new("Nothing moves up to", static (_, deadzone) => Percent(InnerOf(deadzone)));
 	public static readonly ItemField<RoundDeadzoneDto> Outer = new("Full travel from", static (_, deadzone) => Percent(OuterOf(deadzone)));
 
-	public static readonly ItemField<TrimDto> Hold = new("Hold this position", static (document, trim) => Name(document, trim.Hold));
-	public static readonly ItemField<TrimDto> More = new("More", static (document, trim) => Name(document, trim.More));
-	public static readonly ItemField<TrimDto> Less = new("Less", static (document, trim) => Name(document, trim.Less));
-	public static readonly ItemField<TrimDto> Reset = new("Back to zero", static (document, trim) => Name(document, trim.Reset));
-	public static readonly ItemField<TrimDto> PerPress = new("Each press", static (_, trim) => Percent(PerPressOf(trim)));
-	public static readonly ItemField<TrimDto> PerSecond = new("Held, each second", static (_, trim) => Percent(PerSecondOf(trim)));
+	public static readonly ItemField<TrimDto> Hold = new("Hold this position", static (document, trim) => SettingFields.NameOrNone(document, trim.Hold));
+	public static readonly ItemField<TrimDto> More = new("More", static (document, trim) => SettingFields.NameOrNone(document, trim.More));
+	public static readonly ItemField<TrimDto> Less = new("Less", static (document, trim) => SettingFields.NameOrNone(document, trim.Less));
+	public static readonly ItemField<TrimDto> Reset = new("Back to zero", static (document, trim) => SettingFields.NameOrNone(document, trim.Reset));
+	public static readonly ItemField<TrimDto> PerPress = new("Each press", static (_, trim) => OfTravel(PerPressOf(trim)));
+	public static readonly ItemField<TrimDto> PerSecond = new("Held, each second", static (_, trim) => OfTravel(PerSecondOf(trim)));
 	public static readonly NumberField Change = new("A change takes, ms", UsualTrim.Over.TotalMilliseconds);
 
 	public static double InnerOf(RoundDeadzoneDto deadzone) => deadzone.Inner ?? RoundDeadzoneDto.UsualInner;
@@ -107,7 +107,16 @@ public static class AxisModifierFields
 		return buttons.Length == 0 ? "no button yet" : string.Join(", ", buttons);
 	}
 
-	internal static string Percent(double value) => $"{DetailsText.Short(Math.Round(value * 100.0, 2))} %";
+	/// <summary>
+	/// A distance on an axis from -1 to 1, in percent of the travel from one end to the other. Everywhere on the page that a percentage is about
+	/// how far something moves, this is what it is of.
+	/// </summary>
+	internal static double TravelPercent(double distance) => Math.Round(distance * 50.0, 2);
 
-	private static string Name(ProfileDocument document, ButtonSourceDto? button) => button is null ? "none" : $"{new RouteText(document).Source(button).Full}{PressWays.Times(document, button)}";
+	/// <summary>The distance that such a percentage is.</summary>
+	internal static double Distance(double percent) => Math.Round(percent / 50.0, 4);
+
+	internal static string OfTravel(double distance) => Percent(distance / 2.0);
+
+	internal static string Percent(double value) => $"{DetailsText.Short(Math.Round(value * 100.0, 2))} %";
 }

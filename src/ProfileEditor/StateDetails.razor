@@ -86,7 +86,7 @@
 	}
 	@if (isZone && Of is null)
 	{
-			<div class="d small state-text">True while <ControlLink End="source" Text="@(source?.Control is null ? $"Missing {what}" : null)" Class="q"/> is @(state!.Inverted == true ? "outside" : "inside") the zone.<span class="state-gap">@(" ")</span>
+			<div class="d small state-text">@(state!.Inverted == true && BuiltInSources.EntryOf(state) is not null ? "True unless" : "True while") <ControlLink End="source" Text="@(source?.Control is null ? $"Missing {what}" : null)" Class="q"/> is @ZoneFrom.Inside(state!)<span class="state-gap">@(" ")</span>
 				<PickerButton Id="state-input" Action="@($"Change the {what} of the state…")" Class="q" Title="@($"Choose another {what} for this state.")" Page="() => PickerStates.ChangeInput(Work, id!)">Change @what</PickerButton></div>
 	}
 }
@@ -145,6 +145,10 @@ else if (Of is null)
 					<NamedSettingsSelect Work="Work" Type="margin.Type" Id="@Field(id!, NamedSetting)" Label="@SettingFields.NamedSettings" Tip="Values with a name that count for this zone instead of those of the profile." Named="@margin.Named"
 					                     Own="() => margin.Own is { } value ? new() { [margin.Setting.Name] = value.DeepClone() } : []" OnChoose="id => ChooseNamed(id, null)" OnNew="ChooseNamed"/>
 				</div>
+			}
+			@if (ZoneFrom.Never(BuiltInSources.EntryOf(shown!), min, max, hasEnd: true, state.Inverted == true, ownStrip) is { } never)
+			{
+				<span class="small live" id="state-never">@never</span>
 			}
 			@if (ZoneLinks.Routes(Work, id!) is { Count: > 0 } sharing)
 			{
@@ -221,7 +225,7 @@ else
 		@foreach (var zone in ZoneChoice.Sort(zones).Where(zone => !_Choice.IsSeveral || _Choice.Has(zone.Id)))
 		{
 			var entry = together.First(entry => entry.Id == zone.Id);
-			<div @key="zone.Id"><LiveInZone Zone="zone" ValueOf="at" LiveKey="@liveKey"/><button class="q" data-zone="@zone.Id" title="Show only this zone." @onclick="() => ShowOne(zones, zone.Id)">@zone.Number: @zone.Name</button>
+			<div @key="zone.Id"><LiveInZone Zone="zone" ValueOf="at" Counts="Counts" LiveKey="@liveKey"/><button class="q" data-zone="@zone.Id" title="Show only this zone." @onclick="() => ShowOne(zones, zone.Id)">@zone.Number: @zone.Name</button>
 				<span class="d small">@(entry.State.Name is { Length: > 0 } ? States.ShortZone(Work.Document, entry.State with { Name = null }) : null)</span></div>
 		}
 	</div>
@@ -295,13 +299,18 @@ else
 		}
 	}
 
+	/// <summary>The app says what a state is. Not while that is still the one from before the last changes, see <see cref="LiveState"/>.</summary>
+	private bool? Counts(BarZone zone, LiveValues? values, LiveSample? sample) =>
+		zone.From is not null && values?.Source is { } source && States.IsSame(States.Find(source, zone.Id), States.Find(Work.Document, zone.Id))
+		&& values.Controls.Of(States.Group, ComputedInputs.Origin(zone.Id))?.Value is { } now ? now != 0.0 != zone.IsInverted : null;
+
 	/// <summary>In the order in which they were made, with the numbers that they have from the low end to the high one.</summary>
 	private ImmutableArray<BarZone> BarZones(ImmutableArray<StateEntry> together, ZoneStrip strip)
 	{
 		ImmutableArray<BarZone> zones =
 		[
 			..together.Select(entry => States.PlaceOn(strip, entry.State) is var (from, to)
-				? new BarZone(entry.Id, string.Empty, States.Name(Work.Document, entry.State), from, to) { IsInverted = entry.State.Inverted == true }
+				? new BarZone(entry.Id, string.Empty, States.Name(Work.Document, entry.State), from, to) { IsInverted = entry.State.Inverted == true, From = BuiltInSources.EntryOf(entry.State) }
 				: null!),
 		];
 		var order = ZoneChoice.Order(zones);
@@ -309,7 +318,7 @@ else
 	}
 
 	private RenderFragment Bar(ImmutableArray<BarZone> zones, ZoneStrip strip, Func<LiveValues?, LiveSample?, (double? At, bool IsLive)> at, string? liveKey, ImmutableArray<StateEntry> beside) => @<div class="zones state-zone">
-		<AxisZonesBar Id="state-strip" Label="@(strip.Number is null ? "Zones of the states on this axis" : "Zones on this value")" Zones="zones" Strip="strip" Choice="_Choice" ValueOf="at" LiveKey="@liveKey" AtId="state-at" OnStep="Work.EndStep"
+		<AxisZonesBar Id="state-strip" Label="@(strip.Number is null ? "Zones of the states on this axis" : "Zones on this value")" Zones="zones" Strip="strip" Choice="_Choice" ValueOf="at" Counts="Counts" LiveKey="@liveKey" AtId="state-at" OnStep="Work.EndStep"
 		              OnEdges="edges => SetEdges(edges, strip, true)" OnChoose="ChooseAsync"/>
 		@if (Axis is not null)
 		{

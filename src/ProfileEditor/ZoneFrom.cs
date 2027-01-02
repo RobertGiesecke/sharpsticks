@@ -42,6 +42,30 @@ public static class ZoneFrom
 		_ => "From which side the axis has to come into the zone for it to count.",
 	};
 
+	/// <summary>Where the axis of a state has to be for the state to be true, or with a side and inverted, for it not to be: "inside the zone and came in from above."</summary>
+	public static string Inside(ComputedSourceDto zone) => BuiltInSources.EntryOf(zone) switch
+	{
+		ComesFrom.Below => "inside the zone and came in from below.",
+		ComesFrom.Above => "inside the zone and came in from above.",
+		_ => zone.Inverted == true ? "outside the zone." : "inside the zone.",
+	};
+
+	/// <summary>A zone at the end of its axis that only counts from there never counts, because there is nothing that the axis could come from.</summary>
+	/// <param name="from">Its side.</param>
+	/// <param name="hasEnd">Whether the upper edge belongs to it. Otherwise the axis can come from the very end.</param>
+	/// <param name="strip">How far the axis goes, in the numbers that the edges are in.</param>
+	/// <returns>Null if the axis can come in from that side.</returns>
+	public static string? Never(ComesFrom? from, double min, double max, bool hasEnd, bool isInverted, ZoneStrip strip)
+	{
+		var end = from switch
+		{
+			ComesFrom.Above when max >= strip.Highest && hasEnd => $"above {DetailsText.Short(strip.Highest)}",
+			ComesFrom.Below when min <= strip.Lowest => $"below {DetailsText.Short(strip.Lowest)}",
+			_ => null,
+		};
+		return end is null ? null : $"{(isInverted ? "Always" : "Never")} true: the axis can\u2019t come from {end}.";
+	}
+
 	/// <summary>The same side of an axis that is read the other way round.</summary>
 	public static ComesFrom? Turned(ComesFrom? from) => from switch { ComesFrom.Below => ComesFrom.Above, ComesFrom.Above => ComesFrom.Below, _ => null };
 

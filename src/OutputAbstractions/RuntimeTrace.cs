@@ -157,7 +157,7 @@ public readonly record struct RouteSample
 	/// </summary>
 	public double? Position { get; init; }
 
-	/// <summary>The share of the precision curve in <see cref="Modified"/>. Null without a blended curve.</summary>
+	/// <summary>The share of the precision curve in <see cref="Modified"/>, or the center of a trim if that is the whole modifier. Null without either.</summary>
 	public double? Blend { get; init; }
 }
 

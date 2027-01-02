@@ -236,11 +236,13 @@ public sealed class RouteRowsBuilder
 	{
 		ZonesRouteDto { Zones: { IsDefaultOrEmpty: false } zones } => string.Join(", ", zones.Select(Range)),
 		// Each of the two inputs has its own.
-		MergedAxisRouteDto merged => $"{Shape(document, merged.First.Modifier)} / {Shape(document, merged.Second.Modifier)}{(merged.Modifier is null ? null : $", then {Shape(document, merged.Modifier)}")}",
-		SplitAxisRouteDto split => $"{Shape(document, split.Lower.Modifier)} / {Shape(document, split.Upper.Modifier)}",
+		MergedAxisRouteDto merged => $"{InRow(document, merged.First.Modifier)} / {InRow(document, merged.Second.Modifier)}{(merged.Modifier is null ? null : $", then {InRow(document, merged.Modifier)}")}",
+		SplitAxisRouteDto split => $"{InRow(document, split.Lower.Modifier)} / {InRow(document, split.Upper.Modifier)}",
 		StepsRouteDto steps => StepsFields.Say(steps),
-		_ => HasShape(route) ? Shape(document, Modifier(route)) : string.Empty,
+		_ => HasShape(route) ? InRow(document, Modifier(route)) : string.Empty,
 	};
+
+	private static string InRow(ProfileDocument document, ModifierDto? modifier) => RouteModifier.InRow(document, modifier) ?? Shape(document, modifier);
 
 	/// <summary>A modifier in a few words.</summary>
 	internal static string Shape(ProfileDocument document, ModifierDto? modifier) => modifier switch

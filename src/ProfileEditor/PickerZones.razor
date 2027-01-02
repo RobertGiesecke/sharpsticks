@@ -133,6 +133,10 @@
 						       @bind:get="hasEdge" @bind:set="value => SetEdge(zone.Id, value)"/>@SettingFields.UpperEdge.Label</label>
 				}
 			</div>
+			@if (ZoneFrom.Never(zone.From, zone.Min, zone.Max, hasEdge, zone.Inverted ?? false, ZoneStrip.Of(Source)) is { } never)
+			{
+				<span class="small live zone-notes" id="@($"zone-{index}-never")">@never</span>
+			}
 			@if (showsEdge && isState && !hasEdge)
 			{
 				<span class="d small zone-notes" id="@($"zone-{index}-state-edge")">@StateEdge</span>

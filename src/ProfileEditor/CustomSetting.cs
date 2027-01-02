@@ -57,7 +57,9 @@ internal sealed record CustomSetting(string Label, CustomSettingSchema Schema, S
 		string Text(string json)
 		{
 			using var parsed = JsonDocument.Parse(json);
-			return CustomText.Text(document, Schema, parsed.RootElement);
+			// As the input of a route, with everything that the button has to do.
+			return Schema is { Value: CustomValueKinds.ButtonSource, List: false } && parsed.RootElement.Deserialize(ProfileJsonContext.Default.ButtonSourceDto) is { } button ? SettingFields.NameOrNone(document, button)
+				: CustomText.Text(document, Schema, parsed.RootElement);
 		}
 	}
 }

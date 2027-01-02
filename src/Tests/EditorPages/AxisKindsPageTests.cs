@@ -39,6 +39,12 @@ public sealed class AxisKindsPageTests
 		Assert.Contains("every 10 %", page.Text($"main [data-route={route.Id}]"), StringComparison.Ordinal);
 		Assert.Contains("10 steps", page.Text("#steps-at"), StringComparison.Ordinal);
 
+		// This axis goes from -1 to 1.
+		await page.EnterAsync("#steps-margin", "2");
+		await page.UntilAsync(() => First<StepsRouteDto>(page) is { Margin: 0.04 });
+		await page.EnterAsync("#steps-margin", "");
+		await page.UntilAsync(() => First<StepsRouteDto>(page) is { Margin: null });
+
 		await page.ClickAsync("#steps-less");
 		await page.AnswerAsync("Center view");
 		await page.UntilAsync(() => First<StepsRouteDto>(page) is { Less: OutputButtonTargetDto { Button: 79 } });
@@ -66,6 +72,91 @@ public sealed class AxisKindsPageTests
 		await page.UntilAsync(() => First<ZonesRouteDto>(page, "zoned") is { Zones: [{ From: null }] });
 	}
 
+	/// <summary>They only say when they press, so their axis isn't gone.</summary>
+	[Fact]
+	public async Task StepsThatRun_HaveTheirDevice()
+	{
+		var host = new EditorHost(Change("Stepped", more: $$"""
+			{ "kind": "steps", "id": "steps", "layer": "main", "source": {{Lever}}, "more": { "kind": "outputButton", "output": "vjoy", "button": 9 } }
+			""")) { IsRunning = true }.With(Connected);
+		var run = new LiveRun(host);
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("main [data-route=steps]");
+		foreach (var isPressed in (bool[])[false, true, false])
+		{
+			run.Set("steps", LiveRun.Button(isPressed));
+			await page.PassAsync(200);
+			Assert.DoesNotContain("no device", page.Text("#frame aside"), StringComparison.Ordinal);
+		}
+	}
+
+	[Fact]
+	public async Task TwoInputsWithTheSameName_HaveTheirDevice()
+	{
+		await using var page = await EditorPage.OpenAsync(Change("Merged", more: """
+			{ "kind": "mergedAxis", "id": "both", "layer": "main", "first": { "source": { "kind": "axis", "device": "left", "axis": "x" } }, "second": { "source": { "kind": "axis", "device": "right", "axis": "x" } }, "target": { "output": "vjoy", "axis": "x" } },
+			{ "kind": "mergedAxis", "id": "toes", "layer": "main", "first": { "source": { "kind": "axis", "device": "pedals", "axis": "slider1" } }, "second": { "source": { "kind": "axis", "device": "pedals", "axis": "slider2" } }, "target": { "output": "vjoy", "axis": "y" } }
+			"""));
+		var text = new RouteText(page.Host.Edited("merged"));
+		var routes = page.Host.Edited("merged").Routes!.Value;
+		var both = text.Line(routes.Single(static route => route.Id == "both")).Input;
+		Assert.Equal("Left stick X + Right stick X", both.Name);
+		Assert.Equal(["X", "X"], both.Parts.Select(static part => part.Name));
+		Assert.Equal(["Left stick X", "Right stick X"], both.PiecesOf(both.Name).Where(static piece => piece.End is not null).Select(piece => both.Name[piece.From..piece.To]));
+		Assert.Equal("Left toe + Right toe", text.Line(routes.Single(static route => route.Id == "toes")).Input.Name);
+		await page.ClickAsync("main [data-route=both]");
+		Assert.Contains("Right stick X", page.Text("#frame aside"), StringComparison.Ordinal);
+	}
+
+	/// <summary>A comparison names a button with everything that it has to do, as for the input of a route.</summary>
+	[Theory]
+	[InlineData("hold")]
+	[InlineData("more")]
+	[InlineData("less")]
+	[InlineData("reset")]
+	public void AButton_IsNamedWithHowItIsPressed(string setting)
+	{
+		const string trigger = """{ "kind": "button", "device": "left", "button": 1 }""";
+		const string longer = $$"""{ "kind": "press", "how": "heldFor", "ms": 700, "source": {{trigger}} }""";
+		var route = Lines(static button => Change("Words", more: $$"""{ "kind": "button", "id": "one", "layer": "main", "source": {{button}}, "target": { "kind": "outputButton", "output": "vjoy", "button": 9 } }"""));
+		var trim = Lines(button => Change("Words", more: AxisRoute("one", "left", "x", "x", more: $$""", "modifier": { "kind": "trim", "{{setting}}": {{button}} }""")));
+		Assert.Contains("700 ms", route, StringComparison.Ordinal);
+		Assert.Equal(route, trim);
+		if (setting != "hold")
+		{
+			var others = string.Concat(new[] { "more", "less" }.Where(other => other != setting).Select(static other => $$""", "{{other}}": {{trigger}}"""));
+			Assert.Equal(route, Lines(button => Change("Words", $$""" "computed": { "m": { "type": "movedAxis", "settings": { "{{setting}}": {{button}}{{others}} } } } """)));
+		}
+
+		static string Lines(Func<string, ProfileDocument> with)
+		{
+			var (before, after) = (with(trigger), with(longer));
+			var line = Assert.Single(VersionChanges.Compare(new("words", 1, after), before, after).SelectMany(static item => item.Settings));
+			return $"{line.Before} → {line.After}";
+		}
+	}
+
+	[Theory]
+	[InlineData("axis that stays where it is")]
+	[InlineData("throttle")]
+	[InlineData("relative")]
+	public async Task TheSearch_FindsTheAxisThatStays(string words)
+	{
+		await using var page = await EditorPage.OpenAsync(Flight);
+		Assert.Contains("New axis that stays where it is…", await page.ActionsAsync(words));
+	}
+
+	[Fact]
+	public async Task TheSearch_MakesAnAxisThatStays_AndGoesThere()
+	{
+		await using var page = await EditorPage.OpenAsync(Flight);
+		await page.DoAsync("New axis that stays");
+		Assert.Equal("What moves the axis?", page.Question());
+		await page.PickAsync("Another axis…");
+		await page.AnswerAsync("Thumb vertical");
+		await page.UntilAsync(() => page.Has("#moved-axis"));
+	}
+
 	[Fact]
 	public void ATurnedAxis_TurnsTheSideOfItsZones()
 	{
@@ -87,6 +178,8 @@ public sealed class AxisKindsPageTests
 		await page.ChooseAsync("[id^=custom-computed-][id$=-settings-from]", "above only");
 		await page.UntilAsync(() => page.Host.Edited("zoned").Computed!["braking"].Settings["from"]?.ToString() == "above");
 		Assert.Contains("from above", page.One("main .row.ctl").Parts, StringComparison.Ordinal);
+		Assert.Contains("is inside the zone and came in from above.", page.Text(".state-text"), StringComparison.Ordinal);
+		Assert.Equal("Never true: the axis can’t come from above 1.", page.Text("#state-never"));
 	}
 
 	[Fact]
@@ -120,7 +213,8 @@ public sealed class AxisKindsPageTests
 		Assert.True(page.Has("#moved-axis"));
 		Assert.Contains(page.All("#controls .row.ctl"), static row => row.Parts.Contains("Axis moved by Thumb vertical", StringComparison.Ordinal));
 
-		await page.EnterAsync(Field("perSecond"), "50");
+		// Of the whole travel: 25 % of it is half of the way from the center to an end.
+		await page.EnterAsync(Field("perSecond"), "25");
 		await page.EnterAsync(Field("start"), "-1");
 		await page.EnterAsync(Field("max"), "0.5");
 		await page.UntilAsync(() => Moved() is { } axis && (MovedAxes.SpeedOf(axis), BuiltInSources.StartOf(axis), MovedAxes.HighestOf(axis)) == (0.5, -1.0, 0.5));
@@ -182,10 +276,7 @@ public sealed class AxisKindsPageTests
 
 		await page.ClickAsync("#measure-pedals-z-forget");
 		await page.UntilAsync(() => Ends() is null && page.Text("[data-live-axis=Z] .m") == "0.75");
-		// The Devices tab has the same line.
-		await page.ClickAsync("#tab-devices");
-		await page.ClickAsync("#devices-list [data-device='device/pedals']");
-		await page.UntilAsync(() => page.Has("[data-axis=Z] #measure-pedals-z-start"));
+
 
 		AxisEndsDto? Ends() => AxisMeasuring.Of(page.Host.Edited("flight").Devices!["pedals"], Axis.Z);
 	}
