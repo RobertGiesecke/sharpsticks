@@ -121,7 +121,8 @@ public static class ExtensionUses
 					Look(item, $"{path}[{index++}]");
 				}
 			}
-			else if (element.ValueKind == JsonValueKind.Object)
+			// What is switched off only keeps its settings.
+			else if (element.ValueKind == JsonValueKind.Object && !(path.StartsWith(CompanionEdits.Part + "[", StringComparison.Ordinal) && element.TryGetProperty("off", out var off) && off.ValueKind == JsonValueKind.True))
 			{
 				if (element.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String)
 				{

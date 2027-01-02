@@ -25,6 +25,9 @@
 .ss .problem-line > .link:last-child { margin-right: 8px; }
 /* The place is the link, in the words of the page. Under it, smaller, what is wrong there. */
 .ss .problem-place { color: var(--ac); }
+/* One that belongs to the whole profile leads nowhere. */
+.ss .ni-line > .row:not([href]) { opacity: 1; }
+.ss .ni-line > .row:not([href]) .problem-place { color: inherit; text-decoration: none; }
 .ss .row.problem:hover .problem-place { text-decoration: underline; }
 /* What the list is and how it closes stays while it is scrolled, and what gets the focus is never under it. */
 .ss .problems-head { position: sticky; top: 0; z-index: 2; background: var(--pane); }

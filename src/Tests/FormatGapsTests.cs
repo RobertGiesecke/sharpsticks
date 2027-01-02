@@ -217,7 +217,7 @@ public sealed class FormatGapsTests
 			""",
 			Gear + """, "origin": { "program": "Other program", "notes": [{ "code": "merge", "name": "Merge", "text": "Two axes can't do that.", "layer": "gear" }, { "code": "x", "text": "only a note" }] } """);
 
-		Assert.Equal([("Merge", "origin.notes[0]", "gear"), ("Chain", "routes[1]", "gear"), ("Pause", "routes[2].onPress[0]", "main")], NotImported.In(document).Select(static part => (part.Name, part.Path, part.Layer)));
+		Assert.Equal([("Merge", "origin.notes[0]", "gear"), ("only a note", "origin.notes[1]", null), ("Chain", "routes[1]", "gear"), ("Pause", "routes[2].onPress[0]", "main")], NotImported.In(document).Select(static part => (part.Name, part.Path, part.Layer)));
 		var problems = Problems(document);
 		Assert.DoesNotContain(problems, static problem => problem.Severity == ProblemSeverity.Error);
 		Assert.Contains("'Chain' of Other program was not imported. There is no such thing here.", problems.Where(static problem => problem.Code == NotImported.Code).Select(static problem => problem.Message));

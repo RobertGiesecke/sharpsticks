@@ -39,6 +39,9 @@ public sealed record CompanionDto : ICustomDto
 
 	public required JsonObject Settings { get; init; }
 
+	/// <summary>It is switched off, and only its settings are kept. Then its extension doesn't have to be here.</summary>
+	public bool? Off { get; init; }
+
 	/// <summary>Which one it is: a profile has each only once. What is wrong with it has this name too, see <see cref="SetupPartKind.Companion"/>.</summary>
 	[JsonIgnore]
 	public string Key => KeyOf(Type, Package);
@@ -49,7 +52,7 @@ public sealed record CompanionDto : ICustomDto
 	string ICustomDto.ValuesName => "settings";
 
 	// JSON objects would only be equal to themselves.
-	public bool Equals(CompanionDto? other) => ReferenceEquals(this, other) || other is not null && Type == other.Type && Package == other.Package && JsonNode.DeepEquals(Settings, other.Settings);
+	public bool Equals(CompanionDto? other) => ReferenceEquals(this, other) || other is not null && Type == other.Type && Package == other.Package && Off == other.Off && JsonNode.DeepEquals(Settings, other.Settings);
 
 	public override int GetHashCode() => HashCode.Combine(Type, Settings.Count);
 }

@@ -21,13 +21,15 @@ public static class ImportInfo
 		return document with { Ui = ui };
 	}
 
-	/// <summary>"4 modes, 19 routes, 5 curves. Today, 18:31"</summary>
+	/// <summary>"4 modes, 19 routes, 5 curves", without those of which there are none.</summary>
 	public static string Counts(Workspace work)
 	{
-		var document = work.Document;
-		var counts = $"{Count(work.Layers.Length, "mode")}, {Count(document.Routes?.Length ?? 0, "route")}, {Count(document.Curves?.Count ?? 0, "curve")}.";
-		return document.Origin?.ExportedAt is { } at ? $"{counts} {ProfileVersions.When(at.LocalDateTime, DateTime.Now)}" : counts;
+		(int Number, string What)[] all = [(work.Layers.Length, "mode"), (work.Document.Routes?.Length ?? 0, "route"), (work.Document.Curves?.Count ?? 0, "curve")];
+		return string.Join(", ", all.Where(static one => one.Number > 0).Select(static one => Count(one.Number, one.What)));
 	}
+
+	/// <summary>"Today, 18:31". Null if the file doesn’t say it.</summary>
+	public static string? When(Workspace work) => work.Document.Origin?.ExportedAt is { } at ? ProfileVersions.When(at.LocalDateTime, DateTime.Now) : null;
 
 	/// <summary>Where the problem is, in the user's words, and what it is.</summary>
 	public static (string Where, string Why) Describe(Workspace work, ProfileProblem problem)

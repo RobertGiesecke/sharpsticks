@@ -152,9 +152,12 @@ internal sealed partial class CustomBuilds(
 		public CustomBuildState? Known { get; set; }
 
 		public Build? Build { get; set; }
+
+		/// <summary>The packages that were left out because the profile runs without them, see <see cref="CustomCodeNeed.WithoutCompanions"/>.</summary>
+		public ImmutableArray<PackageDto> LeftOut { get; set; } = [];
 	}
 
-	private sealed record AskedOnly(string ProfileId, bool IsHost);
+	private sealed record AskedOnly(string ProfileId, bool IsHost, bool IsWithoutCompanions = false);
 
 	/// <summary>How the code of a profile is doing.</summary>
 	private sealed record View
@@ -192,8 +195,28 @@ internal sealed partial class CustomBuilds(
 	/// <summary>What is in use for a profile.</summary>
 	private sealed record InUse(Build Build, CustomBuildState State, HostProgram Program, HostProxy Proxy);
 
-	/// <summary>Waits until something is loaded. Null if there is nothing to build.</summary>
+	/// <summary>Waits until something is loaded. Null if there is nothing to build. What runs beside a profile is left out if its package can't be had.</summary>
 	private async Task<InUse?> ReadyAsync(LoadedProfile profile, CancellationToken cancellation, bool isHost = false)
+	{
+		try
+		{
+			return await ReadyAsync(profile, [], cancellation, isHost).ConfigureAwait(false);
+		}
+		catch (ProfileException) when (WithoutCompanions(profile) is { } rest)
+		{
+			return CustomCodeNeed.UsesCustomTypes(rest.Profile) ? await ReadyAsync(rest.Profile, rest.LeftOut, cancellation, isHost).ConfigureAwait(false) : null;
+		}
+	}
+
+	/// <summary>The profile without what it can run without, if that isn't on this PC or not allowed. Mistakes in the user's own code are still told. Null if there is no such thing.</summary>
+	private (LoadedProfile Profile, ImmutableArray<PackageDto> LeftOut)? WithoutCompanions(LoadedProfile profile)
+	{
+		var solutions = custom.Solutions();
+		return CustomCodeNeed.WithoutCompanions(profile, id => SolutionOf(solutions, id) is not { IsTrusted: true }) is not { } rest ? null
+			: (rest, [..profile.Document.Packages.OrEmpty().Where(package => !rest.Document.Packages.OrEmpty().Contains(package))]);
+	}
+
+	private async Task<InUse?> ReadyAsync(LoadedProfile profile, ImmutableArray<PackageDto> leftOut, CancellationToken cancellation, bool isHost)
 	{
 		int before;
 		lock (_Gate)
@@ -201,12 +224,12 @@ internal sealed partial class CustomBuilds(
 			before = _Ends;
 		}
 
-		var view = Ask(profile, retry: false, isHost: isHost);
+		var view = Ask(profile, retry: false, isHost: isHost, leftOut: leftOut);
 		// A build that this has started itself can be over already, and that one was the chance.
 		if (view.State.Status == CustomBuildStatus.Failed && view.LastFailure <= before)
 		{
 			// Without anything to use, what failed for another reason than the code gets another chance.
-			view = Ask(profile, retry: true, isHost: isHost);
+			view = Ask(profile, retry: true, isHost: isHost, leftOut: leftOut);
 		}
 
 		while (true)
@@ -230,7 +253,7 @@ internal sealed partial class CustomBuilds(
 			}
 
 			await Task.WhenAll(view.Running).WaitAsync(cancellation).ConfigureAwait(false);
-			view = Ask(profile, retry: false, isHost: isHost);
+			view = Ask(profile, retry: false, isHost: isHost, leftOut: leftOut);
 		}
 	}
 
@@ -289,6 +312,16 @@ internal sealed partial class CustomBuilds(
 		}
 
 		var view = Ask(profile, retry: false, isHost: true);
+		if (view is { Build: null, State.Status: CustomBuildStatus.Failed } && WithoutCompanions(profile) is { } rest)
+		{
+			if (!CustomCodeNeed.UsesCustomTypes(rest.Profile))
+			{
+				return ProfileHost.Own;
+			}
+
+			view = Ask(rest.Profile, retry: false, isHost: true, leftOut: rest.LeftOut);
+		}
+
 		if (view.Exception is { } exception)
 		{
 			throw exception;
@@ -308,9 +341,9 @@ internal sealed partial class CustomBuilds(
 	// ---- What a profile gets --------------------------------------------------------------------
 
 	/// <summary>Finds out how the code is doing, and remembers who wants to know.</summary>
-	private View Ask(LoadedProfile profile, bool retry, object? follower = null, bool isHost = false)
+	private View Ask(LoadedProfile profile, bool retry, object? follower = null, bool isHost = false, ImmutableArray<PackageDto> leftOut = default)
 	{
-		var key = follower ?? new AskedOnly(profile.Document.Id.ToLowerInvariant(), isHost);
+		var key = follower ?? new AskedOnly(profile.Document.Id.ToLowerInvariant(), isHost, !leftOut.IsDefaultOrEmpty);
 		while (true)
 		{
 			int before;
@@ -326,6 +359,8 @@ internal sealed partial class CustomBuilds(
 				{
 					_Askers.Add(key, asker = new() { Follower = follower, Profile = profile });
 				}
+
+				asker.LeftOut = leftOut.OrEmpty();
 			}
 
 			var view = TryLook(profile, retry);
@@ -830,7 +865,9 @@ internal sealed partial class CustomBuilds(
 			(asker.Known, asker.Build) = (view.State, view.Build);
 		}
 
-		Changed?.Invoke(new() { Follower = asker.Follower, ProfileId = profile.Document.Id, State = view.State });
+		// It runs, and the user is still asked for the rest.
+		var waiting = asker.LeftOut.IsEmpty ? [] : _Agreed.Missing([..asker.LeftOut]);
+		Changed?.Invoke(new() { Follower = asker.Follower, ProfileId = profile.Document.Id, State = waiting.IsEmpty ? view.State : view.State with { PackagesToAgree = [..waiting] } });
 	}
 
 	private static bool IsSame(CustomBuildState one, CustomBuildState other) =>

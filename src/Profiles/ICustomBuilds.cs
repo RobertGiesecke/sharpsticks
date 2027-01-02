@@ -255,4 +255,33 @@ public static class CustomCodeNeed
 		// The validator visits every place that can have one, also inside curves and macros.
 		ProfileValidator.Validate(profile).Any(static problem =>
 			ProfileValidator.IsUnknownType(problem) || problem.Code == ProfileValidator.UnknownPackage);
+
+	/// <summary>The profile without packages that only what runs beside it needs, and without that. Null if it has no such package.</summary>
+	/// <param name="profile">The profile.</param>
+	/// <param name="canLeaveOut">Asked for each of them.</param>
+	internal static LoadedProfile? WithoutCompanions(LoadedProfile profile, Func<string, bool> canLeaveOut)
+	{
+		var document = profile.Document;
+		string[] found =
+		[
+			..document.Companions.OrEmpty().Where(static companion => companion.Off != true).Select(static companion => companion.Package).OfType<string>()
+				.Distinct(ProfileIds.Comparer).Where(id => document.Packages.OrEmpty().Any(package => package.Is(id)) && canLeaveOut(id)),
+		];
+		if (found.Length == 0)
+		{
+			return null;
+		}
+
+		ProfileProblem[] others = [..ProfileValidator.Validate(profile with { Document = document with { Companions = null } }).Where(ProfileValidator.IsUnknownType)];
+		// A type that doesn't name its package could be from one of them. Then starting says that the type isn't there.
+		string[] left = [..found.Where(id => !Array.Exists(others, problem => ProfileValidator.IsUnknownTypeOf(problem, id)))];
+		return left.Length == 0 ? null : profile with
+		{
+			Document = document with
+			{
+				Companions = [..document.Companions.OrEmpty().Where(companion => companion.Package is not { } package || !left.Contains(package, ProfileIds.Comparer))],
+				Packages = [..document.Packages.OrEmpty().Where(package => !left.Contains(package.Id, ProfileIds.Comparer))],
+			},
+		};
+	}
 }

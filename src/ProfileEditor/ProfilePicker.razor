@@ -38,6 +38,11 @@
 				<p class="pp-error bad" id="picker-error" role="alert" title="@_ErrorDetail">@_Error</p>
 			}
 			<div class="pp-list" id="picker-list">
+				@if (ProgramsNote is { } note)
+				{
+					@* Before "Back", which can be all there is to do then. *@
+					<p class="d pp-none" id="picker-programs">@note</p>
+				}
 				@{ var rows = Rows(); }
 				@for (var index = 0; index < rows.Count; index++)
 				{
@@ -68,10 +73,6 @@
 				else if (_Step == Step.Import)
 				{
 					<p class="d pp-none">A script is read by SharpSticks itself, so it needs the whole path, such as C:\Scripts\my-setup.cs. A profile (JSON)@(ProgramNames is { } names ? $", an extension (.nupkg) or a file of {names}" : " or an extension (.nupkg)") can also be dropped anywhere on this page.</p>
-				}
-				else if (ProgramsNote is { } note)
-				{
-					<p class="d pp-none" id="picker-programs">@note</p>
 				}
 			</div>
 			<InputFile class="pp-file" id="import-file" @key="_FileRound" accept="@Accepted" OnChange="OnFileAsync"/>
@@ -177,6 +178,9 @@
 
 		/// <summary>The profile from the same setup that gets the changes.</summary>
 		public string? Update { get; init; }
+
+		/// <summary>The user has asked for a branch, and not for changes to look at.</summary>
+		public bool IsBranch { get; init; }
 
 		/// <summary>Which device of that profile each one of the script is. Null: a new one.</summary>
 		public ImmutableDictionary<string, string?> Pairs { get; init; } = ImmutableDictionary<string, string?>.Empty;
@@ -533,7 +537,7 @@
 					: PathRows(path).ToList() is { Count: > 0 } rowsOfPath ? rowsOfPath
 					:
 					[
-						new("Choose a file…", ProgramNames is { } programs ? $"a profile (JSON), or of {programs}" : "a profile (JSON)", ChooseFileAsync, IsNew: true),
+						new("Choose a file…", ProgramNames is { } programs ? $"a profile (JSON) or a file of {programs}" : "a profile (JSON)", ChooseFileAsync, IsNew: true),
 						..HasPrograms ? [new("From another program…", "an extension reads its file", ShowProgramsAsync, IsNew: true)] : (List<Row>)[],
 					];
 			case Step.ConfirmScript:
@@ -548,7 +552,7 @@
 				return
 				[
 					new($"Update {_Same.Name}", "changes arrive on their own branch, yours stay", () => SendAsync(_Import! with { Update = _Same.Id })),
-					.._Import!.AsksWhere && !ProfileIds.Comparer.Equals(_Same.Id, Work!.ProfileId) ? [new($"A branch of {NameOf(Work)}", "what you have stays as it is", () => SendAsync(_Import with { Update = Work.ProfileId }))] : (List<Row>)[],
+					.._Import!.AsksWhere && !ProfileIds.Comparer.Equals(_Same.Id, Work!.ProfileId) ? [new($"A branch of {NameOf(Work)}", "what you have stays as it is", () => SendAsync(_Import with { Update = Work.ProfileId, IsBranch = true }))] : (List<Row>)[],
 					new("Import as another profile", string.Empty, () => SendAsync(_Import! with { AsNew = true })),
 					new("Cancel", string.Empty, CloseAsync),
 				];
@@ -873,6 +877,7 @@
 			{
 				Id = import.Update,
 				Branch = reply.TryGetProperty("branch", out var branch) ? branch.GetString() : null,
+				OpensBranch = import.IsBranch,
 				SameAsBefore = reply.TryGetProperty("unchanged", out _) ? import.File : null,
 			});
 		}

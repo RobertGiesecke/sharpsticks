@@ -195,7 +195,7 @@
 	@if (Row.Offers.Any(static type => type.Category == CustomCategories.Importer))
 	{
 		<div class="ext-group" id="ext-imports">
-			<span class="d small">It works from “Import…”. No profile needs it for that.</span>
+			<span class="d small">You use it with “Import…”. It doesn’t have to be in a profile.</span>
 			<button class="b" id="ext-import" data-action="Import a file with this extension…" title="Choose a file of the other program, and make a profile of it." @onclick="App.ShowPrograms">Import a file…</button>
 		</div>
 	}

@@ -12,10 +12,10 @@ public static partial class ProfileCompiler
 		/// <summary>Null for the main one, and for the one that was used last.</summary>
 		private LayerReference? StartLayer() => _Document.StartsIn?.Layer is { } layer && !ProfileIds.IsMain(layer) ? (LayerReference)layer : default(LayerReference?);
 
-		/// <summary>What runs beside the profile. Nothing that only looks at a profile starts any.</summary>
+		/// <summary>What runs beside the profile, without what is switched off or isn't on this PC. Nothing that only looks at a profile starts any.</summary>
 		private ImmutableArray<WantedCompanion> Companions() => IsLenient ? [] :
 		[
-			.._Document.Companions.OrEmpty().Select(companion => new WantedCompanion((IProfileCompanion)ToCustom(companion))
+			.._Document.Companions.OrEmpty().Where(companion => companion.Off != true && customTypes.Find(companion, CustomCategories.Companion) is not null).Select(companion => new WantedCompanion((IProfileCompanion)ToCustom(companion))
 			{
 				Key = companion.Key,
 				Name = customTypes.Find(companion, CustomCategories.Companion)?.Schema.Label ?? companion.Type,

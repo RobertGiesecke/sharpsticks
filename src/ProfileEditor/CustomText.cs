@@ -79,6 +79,12 @@ public static class CustomText
 		: package is null ? $"needs {type}"
 		: $"needs {type} from {package}";
 
+	/// <summary>What is said in place of something that runs with the profile and whose package isn’t here, or may not run yet.</summary>
+	public static string NeedsExtension(Workspace work, string extension) =>
+		(work.Custom?.PackagesToAgree).OrEmpty().Any(package => package.Is(extension))
+			? $"Needs the extension {extension}, which isn’t allowed on this PC yet. Its settings are kept."
+			: $"Needs the extension {extension}, which isn’t on this PC. Its settings are kept.";
+
 	public static string Label(CustomSettingSchema setting)
 	{
 		var name = setting.Label is { Length: > 0 } label ? label : Words(WithoutUnit(setting));

@@ -492,7 +492,8 @@ public sealed partial class EditorSession
 					Look(item, $"{path}[{index++}]");
 				}
 			}
-			else if (element.ValueKind == JsonValueKind.Object)
+			// What is switched off only keeps its settings.
+			else if (element.ValueKind == JsonValueKind.Object && !(path.StartsWith("companions[", StringComparison.Ordinal) && element.TryGetProperty("off", out var off) && off.ValueKind == JsonValueKind.True))
 			{
 				if (Text(element, "type") is { } type
 				    && (Text(element, "package") is { } package ? ProfileIds.Comparer.Equals(package, packageId) : types.Any(known => known.Type == type)))

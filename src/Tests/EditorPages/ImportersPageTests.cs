@@ -92,7 +92,9 @@ public sealed class ImportersPageTests : IDisposable
 
 		await page.UntilAsync(() => Rows(page).Contains("A new device"));
 		await ChooseRowAsync(page, "A new device");
-		await page.UntilAsync(() => !page.Has("#profile-picker") && page.Text("main").Contains("From mine.setup", StringComparison.Ordinal));
+		// That branch is open, with what the import says. Showing it changes nothing for what runs.
+		await page.UntilAsync(() => !page.Has("#profile-picker") && page.Text("#branch").Contains("From mine.setup", StringComparison.Ordinal) && page.Has("#import-summary"));
+		Assert.Equal("1 not imported", page.Text("#not-imported"));
 		Assert.Single(page.Host.Store.List());
 		Assert.False(page.Host.Store.Branches("flight").HasOnlyMain);
 		// What was there stays as it is.

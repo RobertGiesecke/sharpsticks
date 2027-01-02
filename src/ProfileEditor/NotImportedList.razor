@@ -6,12 +6,12 @@
 	<span class="ni-head">
 		@if (parts.Length > 1)
 		{
-			<button class="q" id="not-imported-clear" data-action="Remove all that was not imported" title="Take all of them out of the profile. Undo brings them back." @onclick="RemoveAll">Remove all</button>
+			<button class="q" id="not-imported-clear" data-action="All that was not imported is done" title="Take all of them off this list. Undo brings them back." @onclick="AllDone">All done</button>
 		}
 		<button class="q" data-action="" title="Hide the list." @onclick="OnClose">Close</button>
 	</span>
 </div>
-<p class="small d problems-note" id="not-imported-note">@(Work.Document.Origin?.Script ?? "The file") has these@(Work.Document.Origin?.Program is { Length: > 0 } program ? $" from {program}" : null), and a profile has no such thing. Everything else runs without them.</p>
+<p class="small d problems-note" id="not-imported-note">These parts of @(Work.Document.Origin?.Script ?? "the file") couldn’t be imported. Everything else works without them.</p>
 <div id="not-imported-list">
 	@for (var number = 0; number < parts.Length; number++)
 	{
@@ -21,11 +21,13 @@
 		<div class="with-links problem-line ni-line" @key="@($"{part.Path} {part.Name}")" data-path="@part.Path">
 			<a class="row problem" href="@Cards?.Href(place)" draggable="false" data-action="" title="@(place is null ? null : "Go to where it belongs.")" @onclick="args => FollowAsync(args, place)">
 				<span class="problem-place">@part.Name<span class="d ni-where">, @NotImportedEdits.WhereOf(Work, part)</span></span>
-				<span class="small d problem-why">@part.Why</span>
+				@if (part.Why.Length > 0)
+				{
+					<span class="small d problem-why">@part.Why</span>
+				}
 			</a>
 			<span class="ni-do">
-				<button class="q" id="@($"not-imported-done-{index}")" data-action="@($"“{part.Name}” is done")" data-about="" title="You have set it up yourself, or don’t need it. It stays only as a note of the import." @onclick="() => Remove(part, index, isDone: true)">Done</button>
-				<button class="q" id="@($"not-imported-remove-{index}")" data-action="@($"Remove “{part.Name}”")" data-about="" title="Take it out of the profile." @onclick="() => Remove(part, index, isDone: false)">Remove</button>
+				<button class="q" id="@($"not-imported-done-{index}")" data-action="@($"“{part.Name}” is done")" data-about="" title="You have set it up yourself, or don’t need it. Take it off this list." @onclick="() => Done(part, index)">Done</button>
 			</span>
 		</div>
 	}
@@ -41,21 +43,21 @@
 
 	private Task FollowAsync(MouseEventArgs args, Place? place) => place is null || Cards is null ? Task.CompletedTask : Cards.FollowAsync(args, () => OnGo.InvokeAsync(place));
 
-	private void Remove(NotImportedPart part, int index, bool isDone)
+	private void Done(NotImportedPart part, int index)
 	{
 		Work.EndStep();
-		Work.Edit(document => NotImportedEdits.Remove(document, part, isDone));
+		Work.Edit(document => NotImportedEdits.Done(document, part));
 		// The next one, which has moved up, so that Enter goes through all of them.
 		if (NotImported.In(Work.Document).Length is > 0 and var left)
 		{
-			_Focus = $"not-imported-{(isDone ? "done" : "remove")}-{Math.Min(index, left - 1)}";
+			_Focus = $"not-imported-done-{Math.Min(index, left - 1)}";
 		}
 	}
 
-	private void RemoveAll()
+	private void AllDone()
 	{
 		Work.EndStep();
-		Work.Edit(NotImportedEdits.RemoveAll);
+		Work.Edit(NotImportedEdits.AllDone);
 	}
 
 	protected override void OnAfterRender(bool firstRender)

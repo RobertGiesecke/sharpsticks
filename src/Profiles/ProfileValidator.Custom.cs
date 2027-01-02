@@ -16,7 +16,11 @@ public static partial class ProfileValidator
 	internal static bool IsUnknownType(ProfileProblem problem) => problem.Code is "modifier.custom.unknown" or "action.custom.unknown" or "source.custom.unknown" or "target.custom.unknown" or "output.custom.unknown" or "companion.custom.unknown";
 
 	/// <summary>Whether all that is wrong is that the code of this package isn't here.</summary>
-	internal static bool IsUnknownTypeOf(ProfileProblem problem, string package) => IsUnknownType(problem) && problem.Message.EndsWith(FromPackage(package), StringComparison.OrdinalIgnoreCase);
+	internal static bool IsUnknownTypeOf(ProfileProblem problem, string package) => IsUnknownType(problem)
+		&& (problem.Message.EndsWith(FromPackage(package), StringComparison.OrdinalIgnoreCase) || string.Equals(problem.Message, MissingCompanion(package), StringComparison.OrdinalIgnoreCase));
+
+	/// <param name="extension">The package, or the type if it names none.</param>
+	private static string MissingCompanion(string extension) => $"Needs the extension {extension}, which isn't on this PC. Its settings are kept.";
 
 	private static string FromPackage(string package) => $" from the package '{package}'.";
 
@@ -33,6 +37,13 @@ public static partial class ProfileValidator
 		private void CheckCustom(ICustomDto custom, string category, string path)
 		{
 			var kind = customTypes.Find(custom, category);
+			if (kind is null && category == CustomCategories.Companion)
+			{
+				// A profile of somebody else runs without it, so it is no error. Nobody can know whether it is needed.
+				Warning("companion.custom.unknown", path, MissingCompanion(custom.Package ?? custom.Type));
+				return;
+			}
+
 			if (kind is null)
 			{
 				var (code, what, name) = category switch
@@ -41,7 +52,6 @@ public static partial class ProfileValidator
 					CustomCategories.Source => ("source.custom.unknown", "computed source", "input"),
 					CustomCategories.Output => ("target.custom.unknown", "custom output", "output"),
 					CustomCategories.ValueOutput => ("output.custom.unknown", "custom output", "output"),
-					CustomCategories.Companion => ("companion.custom.unknown", "extension", "switch of the profile"),
 					_ => ("action.custom.unknown", "custom macro step", "step"),
 				};
 

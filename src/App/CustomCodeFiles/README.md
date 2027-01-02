@@ -542,7 +542,7 @@ This one writes the name of the profile into a file:
 {{file:NowRunning.cs}}
 ```
 
-- **If it can't work, say why** with `CompanionAnswer.Failed`. The profile runs all the same, and the editor shows the sentence as a problem. If the profile must not run without it, return `true` from `IsNeeded`.
+- **If it can't work, say why** with `CompanionAnswer.Failed`. The profile runs all the same, and the editor shows the sentence as a problem. If the profile must not run without it, return `true` from `IsNeeded`. On a PC that doesn't have your extension, the profile runs without it.
 - **Answer within ten seconds.** The profile waits that long for its start, and then goes on without it.
 - **It may end without a word.** If the profile crashes, nothing is disposed. So do only what undoes itself, or what doesn't matter.
 - If something can go wrong later, let what you return implement `IReportsProblem`. The editor shows its `Problem` while the profile runs.

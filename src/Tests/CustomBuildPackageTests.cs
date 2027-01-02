@@ -250,6 +250,29 @@ public sealed class CustomBuildPackageTests : CustomBuildTestBase
 		Assert.Equal("1.0.0-debug.2", await Newest());
 	}
 
+	/// <summary>A profile from somebody else, with something that this PC doesn't have or hasn't allowed.</summary>
+	[Fact]
+	public async Task WhatRunsBesideAProfile_DoesNotKeepItFromStarting()
+	{
+		CompanionDto companion = new() { Type = "contoso.hide", Package = "Contoso.Hide", Settings = [] };
+		var hosts = (IProfileHosts)_Builds;
+		var plain = LoadedProfile.FromDocument(ProfileJson.Parse(Json(AxisRoute())) with { Packages = [Pinned("1.0.0", "Contoso.Hide")], Companions = [companion] });
+		Assert.Same(ProfileHost.Own, await hosts.GetAsync(plain).WaitAsync(_Patience));
+		Assert.Same(ProfileHost.Own, hosts.TryGet(plain));
+		Assert.DoesNotContain(await _Builds.ValidateAsync(plain, CancellationToken.None).WaitAsync(_Patience), static problem => problem.Severity == ProblemSeverity.Error);
+
+		// The user's own code is still there, and the page still asks for the other one.
+		_Custom.Create(OwnId);
+		var own = With(Follows(), Pinned("1.0.0", "Contoso.Hide"));
+		own = own with { Document = own.Document with { Companions = [companion] } };
+		Assert.Equal("1.0.0-debug.1", Loaded(await Built(own)));
+		Assert.NotSame(ProfileHost.Own, await hosts.GetAsync(own).WaitAsync(_Patience));
+		Assert.Equal("Contoso.Hide", Assert.Single(_Builds.Get(own).PackagesToAgree).Id);
+
+		// Without the companion, nothing is left that the profile could do without.
+		await Fails(Built(own with { Document = own.Document with { Companions = null } }));
+	}
+
 	[Fact]
 	public async Task ARelease_IsPackedOnce()
 	{

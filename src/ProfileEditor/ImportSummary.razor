@@ -1,8 +1,12 @@
 @* What an import has left to do. Stands on the right of the Profile tab. *@
+@{ var left = NotImported.In(Work.Document).Length; }
 <div class="im-head" id="import-summary">
 	<span>
 		<span class="im-from">Imported from @(Work.Document.Origin?.Script ?? "a script")@(Work.Document.Origin?.Program is { Length: > 0 } program ? $" of {program}" : null)</span><br/>
-		<span class="d" id="import-counts">@ImportInfo.Counts(Work)</span>
+		<span class="d" id="import-counts">@ImportInfo.Counts(Work)@if (left > 0)
+			{
+				<text>, </text><button class="q" id="import-left" data-action="Show what was not imported" data-about="@NotImportedEdits.Count(left)" title="Show the list." @onclick="OnShowNotImported">@NotImportedEdits.Count(left)</button>
+			}@(ImportInfo.When(Work) is { } when ? $". {when}" : ".")</span>
 	</span>
 	@if (Work.Errors == 0)
 	{
@@ -39,23 +43,16 @@
 		}
 	</div>
 }
-@{
-	// Those with a name have a list of their own, until they are done.
-	var notes = Work.Document.Origin?.Notes.OrEmpty().Where(static note => note.Name is null).ToList() ?? [];
-	var isScript = Work.Document.Origin?.Program is null;
-}
-@if (notes.Count > 0 || isScript)
+@* What another program has and a profile doesn’t is in a list of its own, see NotImportedList. *@
+@if (Work.Document.Origin?.Program is null)
 {
 	<div class="im-title d">Not in the profile</div>
 	<div class="im-part im-notes" id="import-notes">
-		@foreach (var note in notes)
+		@foreach (var note in (Work.Document.Origin?.Notes).OrEmpty())
 		{
 			<div>@(note.Text ?? note.Code)</div>
 		}
-		@if (isScript)
-		{
-			<div>Comments and variable names</div>
-		}
+		<div>Comments and variable names</div>
 	</div>
 }
 
@@ -71,6 +68,9 @@
 
 	/// <summary>The user wants to see where a problem is.</summary>
 	[Parameter] public EventCallback<ProfileProblem> OnGo { get; set; }
+
+	/// <summary>The user wants to see what the profile doesn’t have.</summary>
+	[Parameter] public EventCallback OnShowNotImported { get; set; }
 
 	protected override void OnParametersSet()
 	{

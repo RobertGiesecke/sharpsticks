@@ -26,7 +26,7 @@ internal static class ProfileCompanions
 			running.Follow(compiled.Companions, Request(profile, compiled, deviceIds, compiled.Companions.IsEmpty ? [] : connected()));
 			if (running.FindNeededProblem() is { } needed)
 			{
-				throw new RunObstacleException(new() { Sentence = needed.Text, Explanation = $"This profile runs only with “{needed.Name}”. You can switch that off in the profile." });
+				throw new RunObstacleException(Obstacle(needed.Text, needed.Name));
 			}
 
 			return build(running);
@@ -46,6 +46,8 @@ internal static class ProfileCompanions
 			throw;
 		}
 	}
+
+	internal static RunObstacle Obstacle(string text, string name) => new() { Sentence = text, Explanation = $"This profile runs only with “{name}”. You can switch that off in the profile." };
 
 	private static CompanionRequest Request(LoadedProfile profile, CompiledProfile compiled, IReadOnlyDictionary<string, int> deviceIds, ImmutableArray<AvailableInputDevice> connected)
 	{

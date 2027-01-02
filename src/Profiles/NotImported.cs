@@ -32,9 +32,10 @@ public static class NotImported
 		var notes = document.Origin?.Notes.OrEmpty() ?? [];
 		for (var index = 0; index < notes.Length; index++)
 		{
-			if (notes[index].Name is { } name)
+			// An importer can also only say what it is.
+			if ((notes[index].Name ?? (document.Origin?.Program is null ? null : notes[index].Text ?? notes[index].Code)) is { } name)
 			{
-				found.Add(new() { Name = name, Why = notes[index].Text ?? string.Empty, Path = $"origin.notes[{index}]", Layer = notes[index].Layer });
+				found.Add(new() { Name = name, Why = notes[index].Name is null ? string.Empty : notes[index].Text ?? string.Empty, Path = $"origin.notes[{index}]", Layer = notes[index].Layer });
 			}
 		}
 

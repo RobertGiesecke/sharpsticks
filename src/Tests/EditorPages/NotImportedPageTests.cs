@@ -28,15 +28,18 @@ public sealed class NotImportedPageTests
 	public async Task TheyAreNoProblems_AndHaveAListOfTheirOwn()
 	{
 		await using var page = await OpenAsync();
-		Assert.Equal("3 not imported", page.Text("#not-imported"));
+		Assert.Equal("4 not imported", page.Text("#not-imported"));
 		Assert.False(page.Has("#to-fix"));
 
 		await page.ClickAsync("#not-imported");
 
-		Assert.Equal(3, Lines(page).Length);
+		Assert.Equal("These parts of old.setup couldn’t be imported. Everything else works without them.", page.Text("#not-imported-note"));
+		Assert.Equal(4, Lines(page).Length);
 		Assert.Contains("Merge, Landing", Lines(page)[0], StringComparison.Ordinal);
-		Assert.Contains("Chain, Landing", Lines(page)[1], StringComparison.Ordinal);
-		await page.ClickAsync(page.All("#not-imported-list a.problem")[1]);
+		// What has no place is in it too.
+		Assert.Contains("only a note, Whole profile", Lines(page)[1], StringComparison.Ordinal);
+		Assert.Contains("Chain, Landing", Lines(page)[2], StringComparison.Ordinal);
+		await page.ClickAsync(page.All("#not-imported-list a.problem")[2]);
 		await page.UntilAsync(() => page.Has("main [data-route=chain]"));
 		// The details of the route are there instead, as with a problem.
 		Assert.False(page.Has("#not-imported-list"));
@@ -47,26 +50,39 @@ public sealed class NotImportedPageTests
 	}
 
 	[Fact]
-	public async Task EachIsDoneOrRemoved_InOneStep()
+	public async Task EachIsDone_InOneStep_AndNothingIsLeftOfIt()
 	{
 		await using var page = await OpenAsync();
 		await page.ClickAsync("#not-imported");
 
 		await page.ClickAsync("#not-imported-done-1");
-		await page.UntilAsync(() => page.Text("#not-imported") == "2 not imported");
+		await page.UntilAsync(() => page.Text("#not-imported") == "3 not imported");
 		Assert.Equal("not-imported-done-1", page.FocusedId);
-		await page.ClickAsync("#not-imported-remove-0");
-		await page.UntilAsync(() => page.Text("#not-imported") == "1 not imported");
-		await page.ClickAsync("#undo");
+		await page.ClickAsync("#not-imported-done-0");
 		await page.UntilAsync(() => page.Text("#not-imported") == "2 not imported");
+		await page.ClickAsync("#undo");
+		await page.UntilAsync(() => page.Text("#not-imported") == "3 not imported");
 		await page.ClickAsync("#not-imported-clear");
 		await page.UntilAsync(() => !page.Has("#not-imported") && !page.Has("#not-imported-list"));
 
-		await page.UntilAsync(() => page.Host.Edited("old").Origin!.Notes!.Value is [_, { Code: NotImportedEdits.DoneCode }]);
+		await page.UntilAsync(() => page.Host.Edited("old").Origin!.Notes.OrEmpty().IsEmpty);
 		var stored = page.Host.Edited("old");
-		// Of the one that is done, a note stays.
-		Assert.Equal(["only a note", "Chain: There is no such thing here."], stored.Origin!.Notes!.Value.Select(static note => note.Text));
 		Assert.Empty(NotImported.In(stored));
 		Assert.Single(stored.Routes!.Value.OfType<MacroRouteDto>().Single(static route => route.Id == "steps").OnPress!.Value);
+	}
+
+	[Fact]
+	public async Task TheSummary_LeadsToTheList()
+	{
+		await using var page = await OpenAsync();
+		await page.ClickAsync("#tab-profile");
+		await page.UntilAsync(() => page.Has("#import-summary"));
+		Assert.EndsWith(", 4 not imported.", page.Text("#import-counts"), StringComparison.Ordinal);
+		Assert.DoesNotContain("0 ", page.Text("#import-counts"), StringComparison.Ordinal);
+		Assert.False(page.Has("#import-notes"));
+
+		await page.ClickAsync("#import-left");
+
+		Assert.True(page.Has("#not-imported-list"));
 	}
 }

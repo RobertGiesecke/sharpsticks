@@ -19,7 +19,7 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 	public ImmutableArray<ProfileEntry> Paused { get; private set; } = [];
 
 	/// <summary>Why no profile starts, as its process says it. Null if they do.</summary>
-	public Func<RunObstacle?>? WhyNot { get; init; }
+	public Func<ProfileEntry, RunObstacle?>? WhyNot { get; init; }
 
 	private RunObstacle? _Obstacle;
 
@@ -58,7 +58,7 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 
 	public Task<string?> SwitchToAsync(ProfileEntry entry, RunSteering steering)
 	{
-		if (WhyNot?.Invoke() is { } why)
+		if (WhyNot?.Invoke(entry) is { } why)
 		{
 			_Obstacle = why;
 			Set(null);

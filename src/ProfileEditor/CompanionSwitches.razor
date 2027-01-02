@@ -15,16 +15,24 @@
 				{
 					<span class="d small nm"><CardText Of="new CardSubject.Custom(one.Type, package)">@CustomText.Name(one.Schema)</CardText></span>
 				}
-				@if (one is { Schema.IsNeeded: true, On: not null })
-				{
-					<span class="d small">This profile doesn’t run without it.</span>
-				}
 			</div>
 			@if (one.On is { } on)
 			{
 				var path = CompanionEdits.Path(Work.Document, on);
+				@if (one.Schema is { IsNeeded: true })
+				{
+					<div class="d small pf-needed">This profile doesn’t run without it.</div>
+				}
 				<LiveProblem Kind="SetupPartKind.Companion" Part="@one.Key"/>
-				@if (one.Schema is not { Properties.IsDefaultOrEmpty: true })
+				@if (one.Schema is null)
+				{
+					<p class="note custom-needs @(IsBuilding ? "d" : null)" data-needs="@one.Type">@(IsBuilding ? "Building your code…" : CustomText.NeedsExtension(Work, one.Package ?? one.Type))</p>
+					@if (ExtensionPages.CanFind(Work, one.Package))
+					{
+						<div class="custom-find"><PickerButton Id="@($"find-{CustomText.FieldId(path)}")" Action="@($"Find the extension {one.Package ?? one.Type}…")" Title="Look for a package that has it." Page="() => ExtensionPages.Find(Work, one.Type, one.Package)">Find the extension</PickerButton></div>
+					}
+				}
+				else if (one.Schema is not { Properties.IsDefaultOrEmpty: true })
 				{
 					<CustomForm Work="Work" Type="@one.Type" Package="@one.Package" Category="@CustomCategories.Companion" Values="on.Settings" Path="@path"
 					            OnChange="(values, edit) => Work.Edit(document => CompanionEdits.Change(edit.Prepare?.Invoke(document) ?? document, one.Key, values), edit.Key)"/>
@@ -42,33 +50,16 @@
 </div>
 
 @code {
-	/// <summary>What was switched off on this page, so that switching it on again has its settings.</summary>
-	private readonly Dictionary<string, CompanionDto> _Before = [];
-
-	private Workspace? _For;
-
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 
-	protected override void OnParametersSet()
-	{
-		if (_For != Work)
-		{
-			_For = Work;
-			_Before.Clear();
-		}
-	}
+	private bool IsBuilding => Work.Custom?.Status == CustomBuildStatus.Building;
 
 	private static string TipOf(CompanionSwitch one) =>
 		$"{(one.Schema?.Description is { Length: > 0 } about ? about + " " : null)}{(one.Schema is { IsNeeded: true } ? "The profile doesn’t run if this can’t work." : "The profile runs also if this can’t work.")}";
 
 	private void Turn(CompanionSwitch one, bool isOn)
 	{
-		if (one.On is { } before)
-		{
-			_Before[one.Key] = before;
-		}
-
 		Work.EndStep();
-		Work.Edit(document => isOn ? CompanionEdits.TurnOn(document, one, _Before.GetValueOrDefault(one.Key)) : CompanionEdits.TurnOff(document, one.Key));
+		Work.Edit(document => isOn ? CompanionEdits.TurnOn(document, one) : CompanionEdits.TurnOff(document, one));
 	}
 }

@@ -31,6 +31,51 @@ public sealed class CompanionProfileTests
 		Assert.Empty(Compile("").Companions);
 	}
 
+	private const string SwitchedOff = """{ "type": "gone.thing", "package": "Gone.Extension", "off": true, "settings": { "any": 3 } }""";
+	private const string Missing = """{ "type": "gone.thing", "package": "Gone.Extension", "settings": { "any": 3 } }""";
+
+	[Fact]
+	public void WhatIsSwitchedOff_OnlyKeepsItsSettings()
+	{
+		var document = Document(SwitchedOff);
+		Assert.DoesNotContain(ProfileValidator.Validate(LoadedProfile.FromDocument(document), CustomTypes.All), static problem => problem.Path.StartsWith("companions", StringComparison.Ordinal));
+		Assert.Empty(Compile(SwitchedOff).Companions);
+		Assert.False(CustomCodeNeed.UsesCustomTypes(LoadedProfile.FromDocument(document)));
+		Assert.DoesNotContain("Companions", ProfileScript.Export(LoadedProfile.FromDocument(document), CustomTypes.All, "1.2.3").Text, StringComparison.Ordinal);
+
+		var again = Assert.Single(ProfileJson.Parse(ProfileJson.Write(document)).Companions!.Value);
+		Assert.Equal((true, 3), (again.Off, again.Settings["any"]!.GetValue<int>()));
+	}
+
+	[Fact]
+	public void AProfile_RunsWithoutOneWhoseExtensionIsMissing()
+	{
+		var problem = Assert.Single(ProfileValidator.Validate(LoadedProfile.FromDocument(Document(Missing)), CustomTypes.All), static problem => problem.Path.StartsWith("companions", StringComparison.Ordinal));
+		Assert.Equal((ProblemSeverity.Warning, "Needs the extension Gone.Extension, which isn't on this PC. Its settings are kept."), (problem.Severity, problem.Message));
+		Assert.Equal("globals.nowRunning", Assert.Single(Compile($"{Missing}, {Writer}").Companions).Key);
+	}
+
+	[Theory]
+	[InlineData("", "Gone.Extension", true)]
+	[InlineData("", "Other.Extension", false)]
+	// Something else needs it too.
+	[InlineData(""", "modifier": { "kind": "custom", "type": "smooth", "package": "gone.extension", "values": {} }""", "Gone.Extension", false)]
+	[InlineData(""", "modifier": { "kind": "custom", "type": "smooth", "values": {} }""", "Gone.Extension", true)]
+	public void APackage_CanBeLeftOut_IfOnlyACompanionNeedsIt(string more, string listed, bool expected)
+	{
+		var document = Document(Missing) with { Routes = ProfileJson.Parse(Json(AxisRoute(extra: more))).Routes, Packages = [new() { Id = listed, Version = "1.0.0" }, new() { Id = "More.Extension", Version = "1.0.0" }] };
+
+		var rest = CustomCodeNeed.WithoutCompanions(LoadedProfile.FromDocument(document), static _ => true);
+
+		Assert.Equal(expected, rest is not null);
+		Assert.Null(CustomCodeNeed.WithoutCompanions(LoadedProfile.FromDocument(document), static _ => false));
+		if (rest is not null)
+		{
+			Assert.Equal("More.Extension", Assert.Single(rest.Document.Packages!.Value).Id);
+			Assert.Empty(rest.Document.Companions!.Value);
+		}
+	}
+
 	[Fact]
 	public void AProfile_BecomesAScript()
 	{
@@ -67,6 +112,8 @@ public sealed class CompanionProfileTests
 
 		Assert.Equal([new(Switch, "off", "on")], CompanionEdits.Changes(none, first, CustomTypes.All));
 		Assert.Equal([new(Switch, "on", "off")], CompanionEdits.Changes(first, none, CustomTypes.All));
+		var off = Document(Writer.Replace("\"settings\"", "\"off\": true, \"settings\""));
+		Assert.Equal([new(Switch, "on", "off, its settings are kept")], CompanionEdits.Changes(first, off, CustomTypes.All));
 		var setting = Assert.Single(CompanionEdits.Changes(first, second, CustomTypes.All));
 		Assert.StartsWith(Switch + ", ", setting.Name, StringComparison.Ordinal);
 		Assert.Contains("name.txt", setting.Before, StringComparison.Ordinal);

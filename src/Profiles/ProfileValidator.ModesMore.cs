@@ -32,10 +32,14 @@ public static partial class ProfileValidator
 			for (var index = 0; index < companions.Length; index++)
 			{
 				var companion = companions[index];
-				CheckCustom(companion, CustomCategories.Companion, $"companions[{index}]");
+				if (companion.Off != true)
+				{
+					CheckCustom(companion, CustomCategories.Companion, $"companions[{index}]");
+				}
+
 				if (companions.Take(index).Any(other => other.Type == companion.Type && ProfileIds.Comparer.Equals(other.Package ?? string.Empty, companion.Package ?? string.Empty)))
 				{
-					Error("companion.duplicate", $"companions[{index}]", $"'{companion.Type}' is switched on twice.");
+					Error("companion.duplicate", $"companions[{index}]", $"'{companion.Type}' is there twice, and a profile has each only once.");
 				}
 			}
 		}

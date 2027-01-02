@@ -6,32 +6,17 @@ namespace SharpSticks.ProfileEditor;
 /// <summary>What the user does with something of another program that a profile doesn't have, see <see cref="NotImported"/>.</summary>
 public static class NotImportedEdits
 {
-	/// <summary>The code of the note that stays of one that is done.</summary>
-	public const string DoneCode = "not-imported.done";
-
 	/// <summary>All but those, because they have a list of their own.</summary>
 	public static ImmutableArray<ProfileProblem> OthersOf(Workspace work) => [..work.Problems.Where(static problem => problem.Code != NotImported.Code)];
 
 	/// <summary>"7 not imported".</summary>
 	public static string Count(int number) => $"{number} not imported";
 
-	/// <summary>Takes it out of the profile. Of one that is done, a note of the import stays.</summary>
-	public static ProfileDocument Remove(ProfileDocument document, NotImportedPart part, bool isDone)
-	{
-		// The profile can have changed since it was drawn.
-		if (NotImported.In(document).FirstOrDefault(other => other == part) is null)
-		{
-			return document;
-		}
+	/// <summary>Takes it out of the profile. The profile can have changed since it was drawn.</summary>
+	public static ProfileDocument Done(ProfileDocument document, NotImportedPart part) =>
+		NotImported.In(document).Contains(part) ? Without(document, part.Path) : document;
 
-		var removed = Without(document, part.Path);
-		return !isDone || removed.Origin is not { } origin ? removed : removed with
-		{
-			Origin = origin with { Notes = origin.Notes.OrEmpty().Add(new() { Code = DoneCode, Text = $"{part.Name}: {part.Why}".TrimEnd(' ', ':') }) },
-		};
-	}
-
-	public static ProfileDocument RemoveAll(ProfileDocument document)
+	public static ProfileDocument AllDone(ProfileDocument document)
 	{
 		// From the end, so that the others stay where they are.
 		foreach (var part in NotImported.In(document).Reverse())

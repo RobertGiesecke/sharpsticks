@@ -168,7 +168,7 @@ public partial class ProfilePicker
 				return
 				[
 					new("A new profile", string.Empty, () => SendAsync(_Import! with { AsNew = true })),
-					new($"A branch of {NameOf(Work!)}", "what you have stays as it is", () => SendAsync(_Import! with { Update = Work!.ProfileId })),
+					new($"A branch of {NameOf(Work!)}", "what you have stays as it is", () => SendAsync(_Import! with { Update = Work!.ProfileId, IsBranch = true })),
 					new("Cancel", string.Empty, CloseAsync),
 				];
 			default:

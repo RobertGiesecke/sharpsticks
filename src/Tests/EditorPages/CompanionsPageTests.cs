@@ -48,6 +48,23 @@ public sealed class CompanionsPageTests
 	}
 
 	[Fact]
+	public async Task WhatIsSwitchedOff_StaysInTheProfile_IfItHasOtherSettingsThanTheUsualOnes()
+	{
+		await using var page = await OpenAsync(""", "companions": [{ "type": "contoso.driver", "package": "Contoso.Lamp", "settings": {} }, { "type": "contoso.lamp", "package": "Contoso.Lamp", "settings": { "level": 9 } }]""");
+		await page.ClickAsync($"{Driver} .pf-check input");
+		await page.ClickAsync($"{Lamp} .pf-check input");
+
+		await page.UntilAsync(() => page.Host.Edited("lights").Companions is [{ Type: "contoso.lamp", Off: true } lamp] && lamp.Settings["level"]?.GetValue<int>() == 9);
+		Assert.Contains("not used", page.Text("[data-extension='Contoso.Lamp']"), StringComparison.Ordinal);
+
+		await page.ReloadAsync();
+		await page.ClickAsync("#tab-profile");
+		await page.UntilAsync(() => page.Has(Lamp) && !page.Has($"{Lamp} [data-setting=level]"));
+		await page.ClickAsync($"{Lamp} .pf-check input");
+		await page.UntilAsync(() => page.Host.Edited("lights").Companions is [{ Off: null } lamp] && lamp.Settings["level"]?.GetValue<int>() == 9);
+	}
+
+	[Fact]
 	public async Task OneThatIsNeeded_SaysSo_AndWhatFailsIsSaidAtIt()
 	{
 		LiveRun? run = null;
@@ -64,12 +81,19 @@ public sealed class CompanionsPageTests
 	}
 
 	[Fact]
-	public async Task OneWithoutItsExtension_IsAProblem_AndCanBeSwitchedOff()
+	public async Task OneWithoutItsExtension_IsSaidThere_AndTheProfileStarts()
 	{
-		await using var page = await OpenAsync(""", "companions": [{ "type": "gone.thing", "package": "Contoso.Lamp", "settings": {} }]""");
+		await using var page = await OpenAsync(""", "companions": [{ "type": "gone.thing", "package": "Gone.Extension", "settings": { "any": 3 } }]""");
 		await page.UntilAsync(() => page.Has("#to-fix"));
-		await page.ClickAsync("#pf-companions [data-companion='contoso.lamp/gone.thing'] input");
-		await page.UntilAsync(() => !page.Has("#to-fix") && page.All(".pf-companion").Count == 2);
+		Assert.Equal("1 to check", page.Text("#to-fix"));
+		Assert.False(page.One("#run").IsDisabled);
+		const string gone = "#pf-companions [data-companion='gone.extension/gone.thing']";
+		Assert.Equal("Needs the extension Gone.Extension, which isn’t on this PC. Its settings are kept.", page.Text($"{gone} .custom-needs"));
+
+		// What is off needs nothing, and nobody knows whether its settings are the usual ones.
+		await page.ClickAsync($"{gone} input");
+		await page.UntilAsync(() => !page.Has("#to-fix") && !page.Has($"{gone} .custom-needs"));
+		await page.UntilAsync(() => page.Host.Edited("lights").Companions is [{ Off: true }]);
 	}
 
 	[Fact]

@@ -28,7 +28,8 @@ public static partial class ProfileScript
 				yield return Try(() => [$"PauseWhilePressed = {Source(paused)}"], "what pauses the profile");
 			}
 
-			var companions = Lines(_Document.Companions.OrEmpty().Select(companion =>
+			// A script has no switch: what is off isn't in it.
+			var companions = Lines(_Document.Companions.OrEmpty().Where(static companion => companion.Off != true).Select(companion =>
 				Try(() => [Custom(companion)], $"“{customTypes.Find(companion, CustomCategories.Companion)?.Schema.Label ?? companion.Type}”")), 1);
 			if (companions.Length > 0)
 			{

@@ -5,10 +5,13 @@ using SharpSticks.Profiles;
 namespace SharpSticks.ProfileEditor;
 
 /// <summary>A switch for something that runs with the profile.</summary>
-/// <param name="Schema">Null if its extension isn’t here. It is switched on then.</param>
-/// <param name="On">Null if it is switched off.</param>
-public sealed record CompanionSwitch(string Type, string? Package, CustomSchema? Schema, CompanionDto? On)
+/// <param name="Schema">Null if its extension isn’t here.</param>
+/// <param name="Stored">What the profile has of it. Null if that is nothing, and it is off.</param>
+public sealed record CompanionSwitch(string Type, string? Package, CustomSchema? Schema, CompanionDto? Stored)
 {
+	/// <summary>Null if it is switched off.</summary>
+	public CompanionDto? On => Stored is { Off: not true } ? Stored : null;
+
 	public string Key => CompanionDto.KeyOf(Type, Package);
 
 	/// <summary>"Hide the real sticks while this profile runs".</summary>
@@ -44,15 +47,24 @@ public static class CompanionEdits
 		ProblemPlace.Split(path) is [{ Name: Part, Index: { } index }, ..] && work.Document.Companions.OrEmpty() is var all && index < all.Length
 			? All(work).FirstOrDefault(one => one.Key == all[index].Key) : null;
 
-	/// <param name="before">What it was when it was switched off. Null: new settings.</param>
-	public static ProfileDocument TurnOn(ProfileDocument document, CompanionSwitch which, CompanionDto? before) => Find(document, which.Key) is not null || which.Schema is not { } schema ? document : document with
-	{
-		Companions = document.Companions.OrEmpty().Add(before ?? new() { Type = which.Type, Package = which.Package, Settings = new CustomOffer(schema, null, null, null, []).NewValues(document) }),
-	};
+	/// <summary>It has the settings that the profile has kept, or else the usual ones.</summary>
+	public static ProfileDocument TurnOn(ProfileDocument document, CompanionSwitch which) =>
+		Find(document, which.Key) is not null ? Change(document, which.Key, static companion => companion with { Off = null })
+		: which.Schema is not { } schema ? document
+		: document with { Companions = document.Companions.OrEmpty().Add(new() { Type = which.Type, Package = which.Package, Settings = Usual(document, schema) }) };
 
-	public static ProfileDocument TurnOff(ProfileDocument document, string key) => With(document, document.Companions.OrEmpty().RemoveAll(companion => companion.Key == key));
+	/// <summary>Settings that somebody has changed stay in the profile. Without its extension nobody knows which those are, so all stay.</summary>
+	public static ProfileDocument TurnOff(ProfileDocument document, CompanionSwitch which) =>
+		Find(document, which.Key) is not { } companion ? document
+		: companion.Settings.Count == 0 || which.Schema is { } schema && JsonNode.DeepEquals(companion.Settings, Usual(document, schema)) ? With(document, document.Companions.OrEmpty().Remove(companion))
+		: Change(document, which.Key, static companion => companion with { Off = true });
 
-	public static ProfileDocument Change(ProfileDocument document, string key, JsonObject settings) => With(document, [..document.Companions.OrEmpty().Select(companion => companion.Key == key ? companion with { Settings = settings } : companion)]);
+	public static ProfileDocument Change(ProfileDocument document, string key, JsonObject settings) => Change(document, key, companion => companion with { Settings = settings });
+
+	private static ProfileDocument Change(ProfileDocument document, string key, Func<CompanionDto, CompanionDto> change) =>
+		With(document, [..document.Companions.OrEmpty().Select(companion => companion.Key == key ? change(companion) : companion)]);
+
+	private static JsonObject Usual(ProfileDocument document, CustomSchema schema) => new CustomOffer(schema, null, null, null, []).NewValues(document);
 
 	private static ProfileDocument With(ProfileDocument document, ImmutableArray<CompanionDto> companions) => document with { Companions = companions.IsEmpty ? null : companions };
 
@@ -65,9 +77,13 @@ public static class CompanionEdits
 			var any = (now ?? old)!;
 			var schema = kinds.Find(any.Type, any.Package)?.Schema;
 			var name = new CompanionSwitch(any.Type, any.Package, schema, any).Text;
+			if (Say(old) is var said && Say(now) is var says && said != says)
+			{
+				yield return new(name, said, says);
+			}
+
 			if (old is null || now is null)
 			{
-				yield return new(name, old is null ? "off" : "on", now is null ? "off" : "on");
 				continue;
 			}
 
@@ -78,5 +94,7 @@ public static class CompanionEdits
 					: new($"{name}, {CustomText.Words(setting)}", old.Settings[setting]?.ToJsonString() ?? "not set", now.Settings[setting]?.ToJsonString() ?? "not set");
 			}
 		}
+
+		static string Say(CompanionDto? companion) => companion is null ? "off" : companion.Off == true ? "off, its settings are kept" : "on";
 	}
 }

@@ -32,7 +32,7 @@ internal static class SharedSettingUses
 	public static ImmutableArray<SharedSettingUse> Of(ProfileDocument document, CustomKinds customTypes)
 	{
 		var uses = ImmutableArray.CreateBuilder<SharedSettingUse>();
-		foreach (var part in DocumentParts.Of(document).Concat(document.ValueOutputs.OrEmpty()).Concat(document.Companions.OrEmpty()))
+		foreach (var part in DocumentParts.Of(document).Concat(document.ValueOutputs.OrEmpty()).Concat(document.Companions.OrEmpty().Where(static companion => companion.Off != true)))
 		{
 			switch (part)
 			{

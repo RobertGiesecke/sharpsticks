@@ -354,7 +354,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 			// The routes read the devices as they are in effect, not what the profile has otherwise than the library.
 			var profile = LoadedProfile.FromDocument(ProfileJson.Parse(text), store.ReadDeviceFile);
-			return new(profile.Document with { DeviceFile = null, Devices = profile.Devices }, IsWatch, SimulatedBuilds.ForDevicesFromEnvironment(SimulatedBuilds.KindsFromEnvironment(), profile.Devices), SimulatedBuilds.NoDataFromEnvironment()) { Connections = SimulatedBuilds.ConnectionsFromEnvironment(), Companions = SimulatedBuilds.CompanionsFromEnvironment() };
+			return new(profile.Document with { DeviceFile = null, Devices = profile.Devices }, IsWatch, SimulatedBuilds.ForDevicesFromEnvironment(SimulatedBuilds.KindsFromEnvironment(), profile.Devices), SimulatedBuilds.NoDataFromEnvironment()) { Connections = SimulatedBuilds.ConnectionsFromEnvironment(), Companions = SimulatedBuilds.FailingFromEnvironment() };
 		}
 		catch (ProfileException)
 		{

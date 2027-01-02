@@ -14,6 +14,9 @@ public sealed record ProfileChoice
 	/// <summary>Its script was imported again, and this branch has what is new. Null if that isn't so, or nothing is.</summary>
 	public string? Branch { get; init; }
 
+	/// <summary>The user has asked for that branch, so it is shown.</summary>
+	public bool OpensBranch { get; init; }
+
 	/// <summary>The script that was imported again and gave the same as last time.</summary>
 	public string? SameAsBefore { get; init; }
 

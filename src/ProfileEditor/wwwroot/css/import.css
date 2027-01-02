@@ -37,6 +37,7 @@
 .ss .pp-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .ss .im-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
 .ss .im-from { font-weight: 600; overflow-wrap: anywhere; }
+.ss #import-counts > .q { display: inline; padding: 0; height: auto; }
 .ss .im-done { margin-left: auto; }
 .ss .im-title { padding: 5px 12px 3px; font-size: 12px; background: var(--bg); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .ss .im-todo { padding: 4px 12px; grid-template-columns: minmax(0, 1fr); }

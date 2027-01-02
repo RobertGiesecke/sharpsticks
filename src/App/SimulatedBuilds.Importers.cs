@@ -31,6 +31,27 @@ internal sealed partial class SimulatedBuilds
 			: [];
 	}
 
+	/// <summary>Those that a profile runs without. With one that it needs, it doesn't run, and nothing says it at the switch.</summary>
+	public static ImmutableDictionary<string, string> FailingFromEnvironment()
+	{
+		var kinds = KindsFromEnvironment();
+		return CompanionsFromEnvironment().RemoveRange(kinds.Where(static kind => kind.Schema.IsNeeded).Select(static kind => CompanionDto.KeyOf(kind.Schema.Type, kind.Schema.Package)));
+	}
+
+	/// <summary>As a profile that needs a companion which can't work. Null if it runs.</summary>
+	public static RunObstacle? WhyNotFromEnvironment(ProfileEntry entry)
+	{
+		var (said, kinds) = (CompanionsFromEnvironment(), KindsFromEnvironment());
+		if (said.IsEmpty)
+		{
+			return null;
+		}
+
+		var needed = LoadedProfile.Load(entry.Path).Document.Companions.OrEmpty()
+			.FirstOrDefault(companion => companion.Off != true && said.ContainsKey(companion.Key) && kinds.Find(companion.Type, companion.Package)?.Schema.IsNeeded == true);
+		return needed is null ? null : ProfileCompanions.Obstacle(said[needed.Key], kinds.Find(needed.Type, needed.Package)!.Schema.Label ?? needed.Type);
+	}
+
 	/// <summary>What was read, for tests.</summary>
 	internal System.Collections.Concurrent.ConcurrentQueue<ProfileImportRequest> Imports { get; } = new();
 
