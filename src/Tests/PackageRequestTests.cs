@@ -26,6 +26,8 @@ public sealed class PackageRequestTests : IDisposable
 	{
 		public ImmutableArray<PackageDto> Missing { get; set; } = [new() { Id = "Contoso.Lights", Version = "1.2.0" }, new() { Id = "My.Code", Version = CustomBuildState.SourceVersion, Follow = true }];
 		public List<PackageDto> Agreed { get; } = [];
+		public string? Allowed { get; init; }
+		public string? AllowedVersionOf(string packageId) => packageId == "Contoso.Lights" ? Allowed : null;
 		public event Action<CustomBuildReport>? Changed;
 		public event Action<CustomOutput>? Wrote { add { } remove { } }
 
@@ -77,6 +79,25 @@ public sealed class PackageRequestTests : IDisposable
 		requests.Allow(request);
 		Assert.Equal(["Contoso.Lights", "My.Code"], _Builds.Agreed.Select(static package => package.Id));
 		Assert.Empty(requests.Open);
+	}
+
+	[Fact]
+	public void ANewerVersion_SaysWhichOneIsAllowed()
+	{
+		var builds = new Permissions { Allowed = "1.1.0" };
+		using var requests = new PackageRequests(builds, _Catalog);
+		builds.Tell();
+		Assert.Equal("Contoso.Lights 1.2.0, from nuget.org (1.1.0 is allowed)", Assert.Single(requests.Open).Lines[1]);
+	}
+
+	[Fact]
+	public void TheVersionThatWasAllowedLast_IsFound()
+	{
+		var agreed = new AgreedPackages(Path.Combine(_Folder, "agreed.txt"));
+		Assert.Null(agreed.NewestOf("Contoso.Lights"));
+		agreed.Add([new() { Id = "Contoso.Lights", Version = "1.0.0" }, new() { Id = "Contoso.Lights.More", Version = "9.0.0" }]);
+		agreed.Add([new() { Id = "contoso.lights", Version = "1.1.0" }]);
+		Assert.Equal("1.1.0", agreed.NewestOf("Contoso.LIGHTS"));
 	}
 
 	[Fact]

@@ -84,6 +84,9 @@ public interface ICustomBuilds
 
 	void Unfollow(object follower);
 
+	/// <summary>The version of a package that the user has allowed last, to say so when a newer one is asked about. Null if there is none.</summary>
+	string? AllowedVersionOf(string packageId) => null;
+
 	/// <summary>
 	/// The user agrees that these packages run on this PC. Without that, nothing is built with them. One with the
 	/// version <see cref="CustomBuildState.SourceVersion"/> is a folder with code that the app hasn't created.

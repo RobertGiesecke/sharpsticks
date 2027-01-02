@@ -226,7 +226,7 @@ internal sealed partial class CustomBuilds(
 
 			if (view.State.Status == CustomBuildStatus.Failed)
 			{
-				throw view.Exception ?? Failure(view.State);
+				throw view.Exception ?? Failure(view.State, profile);
 			}
 
 			await Task.WhenAll(view.Running).WaitAsync(cancellation).ConfigureAwait(false);
@@ -234,17 +234,17 @@ internal sealed partial class CustomBuilds(
 		}
 	}
 
-	/// <summary>Where the user is asked, as a sentence.</summary>
-	public string HowToAllow { get; init; } = "Allow it in the editor first.";
+	/// <summary>Where the user is asked, as a sentence. Gets the id of the profile.</summary>
+	public Func<string, string> HowToAllow { get; init; } = static _ => "Allow it in the editor first.";
 
-	private ProfileException Failure(CustomBuildState state) => new(new ProfileProblem
+	private ProfileException Failure(CustomBuildState state, LoadedProfile profile) => new(new ProfileProblem
 	{
 		Severity = ProblemSeverity.Error,
 		Code = CustomBuildReport.FailedCode,
 		Path = string.Empty,
 		Message = state.PackagesToAgree.IsEmpty
 			? $"Your own code can’t be built. {state.Errors.FirstOrDefault()}"
-			: $"This profile brings code from others: {string.Join(", ", state.PackagesToAgree.Select(static package => package.Version == CustomBuildState.SourceVersion ? package.Id : $"{package.Id} {package.Version}"))}. {HowToAllow}",
+			: $"This profile brings code from others: {string.Join(", ", state.PackagesToAgree.Select(static package => package.Version == CustomBuildState.SourceVersion ? package.Id : $"{package.Id} {package.Version}"))}. {HowToAllow(profile.Document.Id)}",
 	});
 
 	public async Task<ImmutableArray<ProfileProblem>> ValidateAsync(LoadedProfile profile, CancellationToken cancellation)
@@ -834,6 +834,8 @@ internal sealed partial class CustomBuilds(
 
 	// ---- Packages of others ---------------------------------------------------------------------
 
+	public string? AllowedVersionOf(string packageId) => _Agreed.NewestOf(packageId);
+
 	public void Agree(ImmutableArray<PackageDto> packages)
 	{
 		ImmutableArray<PackageDto> sources = [..packages.Where(static package => package.Version == CustomBuildState.SourceVersion)];
@@ -1004,6 +1006,23 @@ internal sealed class AgreedPackages(string file)
 		{
 			var agreed = Read();
 			return [..packages.Where(package => !agreed.Contains(Line(package)))];
+		}
+	}
+
+	/// <summary>The version that was allowed last. Null if there is none.</summary>
+	public string? NewestOf(string id)
+	{
+		lock (_Gate)
+		{
+			try
+			{
+				var start = $"{id} ".ToLowerInvariant();
+				return File.ReadLines(file).LastOrDefault(line => line.StartsWith(start, StringComparison.Ordinal))?[start.Length..];
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+			{
+				return null;
+			}
 		}
 	}
 

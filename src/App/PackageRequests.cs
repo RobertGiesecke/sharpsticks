@@ -30,6 +30,9 @@ internal sealed class PackageRequests : IDisposable
 	/// <summary>The same words as on the page.</summary>
 	private static readonly string[] _WhatTheyCan = ["A package can do everything you can do on this PC,", "and its code already runs while it is built."];
 
+	/// <summary>The command for a profile, as a part of a sentence.</summary>
+	public static string CommandFor(string path) => $"sharpsticks {Verb} \"{path}\"";
+
 	private readonly ICustomBuilds _Builds;
 	private readonly ProfileCatalog _Catalog;
 	private readonly Lock _Gate = new();
@@ -123,7 +126,8 @@ internal sealed class PackageRequests : IDisposable
 			{
 				var isHere = local.Any(known => package.Is(known.Id) && ProfileIds.Comparer.Equals(known.Version, package.Version));
 				var by = isHere ? builds.Packages!.AboutOf(package.Id, package.Version)?.By : null;
-				lines.Add($"{package.Id} {package.Version}, {(!isHere ? "from nuget.org" : by is { Length: > 0 } ? $"a file on this PC, made by {by}" : "a file on this PC that doesn’t say who made it")}");
+				var before = builds.AllowedVersionOf(package.Id) is { } allowed ? $" ({allowed} is allowed)" : null;
+				lines.Add($"{package.Id} {package.Version}, {(!isHere ? "from nuget.org" : by is { Length: > 0 } ? $"a file on this PC, made by {by}" : "a file on this PC that doesn’t say who made it")}{before}");
 			}
 		}
 

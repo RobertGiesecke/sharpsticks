@@ -25,7 +25,7 @@ internal static partial class CustomCommand
 	/// <summary>Builds the user's code into packages and programs. See <see cref="CustomBuilds"/>.</summary>
 	/// <param name="custom">The user's code.</param>
 	/// <param name="howToAllow">See <see cref="CustomBuilds.HowToAllow"/>. Null for an app with the editor.</param>
-	public static CustomBuilds CreateBuilds(ICustomCode custom, string? howToAllow = null)
+	public static CustomBuilds CreateBuilds(ICustomCode custom, Func<string, string>? howToAllow = null)
 	{
 		var packages = Packages();
 		return new(new(LibraryVersion.Current, packages.Folder, packages.DebugFolder) { MoreFolders = () => packages.FoundOthers, IsHere = package => packages.PathOf(package.Id, package.Version) is not null }, CustomBuilds.DefaultCache, CustomCode.DefaultRoot, packages, custom,
@@ -35,7 +35,7 @@ internal static partial class CustomCommand
 				var job = OperatingSystem.IsWindows() ? ScriptJob.Create() : null;
 				job?.Add(process);
 				return job;
-			}), ProfileCatalog.DefaultFolder) { HowToAllow = howToAllow ?? "Allow it in the editor first." };
+			}), ProfileCatalog.DefaultFolder) { HowToAllow = howToAllow ?? (static _ => "Allow it in the editor first.") };
 	}
 
 	/// <param name="arguments">What follows the verb.</param>

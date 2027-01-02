@@ -208,7 +208,7 @@ internal sealed partial class CustomBuilds
 
 		if (view is not { Build: { } before, Newest: { } next } || next.Status != CustomBuildStatus.Ok)
 		{
-			throw view.Exception ?? Failure(view.State);
+			throw view.Exception ?? Failure(view.State, profile);
 		}
 
 		before = restored ?? before;

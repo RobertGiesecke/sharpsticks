@@ -165,7 +165,7 @@ internal static partial class Program
 				return ProfileRunner.Run(path, new ConsoleRunnerHost());
 			}
 
-			using var builds = CustomCommand.CreateBuilds(CustomCommand.Create(), $"Allow it with: sharpsticks {PackageRequests.Verb} \"{path}\"");
+			using var builds = CustomCommand.CreateBuilds(CustomCommand.Create(), _ => $"Allow it with: {PackageRequests.CommandFor(path)}");
 			var building = ((IProfileHosts)builds).GetAsync(profile);
 			if (!building.IsCompleted)
 			{
@@ -215,7 +215,8 @@ internal static partial class Program
 		IStartAtLogin login = OperatingSystem.IsWindows() ? new StartAtLogin(options)
 			: StartAtLoginFile.FromEnvironment() ?? (IStartAtLogin)new AutostartEntry(AutostartEntry.DefaultConfigHome, executable, options);
 		var custom = CustomCommand.Create();
-		using var builds = CustomCommand.CreateBuilds(custom, options.HasEditor ? null : "Allow it in the menu of SharpSticks first.");
+		using var builds = CustomCommand.CreateBuilds(custom, options.HasEditor ? null : id =>
+			$"Allow it in the menu of SharpSticks{(catalog.Read().FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Id, id)) is { } entry ? $", or with: {PackageRequests.CommandFor(entry.Path)}" : " first.")}");
 		using var feed = new NuGetFeed();
 		await using var supervisor = new ProfileSupervisor(
 			command => RunnerProcess.Start(executable, command),
