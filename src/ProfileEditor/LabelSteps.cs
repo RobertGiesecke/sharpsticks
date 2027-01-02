@@ -34,7 +34,7 @@ public sealed class LabelSteps
 		public static Same Instance { get; } = new();
 
 		public override bool Equals(PictureLabel? one, PictureLabel? other) => ReferenceEquals(one, other) || one is not null && other is not null
-			&& one with { Others = [], Lines = [] } == other with { Others = [], Lines = [] } && one.Others.SequenceEqual(other.Others) && one.Lines.SequenceEqual(other.Lines);
+			&& one with { Others = [], Lines = [], Heads = [] } == other with { Others = [], Lines = [], Heads = [] } && one.Others.SequenceEqual(other.Others) && one.Lines.SequenceEqual(other.Lines) && one.Heads.SequenceEqual(other.Heads);
 
 		public override int GetHashCode(PictureLabel label) => label.Zone.GetHashCode();
 	}

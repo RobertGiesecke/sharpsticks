@@ -137,6 +137,7 @@
 					{
 					@if (linked.Zone.Arc is { } arc)
 					{
+						var isSplit = arc.Gap is not null;
 						<button class="b" id="zone-arc-swap" data-action="Swap + and − of the arrow" title="The other end is where the axis is high." @onclick="() => ChangeZone(linked, AxisArcs.Swapped)">Swap + and −</button>
 						<button class="b @(arc.Behind ? "on" : null)" id="zone-arc-behind" aria-pressed="@(arc.Behind ? "true" : "false")" data-action="@(arc.Behind ? "Show all of the arrow in front of the device" : "Show the far half of the arrow behind the device")"
 						        title="Hide the far half of the arrow behind the device. This needs a picture with a transparent background." @onclick="() => ChangeZone(linked, zone => zone with { Arc = arc with { Behind = !arc.Behind } })">Far half behind the device</button>
@@ -145,9 +146,15 @@
 							<button class="b @(arc.By is null ? null : "on")" id="zone-arc-view" aria-pressed="@(arc.By is null ? "false" : "true")" data-action="@(arc.By is null ? "Align the arrow to the ring" : "Stop following the ring")"
 							        title="On: the arrow is tilted to match the ring and moves with it. Off: you tilt it yourself." @onclick="() => ChangeZone(linked, zone => arc.By is null ? PictureViews.LaidBy(ShownDevice, linked.Picture, zone) : zone with { Arc = arc with { By = null } })">Follows the ring</button>
 						}
-						@if (arc.Gap is null)
+						@if (AxisArcs.RestsAtEnd(LinkedZones.RestOf(Work.Document, Shown!.Alias, linked.Zone)))
 						{
-							<button class="b" id="zone-arc-split" data-action="Split the arrow in two" data-why="the arrow is too short" title="@(AxisArcs.CanSplit(arc) ? "Take a piece out of its middle, so that it leaves room for the grip." : "The arrow is too short to be split.")" disabled="@(!AxisArcs.CanSplit(arc))" @onclick="() => ChangeZone(linked, zone => AxisArcs.Split(linked.Picture, zone))">Split</button>
+							<button class="b @(arc.OneHead && !isSplit ? "on" : null)" id="zone-arc-one" aria-pressed="@(arc.OneHead && !isSplit ? "true" : "false")" data-action="@(arc.OneHead && !isSplit ? "Show both arrow heads" : "Show one arrow head")" data-why="the arrow is split"
+							        title="@(isSplit ? "A split arrow has a head at both ends. Join it first." : "Show only the end that the axis moves to.")" disabled="@isSplit" @onclick="() => ChangeZone(linked, zone => zone with { Arc = zone.Arc! with { OneHead = !arc.OneHead } })">One arrow head</button>
+						}
+						@if (!isSplit)
+						{
+							var hasOne = AxisArcs.OnlyHead(arc, LinkedZones.RestOf(Work.Document, Shown!.Alias, linked.Zone)) is not null;
+							<button class="b" id="zone-arc-split" data-action="Split the arrow in two" data-why="@(hasOne ? "the arrow has one head" : "the arrow is too short")" title="@(hasOne ? "An arrow with one head can’t be split. Turn off “One arrow head” first." : AxisArcs.CanSplit(arc) ? "Take a piece out of its middle, so that it leaves room for the grip." : "The arrow is too short to be split.")" disabled="@(hasOne || !AxisArcs.CanSplit(arc))" @onclick="() => ChangeZone(linked, zone => AxisArcs.Split(linked.Picture, zone))">Split</button>
 						}
 						else
 						{
@@ -396,6 +403,11 @@
 										@GroupLabel(view, block, label, name, RowsOf(block), boxId, placed.Picture)
 									}
 								</span>
+							}
+							@* One arrow can cross another, whose signs would be under its band. *@
+							@foreach (var zone in view.Zones.Where(static zone => zone.Zone.Arc is not null))
+							{
+								<AxisArrow @key="@($"signs {zone.Zone.Id}")" Zone="Drawn(zone)" Ratio="LinkedZones.RatioOf(picture)" Work="Work" Group="@Shown.Group" Origin="@zone.Origin" Twin="@zone.Line?.TwinOrigin" Axis="zone.Axis" IsSigns="true" IsMarked="zone.IsCurrent || IsSelected(zone)" Pointed="_Pointed" ZoneId="@ZoneId(zone)"/>
 							}
 							@if (view.Zones.Find(IsSelected) is { } handled)
 							{
@@ -1245,7 +1257,7 @@
 	private void ChangeShape(ZoneVm of, AxisZoneShape shape)
 	{
 		var isPlaced = _Placed.Exists(placed => placed.Id == of.Zone.Id && Near(placed.X, of.Zone.X) && Near(placed.Y, of.Zone.Y) && Near(placed.Width, of.Zone.Width) && Near(placed.Height, of.Zone.Height));
-		ChangeZone(of, zone => AxisArcs.Shaped(of.Picture, zone, shape, TopOf(of.Picture), isPlaced));
+		ChangeZone(of, zone => AxisArcs.Shaped(of.Picture, zone, shape, TopOf(of.Picture), isPlaced, LinkedZones.RestOf(Work.Document, Shown!.Alias, zone)));
 
 		// It is stored with four digits.
 		static bool Near(double a, double b) => Math.Abs(a - b) < 0.001;
@@ -1830,7 +1842,7 @@
 	[
 		..view.Blocks.Select(block => block is { Group: null, Zones: [var zone, ..] } ? new PictureLabel
 		{
-			Zone = Drawn(zone), Others = [..block.Zones.Skip(1).Select(Drawn)], IsRouted = zone.IsUsed, Width = SizeOf(zone).Width, Height = SizeOf(zone).Height,
+			Zone = Drawn(zone), Others = [..block.Zones.Skip(1).Select(Drawn)], Heads = HeadsOf(block), IsRouted = zone.IsUsed, Width = SizeOf(zone).Width, Height = SizeOf(zone).Height,
 			Lines = block.IsShared ? [..block.Zones.Select(static _ => PictureLabel.Name)] : [], NameWidth = PictureLabels.WidthFor(LinesOf(zone).Control ? zone.Name : zone.Light?.Name ?? zone.Name),
 		} : LabelOf(block, RowsOf(block), LightsOf(block))),
 	];
@@ -1848,10 +1860,14 @@
 		return light ? (Math.Max(width, zone.Light!.Width), height + ZoneLight.Height) : (width, height);
 	}
 
+	/// <summary>See <see cref="PictureLabel.Heads"/>.</summary>
+	private ImmutableArray<bool?> HeadsOf(BlockVm block) => !block.Zones.Any(static zone => zone.Zone.Arc is { OneHead: true }) ? []
+		: [..block.Zones.Select(zone => zone is { Axis: { } axis, Zone.Arc: { OneHead: true } arc } ? AxisArcs.OnlyHead(arc, DetailsInput.Rest(Work.Document, axis, Work.Kinds)) : null)];
+
 	/// <summary>What the label of a group needs with these lines.</summary>
 	private PictureLabel LabelOf(BlockVm block, ImmutableArray<PictureGroupLabel.RowVm> rows, ImmutableArray<ZoneLight> lights) => new()
 	{
-		Zone = Drawn(block.Zones[0]), Others = [..block.Zones.Skip(1).Select(Drawn)], IsRouted = block.Zones.Any(static zone => zone.IsUsed), HasSigns = true,
+		Zone = Drawn(block.Zones[0]), Others = [..block.Zones.Skip(1).Select(Drawn)], Heads = HeadsOf(block), IsRouted = block.Zones.Any(static zone => zone.IsUsed), HasSigns = true,
 		Lines = block.Zones.Length == 1 ? [] : [..block.Zones.Select(zone => zone.WholeOf is not null || IsOneLine(block) ? PictureLabel.Name : rows.IndexOf(rows.FirstOrDefault(row => row.Part.Key == zone.Rows[0].Part.Key)!))],
 		// The name is bold, and a symbol is before the text of each line.
 		Width = rows.Select(static row => PictureLabels.WidthFor(row.Out + row.More) + PictureLabels.SignWidth).Append(BoldWidth(block.Name)).Append(IsOneLine(block) ? PictureLabels.WidthFor(NoRoute) : 0.0).Concat(lights.Select(static light => light.Width)).Max(),

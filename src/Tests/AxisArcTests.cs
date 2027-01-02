@@ -53,6 +53,40 @@ public sealed class AxisArcTests
 		Assert.All(AxisArcs.Whole(twist with { Arc = twist.Arc with { Behind = false } }), static piece => Assert.False(piece.IsBack));
 	}
 
+	[Theory]
+	[InlineData(-1.0, true)]
+	[InlineData(1.0, false)]
+	public void AnAxisThatRestsAtAnEnd_CanHaveOneHead_AtTheOther(double rest, bool isHigh)
+	{
+		// A new one has it, and one that was there stays as it is.
+		var arrow = AxisArcs.Shaped(Picture, Drawn, AxisZoneShape.Sides, rest: rest);
+		Assert.True(arrow.Arc!.OneHead && Stored(arrow).Arc!.OneHead);
+		Assert.True(AxisArcs.Shaped(Picture, arrow, AxisZoneShape.Twist, rest: 0.0).Arc!.OneHead);
+		Assert.False(AxisArcs.Shaped(Picture, Shaped(AxisZoneShape.Sides), AxisZoneShape.Twist, rest: rest).Arc!.OneHead);
+		Assert.False(AxisArcs.Shaped(Picture, Drawn, AxisZoneShape.Sides, rest: 0.0).Arc!.OneHead);
+
+		var only = AxisArcs.OnlyHead(arrow.Arc, rest);
+		Assert.Equal(isHigh, only);
+		Assert.Null(AxisArcs.OnlyHead(arrow.Arc, 0.0));
+		Assert.Null(AxisArcs.OnlyHead(Shaped(AxisZoneShape.Sides).Arc, rest));
+
+		// The head and the sign of the other end are nowhere.
+		var missing = AxisArcs.Tip(arrow, !isHigh);
+		Assert.DoesNotContain(AxisArcs.Whole(arrow, only), part => part.Outline.Contains(missing));
+		Assert.Equal(AxisArcs.Whole(arrow).Count - 1, AxisArcs.Whole(arrow, only).Count);
+		Assert.Equal(isHigh ? 2 : 1, AxisArcs.Signs(arrow, only).Count(static letter => letter == 'M'));
+		Assert.Equal(AxisArcs.Shapes(arrow).Count - 2, AxisArcs.Shapes(arrow, only).Count);
+		Assert.Equal(AxisArcs.HeadSides(arrow).Count() / 2, AxisArcs.HeadSides(arrow, only).Count());
+		Assert.True(AxisArcs.SignsAcross(arrow, only) is var (left, right) && right - left < 0.05);
+
+		// Lit at its end, and not where it has none.
+		Assert.Contains(AxisArcs.Lit(arrow, rest, -rest, only), part => part.Outline.Contains(AxisArcs.Tip(arrow, isHigh)));
+		Assert.DoesNotContain(AxisArcs.Lit(arrow, 0.0, rest, only), part => part.Outline.Contains(missing));
+
+		// A split one has both.
+		Assert.False(AxisArcs.Split(Picture, arrow).Arc!.OneHead);
+	}
+
 	[Fact]
 	public void AStick_IsTiltedAroundTheFoot_ThatItIsTwistedAround()
 	{

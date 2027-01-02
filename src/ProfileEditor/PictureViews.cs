@@ -108,7 +108,7 @@ public static class PictureViews
 			Tilt = ZoneTilts.Tidy(new() { Lean = lying.Lean, Towards = lying.Towards }),
 			Arc = new()
 			{
-				X = circle.X, Y = circle.Y, Radius = circle.Radius, From = lying.AngleOf(reach.From) + over, To = lying.AngleOf(reach.To) + over, Behind = isBehind, By = way, Scale = zone.Arc?.Scale ?? 1.0,
+				X = circle.X, Y = circle.Y, Radius = circle.Radius, From = lying.AngleOf(reach.From) + over, To = lying.AngleOf(reach.To) + over, Behind = isBehind, By = way, Scale = zone.Arc?.Scale ?? 1.0, OneHead = zone.Arc?.OneHead == true,
 				Gap = reach.Gap is var (low, high) ? new() { From = lying.AngleOf(low) + over, To = lying.AngleOf(high) + over } : null,
 			},
 		});

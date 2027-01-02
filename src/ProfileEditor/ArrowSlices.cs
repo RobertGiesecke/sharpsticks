@@ -13,10 +13,16 @@ internal static class ArrowSlices
 	/// <summary>How high one is, as a share of the picture's width.</summary>
 	private const double Height = 0.02;
 
-	private static readonly ConditionalWeakTable<PictureZone, object> _Known = [];
+	// One for each way to draw its heads.
+	private static readonly ConditionalWeakTable<PictureZone, ImmutableArray<LabelRect>[]> _Known = [];
 
 	/// <summary>In shares of the picture's width, as <see cref="AxisArcs"/> has all places.</summary>
-	public static ImmutableArray<LabelRect> Of(PictureZone zone) => (ImmutableArray<LabelRect>)_Known.GetValue(zone, static zone => Cut(AxisArcs.Shapes(zone)));
+	/// <param name="only">See <see cref="AxisArcs.OnlyHead"/>.</param>
+	public static ImmutableArray<LabelRect> Of(PictureZone zone, bool? only)
+	{
+		ref var known = ref _Known.GetValue(zone, static _ => new ImmutableArray<LabelRect>[3])[only is { } end ? end ? 2 : 1 : 0];
+		return known.IsDefault ? known = Cut(AxisArcs.Shapes(zone, only)) : known;
+	}
 
 	private static ImmutableArray<LabelRect> Cut(List<List<(double X, double Y)>> shapes)
 	{

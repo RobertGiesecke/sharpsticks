@@ -1,7 +1,13 @@
-@* The arrow of an axis on a picture. Its far half is a drawing of its own behind the picture, so there are two of these for one zone. *@
+@* The arrow of an axis on a picture. Its far half is a drawing of its own behind the picture, and its signs are one above all arrows, so there are up to three of these for one zone. *@
 @inherits LivePart
 @implements IDisposable
-@if (Zone.Arc is not null && _Body is { } body)
+@if (IsSigns)
+{
+	<svg class="pz-arc signs @(IsMarked ? "marked" : null) @(_IsPointed ? "at" : null) @(_Value is null ? null : "used")" viewBox="@Box" preserveAspectRatio="none" aria-hidden="true" data-arc-signs="@Zone.Id">
+		<g class="arc-signs"><path class="arc-sign out" d="@_Signs"/><path class="arc-sign" d="@_Signs"/></g>
+	</svg>
+}
+else if (Zone.Arc is not null && _Body is { } body)
 {
 	<svg class="pz-arc @(IsBack ? "back" : null) @(IsMarked ? "marked" : null) @(_IsPointed ? "at" : null) @(_Value is null ? null : "used")" viewBox="@Box" preserveAspectRatio="none" aria-hidden="true" data-arc="@Zone.Id">
 		@if (!IsBack && IsFlat && _Hidden is { Length: > 0 } hidden)
@@ -11,15 +17,14 @@
 		<path class="arc-out" d="@body"/>
 		<path class="arc-body" d="@body"/>
 		<path class="arc-live" d="@_Live"/>
-		@if (!IsBack)
-		{
-			<g class="arc-signs"><path class="arc-sign out" d="@_Signs"/><path class="arc-sign" d="@_Signs"/></g>
-		}
 	</svg>
 }
 
 @code {
-	private (AxisArc Arc, ZoneTilt? Tilt)? _Of;
+	private (AxisArc Arc, ZoneTilt? Tilt, bool? Only)? _Of;
+
+	/// <summary>See <see cref="AxisArcs.OnlyHead"/>.</summary>
+	private bool? _Only;
 	private string? _Body;
 
 	/// <summary>The far half, for the drawing in front of a picture that would cover it.</summary>
@@ -47,13 +52,16 @@
 	/// <summary>Only the far half. It is as large as the picture. Otherwise the drawing is that of the near half, in the element of the zone.</summary>
 	[Parameter] public bool IsBack { get; set; }
 
+	/// <summary>Only the signs of its ends. As large as the picture, too.</summary>
+	[Parameter] public bool IsSigns { get; set; }
+
 	/// <summary>The picture hides everything behind it, so the far half is shown in front of it, but fainter.</summary>
 	[Parameter] public bool IsFlat { get; set; }
 
 	/// <summary>Selected here or in the list.</summary>
 	[Parameter] public bool IsMarked { get; set; }
 
-	/// <summary>Only for the far half, which is no part of the zone's element: it is told here that the pointer is on that.</summary>
+	/// <summary>Only for the far half and the signs, which are no part of the zone's element: it is told here that the pointer is on that.</summary>
 	[Parameter] public PointedZone? Pointed { get; set; }
 
 	/// <summary>See <see cref="PictureZoneView.Id"/>.</summary>
@@ -74,7 +82,7 @@
 	/// <summary>What is lit belongs to the arrow before.</summary>
 	private bool _IsOld;
 
-	private string Box => IsBack ? Invariant($"0 0 {AxisArcs.Units:0} {AxisArcs.Units / Ratio:0.##}")
+	private string Box => IsBack || IsSigns ? Invariant($"0 0 {AxisArcs.Units:0} {AxisArcs.Units / Ratio:0.##}")
 		: Invariant($"{Zone.X * AxisArcs.Units:0.##} {Zone.Y / Ratio * AxisArcs.Units:0.##} {Zone.Width * AxisArcs.Units:0.##} {Zone.Height / Ratio * AxisArcs.Units:0.##}");
 
 	private static string Invariant(FormattableString text) => FormattableString.Invariant(text);
@@ -84,11 +92,13 @@
 
 	protected override void OnParametersSet()
 	{
-		if (Zone.Arc is { } arc && _Of != (arc, Zone.Tilt))
+		// As the device says it, and not as it was seen: the labels have their places by it.
+		_Only = Zone.Arc is { OneHead: true } && Axis is not null ? AxisArcs.OnlyHead(Zone.Arc, DetailsInput.Rest(Work.Document, Axis, Work.Kinds)) : null;
+		if (Zone.Arc is { } arc && _Of != (arc, Zone.Tilt, _Only))
 		{
-			var parts = AxisArcs.Whole(Zone);
-			(_Of, _Body, _Hidden, _IsOld) = ((arc, Zone.Tilt), AxisArcs.Path(parts, IsBack), AxisArcs.Path(parts, true), true);
-			_Signs = IsBack ? string.Empty : AxisArcs.Signs(Zone);
+			var parts = AxisArcs.Whole(Zone, _Only);
+			(_Of, _Body, _Hidden, _IsOld) = ((arc, Zone.Tilt, _Only), AxisArcs.Path(parts, IsBack), AxisArcs.Path(parts, true), true);
+			_Signs = !IsSigns ? string.Empty : AxisArcs.Signs(Zone, _Only);
 		}
 
 		if (Pointed != _Followed)
@@ -130,7 +140,7 @@
 			return true;
 		}
 
-		var parts = AxisArcs.Lit(Zone, rest, value);
+		var parts = AxisArcs.Lit(Zone, rest, value, _Only);
 		(_Live, _LiveHidden) = (AxisArcs.Path(parts, IsBack), IsFlat && !IsBack ? AxisArcs.Path(parts, true) : string.Empty);
 		return true;
 	}

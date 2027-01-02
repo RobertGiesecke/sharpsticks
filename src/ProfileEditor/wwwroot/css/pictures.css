@@ -267,6 +267,9 @@
 .ss .pz-arc:is(.marked, .at) .arc-body, .ss .pz.arc:is(:hover, :focus-visible, :has(.pz-at)) .arc-body { stroke: #7ab8ff; stroke-width: 2; }
 .ss .arc-live { fill: color-mix(in srgb, #ffb547 var(--arc-live), transparent); }
 .ss .arc-hidden { opacity: var(--arc-hidden); }
+/* Above every band, but below the label that is shown while its zone is pointed at. */
+.ss .pz-arc.signs { z-index: 1002; }
+.ss .pz-arc.signs:is(.marked, .at) { z-index: 1003; }
 .ss .arc-signs { opacity: var(--arc-signs); }
 .ss .arc-hidden .arc-body { stroke-dasharray: 4 3; }
 .ss .arc-sign { fill: none; stroke: var(--body); stroke-width: 2.5; }

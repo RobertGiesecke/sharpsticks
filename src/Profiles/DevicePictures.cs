@@ -116,6 +116,9 @@ public sealed record AxisArc
 	/// <summary>Null for an arrow in one piece.</summary>
 	public ArcGap? Gap { get; init; }
 
+	/// <summary>For an axis that rests at an end: only the other end has a head. It has both while the axis rests in the middle, or while there is a <see cref="Gap"/>.</summary>
+	public bool OneHead { get; init; }
+
 	/// <summary>
 	/// Set for an arrow that lies by the <see cref="DevicePicture.View"/> of its picture. The tilt and the angles are worked out from that then, and stored all
 	/// the same, so whoever only draws it needs nothing of this.
@@ -355,6 +358,7 @@ public static partial class DevicePictures
 				X = x, Y = y, Radius = radius, From = from, To = to,
 				Behind = arc["behind"] is JsonValue value && value.TryGetValue<bool>(out var isBehind) && isBehind,
 				Gap = arc["gap"] is JsonObject gap && Number(gap, "from") is { } low && Number(gap, "to") is { } high && IsInOrder(from, low, high, to) ? new() { From = low, To = high } : null,
+				OneHead = arc["oneHead"] is JsonValue one && one.TryGetValue<bool>(out var hasOne) && hasOne,
 				By = Text(arc, "by") switch { "twist" => AxisWay.Twist, "sides" => AxisWay.Sides, "forward" => AxisWay.Forward, _ => null },
 				Scale = Math.Clamp(Number(arc, "scale") ?? 1.0, 1.0, 30.0),
 			}
@@ -388,6 +392,11 @@ public static partial class DevicePictures
 		if (arc.Gap is { } gap)
 		{
 			item["gap"] = new JsonObject { ["from"] = Math.Round(gap.From, 1), ["to"] = Math.Round(gap.To, 1) };
+		}
+
+		if (arc.OneHead)
+		{
+			item["oneHead"] = true;
 		}
 
 		if (arc.By is { } by)

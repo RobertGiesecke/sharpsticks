@@ -317,6 +317,10 @@ public static class LinkedZones
 		return [..GroupEdits.Listed(part.Group).Where(kind => !has.Contains(kind.Key))];
 	}
 
+	/// <summary>Where the axis of a zone rests, as the device says it.</summary>
+	public static double RestOf(ProfileDocument document, string alias, PictureZone zone) =>
+		zone.Axis is { } axis ? DetailsInput.Rest(document, new DeviceAxisSourceDto { Device = alias, Axis = axis }, null) : 0.0;
+
 	/// <summary>
 	/// Adds zones for other parts of the control that a zone is a part of: of the same size and shape, and beside it where the
 	/// part is in the user's hand. A part that has no input, or a zone already, is left out.
@@ -355,7 +359,7 @@ public static class LinkedZones
 				if (from.Arc is not null)
 				{
 					// Beside an arrow another axis gets one too, and a button a small zone in the middle.
-					picture = picture with { Zones = picture.Zones.Add(zone.Axis is not null ? AxisArcs.Shaped(picture, zone, ArrowOf(key), top) : Small(zone with { Tilt = null }, ZoneTilts.MiddleOf(from), ratio)) };
+					picture = picture with { Zones = picture.Zones.Add(zone.Axis is not null ? AxisArcs.Shaped(picture, zone, ArrowOf(key), top, rest: RestOf(document, alias, zone)) : Small(zone with { Tilt = null }, ZoneTilts.MiddleOf(from), ratio)) };
 					continue;
 				}
 

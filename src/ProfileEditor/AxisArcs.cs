@@ -86,12 +86,22 @@ public static class AxisArcs
 
 	private static double WidthOf(AxisArc arc) => Math.Min(MostWidth * arc.Scale, arc.Radius * 0.22);
 
-	/// <summary>The band and both heads.</summary>
-	public static List<(bool IsBack, List<(double X, double Y)> Outline)> Whole(PictureZone zone) =>
-		[..Pieces(zone.Arc!).SelectMany(piece => Band(zone, piece.From, piece.To)), Head(zone, false), Head(zone, true)];
+	/// <summary>Where an arrow has its only head.</summary>
+	/// <param name="rest">Where the axis rests, from -1 to 1.</param>
+	/// <returns>True for the high end, false for the low one. Null if it has both.</returns>
+	public static bool? OnlyHead(AxisArc? arc, double rest) => arc is { OneHead: true, Gap: null } && RestsAtEnd(rest) ? rest < 0.0 : null;
+
+	public static bool RestsAtEnd(double rest) => Math.Abs(rest) >= DetailsInput.AtEnd;
+
+	private static IEnumerable<bool> Ends(bool? only) => only is { } end ? [end] : [false, true];
+
+	/// <summary>The band and its heads.</summary>
+	/// <param name="only">See <see cref="OnlyHead"/>.</param>
+	public static List<(bool IsBack, List<(double X, double Y)> Outline)> Whole(PictureZone zone, bool? only = null) =>
+		[..Pieces(zone.Arc!).SelectMany(piece => Band(zone, piece.From, piece.To)), ..Ends(only).Select(isHigh => Head(zone, isHigh))];
 
 	/// <summary>What is lit of an arrow: from where the axis rests to where it is, and the head once it is nearly at the end. Nothing lies in a gap.</summary>
-	public static List<(bool IsBack, List<(double X, double Y)> Outline)> Lit(PictureZone zone, double rest, double value)
+	public static List<(bool IsBack, List<(double X, double Y)> Outline)> Lit(PictureZone zone, double rest, double value, bool? only = null)
 	{
 		var (arc, low, high) = (zone.Arc!, Math.Min(rest, value), Math.Max(rest, value));
 		var parts = new List<(bool IsBack, List<(double X, double Y)> Outline)>();
@@ -112,7 +122,7 @@ public static class AxisArcs
 			}
 		}
 
-		if (Math.Abs(value) > 0.98)
+		if (Math.Abs(value) > 0.98 && Ends(only).Contains(value > 0.0))
 		{
 			parts.Add(Head(zone, value > 0.0));
 		}
@@ -185,18 +195,18 @@ public static class AxisArcs
 	}
 
 	/// <summary>How far to the left and to the right the signs of an arrow are, in shares of the picture's width.</summary>
-	public static (double Left, double Right) SignsAcross(PictureZone zone)
+	public static (double Left, double Right) SignsAcross(PictureZone zone, bool? only = null)
 	{
-		var (low, high, size) = (Sign(zone, false).X, Sign(zone, true).X, SignSize * zone.Arc!.Scale);
+		var (low, high, size) = (Sign(zone, only ?? false).X, Sign(zone, only ?? true).X, SignSize * zone.Arc!.Scale);
 		return (Math.Min(low, high) - size, Math.Max(low, high) + size);
 	}
 
 	/// <summary>A plus and a minus at the heads, as the lines of a drawing. They are in front of everything, or nobody would see which way is which.</summary>
-	public static string Signs(PictureZone zone)
+	public static string Signs(PictureZone zone, bool? only = null)
 	{
 		var size = Math.Round(SignSize * zone.Arc!.Scale * Units, 1);
 		var path = new StringBuilder();
-		foreach (var isHigh in (ReadOnlySpan<bool>)[false, true])
+		foreach (var isHigh in Ends(only))
 		{
 			var (x, y) = Sign(zone, isHigh);
 			path.Append(CultureInfo.InvariantCulture, $"M{x * Units - size:0.#} {y * Units:0.#}h{size * 2.0}");
@@ -233,9 +243,9 @@ public static class AxisArcs
 
 	/// <summary>Where the line of a label can end at a head: at its corners and along its sides, but not at the tip, where the sign is.</summary>
 	/// <returns>Also how near to the tip each is, up to 1.</returns>
-	public static IEnumerable<((double X, double Y) Place, double ToTip, bool IsBack)> HeadSides(PictureZone zone)
+	public static IEnumerable<((double X, double Y) Place, double ToTip, bool IsBack)> HeadSides(PictureZone zone, bool? only = null)
 	{
-		foreach (var isHigh in (bool[])[false, true])
+		foreach (var isHigh in Ends(only))
 		{
 			var (isBack, outline) = Head(zone, isHigh);
 			foreach (var corner in ((double X, double Y)[])[outline[0], outline[2]])
@@ -249,10 +259,10 @@ public static class AxisArcs
 	}
 
 	/// <summary>What the line of a label shouldn't go across: the band, the heads, and their signs.</summary>
-	public static List<List<(double X, double Y)>> Shapes(PictureZone zone)
+	public static List<List<(double X, double Y)>> Shapes(PictureZone zone, bool? only = null)
 	{
-		var shapes = Whole(zone).ConvertAll(static part => part.Outline);
-		foreach (var isHigh in (ReadOnlySpan<bool>)[false, true])
+		var shapes = Whole(zone, only).ConvertAll(static part => part.Outline);
+		foreach (var isHigh in Ends(only))
 		{
 			var around = SignSize * zone.Arc!.Scale * 1.4;
 			var (x, y) = Sign(zone, isHigh);
@@ -315,7 +325,8 @@ public static class AxisArcs
 
 	/// <summary>The zone in another shape, about where it is. The stick is tilted around the same foot as it is twisted around, if the picture has an arrow for that below the zone.</summary>
 	/// <inheritdoc cref="PictureViews.Shaped"/>
-	public static PictureZone Shaped(DevicePicture picture, PictureZone zone, AxisZoneShape shape, double? top = null, bool isPlaced = false)
+	/// <param name="rest">Where the axis rests. A new arrow of one that rests at an end has one head. Null if that isn't known.</param>
+	public static PictureZone Shaped(DevicePicture picture, PictureZone zone, AxisZoneShape shape, double? top = null, bool isPlaced = false, double? rest = null)
 	{
 		if (shape is AxisZoneShape.Rectangle or AxisZoneShape.Ellipse)
 		{
@@ -325,7 +336,13 @@ public static class AxisArcs
 		// As wide as before, or as the others of the picture.
 		var scale = zone.Arc?.Scale ?? picture.Zones.Select(static other => other.Arc?.Scale ?? 1.0).DefaultIfEmpty(1.0).Max();
 		var arrow = picture.View is null ? Arrow(picture, zone, shape) : PictureViews.Shaped(picture, zone, shape, top, isPlaced);
-		return arrow.Arc is { } arc && arc.Scale != scale ? Boxed(picture, arrow with { Arc = arc with { Scale = scale } }) : arrow;
+		if (arrow.Arc is not { } arc)
+		{
+			return arrow;
+		}
+
+		arrow = arrow with { Arc = arc with { Scale = scale, OneHead = zone.Arc?.OneHead ?? rest is { } place && RestsAtEnd(place) } };
+		return arc.Scale != scale ? Boxed(picture, arrow) : arrow;
 	}
 
 	private static PictureZone Arrow(DevicePicture picture, PictureZone zone, AxisZoneShape shape)
@@ -383,7 +400,7 @@ public static class AxisArcs
 		}
 
 		var half = Math.Min(0.4 * Math.Abs(arc.To - arc.From), Math.Abs(arc.To - arc.From) - 2.0 * LeastPiece(arc)) / 2.0 * Math.Sign(arc.To - arc.From);
-		return Boxed(picture, zone with { Arc = arc with { Gap = new() { From = Middle(arc) - half, To = Middle(arc) + half } } });
+		return Boxed(picture, zone with { Arc = arc with { OneHead = false, Gap = new() { From = Middle(arc) - half, To = Middle(arc) + half } } });
 	}
 
 	/// <summary>The arrow in one piece again.</summary>

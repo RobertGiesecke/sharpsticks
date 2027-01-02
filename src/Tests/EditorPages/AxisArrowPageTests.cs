@@ -12,18 +12,20 @@ public sealed class AxisArrowPageTests
 	private static PictureZone Of(string id, Axis axis, double x, double y) => new() { Id = id, Axis = axis, X = x, Y = y, Width = 0.1, Height = 0.08 };
 	private static PictureZone Of(string id, int button, double x, double y) => new() { Id = id, Button = button, X = x, Y = y, Width = 0.1, Height = 0.06 };
 
-	private static async Task<EditorPage> OpenAsync(params ImmutableArray<PictureZone> zones)
+	private static Task<EditorPage> OpenAsync(params ImmutableArray<PictureZone> zones) => OpenAsync("right", zones);
+
+	private static async Task<EditorPage> OpenAsync(string alias, ImmutableArray<PictureZone> zones)
 	{
 		// The name of a picture is made of its content, so this says it before there is a host.
 		var file = $"{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(WebP(1)))}.webp";
 		var host = new EditorHost(EditorProfiles.Flight with
 		{
-			Devices = EditorProfiles.Flight.Devices!.SetItem("right", DevicePictures.With(EditorProfiles.Flight.Devices!["right"], [new() { Id = "p1", File = file, Name = "Front", Width = 800, Height = 600, Zones = zones }])),
+			Devices = EditorProfiles.Flight.Devices!.SetItem(alias, DevicePictures.With(EditorProfiles.Flight.Devices![alias], [new() { Id = "p1", File = file, Name = "Front", Width = 800, Height = 600, Zones = zones }])),
 		});
 		Assert.Equal(file, host.Pictures.Save(WebP(1)).Name);
 		var page = await EditorPage.OpenAsync(host);
 		await page.ClickAsync("#tab-inputs");
-		await page.ClickAsync(page.All("#pictures [data-pic-device]").Single(static device => device.Text == "Right stick"));
+		await page.ClickAsync(page.All("#pictures [data-pic-device]").Single(device => device.Text == (alias == "right" ? "Right stick" : "Left stick")));
 		return page;
 	}
 
@@ -89,6 +91,50 @@ public sealed class AxisArrowPageTests
 
 		await page.ClickAsync("#zone-arc-split");
 		Assert.Equal(("Split", whole), (page.One("#zone-arc-split").Text, page.One("[data-zone=z1] .arc-body")["d"]));
+	}
+
+	[Fact]
+	public async Task AnArrowOfALever_HasOneHead_AndBothAgainWhileItRestsInTheMiddle()
+	{
+		await using var page = await OpenAsync("left", [Of("z1", Axis.Slider1, 0.45, 0.2), Of("z2", Axis.X, 0.2, 0.5)]);
+		await page.ClickAsync("#pic-edit");
+		await Select("z1");
+		await page.ChooseAsync("#zone-shape", "Side to side");
+		Assert.Equal(("true", true), (page.One("#zone-arc-one")["aria-pressed"], page.One("#zone-arc-split").IsDisabled));
+		var one = Drawing();
+
+		await page.ClickAsync("#zone-arc-one");
+		Assert.Equal(("false", false), (page.One("#zone-arc-one")["aria-pressed"], page.One("#zone-arc-split").IsDisabled));
+		var both = Drawing();
+		Assert.True(both.Signs!.Length > one.Signs!.Length && both.Body!.Length > one.Body!.Length);
+
+		await page.ClickAsync("#zone-arc-split");
+		Assert.True(page.One("#zone-arc-one").IsDisabled);
+		await page.ClickAsync("#zone-arc-split");
+		await page.ClickAsync("#zone-arc-one");
+		Assert.Equal(one, Drawing());
+		await page.UntilAsync(() => DevicePictures.Of(page.Host.Stored("flight").Devices!["left"])[0].Zones[0].Arc is { OneHead: true });
+
+		// Somebody says in Devices that it rests in the middle. It is kept in case that is changed back.
+		page.Host.ChangeFile(page.Host.Stored("flight") with { Devices = page.Host.Stored("flight").Devices!.SetItem("left", Resting(page.Host.Stored("flight").Devices!["left"])) });
+		await page.UntilAsync(() => Drawing() == both);
+		await Select("z1");
+		Assert.False(page.Has("#zone-arc-one"));
+
+		// An axis that rests in the middle isn't asked.
+		await Select("z2");
+		await page.ChooseAsync("#zone-shape", "Side to side");
+		Assert.True(!page.Has("#zone-arc-one") && !page.One("#zone-arc-split").IsDisabled);
+
+		(string? Body, string? Signs) Drawing() => (page.One("[data-zone=z1] .arc-body")["d"], page.One("[data-arc-signs=z1] .arc-sign")["d"]);
+
+		async Task Select(string zone)
+		{
+			await page.PointerAsync($"[data-zone={zone}]", "down", 0.0);
+			await page.PointerAsync("#pic-box-p1", "up", 0.0);
+		}
+
+		static DeviceDto Resting(DeviceDto device) => device with { Axes = device.Axes!.SetItem("slider1", device.Axes["slider1"] with { Neutral = new() { Kind = NeutralKind.Center } }) };
 	}
 
 	[Fact]

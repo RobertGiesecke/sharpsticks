@@ -70,6 +70,11 @@ public sealed record PictureLabel
 	/// </summary>
 	public ImmutableArray<PictureZone> Others { get; init; } = [];
 
+	/// <summary>For each zone, which head its arrow has, see <see cref="AxisArcs.OnlyHead"/>. Empty if all have both.</summary>
+	public ImmutableArray<bool?> Heads { get; init; } = [];
+
+	internal bool? OnlyHeadOf(int number) => number < Heads.Length ? Heads[number] : null;
+
 	/// <summary>In pixels.</summary>
 	public required double Width { get; init; }
 
@@ -404,14 +409,14 @@ public sealed record PictureLabels
 		public (double X, double Y)[]? TiltedEdge(int number) => ZoneTilts.IsTilted(ZoneOf(label, number)) ? [..EdgeOf(number).Select(point => (zones[number].X + point.X, zones[number].Y + point.Y))] : null;
 
 		/// <summary>What of an arrow the lines of labels shouldn't go across.</summary>
-		public List<(double X, double Y)[]> ShapesOf(int number) => AxisArcs.Shapes(ZoneOf(label, number)).ConvertAll(shape => shape.Select(point => OnScreen(number, point)).ToArray());
+		public List<(double X, double Y)[]> ShapesOf(int number) => AxisArcs.Shapes(ZoneOf(label, number), label.OnlyHeadOf(number)).ConvertAll(shape => shape.Select(point => OnScreen(number, point)).ToArray());
 
 		/// <summary>Where the line to an arrow can end, and how much longer a line to the outer edge of the band may be to be better: the edges of its band and the sides of its heads, those behind the device last.</summary>
 		public IEnumerable<((double X, double Y) Place, double Worse)> EndsOf(int number)
 		{
 			var stored = ZoneOf(label, number);
 			return AxisArcs.Edge(stored).Select(point => (OnScreen(number, point), 0.0))
-				.Concat(AxisArcs.HeadSides(stored).Select(side => (OnScreen(number, side.Place), (side.IsBack ? 60.0 : 15.0) + side.ToTip * 25.0)))
+				.Concat(AxisArcs.HeadSides(stored, label.OnlyHeadOf(number)).Select(side => (OnScreen(number, side.Place), (side.IsBack ? 60.0 : 15.0) + side.ToTip * 25.0)))
 				.Concat(AxisArcs.Edge(stored, isOuter: false).Select(point => (OnScreen(number, point), 40.0)));
 		}
 
@@ -592,7 +597,7 @@ public sealed record PictureLabels
 		/// <summary>
 		/// What a label shouldn't cover of a zone: its rectangle, or that of each slice of an arrow. Most of the rectangle around an arrow is empty.
 		/// </summary>
-		public IEnumerable<LabelRect> Covered(int number) => !IsArc(number) ? [zones[number]] : ArrowSlices.Of(ZoneOf(label, number)).Select(slice =>
+		public IEnumerable<LabelRect> Covered(int number) => !IsArc(number) ? [zones[number]] : ArrowSlices.Of(ZoneOf(label, number), label.OnlyHeadOf(number)).Select(slice =>
 		{
 			var ((left, top), (right, bottom)) = (OnScreen(number, (slice.X, slice.Y)), OnScreen(number, (slice.Right, slice.Bottom)));
 			return new LabelRect(left, top, right - left, bottom - top);
@@ -716,9 +721,9 @@ public sealed record PictureLabels
 
 			// The signs of an arrow are beyond its zone, and need only a little room.
 			var (leftmost, rightmost) = (first - Distance, last + Distance);
-			foreach (var zone in labels.SelectMany(static label => label.Others.Prepend(label.Zone)).Where(static zone => zone.Arc is not null))
+			foreach (var (zone, only) in labels.SelectMany(static label => label.Others.Prepend(label.Zone).Select((zone, number) => (zone, label.OnlyHeadOf(number)))).Where(static arrow => arrow.zone.Arc is not null))
 			{
-				var (left, right) = AxisArcs.SignsAcross(zone);
+				var (left, right) = AxisArcs.SignsAcross(zone, only);
 				(leftmost, rightmost) = (Math.Min(leftmost, picture.X + Math.Max(left, 0.0) * picture.Width - Gap), Math.Max(rightmost, picture.X + Math.Min(right, 1.0) * picture.Width + Gap));
 			}
 
