@@ -49,7 +49,7 @@ public sealed class EditorStatesTests
 		document = Change(document, program, static state => States.With(state with { Inverted = true }, Setting.When, Setting.Running));
 		Assert.Equal(["Program 1: InTheBlack.exe not running", "Button 1: Pinkie held"], Rows(document)[2..]);
 		document = Change(document, button, static state => States.With(state with { Inverted = true }, Setting.How, Setting.Toggle));
-		Assert.Equal("Button 1: Pinkie switched off", Rows(document)[3]);
+		Assert.Equal("Button 1: Pinkie, switched by each press, inverted", Rows(document)[3]);
 		Assert.Empty(Problems(document));
 
 		// The number of one that is gone is free again.
