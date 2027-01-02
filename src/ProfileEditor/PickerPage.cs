@@ -199,7 +199,7 @@ public sealed record PickerPage
 	/// <summary>What a text page says if the text is no answer, and a list if it has only lines that create something.</summary>
 	public string Hint { get; init; } = string.Empty;
 
-	/// <summary>What the text is at first. Typing replaces it.</summary>
+	/// <summary>What the text is at first. Typing replaces it. A list shows all of its lines until then, below the line for that text.</summary>
 	public string Start { get; init; } = string.Empty;
 
 	/// <summary>Says why the text can't be the answer, or null if it can. For what only the app knows.</summary>
@@ -213,6 +213,9 @@ public sealed record PickerPage
 
 	/// <summary>The id of the field that comes next after the last answer, if that isn't where the question was asked. Null: there is none.</summary>
 	public Func<string?>? Next { get; init; }
+
+	/// <summary>What is said if nothing fits what was typed. Null: that there is no match in the list.</summary>
+	public string? NoMatch { get; init; }
 
 	/// <summary>What the user should know before the answer.</summary>
 	public string? Note { get; init; }
@@ -365,7 +368,14 @@ public static class PickerSearch
 			rows.Add(new(item, text, sub, hasHeadings && isFirst && item.Group.Length > 0 ? item.Group : null) { HardwareHits = hardware });
 		}
 
-		rows.AddRange((page.Create?.Invoke(filter) ?? []).Select(static item => new PickerRow(item, [], [], null)));
+		var made = (page.Create?.Invoke(filter) ?? []).Select(static item => new PickerRow(item, [], [], null));
+		if (!page.IsText && page.Start.Length > 0 && typed == page.Start)
+		{
+			// Nobody has typed that. It is the answer for Enter, and the list is there all the same.
+			return [..made, ..rows, ..page.Items.Where(item => !rows.Exists(row => ReferenceEquals(row.Item, item))).Select(static item => new PickerRow(item, [], [], null))];
+		}
+
+		rows.AddRange(made);
 		return rows;
 	}
 

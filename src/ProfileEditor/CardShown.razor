@@ -1,0 +1,24 @@
+@* What an output with a value shows now, in its card: a color with its swatch, and in words. Empty until the first values are there, which are only asked for when the card opens. *@
+@inherits LiveRulePart
+@if (Values is { HasControls: true } && Now is not null)
+{
+	var schema = ValueOutputEdits.Schema(Work.Kinds, Output);
+	if (ValueOutputEdits.Shows(Work, schema, Output, Now, At) is not { } shown)
+	{
+		@Nothing
+	}
+	else
+	{
+		if (ValueOutputEdits.Color(Work, schema, shown) is { } color)
+		{
+			<i class="card-swatch" data-color="@color" style="@($"background:{color}")"></i>
+		}
+		@Looks.Said(Work, schema, shown)
+	}
+}
+
+@code {
+	private const string Nothing = "No rule counts, so the device decides";
+
+	protected override string? AlsoKey => LiveValues.ControlsKey;
+}

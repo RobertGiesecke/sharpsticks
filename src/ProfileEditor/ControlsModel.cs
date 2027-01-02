@@ -518,7 +518,10 @@ public sealed class ControlsModel
 	/// <param name="work">The profile.</param>
 	/// <param name="group">See <see cref="ControlGroup.Id"/>.</param>
 	/// <param name="origin">See <see cref="ControlLine.Origin"/>.</param>
-	public static List<ControlUse> Uses(Workspace work, string group, string origin)
+	public static List<ControlUse> Uses(Workspace work, string group, string origin) => Uses(work, group, origin, DeviceOf(work.Document, group));
+
+	/// <param name="device">The name of the device whose input was asked for. A light of it doesn't say its device.</param>
+	private static List<ControlUse> Uses(Workspace work, string group, string origin, string? device)
 	{
 		var model = new ControlsModel(work);
 		var wanted = new ControlId(group, origin);
@@ -559,8 +562,8 @@ public sealed class ControlsModel
 		{
 			if (output.Rules.OrEmpty().Any(rule => ValueOutputEdits.SourcesOf(rule).Any(source => model.Id(source) == wanted)))
 			{
-				var end = ValueOutputEdits.End(work.Document, output);
-				uses.Add(new(output.Id, $"Rule of {end.Name}", place with { Mode = work.Layer.Id, Tab = EditorTab.Outputs, Group = ExtensionsGroup, Origin = Id(output).Origin }) { End = end });
+				var end = PictureLights.EndOf(work.Document, output, work.Kinds);
+				uses.Add(new(output.Id, $"Rule of {end.Name}{(end.Group.Length > 0 && end.Group != device ? $", {end.Group}" : null)}", place with { Mode = work.Layer.Id, Tab = EditorTab.Outputs, Group = ExtensionsGroup, Origin = Id(output).Origin }) { End = end });
 			}
 		}
 
@@ -570,7 +573,7 @@ public sealed class ControlsModel
 			{
 				if (source.IsListed == false)
 				{
-					uses.AddRange(Uses(work, States.Group, ComputedInputs.Origin(id)).Select(use => use with { Detail = States.ShortZone(work.Document, source) }));
+					uses.AddRange(Uses(work, States.Group, ComputedInputs.Origin(id), device).Select(use => use with { Detail = States.ShortZone(work.Document, source) }));
 					continue;
 				}
 
@@ -685,8 +688,8 @@ public sealed class ControlsModel
 			{
 				var usage = Use(id);
 				usage.InProfile = usage.InMode = true;
-				var end = ValueOutputEdits.End(_Document, output);
-				usage.Say(end.Name, end);
+				var end = PictureLights.EndOf(_Document, output, _Work.Kinds);
+				usage.Say(end.Full, end);
 			}
 		}
 
@@ -1121,7 +1124,35 @@ public sealed class ControlsModel
 	private ControlLine Line(string group, AxisSourceDto source) => Line(Id(source) ?? new(group, string.Empty), _Text.Source(source)) with { Control = source };
 	private ControlLine Line(string group, ButtonSourceDto source) => Line(Id(source) ?? new(group, string.Empty), _Text.Source(source)) with { Control = source };
 
-	private ControlLine Line(ControlId id, Endpoint end) => _Usages.TryGetValue(id, out var usage)
+	/// <summary>What the profile calls the device of a group. Null for every other group.</summary>
+	private static string? DeviceOf(ProfileDocument document, string group) =>
+		document.Devices?.FirstOrDefault(device => DeviceGroup(device.Key) == group) is { Key: { } alias, Value: { } found } ? found.Name ?? alias : null;
+
+	/// <summary>A light of the same device is called without it.</summary>
+	private Usage OnDevice(Usage usage, string group)
+	{
+		if (!usage.Ends.Exists(static end => end is { Control: ValueOutputDto, Group.Length: > 0 }) || DeviceOf(_Document, group) is not { } device)
+		{
+			return usage;
+		}
+
+		foreach (var (index, end) in usage.Ends.Index().ToList())
+		{
+			if (end.Control is ValueOutputDto && end.Group == device)
+			{
+				if (usage.Texts.IndexOf(end.Full) is >= 0 and var at)
+				{
+					usage.Texts[at] = end.Name;
+				}
+
+				usage.Ends[index] = end with { Group = string.Empty };
+			}
+		}
+
+		return usage;
+	}
+
+	private ControlLine Line(ControlId id, Endpoint end) => _Usages.TryGetValue(id, out var found) && OnDevice(found, id.Group) is var usage
 		? new()
 		{
 			Origin = id.Origin,

@@ -280,14 +280,16 @@ public static class PickerCustom
 		Title = "Which output?",
 		Items =
 		[
-			..CustomOffer.Of(Schemas(work, CustomCategories.ValueOutput), work.Document).Select(offer => new PickerItem
+			..OnPictures(work, added, made),
+			..CustomOffer.Of(Schemas(work, CustomCategories.ValueOutput), work.Document).Select(offer => (Offer: offer, Says: Says(work, offer))).Select(entry => new PickerItem
 			{
-				Text = offer.Text, Sub = offer.About, SaysGroup = offer.Name is not null, Group = offer.Group ?? string.Empty, Of = offer.Card,
+				Text = entry.Says.Text, Sub = entry.Says.Sub,
+				SaysGroup = entry.Offer.Name is not null || entry.Offer.Device is not null, Group = entry.Offer.Group ?? string.Empty, Of = entry.Offer.Card,
 				Choose = () =>
 				{
 					var id = ModeEdits.NewId(work.Document, "vo");
 					work.EndStep();
-					work.Edit(document => ValueOutputEdits.Add(document, offer, id));
+					work.Edit(document => ValueOutputEdits.Add(document, entry.Offer, id));
 					made(id);
 					added(id);
 					return null;
@@ -296,6 +298,33 @@ public static class PickerCustom
 			..CanCreate(work) ? new[] { new PickerItem { Text = NewText(CustomCategories.ValueOutput), IsNew = true, Choose = () => New(work, CustomCategories.ValueOutput) } } : [],
 		],
 	};
+
+	/// <summary>The line of an output. What the type is stands in its card, and would be the same in every line of it.</summary>
+	private static (string Text, string Sub) Says(Workspace work, CustomOffer offer) => offer switch
+	{
+		{ Name: not null } => (offer.Text, offer.About),
+		{ Device: null } => (offer.Text, CustomText.Origin(offer.Schema)),
+		{ Device: { } device } => PictureLights.Missing(work, device).Any(light => PictureLights.IsOf(light, offer.Schema)) ? ($"{offer.Text}…", "another one") : (offer.Text, string.Empty),
+	};
+
+	/// <summary>What the pictures of the devices show and this profile doesn't have.</summary>
+	private static IEnumerable<PickerItem> OnPictures(Workspace work, Action<string> added, Action<string> made) =>
+		from device in work.Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty
+		where !device.Value.Ignored
+		from light in PictureLights.Missing(work, device.Key)
+		let at = PictureLights.PlaceOf(work.Document, device.Key, light)
+		select new PickerItem
+		{
+			Text = PictureLights.Name(work.Document, light, null), Sub = at.Names.Length == 0 ? string.Empty : $"{(at.IsControl ? "at" : "on")} {at.Names}", Group = device.Value.Name ?? device.Key, SaysGroup = true, Of = new CardSubject.Light(device.Key, light),
+			Words = [device.Value.Name ?? device.Key, device.Key],
+			Choose = () =>
+			{
+				var id = PictureLights.AddTo(work, device.Key, light);
+				made(id);
+				added(id);
+				return null;
+			},
+		};
 
 	/// <summary>Adds something that an extension can make. Asks which one if there are several, such as one for each device.</summary>
 	/// <param name="work">The profile.</param>

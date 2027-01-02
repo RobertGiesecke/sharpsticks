@@ -7,6 +7,11 @@
 			<LiveWatch @key="thing.Package" Package="@thing.Package"/>
 			<OfferNow Thing="thing"/>
 		}
+		else if (Now.Output is { } output)
+		{
+			<LiveWatch/>
+			<CardShown Work="Work" Output="output"/>
+		}
 		else if (Now.Control is { } control)
 		{
 			<LiveWatch/>

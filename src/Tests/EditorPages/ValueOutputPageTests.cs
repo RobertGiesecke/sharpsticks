@@ -19,7 +19,7 @@ public sealed class ValueOutputPageTests
 		  "test": { "red": "full", "green": "full" },
 		  "properties": [
 		    { "name": "stick", "value": "inputDevice", "required": true },
-		    { "name": "light", "value": "integer", "required": false, "default": 1, "min": 1, "max": 5 }] },
+		    { "name": "light", "value": "integer", "required": false, "description": "1 to 4 for the grip.", "default": 1, "min": 1, "max": 5 }] },
 		{ "type": "contoso.keeper", "category": "valueOutput", "package": "Contoso.Stick", "label": "Lasting light",
 		  "shown": { "name": "value", "value": "parts", "required": true, "preview": "color", "parts": [
 		      { "name": "red", "value": "enum", "required": false, "default": "off", "options": ["off", "half", "full"] },
@@ -453,7 +453,26 @@ public sealed class ValueOutputPageTests
 		await page.ClickAsync("#tab-inputs");
 		await page.ClickAsync("[data-device='Left stick']");
 
-		Assert.Contains("Stick light: Left stick", page.All("#controls .row.ctl").Single(static row => row.Text.Contains("Left trigger", StringComparison.Ordinal)).Text, StringComparison.Ordinal);
+		var row = page.All("#controls .row.ctl").Single(static row => row.Text.Contains("Left trigger", StringComparison.Ordinal)).Text;
+		Assert.Contains("Stick light 3", row, StringComparison.Ordinal);
+		// It is a light of this device.
+		Assert.DoesNotContain("Left stick", row, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task AnInputOfAnotherDevice_SaysWhichDeviceTheLightIsOn()
+	{
+		var gear = ProfileEditor.ValueOutputEdits.ChangeRules(Gear(), "gear", static rules => rules.SetItem(0, rules[0] with { When = new InputConditionDto { Source = new DeviceButtonSourceDto { Device = "right", Button = 9 } } }));
+		var (page, _) = await OpenAsync(gear);
+		await using var _1 = page;
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device='Right stick']");
+
+		var row = page.One("#controls [data-control='Button 9']");
+		Assert.Contains("Left stick ·", row.One(".ctl-use-device").Text, StringComparison.Ordinal);
+		Assert.Contains("Stick light 3", row.One(".ctl-use-name").Text, StringComparison.Ordinal);
+		await page.ClickAsync("#controls [data-control='Button 9']");
+		Assert.Contains("Rule of Stick light 3, Left stick", page.Text("aside"), StringComparison.Ordinal);
 	}
 
 	/// <summary>Its rules would otherwise wait for a mode that nobody can enter.</summary>

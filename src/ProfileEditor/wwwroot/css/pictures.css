@@ -150,7 +150,7 @@
 .ss .pz:is(.cur, .sel, .lit) > .pz-face > .pz-ring { inset: 0; }
 .ss .pz-light { display: flex; flex-direction: column; color: var(--tx); cursor: pointer; }
 .ss .pz-light > * { overflow: hidden; text-overflow: ellipsis; }
-.ss .pz:is(.cur, .lit) .pz-light:not(.cur) .pz-name, .ss .pz.cur:not(.lit) > .pz-label:has(> .pz-light.cur) > .pz-name { color: var(--tx); }
+.ss .pz:is(.cur, .lit) .pz-light:not(.cur) .pz-name, .ss .pz.cur:not(.lit) > .pz-label:has(> .pz-light.cur) > .pz-own > .pz-name { color: var(--tx); }
 /* Amber belongs to the control that is used, so a light keeps its blue then. */
 .ss .pz .pz-light.cur .pz-name { color: var(--ac); }
 .ss .pz-head { display: flex; align-items: center; }
@@ -159,7 +159,13 @@
 .ss .pz-mark { flex: none; box-sizing: border-box; width: 10px; height: 10px; margin: 0 4px 0 2px; border: 2px solid var(--dim); border-radius: 50%; }
 .ss .pz-label.left .pz-head { justify-content: flex-end; }
 .ss .pz-label.left .pz-mark { order: 1; margin: 0 2px 0 4px; }
-.ss .pz-light:hover .pz-use { text-decoration: underline; }
+.ss .pz-light:not(.goes) { cursor: default; }
+.ss .pz-light.goes:is(:hover, :focus-visible) .pz-use { text-decoration: underline; }
+/* A light that the profile doesn't have says what a click does. */
+.ss .pz-add, .ss .pz-light.goes:is(:hover, :focus-visible) .pz-use:has(+ .pz-add) { display: none; }
+.ss .pz-light.goes:is(:hover, :focus-visible) .pz-add { display: inline; color: var(--ac); text-decoration: underline; }
+.ss .pz-own { display: flex; flex-direction: column; min-width: 0; }
+.ss .pz-own > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ss .pic.editing .pz-light { cursor: move; }
 .ss .pic.editing .pz-light:hover .pz-use { text-decoration: none; }
 .ss .pz:not(.under):is(:hover, .sel) { z-index: 1003; }

@@ -15,6 +15,10 @@ public abstract record CardSubject
 	/// <param name="Id">A key of its groups.</param>
 	public sealed record Group(string Alias, string Id) : CardSubject;
 
+	/// <summary>A light on the picture of a device, or another output there. The profile needn't have it.</summary>
+	/// <param name="Alias">The device in the profile.</param>
+	public sealed record Light(string Alias, PictureLight Shown) : CardSubject;
+
 	/// <param name="Key">Its line in the Devices tab.</param>
 	public sealed record Device(string Key) : CardSubject;
 
@@ -151,7 +155,12 @@ public sealed record CardWhole(string Alias, string Id, string Name, ImmutableAr
 /// <summary>Where the value of a thing comes from.</summary>
 /// <param name="Control">An input, a state or a mode, as an expression has it.</param>
 /// <param name="Thing">What an extension offers and the profile doesn't read.</param>
-public sealed record CardNowOf(object? Control, ReportedThing? Thing = null);
+/// <param name="Output">An output with a value, which its rules decide.</param>
+public sealed record CardNowOf(object? Control, ReportedThing? Thing = null, ValueOutputDto? Output = null);
+
+/// <summary>Something that a card does.</summary>
+/// <param name="Do">Returns where the page goes afterwards.</param>
+public sealed record CardAction(string Text, Func<CardStep> Do);
 
 /// <summary>What a card says about one thing, whatever kind it is.</summary>
 public sealed record CardFacts
@@ -185,11 +194,15 @@ public sealed record CardFacts
 
 	public CardStep? Rename { get; init; }
 
+	/// <summary>What makes this thing out of one that the profile doesn't have.</summary>
+	public CardAction? Add { get; init; }
+
 	/// <summary>One for each part. Empty if there is nothing to say.</summary>
 	public static ImmutableArray<CardFacts> Of(Workspace work, CardSubject subject) => subject switch
 	{
 		CardSubject.Control control => OncePerWhole([..control.End.Links.Select(end => end.Control is RouteDto route ? OfRoute(work, route.Id) : OfControl(work, end)).OfType<CardFacts>()]),
 		CardSubject.Group group => One(OfGroup(work, group)),
+		CardSubject.Light light => One(OfLight(work, light)),
 		CardSubject.DeviceOf { End: var end } => ControlsModel.Find(work, end) is { } spot && KeyOf(spot) is { } key ? One(OfDevice(work, key)) : [],
 		CardSubject.Device device => One(OfDevice(work, device.Key)),
 		CardSubject.Modifier modifier => One(OfModifier(work, modifier)),
@@ -274,6 +287,7 @@ public sealed record CardFacts
 		CardSubject.Control { End: var end } => end.Links.Select(link => link.Control is RouteDto route ? ToRoute(work, route) : ControlsModel.Find(work, link)?.In(work)).FirstOrDefault(),
 		CardSubject.DeviceOf { End: var end } => ControlsModel.Find(work, end) is { } spot && KeyOf(spot) is { } key ? ToDevice(work, key).Place : null,
 		CardSubject.Group group => ToDevice(work, PlaceText.DeviceKey(group.Alias)).Place,
+		CardSubject.Light light => PictureLights.Find(work.Document, light.Alias, light.Shown, work.Kinds) is { } output ? PictureLights.PlaceOf(work, output.Id) : null,
 		CardSubject.Device device => ToDevice(work, device.Key).Place,
 		CardSubject.Modifier { RouteId: { } route } => new() { Profile = work.ProfileId, Mode = work.Layer.Id, Route = route },
 		CardSubject.Modifier { SharedId: { } shared } => PlaceText.OfCurve(work, shared),
@@ -314,10 +328,58 @@ public sealed record CardFacts
 		{
 			Name = InputNames.OfGroup(device, group.Id),
 			Go = step,
-			Lines = [new("Device", device.Name ?? group.Alias) { Go = step, More = new CardSubject.Device(key) }],
+			Lines = [new("Device", device.Name ?? group.Alias) { Go = step, More = new CardSubject.Device(key) }, ..LightsAt(work, group.Alias, null, group.Id)],
 			Whole = WholeOf(work, group.Alias, device, group.Id, null),
 		};
 	}
+
+	/// <summary>A light that the profile has is an output like the others.</summary>
+	private static CardFacts? OfLight(Workspace work, CardSubject.Light light)
+	{
+		if (PictureLights.Find(work.Document, light.Alias, light.Shown, work.Kinds) is { } output)
+		{
+			return OfControl(work, ValueOutputEdits.End(work.Document, output));
+		}
+
+		var schema = work.Kinds.Find(light.Shown.Type, light.Shown.Package)?.Schema;
+		return new()
+		{
+			Name = PictureLights.Name(work.Document, light.Shown, null),
+			Lines = [From(work, light.Shown.Type, light.Shown.Package, schema), ..LinesOf(work, light.Alias, light.Shown, isNamed: false)],
+			About = schema?.Description,
+			UsesTitle = $"{ZoneLight.NotInProfile}.",
+			Add = !PictureLights.CanAdd(light.Shown, work.Kinds) ? null : new(ZoneLight.AddIt, () => new(PictureLights.PlaceOf(work, PictureLights.AddTo(work, light.Alias, light.Shown)))),
+		};
+	}
+
+	/// <summary>Which one it is, and where.</summary>
+	/// <param name="isNamed">The title is a name of the user's. Without one it says already which light it is.</param>
+	private static IEnumerable<CardLine> LinesOf(Workspace work, string alias, PictureLight light, bool isNamed)
+	{
+		var key = PlaceText.DeviceKey(alias);
+		yield return new("Device", DeviceOf(work, alias)?.Name ?? alias) { Go = ToDevice(work, key), More = new CardSubject.Device(key) };
+		if (isNamed)
+		{
+			yield return new("Output", PictureLights.Kind(work.Document, light));
+		}
+
+		if (PictureLights.PlaceOf(work.Document, alias, light) is { Names: { Length: > 0 } names } at)
+		{
+			yield return new(at.IsControl ? "At" : "On", names);
+		}
+	}
+
+	/// <summary>The lights that are where an input is.</summary>
+	/// <param name="device">Its id, in whatever case the list has it.</param>
+	private static IEnumerable<CardLine> LightsAt(Workspace work, string device, DeviceInput? input, string? groupId) =>
+		from alias in work.Document.Devices?.Keys.Where(key => ProfileIds.Comparer.Equals(key, device)) ?? []
+		from light in PictureLights.LightsAt(work.Document, alias, input, groupId)
+		let output = PictureLights.Find(work.Document, alias, light, work.Kinds)
+		let name = PictureLights.Name(work.Document, light, output)
+		select new CardLine("Light", output is null ? $"{name}, not in this profile" : name)
+		{
+			Go = output is null ? null : new(PictureLights.PlaceOf(work, output.Id)), More = new CardSubject.Light(alias, light),
+		};
 
 	private static DeviceDto? DeviceOf(Workspace work, string alias) => work.Document.Devices?.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Key, alias)).Value;
 
@@ -359,15 +421,22 @@ public sealed record CardFacts
 		var key = KeyOf(spot);
 		var id = key is null ? null : spot.Group[(spot.Group.IndexOf('/') + 1)..];
 		var hardware = spot.Origin;
-		var device = end.Group;
+		var (name, device) = (end.Name, end.Group);
 		string? about = null;
 		CardLine? from = null, ofZone = null;
+		ImmutableArray<CardLine> ofLight = [], lights = [];
 		if (end.Control is ICustomDto custom and (CustomButtonTargetDto or ValueOutputDto))
 		{
 			var schema = work.Kinds.Find(custom.Type, custom.Package)?.Schema;
 			from = From(work, custom.Type, custom.Package, schema);
 			about = schema?.Description;
 			hardware = string.Empty;
+			if (custom is ValueOutputDto shows && document.Devices?.Keys.Select(alias => (Alias: alias, Light: PictureLights.Of(shows, alias, work.Kinds))).FirstOrDefault(static pair => pair.Light is not null) is { Light: { } light } of)
+			{
+				var isNamed = shows.Name is { Length: > 0 };
+				ofLight = [..LinesOf(work, of.Alias, light, isNamed)];
+				name = isNamed ? name : PictureLights.Name(document, light, shows);
+			}
 		}
 		if (spot.Group == ComputedInputs.Group)
 		{
@@ -410,6 +479,7 @@ public sealed record CardFacts
 		{
 			var hasIt = DeviceOf(work, id);
 			hardware = InputNames.Shown(hasIt, input);
+			lights = [..LightsAt(work, id, input, hasIt is null ? null : InputNames.GroupOf(hasIt, input)?.Id)];
 			if (hasIt is not null && InputNames.GroupOf(hasIt, input) is { } grouped)
 			{
 				// Also if the group is shown as its inputs: then the card is where the part is named.
@@ -431,21 +501,22 @@ public sealed record CardFacts
 		var routes = new RouteText(work.Document);
 		return new()
 		{
-			Name = end.Name,
+			Name = name,
 			Go = new(place),
 			Lines =
 			[
-				..from is not null ? [from] : spot.Group == States.Group ? [ofZone ?? new CardLine("State", hardware)] : new CardLine[]
+				..from is not null ? [from, ..ofLight] : spot.Group == States.Group ? [ofZone ?? new CardLine("State", hardware)] : new CardLine[]
 				{
 					new("Device", device) { Go = key is null ? null : ToDevice(work, key), More = key is null ? null : new CardSubject.Device(key) },
 				},
 				// Without a name of its own, the title is the control already. A part of a group still says what the device reports.
 				..spot.Group == States.Group || hardware.Length == 0 ? [] : new CardLine[] { new(spot.IsOutput ? "Output" : "Input", hardware) },
+				..lights,
 			],
-			Now = end.Control is AxisSourceDto or ButtonSourceDto ? new(end.Control) : null,
+			Now = end.Control is AxisSourceDto or ButtonSourceDto ? new(end.Control) : end.Control is ValueOutputDto { Rules.IsDefaultOrEmpty: false } ruled ? new(null, Output: ruled) : null,
 			About = about,
 			Whole = whole,
-			UsesTitle = uses.Count > 0 ? "Used by" : spot.Group == States.Group ? ZoneLinks.NotUsed(work.Document, spot.Origin) : ControlUses.NotUsed,
+			UsesTitle = end.Control is ValueOutputDto ? uses.Count > 0 ? "Rules" : "No rule." : uses.Count > 0 ? "Used by" : spot.Group == States.Group ? ZoneLinks.NotUsed(work.Document, spot.Origin) : ControlUses.NotUsed,
 			Uses = [..uses.Select(use => new CardUse(use.Id, use.Text, new(use.Place), use.Place.Tab == EditorTab.Routes ? new CardSubject.Mode(use.Place.Mode) : null) { Tip = use.Route is null ? null : routes.WithAll(use.Text, use.Route) })],
 			AllUses = new(place) { ShowsUsed = true },
 			Rename = end.Rename is null ? null : new(place, CardField.ControlName),

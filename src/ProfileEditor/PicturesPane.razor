@@ -77,6 +77,10 @@
 				}
 				<button class="b" id="zone-assign" data-menu="zone-assign" data-action="@(selected.Zone.IsAssigned ? "Change control of zone…" : "Assign control to zone…")"
 				        title="Press a button or move an axis to say what this zone stands for, or choose it from the list. An output for this device that an extension brings can be there too. (Enter)" @onclick="() => Assign(selected.Picture.Id, selected.Zone.Id)">@(selected.Zone.IsAssigned ? "Change control…" : "Assign control…")</button>
+				@if (PictureLights.Question(Work, Shown!.Alias, selected.Light) is { } lightText)
+				{
+					<button class="b" id="zone-light-set" data-menu="zone-light-set" data-action="@(selected.Light is null ? $"{lightText[..^1]} to zone…" : lightText)" title="@(selected.Light is null ? "Say which light is where this zone is. What the zone stands for stays." : $"Choose another one in place of {selected.Light.Name}. What the zone stands for stays.")" @onclick="() => AskLight(selected)">@lightText</button>
+				}
 				@if (selected.Light is { } shining)
 				{
 					@if (shining.Output is null && PictureLights.CanAdd(selected.Zone.Light!, Work.Kinds))
@@ -1164,16 +1168,16 @@
 			return zone;
 		}
 
-		var light = LightOf(shown, PictureLights.Find(Work.Document, device.Alias, shown, Work.Kinds), selected);
+		var light = LightOf(device.Alias, shown, PictureLights.Find(Work.Document, device.Alias, shown, Work.Kinds), selected);
 		return zone.Zone.IsAssigned
 			? zone with { Light = light, IsCurrent = zone.IsCurrent || light.IsCurrent }
 			: zone with { Light = light, IsCurrent = light.IsCurrent, Name = light.Name, Place = light.Place, Subject = light.Subject };
 	}
 
-	private ZoneLight LightOf(PictureLight shown, ValueOutputDto? output, string? selected) =>
+	private ZoneLight LightOf(string alias, PictureLight shown, ValueOutputDto? output, string? selected) =>
 		new(PictureLights.Name(Work.Document, shown, output), output, output is null ? [] : PictureLights.RulesOf(Work.Document, output))
 		{
-			Place = output is null ? null : PlaceOf(output.Id), Subject = output is null ? null : ValueOutputEdits.End(Work.Document, output),
+			Place = output is null ? null : PictureLights.PlaceOf(Work, output.Id), Subject = new CardSubject.Light(alias, shown), CanAdd = output is null && PictureLights.CanAdd(shown, Work.Kinds),
 			IsCurrent = output is not null && output.Id == selected,
 		};
 
@@ -1196,7 +1200,7 @@
 	private void FindUnplaced()
 	{
 		_Unplaced = Shown is not { } shown || _Blank is not null ? [] : UnplacedControls.Of(ShownDevice, _Groups.First(group => group.Id == shown.Group),
-			PictureLights.Unplaced(Work.Document, shown.Alias, Work.Kinds).Select(pair => (pair.Light, LightOf(pair.Light, pair.Output, null))));
+			PictureLights.Unplaced(Work.Document, shown.Alias, Work.Kinds).Select(pair => (pair.Light, LightOf(shown.Alias, pair.Light, pair.Output, null))));
 		_IsUnplacedOpen &= _UnplacedOf == _Alias;
 		_UnplacedOf = _Alias;
 		FitUnplaced();
@@ -1270,10 +1274,6 @@
 		return new() { Id = id, Width = width, Height = picture is { Width: > 0, Height: > 0 } ? Math.Min(1.0, width * picture.Width / picture.Height) : width };
 	}
 
-	private Place PlaceOf(string output) => new()
-	{
-		Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Outputs, Group = ControlsModel.ExtensionsGroup, Origin = ValueOutputEdits.Origin(output),
-	};
 
 	/// <summary>Which of the two are in the label of a zone that has a label of its own. "With a route" leaves out the one that does nothing.</summary>
 	private (bool Control, bool Light) LinesOf(ZoneVm zone) => zone switch
@@ -1925,8 +1925,14 @@
 
 		if (zone.Place is not { } place)
 		{
-			// It stands for nothing yet, so the only thing to do with it is to say what it is.
 			ModeDom.PreventDefault(Js);
+			if (!zone.Zone.IsAssigned && zone.Light is { CanAdd: true } missing)
+			{
+				await PickLightAsync(args, missing);
+				return;
+			}
+
+			// It stands for nothing yet, so the only thing to do with it is to say what it is.
 			View.Edit(true, new(zone.Picture.Id, zone.Zone.Id));
 			return;
 		}
@@ -1982,22 +1988,25 @@
 		return Task.CompletedTask;
 	}
 
-	/// <summary>A click on the lines of a light. One that the profile doesn't have leads nowhere: its zone has the button that adds it.</summary>
-	private Task PickLightAsync(MouseEventArgs args, ZoneLight? light) => View.IsEditing || light?.Place is not { } place ? Task.CompletedTask : FollowAsync(args, place);
+	/// <summary>A click on the lines of a light. One that the profile doesn't have is added.</summary>
+	private Task PickLightAsync(MouseEventArgs args, ZoneLight? light) => View.IsEditing || light is null ? Task.CompletedTask
+		: light.Place is { } place ? FollowAsync(args, place)
+		: light is { CanAdd: true, Subject: CardSubject.Light of } ? AddLightAsync(of.Alias, of.Shown)
+		: Task.CompletedTask;
+
+	private Task AddLightAsync(string alias, PictureLight light) => OnGo.InvokeAsync(PictureLights.PlaceOf(Work, PictureLights.AddTo(Work, alias, light)));
+
+	private void AskLight(ZoneVm zone)
+	{
+		if (Shown is { } shown)
+		{
+			_Picker.Open(PictureLights.Ask(Work, shown.Alias, zone.Picture.Id, zone.Zone.Light, light => ChangeLinked(zone, (document, alias, picture, id) => PictureLights.Set(document, alias, picture, id, light))), "pic-edit");
+		}
+	}
 
 	private void RemoveLight(ZoneVm zone) => ChangeLinked(zone, static (document, alias, picture, id) => PictureLights.Set(document, alias, picture, id, null));
 
-	private async Task AddLightAsync(ZoneVm zone)
-	{
-		if (Shown is { } shown && zone.Zone.Light is { } light)
-		{
-			var id = ModeEdits.NewId(Work.Document, "vo");
-			Work.EndStep();
-			Work.Edit(document => PictureLights.Add(document, shown.Alias, light, Work.Kinds, id));
-			Work.EndStep();
-			await OnGo.InvokeAsync(PlaceOf(id));
-		}
-	}
+	private Task AddLightAsync(ZoneVm zone) => Shown is { } shown && zone.Zone.Light is { } light ? AddLightAsync(shown.Alias, light) : Task.CompletedTask;
 
 	/// <summary>A double click: to the name of the control.</summary>
 	private void Open(ZoneVm zone)

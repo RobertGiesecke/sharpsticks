@@ -152,6 +152,200 @@ public sealed class PictureLightPageTests
 		Assert.Equal("Stick light 5 | No rule", Label(page, "z1"));
 	}
 
+	/// <summary>The kinds with a light that only a device of this maker has.</summary>
+	private static string Made(int vendor) => ValueOutputPageTests.Kinds.Replace("""{ "name": "stick", "value": "inputDevice", "required": true }""", $$"""{ "name": "stick", "value": "inputDevice", "required": true, "vendor": {{vendor}} }""", StringComparison.Ordinal);
+
+	private static async Task<EditorPage> OpenZoneAsync(ProfileDocument profile, string zone, string? kinds = null)
+	{
+		var (page, _) = await OpenAsync(profile, kinds: kinds);
+		await page.ClickAsync("#pic-edit");
+		await page.ClickAsync($"[data-zone={zone}]");
+		return page;
+	}
+
+	private static string[] Rows(EditorPage page) => [..page.All("#pick-list .pick-row").Select(static row => row.Parts)];
+
+	[Fact]
+	public async Task AZone_HasAButtonForItsLight_ThatKnowsTheNextNumber()
+	{
+		await using var page = await OpenZoneAsync(Profile(Zone("z1", 0.2, null, 2), Zone("z2", 0.4, null, 11), Zone("z3", 0.6, null, 20)), "z1");
+		Assert.Equal("Add Stick light…", page.Text("#zone-light-set"));
+		Assert.Contains("Add Stick light…", await page.MenuAsync("[data-zone=z1]"));
+
+		await page.ClickAsync("#zone-light-set");
+		// The first one of the device, and below it the one that the profile has.
+		Assert.Equal("1", page.One("#picker-text")["value"]);
+		Assert.Equal(2, Rows(page).Length);
+		Assert.StartsWith("Stick light 1", Rows(page)[0], StringComparison.Ordinal);
+		Assert.StartsWith("Stick light 3", Rows(page)[1], StringComparison.Ordinal);
+		Assert.Equal("1 to 4 for the grip.", page.Text("#picker-note"));
+		await page.FillAsync("#picker-text", "7");
+		Assert.Equal("Type a number from 1 to 5.", page.Text("#picker-none"));
+		await page.FillAsync("#picker-text", "4");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Stored(page, "z1").Light is not null);
+		Assert.Equal((Three with { Settings = """{"light":4}""" }, 2), (Stored(page, "z1").Light, Stored(page, "z1").Button));
+		Assert.Equal("Change Stick light 4…", page.Text("#zone-light-set"));
+		Assert.True(page.Has("#zone-light-remove"));
+
+		await page.ClickAsync("[data-zone=z2]");
+		await page.ClickAsync("#zone-light-set");
+		Assert.Equal("5", page.One("#picker-text")["value"]);
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Stored(page, "z2").Light is not null);
+		Assert.Equal((Five, 11), (Stored(page, "z2").Light, Stored(page, "z2").Button));
+
+		// After the highest, the lowest one that is left.
+		await page.ClickAsync("[data-zone=z3]");
+		await page.ClickAsync("#zone-light-set");
+		Assert.Equal("1", page.One("#picker-text")["value"]);
+		await page.ClickAsync(page.All("#pick-list .pick-row").Single(static row => row.Text.StartsWith("Stick light 3", StringComparison.Ordinal)));
+		await page.UntilAsync(() => Stored(page, "z3").Light is not null);
+		Assert.Equal((Three, 20), (Stored(page, "z3").Light, Stored(page, "z3").Button));
+	}
+
+	[Fact]
+	public async Task TheLightOfAZone_IsChanged_FromItsOwnNumber()
+	{
+		await using var page = await OpenZoneAsync(Profile(Zone("z1", 0.2, Three, 2)), "z1");
+
+		await page.ClickAsync("#zone-light-set");
+		Assert.Equal("3", page.One("#picker-text")["value"]);
+		await page.FillAsync("#picker-text", "5");
+		await page.PressAsync("Enter");
+
+		await page.UntilAsync(() => Stored(page, "z1").Light == Five);
+		Assert.Equal(2, Stored(page, "z1").Button);
+	}
+
+	[Theory]
+	[InlineData(1, true)]
+	[InlineData(77, false)]
+	public async Task OnlyADeviceOfTheMaker_HasTheButtonForALight(int vendor, bool isThere)
+	{
+		await using var page = await OpenZoneAsync(Profile(Zone("z1", 0.2, null, 2)), "z1", Made(vendor));
+
+		Assert.Equal(isThere, page.Has("#zone-light-set"));
+	}
+
+	[Fact]
+	public async Task AddOutput_HasTheLightsOfThePictures_ThatTheProfileDoesNotHave()
+	{
+		var (page, _) = await OpenAsync(Profile(Zone("z1", 0.2, Three, 1), Zone("z2", 0.4, Five, 2), Zone("z3", 0.6, Three with { Settings = """{"light":4}""" })), kinds: Made(1));
+		await using var _1 = page;
+		await page.ClickAsync("#tab-outputs");
+		await page.ClickAsync("[data-device=Extensions]");
+		await page.ClickAsync("#output-add");
+		var rows = Rows(page);
+		Assert.Contains("Stick light 5 | at Gimbal button", rows);
+		Assert.Contains("Stick light 4 | on Front", rows);
+		Assert.DoesNotContain(rows, static row => row.StartsWith("Stick light 3", StringComparison.Ordinal));
+		Assert.Contains("Stick light… | another one", rows);
+		Assert.DoesNotContain(rows, static row => row.Contains("A light of the stick.", StringComparison.Ordinal));
+		Assert.True(Array.IndexOf(rows, "Stick light 5 | at Gimbal button") < Array.IndexOf(rows, "Stick light… | another one"));
+
+		await page.FillAsync("#picker-text", "gimbal");
+		Assert.StartsWith("Stick light 5", page.Text("#pick-list .pick-row"));
+		await page.PressAsync("Enter");
+
+		await page.UntilAsync(() => page.Host.Edited("lights").ValueOutputs!.Value.Length == 2);
+		Assert.Equal("""{"light":5,"stick":"left"}""", PictureLight.TextOf(page.Host.Edited("lights").ValueOutputs!.Value[1].Values));
+		Assert.True(page.Has("#value-rules"));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ALightThatTheProfileDoesNotHave_IsAddedFromItsLabel(bool byKeyboard)
+	{
+		var (page, _) = await OpenAsync(Profile(Zone("z1", 0.2, Five, 2)));
+		await using var _1 = page;
+		const string light = "[data-zone=z1] .pz-light";
+		Assert.Equal("Add to profile", page.Text($"{light} .pz-add"));
+		if (byKeyboard)
+		{
+			await page.FocusAsync(light);
+			await page.PressAsync("Enter");
+		}
+		else
+		{
+			await page.ClickAsync(light);
+		}
+
+		await page.UntilAsync(() => page.Host.Edited("lights").ValueOutputs!.Value.Length == 2);
+		Assert.True(page.Has("#value-rules"));
+		Assert.True(page.One("#tab-outputs").HasClass("on"));
+		Assert.False(page.Has($"{light} .pz-add"));
+	}
+
+	/// <summary>Whatever is under the pointer says what it is itself: the button's lines the button, those of the light the light.</summary>
+	[Theory]
+	[InlineData(3)]
+	[InlineData(5)]
+	public async Task TheLinesOfALabel_HaveTheirOwnCards(int number)
+	{
+		var (page, _) = await OpenAsync(Profile(Zone("z1", 0.2, number == 3 ? Three : Five, 2), Zone("z2", 0.6, number == 3 ? Three : Five)));
+		await using var _1 = page;
+		const string label = "[data-zone=z1] .pz-label";
+		foreach (var line in (string[])[".pz-own .pz-name", ".pz-own .pz-out"])
+		{
+			var card = await page.CardAsync($"{label} {line}");
+			Assert.StartsWith("Gimbal button", card, StringComparison.Ordinal);
+			Assert.EndsWith($"Light | Stick light {number}{(number == 3 ? "" : ", not in this profile")}", card, StringComparison.Ordinal);
+			await page.AwayAsync();
+		}
+
+		foreach (var line in (string[])[".pz-light .pz-name", ".pz-light .pz-out"])
+		{
+			var card = await page.CardAsync($"{label} {line}");
+			Assert.StartsWith($"Stick light {number}", card, StringComparison.Ordinal);
+			Assert.Contains("Device | Left stick", card, StringComparison.Ordinal);
+			// The title says which one it is.
+			Assert.DoesNotContain("Output | ", card, StringComparison.Ordinal);
+			Assert.Contains("At | Gimbal button, Front", card, StringComparison.Ordinal);
+			Assert.Contains(number == 3 ? "Rules" : "Not in this profile.", page.Text("#control-card"), StringComparison.Ordinal);
+			await page.AwayAsync();
+		}
+
+		// From one to the other without leaving the zone.
+		await page.CardAsync($"{label} .pz-light .pz-name");
+		Assert.StartsWith("Gimbal button", await page.CardAsync($"{label} .pz-own .pz-name"), StringComparison.Ordinal);
+		await page.AwayAsync();
+
+		Assert.StartsWith("Gimbal button", await page.CardAsync("[data-zone=z1]"), StringComparison.Ordinal);
+		await page.AwayAsync();
+		Assert.StartsWith("Stick light", await page.CardAsync("[data-zone=z2]"), StringComparison.Ordinal);
+		if (number == 5)
+		{
+			await page.ClickAsync("#control-card [data-card=add]");
+			await page.UntilAsync(() => page.Host.Edited("lights").ValueOutputs!.Value.Length == 2);
+			Assert.True(page.Has("#value-rules"));
+			Assert.False(page.Has("#control-card"));
+		}
+	}
+
+	[Fact]
+	public async Task TheCardOfALight_HasItsColorOfNow()
+	{
+		var (page, run) = await OpenAsync(Profile(Zone("z1", 0.2, Three)), isRunning: true);
+		await using var _1 = page;
+		await page.UntilAsync(() => run.Asked.Count > 0 && run.Asked[^1].Controls);
+		run.Press("left", 1, false);
+		run.Enter("gimbals");
+		await page.UntilAsync(() => page.Has(".pz-ring"));
+
+		await page.CardAsync("[data-zone=z1] .pz-light .pz-name");
+
+		await page.UntilAsync(() => page.Has("#control-card .card-swatch"));
+		Assert.Equal("#00FF00", page.One("#control-card .card-swatch")["data-color"]);
+		Assert.Equal("Green full", page.Text("#control-card [data-line=Now]").Trim());
+		run.Press("left", 1);
+		await page.UntilAsync(() => page.One("#control-card .card-swatch")["data-color"] == "#FF8000");
+		run.Press("left", 1, false);
+		run.Enter("main");
+		await page.UntilAsync(() => page.Text("#control-card [data-line=Now]").Trim() == "No rule counts, so the device decides");
+	}
+
 	[Fact]
 	public async Task TheStatesTab_HasThePictureToo()
 	{

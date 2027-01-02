@@ -122,6 +122,11 @@
 						</div>
 					}
 				}
+				@if (card.Parts is [{ Add: { } add }])
+				{
+					var at = number++;
+					<div class="card-foot"><button type="button" class="b" id="@ItemId(at)" data-card="add" @onclick="() => Cards.GoAsync(add.Do())" @onfocus="() => OnItemFocus(at)">@add.Text</button></div>
+				}
 				@if (card.Parts is [{ Rename: { } rename }])
 				{
 					var at = number++;

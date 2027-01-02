@@ -850,6 +850,7 @@
 
 		// Nor if Enter takes the text as an expression.
 		return page.Above is not null && ReferenceEquals(Selected, page.Above) || _Rows.Any(row => (!row.Item.IsNew || row.Item.IsTyped) && !ReferenceEquals(row.Item, page.Above)) ? null
+			: _Typed.Length > 0 && page.NoMatch is { } said ? said
 			: _Typed.Length > 0 ? $"No match for “{_Typed}” in this list."
 			: page.Hint.Length > 0 ? page.Hint
 			: "Nothing here yet.";

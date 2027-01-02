@@ -67,12 +67,15 @@
 		<span class="pz-label @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : Placed.HasOwn ? null : "loose") @LabelState" data-menu-of="label" style="@LabelStyle" title="@(IsEditing && ShowsControl ? PictureLabels.DragTip(Placed.Rect.Width, Name, Out + More) : null)"
 		      @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Label))" @onpointerdown:stopPropagation="true">@if (ShowsControl)
 			{
-				<span class="pz-name">@(Cut?.Marked(Name, null) ?? ControlsFilter.Marked(Name, null))</span>
-				@if (Out.Length > 0)
-				{
-					var (use, more) = PictureLabels.Fitting(Out, Device, More, Placed.Rect.Width);
-					<span class="pz-out"><span class="pz-use">@use</span><span class="pz-more">@more</span></span>
-				}
+				@* Coming from the lines of the light, the pointer is still in the zone, so these have to say themselves that it is on them. *@
+				<span class="pz-own" @attributes="@(IsEditing || Light is null ? null : Cards?.On(Id, Subject, CardOn.Text))">
+					<span class="pz-name">@(Cut?.Marked(Name, null) ?? ControlsFilter.Marked(Name, null))</span>
+					@if (Out.Length > 0)
+					{
+						var (use, more) = PictureLabels.Fitting(Out, Device, More, Placed.Rect.Width);
+						<span class="pz-out"><span class="pz-use">@use</span><span class="pz-more">@more</span></span>
+					}
+				</span>
 			}
 			@if (ShowsLight && Light is { } light)
 			{

@@ -26,6 +26,9 @@ public sealed class PicturesView
 
 	public ZonePlace? Zone { get; private set; }
 
+	/// <summary>The light that was put on a picture last, for each device. The next one is often the one after it.</summary>
+	internal Dictionary<string, PictureLight> LastLights { get; } = new(ProfileIds.Comparer);
+
 	/// <summary>Somebody wants to see the pane, which the user may have folded away.</summary>
 	public bool IsWanted { get; private set; }
 

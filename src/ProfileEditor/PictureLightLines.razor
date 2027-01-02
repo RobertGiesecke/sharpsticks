@@ -1,5 +1,8 @@
-@* The two lines of a light in a label on a picture: its name, and its rules. A click leads to the output. *@
-<span class="pz-light @(Light.IsCurrent ? "cur" : null) @(Light.IsRouted ? null : "none")" data-light="@Light.Name" title="@(IsEditing ? $"{Light.Name}\n{Light.All}" : null)" @onclick="PickAsync" @onclick:stopPropagation="true" @onclick:preventDefault="true">
+@* The two lines of a light in a label on a picture: its name, and its rules. A click leads to the output, or adds it. Both lines have the light's card, whatever the zone is for. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<span id="@_Id" class="pz-light @(Light.IsCurrent ? "cur" : null) @(Light.IsRouted ? null : "none") @(!IsEditing && (Light.Place is not null || Light.CanAdd) ? "goes" : null)" data-light="@Light.Name" title="@(IsEditing ? $"{Light.Name}\n{Light.All}" : null)"
+      role="@(Adds ? "button" : null)" tabindex="@(Adds ? "0" : null)" aria-label="@(Adds ? $"Add {Light.Name} to this profile" : null)" @attributes="@(IsEditing ? null : Cards?.On(_Id, Light.Subject, Adds ? CardOn.Text | CardOn.Focus : CardOn.Text))" @onkeydown="KeyAsync" @onkeydown:stopPropagation="Adds" @onclick="PickAsync" @onclick:stopPropagation="true" @onclick:preventDefault="true">
 	<span class="pz-head">
 		@if (Light.Output is { } shining)
 		{
@@ -9,7 +12,7 @@
 		{
 			<i class="pz-mark"></i>
 		}
-		<CardText Of="@(IsEditing ? null : Light.Subject)" Class="pz-name">@Light.Name</CardText>
+		<span class="pz-name">@Light.Name</span>
 	</span>
 	<span class="pz-out" title="@(!IsEditing && Light.Rules.Length > 1 ? string.Join('\n', Light.Rules) : null)">
 		@if (Light.Output is { } output)
@@ -19,15 +22,38 @@
 		else
 		{
 			<span class="pz-use">@Light.Text</span>
+			@if (Adds)
+			{
+				<span class="pz-add" aria-hidden="true">@ZoneLight.AddIt</span>
+			}
 		}
 	</span>
 </span>
 
 @code {
+	private static int _Count;
+
+	private readonly string _Id = $"pz-light-{Interlocked.Increment(ref _Count)}";
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public ZoneLight Light { get; set; } = null!;
 	[Parameter] public bool IsEditing { get; set; }
 	[Parameter] public EventCallback<MouseEventArgs> OnPick { get; set; }
 
+	private bool Adds => !IsEditing && Light is { Output: null, CanAdd: true };
+
 	private Task PickAsync(MouseEventArgs args) => OnPick.InvokeAsync(args);
+
+	private Task KeyAsync(KeyboardEventArgs args)
+	{
+		if (!Adds || args is not { Key: "Enter" or " ", CtrlKey: false, AltKey: false, MetaKey: false })
+		{
+			return Task.CompletedTask;
+		}
+
+		ModeDom.PreventDefault(Js);
+		return OnPick.InvokeAsync(new());
+	}
 }
