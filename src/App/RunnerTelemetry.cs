@@ -609,13 +609,26 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 		}
 	}
 
+	private string? Next()
+	{
+		try
+		{
+			return commands.ReadLine();
+		}
+		catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+		{
+			// On Linux, a pipe that closes just as a read comes back from it is an error and no end.
+			return null;
+		}
+	}
+
 	public IDisposable StopWhenAsked(CancellationTokenSource stop)
 	{
 		// Reading a pipe can't be cancelled, so this thread is left behind when the process ends.
 		new Thread(() =>
 		{
 			// A closed pipe means the parent is gone, even if it crashed.
-			while (commands.ReadLine() is { } line && line != RunnerMessage.StopCommand)
+			while (Next() is { } line && line != RunnerMessage.StopCommand)
 			{
 				if (line == RunnerMessage.ReloadCommand)
 				{
