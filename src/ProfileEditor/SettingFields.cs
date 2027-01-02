@@ -126,7 +126,12 @@ public static class SettingFields
 	/// <summary>The same in a step, which no press belongs to.</summary>
 	public const string NotchesOfStep = "Notches";
 
-	public static readonly ChoiceField<MergeMode> Combine = new("Combine", MergeMode.Sum, [..Enum.GetValues<MergeMode>().Select(static mode => (mode, mode.ToString()))]);
+	public static readonly ChoiceField<MergeMode> Combine = new("Combine", MergeMode.Sum, [..Enum.GetValues<MergeMode>().Select(static mode => (mode, mode switch
+	{
+		MergeMode.FartherFromCenter => "Farther from center",
+		MergeMode.CloserToCenter => "Closer to center",
+		_ => mode.ToString(),
+	}))]);
 
 	public static readonly NumberField FineShare = new("Fine share", RouteKinds.FineScale);
 	public static readonly NumberField FineDeadzone = new("Fine deadzone", 0.0);
@@ -150,7 +155,7 @@ public static class SettingFields
 	public static readonly NumberField To = new("To", null);
 	public static readonly NumberField Margin = new("Margin", AxisZoneState.DefaultMargin);
 	public static readonly ItemField<ZoneDto> ButtonIs = new("Button is", static (_, zone) => ZoneHow.Text(zone));
-	public static readonly NumberField Tap = new("Tap, ms", new AxisZoneRoute { Source = null!, Target = null!, Min = 0.0, Max = 0.0 }.PulseDuration.TotalMilliseconds);
+	public static readonly NumberField Tap = new("Tap, ms", new ZoneSettings().PulseMs);
 	public static readonly FlagField ListAsState = new("List as a state", true);
 	public static readonly FlagField UpperEdge = new("Includes upper edge", true);
 	public const string ZoneName = "Name";

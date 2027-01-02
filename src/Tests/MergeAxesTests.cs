@@ -26,6 +26,11 @@ public sealed class MergeAxesTests : IDisposable
 	[InlineData(MergeMode.Max, -0.2, -0.5, -0.2)]
 	[InlineData(MergeMode.Multiply, 0.5, 0.5, 0.25)]
 	[InlineData(MergeMode.Multiply, -0.5, 0.5, -0.25)]
+	[InlineData(MergeMode.FartherFromCenter, -0.5, 0.25, -0.5)]
+	[InlineData(MergeMode.FartherFromCenter, 0.25, -0.5, -0.5)]
+	[InlineData(MergeMode.FartherFromCenter, 0.5, -0.5, 0.5)]
+	[InlineData(MergeMode.CloserToCenter, -0.5, 0.25, 0.25)]
+	[InlineData(MergeMode.CloserToCenter, 0.25, -0.5, 0.25)]
 	public void Merge_CombinesTwoInputs(MergeMode mode, double xValue, double yValue, double expected)
 	{
 		using var runtime = BuildRuntime(new()

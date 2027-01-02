@@ -912,14 +912,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					var second = Apply(merged.Second.Modifier, Normalized(merged.Second.Source, seconds) * (merged.Second.Scale ?? 1.0) + (merged.Second.Offset ?? 0.0), seconds, ref none, 0);
 					var curved = first.Modified ?? 0.0;
 					double? merge = isActive
-						? Math.Clamp(merged.Mode switch
-						{
-							MergeMode.Average => (curved + second) * 0.5,
-							MergeMode.Min => Math.Min(curved, second),
-							MergeMode.Max => Math.Max(curved, second),
-							MergeMode.Multiply => curved * second,
-							_ => curved + second,
-						}, -1.0, 1.0)
+						? Math.Clamp(MergeMath.Combine(merged.Mode ?? MergeMode.Sum, curved, second), -1.0, 1.0)
 						: null;
 					return first with { Output = merge, First = new("target", first.Scaled, first.Modified, merge) };
 				}

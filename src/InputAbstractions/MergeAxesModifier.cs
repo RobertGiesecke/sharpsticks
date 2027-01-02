@@ -112,15 +112,7 @@ internal sealed record MergeAxesModifier : IAxisModifier,
 				second = sm.Apply(second, frame, applyMode);
 			}
 
-			return mode switch
-			{
-				MergeMode.Sum => first + second,
-				MergeMode.Average => (first + second) * 0.5,
-				MergeMode.Min => Math.Min(first, second),
-				MergeMode.Max => Math.Max(first, second),
-				MergeMode.Multiply => first * second,
-				_ => first + second,
-			};
+			return MergeMath.Combine(mode, first, second);
 		}
 	}
 
