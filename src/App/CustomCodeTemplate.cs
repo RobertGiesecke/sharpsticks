@@ -37,7 +37,7 @@ internal static partial class CustomCodeTemplate
 		"Config", "Generators", "InputAbstractions", "InputSynthesis", "OutputAbstractions", "Profiles", "Shared", "Testing",
 	];
 
-	/// <param name="id">The id of the package, such as <c>InTheBlack.Extensions</c>.</param>
+	/// <param name="id">The id of the package, such as <c>Acme.SharpSticks.ButtonBox</c>.</param>
 	/// <param name="version">The version of our packages.</param>
 	/// <returns>Path in the folder and text of each file.</returns>
 	public static IEnumerable<(string Name, string Text)> Files(string id, string version) =>
@@ -140,6 +140,11 @@ internal static partial class CustomCodeTemplate
 			"prefix" => ExtensionId.PrefixOf(id),
 			"version" => version,
 			"tag" => NuGetFeed.Tag,
+			"vendorTag" => ExtensionTags.Vendor,
+			"deviceTag" => ExtensionTags.Device,
+			"gameTag" => ExtensionTags.Game,
+			"importTag" => ExtensionTags.Import,
+			"sharedVendors" => string.Join(", ", ExtensionTags.SharedVendors.Select(static vendor => $"`{vendor:x4}`")),
 			"file" => Code(match.Groups["file"].Value, id).TrimEnd(),
 			var name => throw new InvalidOperationException($"The README has an unknown placeholder '{name}'."),
 		});
@@ -238,7 +243,11 @@ internal static partial class CustomCodeTemplate
 		    <PackageId>{{id}}</PackageId>
 		    <!-- The version of the next release. SharpSticks adds -debug.1, -debug.2 and so on for its own builds. -->
 		    <Version>1.0.0</Version>
-		    <!-- With this tag, SharpSticks finds the package if you publish it on nuget.org. SharpSticks itself never publishes anything. -->
+		    <!-- With this tag, SharpSticks finds the package if you publish it on nuget.org. SharpSticks itself never publishes anything.
+		         Add what it is for, with a space in between, and people with such a device or game get it suggested. The README has the whole table.
+		         {{ExtensionTags.Vendor}}3344       about everything of one maker. The number is the first half of "Vendor : product" in the details of a device
+		         {{ExtensionTags.Device}}044f-0404  only this device, one tag for each
+		         {{ExtensionTags.Game}}dcs          a game: its program without .exe, in small letters, with a - for each space -->
 		    <PackageTags>{{NuGetFeed.Tag}}</PackageTags>
 		    <!-- With the id as their names, a profile can use this code together with that of other packages. -->
 		    <AssemblyName>{{id}}</AssemblyName>
@@ -258,11 +267,13 @@ internal static partial class CustomCodeTemplate
 		  <ItemGroup>
 		    <CompilerVisibleProperty Include="SharpSticksExtensionPackageId" />
 		    <CompilerVisibleProperty Include="SharpSticksExtensionPackageVersion" />
+		    <CompilerVisibleProperty Include="SharpSticksExtensionPackageTags" />
 		  </ItemGroup>
 		  <Target Name="NameExtensionPackage" BeforeTargets="GenerateMSBuildEditorConfigFileShouldRun;GenerateMSBuildEditorConfigFileCore" Condition="'$(_IsPacking)' == 'true'">
 		    <PropertyGroup>
 		      <SharpSticksExtensionPackageId>$(PackageId)</SharpSticksExtensionPackageId>
 		      <SharpSticksExtensionPackageVersion>$(PackageVersion)</SharpSticksExtensionPackageVersion>
+		      <SharpSticksExtensionPackageTags>$([System.Text.RegularExpressions.Regex]::Replace('$(PackageTags)', '[\s;,]+', ' '))</SharpSticksExtensionPackageTags>
 		    </PropertyGroup>
 		  </Target>
 		</Project>

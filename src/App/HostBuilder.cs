@@ -219,7 +219,7 @@ internal sealed partial class HostBuilder(HostProject project, string cache, str
 		   <Target Name="DescribeScriptPackage" BeforeTargets="GenerateNuspec">
 		     <PropertyGroup>
 		       <PackageDescription>Packed from {string.Concat(file.Select(static c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' or ' ' ? c : '_'))}.</PackageDescription>
-		       <PackageTags>{NuGetFeed.Tag}</PackageTags>
+		       <PackageTags>$(PackageTags) {NuGetFeed.Tag}</PackageTags>
 		     </PropertyGroup>
 		   </Target>
 		 </Project>

@@ -57,6 +57,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Curves of a running setup can be changed without building it again, with `BuildOptions.EnableLiveTuning`.
 - `BuildOptions.PauseWhen` and `PauseUnless` pause a script, for example while the game isn't in front. `BuildAndRunAsConsole` has them too, and `WhilePaused` says where axes stay meanwhile.
 - `FallbackTo` says where an axis goes when its device is gone.
+- Packages can say in their tags for which devices or games they are, and the editor then suggests them to people who have those. The README of a new extension has the list of tags. Packing warns with `STICKS054` if a class asks for devices of a maker and the package has no tag for it.
 - `Name` in the options of `ComplexRoute` says what the route is for, such as "Hold for gimbals". The editor calls it that when the script is imported.
 - `button.BackToPreviousLayer()` goes back to the layer that was chosen before, and so does the macro step `BackToPreviousLayer()`. `TakesOverNothing = true` on a layer makes one that has only its own routes: everything else does nothing while it is active.
 - `StartLayer` says in which layer a setup starts. With `LastLayer = new LastLayerFile("flight.layer")` it starts in the one it was in when it ended. `PauseWhilePressed` pauses it for as long as a button or a state is on.

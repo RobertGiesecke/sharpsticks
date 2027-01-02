@@ -113,13 +113,17 @@ internal static class CustomTypeDiagnostics
 	public static readonly DiagnosticDescriptor InvalidShared = Error(53, "This can't be in shared settings",
 		"'{0}' can't be a shared setting: {1}");
 
+	public static readonly DiagnosticDescriptor NoTag = new("STICKS054", "The package doesn't say for which devices it is",
+		"'{0}' is for devices of the maker {1}, but the package has no tag for them, so SharpSticks can't suggest it to people who have one. Add to PackageTags: {2}.",
+		Category, DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
 	private const string Category ="SharpSticks.Generators";
 
 	private static readonly Dictionary<string, DiagnosticDescriptor> ById = new[]
 	{
 		NotARecord, NotSupported, NotSupportedYet, NotAccessible, InvalidName, DuplicateName, UnsupportedSetting, IgnoredRequired,
 		WrongAttribute, InvalidRange, DefaultOutOfRange, UnknownDevice, DuplicateSetting, LooksLikeDevice, NoProfiles, NotPublic,
-		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid, InvalidTestValue, HiddenDefault, InvalidRest, InvalidFollowing, NoVendor, InvalidFiles, InvalidSwitch, InvalidInPlaceOf, InvalidShared,
+		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid, InvalidTestValue, HiddenDefault, InvalidRest, InvalidFollowing, NoVendor, InvalidFiles, InvalidSwitch, InvalidInPlaceOf, InvalidShared, NoTag,
 	}.ToDictionary(static descriptor => descriptor.Id);
 
 	public static Diagnostic Create(Problem problem) => Diagnostic.Create(ById[problem.Id],

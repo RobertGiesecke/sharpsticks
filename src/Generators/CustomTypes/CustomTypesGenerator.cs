@@ -49,7 +49,8 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		public required string? OldLanguageVersion { get; init; }
 	}
 
-	private sealed record Package(string? Id, string? Version);
+	/// <param name="Tags">Null if the project doesn't tell them, as those from before there were any.</param>
+	private sealed record Package(string? Id, string? Version, string? Tags);
 
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
@@ -75,7 +76,8 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		// Set by the Extensions project of a solution for custom code while it is packed, see CustomCodeTemplate in the app.
 		var package = context.AnalyzerConfigOptionsProvider.Select(static (options, _) => new Package(
 			Property(options.GlobalOptions, "SharpSticksExtensionPackageId"),
-			Property(options.GlobalOptions, "SharpSticksExtensionPackageVersion")));
+			Property(options.GlobalOptions, "SharpSticksExtensionPackageVersion"),
+			options.GlobalOptions.TryGetValue("build_property.SharpSticksExtensionPackageTags", out var tags) ? tags : null));
 
 		var referenced = context.CompilationProvider.Select(ReferencedTypes.Of);
 
@@ -140,6 +142,15 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 			if (AddName(new(type.Name, type.TypeName, type.AssemblyName), type.Location))
 			{
 				usable.Add(type);
+			}
+		}
+
+		// Only while it is packed. Until then, nobody has to find it.
+		if (package is { Id: not null, Tags: { } known })
+		{
+			foreach (var (type, maker, missing) in PackageTags.Missing(known, usable))
+			{
+				output.ReportDiagnostic(Diagnostic.Create(CustomTypeDiagnostics.NoTag, type.Location?.ToLocation(), type.Name, maker, missing));
 			}
 		}
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -809,6 +810,37 @@ public sealed class CustomTypesGeneratorTests
 		Assert.Empty(errors);
 		Assert.Contains("Package = \"Demo.Smooth\"", code);
 		Assert.Contains("PackageVersion = \"1.2.0\"", code);
+	}
+
+	/// <summary>Who has such a device only gets the package suggested if its tags name the maker. Only packing says so: until then it isn't for anybody else.</summary>
+	[Theory]
+	[InlineData("[InputDevice(Vendor = 0x3344)]", "sharpsticks-extension", "sharpsticks-vendor-3344")]
+	[InlineData("[InputDevice(Vendor = 0x044f, Products = [0x0404, 0x0402])]", "", "sharpsticks-device-044f-0402 sharpsticks-device-044f-0404")]
+	[InlineData("[InputDevice(Vendor = 0x1209)]", "sharpsticks-vendor-1209", "sharpsticks-device-1209-<product>")]
+	[InlineData("[InputDevice(Vendor = 0x3344)]", "other SharpSticks-Vendor-3344", null)]
+	[InlineData("[InputDevice(Vendor = 0x3344)]", "sharpsticks-device-3344-0001", null)]
+	[InlineData("[InputDevice]", "sharpsticks-extension", null)]
+	[InlineData("[InputDevice(Vendor = 0x3344)]", null, null)]
+	public void APackage_WithoutATagForItsDevices_GivesAWarning(string attribute, string? tags, string? missing)
+	{
+		var compilation = Compilation(Modifier($"{attribute} public required string Device {{ get; init; }}"));
+		Dictionary<string, string> values = new() { ["build_property.SharpSticksExtensionPackageId"] = "Demo.Smooth", ["build_property.SharpSticksExtensionPackageVersion"] = "1.2.0" };
+		if (tags is not null)
+		{
+			values["build_property.SharpSticksExtensionPackageTags"] = tags;
+		}
+
+		var found = CSharpGeneratorDriver.Create([new CustomTypesGenerator().AsSourceGenerator()], optionsProvider: new Options(values), parseOptions: new(LanguageVersion.Preview))
+			.RunGenerators(compilation, TestContext.Current.CancellationToken).GetRunResult().Diagnostics;
+
+		Assert.Equal(missing is null ? [] : [("STICKS054", DiagnosticSeverity.Warning)], found.Select(static diagnostic => (diagnostic.Id, diagnostic.Severity)));
+		Assert.All(found, diagnostic => Assert.EndsWith($"Add to PackageTags: {missing}.", diagnostic.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+		// The editor says the same after packing.
+		var (vendor, products) = (Convert.ToInt32(attribute.Contains("Vendor", StringComparison.Ordinal) ? attribute.Split("0x")[1][..4] : "0", 16), attribute.Contains("Products", StringComparison.Ordinal) ? ImmutableArray.Create(0x0404, 0x0402) : []);
+		if (tags is not null && vendor != 0)
+		{
+			Assert.Equal(missing ?? string.Empty, string.Join(' ', ExtensionTags.Missing(ExtensionTags.Of([tags]), [(vendor, products)])));
+		}
 	}
 
 	private sealed class Options(Dictionary<string, string> values) : AnalyzerConfigOptionsProvider

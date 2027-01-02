@@ -936,9 +936,27 @@ Click **Pack a release** in the editor. It puts the package, in the version of t
 dotnet pack Extensions -o ../../packages
 ```
 
-You can give that file to somebody, or publish it on nuget.org yourself. The app never publishes anything. For nuget.org, the id has to be one that nobody else has. Others find your package in the app by the tag `{{tag}}`, which is in the `PackageTags` of `Extensions.csproj` already. Set a new version in the project after each release, because NuGet keeps the content of a version it has seen. Remember that whoever installs a package runs your code with their own rights.
+You can give that file to somebody, or publish it on nuget.org yourself. The app never publishes anything. For nuget.org, the id has to be one that nobody else has. Set a new version in the project after each release, because NuGet keeps the content of a version it has seen. Remember that whoever installs a package runs your code with their own rights.
 
 Pack without `--no-build`. The build puts the id and the version into the classes.
+
+### Being found
+
+The tags of the package say what it is for. They are in `PackageTags` of `Extensions.csproj`, with a space between two of them. The app reads them from nuget.org and from the folders with packages. When somebody has a device or a game that your package is for, the app suggests it there.
+
+| Tag | For | Example |
+| --- | --- | --- |
+| `{{tag}}` | Every extension. Without it, the app finds the package only by its whole id. It is there already | `{{tag}}` |
+| `{{vendorTag}}<vendor>` | About everything that one maker has for players | `{{vendorTag}}3344` |
+| `{{deviceTag}}<vendor>-<product>` | Only some devices of a maker, with one tag for each. Leave the tag for the maker out then | `{{deviceTag}}044f-0404` |
+| `{{gameTag}}<program>` | A game: the name of its program without `.exe`, in small letters, with a `-` for each space. One tag for each program that it has. If the program has a name that says nothing, such as `game.exe`, take the name of the game | `{{gameTag}}dcs` |
+| `{{importTag}}` | It reads the profiles of another program | `{{importTag}}` |
+
+- The numbers are four small hex digits each. The editor shows them in the details of a device, as "Vendor : product".
+- {{sharedVendors}} belong to many makers at once, because they came with a chip or were given away. They only count in a tag for a device.
+- A tag is only a hint for people who look for something. What your class works with is what its `[InputDevice]` says. If that names a maker and the package has no tag for it, packing warns with `STICKS054` and names the tag to add.
+- Give a package for a game a `Title` with the name that people know, such as "DCS World". A `Description` in one short sentence is shown beside the id.
+- Nothing about the PC of anybody is sent for that. The app gets the whole list of extensions and compares it on the PC.
 
 Whoever adds your package to a profile is asked once on each PC whether it may run there, because a package can already run code while it is built in. Nothing is built before that. A new version is asked about again. For your own code in this folder, the app doesn't ask, because it has created the folder. It does ask about a folder that somebody else has copied here.
 
@@ -977,6 +995,7 @@ Whoever adds your package to a profile is asked once on each PC whether it may r
 | `STICKS049` | `[InputDevice]` has `Products`, but no `Vendor`. Each maker numbers its products by itself, so set both |
 | `STICKS050` | An importer doesn't say which files it reads, or `[ImportsFiles]` is on something else. The message says what is missing |
 | `STICKS051` | A companion has no text for its switch, or `[ProfileSwitch]` is on something else |
+| `STICKS054` | Only while packing: a class is for devices of a maker, but `PackageTags` has no tag for them. The message names the one to add, see [Being found](#being-found) |
 | `STICKS037` | The name in `[DeriveConfig]` is one that profiles use for their own states: `axisZone`, `program` or `buttonState`. Put your own prefix before it |
 | A setting is refused with `value.range` | It is outside the range of its attribute |
 | `value.missing` | The setting is `required`, or it is `null` and its type has no `?` |
