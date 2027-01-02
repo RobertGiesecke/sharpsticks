@@ -42,6 +42,12 @@
 .ss .problem-line:has(+ .problem-more) { border-bottom-color: transparent; }
 .ss .problem-more .q { font-size: 12px; height: 18px; }
 .ss .problem-follows > .row { padding-left: 28px; }
+/* Notes of an import with the same text: the text once, and under it a short line for each place. */
+.ss .note-group { border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.ss .note-text { padding: 6px 12px 2px; overflow-wrap: anywhere; }
+.ss .note-group > .problem-line { border-bottom: 0; }
+.ss .note-group > .problem-line > .row { margin: 0; padding-top: 2px; padding-bottom: 2px; min-height: 0; }
+.ss .note-group > .problem-more { border-bottom: 0; margin-top: 0; padding-bottom: 0; }
 .ss .use-line { max-width: 100%; }
 .ss .use-line > .q { text-align: left; padding: 0; overflow: hidden; text-overflow: ellipsis; }
 /* In a list the arrow only shows on the line that somebody is on, so that the list stays calm. */

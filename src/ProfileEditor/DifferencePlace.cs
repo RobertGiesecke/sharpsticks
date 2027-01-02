@@ -33,6 +33,35 @@ public static class DifferencePlace
 		};
 	}
 
+	/// <summary>
+	/// Those with the same text together, each place once. What is about the whole profile stands alone, and a place that is gone is only left
+	/// out where the text has others.
+	/// </summary>
+	public static ImmutableArray<NoteGroup<OriginDifferenceDto>> Groups(ProfileDocument document)
+	{
+		var all = NoteGroups.Of([..OriginDifferences.In(document).Distinct()], static difference => IsOfAPlace(difference) ? difference.Text : null);
+		return [..all.Select(group => group.Text is null ? group : Without(group))];
+
+		NoteGroup<OriginDifferenceDto> Without(NoteGroup<OriginDifferenceDto> group) =>
+			group.Notes.RemoveAll(difference => !IsIn(document, difference)) switch
+			{
+				{ Length: > 1 } there => group with { Notes = there },
+				[var only] => new(null, [only]),
+				_ => new(null, [group.Notes[0]]),
+			};
+	}
+
+	private static bool IsOfAPlace(OriginDifferenceDto difference) => (difference.Route ?? difference.Layer ?? difference.Output ?? difference.Device) is not null;
+
+	private static bool IsIn(ProfileDocument document, OriginDifferenceDto difference) => difference switch
+	{
+		{ Route: { } id } => RouteOf(document, id) is not null,
+		{ Layer: { } id } => ModeTree.Find(document.Layers.OrEmpty(), id) is not null,
+		{ Output: { } id } => KeyIn(document.Outputs, id) is not null,
+		{ Device: { } id } => KeyIn(document.Devices, id) is not null,
+		_ => true,
+	};
+
 	private static RouteDto? RouteOf(ProfileDocument document, string id) => document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id));
 	private static string? KeyIn<T>(ImmutableSortedDictionary<string, T>? all, string id) => all?.Keys.FirstOrDefault(key => ProfileIds.Comparer.Equals(key, id));
 }

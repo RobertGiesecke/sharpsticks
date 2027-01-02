@@ -1,7 +1,12 @@
 @* What an importer couldn't take over from a file of another program. In the place of the details, as the list of problems. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
-@{ var parts = NotImported.In(Work.Document); }
+@{
+	var parts = NotImported.In(Work.Document);
+	var groups = NotImportedEdits.Groups(parts);
+	// By what is shown, so that the next one has the number of the one that is done.
+	var shown = NotImportedEdits.Shown(groups, _Open);
+}
 <div class="h problems-head">Not imported
 	<span class="ni-head">
 		@if (parts.Length > 1)
@@ -13,15 +18,37 @@
 </div>
 <p class="small d problems-note" id="not-imported-note">These parts of @(Work.Document.Origin?.Script ?? "the file") couldn’t be imported. Everything else works without them.</p>
 <div id="not-imported-list">
-	@for (var number = 0; number < parts.Length; number++)
+	@foreach (var group in groups)
 	{
-		var index = number;
-		var part = parts[index];
-		var place = NotImportedEdits.PlaceOf(Work, part);
-		<div class="with-links problem-line ni-line" @key="@($"{part.Path} {part.Name}")" data-path="@part.Path">
+		if (group.Text is null)
+		{
+			@Line(group.Notes[0], shown.IndexOf(group.Notes[0]), true)
+		}
+		else
+		{
+			<NoteGroupView @key="group.Text" T="NotImportedPart" Group="group" Open="_Open" OnToggle="Toggle">
+				<Line Context="part">@Line(part, shown.IndexOf(part), false)</Line>
+			</NoteGroupView>
+		}
+	}
+</div>
+<WorksDifferently Work="Work" Document="Work.Document" OnGo="OnGo"/>
+
+@code {
+	private readonly HashSet<string> _Open = new(StringComparer.Ordinal);
+	private string? _Focus;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+	[Parameter] public EventCallback OnClose { get; set; }
+
+	private RenderFragment Line(NotImportedPart part, int index, bool hasWhy) =>
+		@<div class="with-links problem-line ni-line" @key="@($"{part.Path} {part.Name}")" data-path="@part.Path">
+			@{ var place = NotImportedEdits.PlaceOf(Work, part); }
 			<a class="row problem" href="@Cards?.Href(place)" draggable="false" data-action="" title="@(place is null ? null : "Go to where it belongs.")" @onclick="args => FollowAsync(args, place)">
 				<span class="problem-place">@part.Name<span class="d ni-where">, @NotImportedEdits.WhereOf(Work, part)</span></span>
-				@if (part.Why.Length > 0)
+				@if (hasWhy && part.Why.Length > 0)
 				{
 					<span class="small d problem-why">@part.Why</span>
 				}
@@ -29,18 +56,15 @@
 			<span class="ni-do">
 				<button class="q" id="@($"not-imported-done-{index}")" data-action="@($"“{part.Name}” is done")" data-about="" title="You have set it up yourself, or don’t need it. Take it off this list." @onclick="() => Done(part, index)">Done</button>
 			</span>
-		</div>
+		</div>;
+
+	private void Toggle(string text)
+	{
+		if (!_Open.Remove(text))
+		{
+			_Open.Add(text);
+		}
 	}
-</div>
-<WorksDifferently Work="Work" Document="Work.Document" OnGo="OnGo"/>
-
-@code {
-	private string? _Focus;
-
-	[CascadingParameter] public ControlCards? Cards { get; set; }
-	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
-	[Parameter] public EventCallback<Place> OnGo { get; set; }
-	[Parameter] public EventCallback OnClose { get; set; }
 
 	private Task FollowAsync(MouseEventArgs args, Place? place) => place is null || Cards is null ? Task.CompletedTask : Cards.FollowAsync(args, () => OnGo.InvokeAsync(place));
 
@@ -49,7 +73,7 @@
 		Work.EndStep();
 		Work.Edit(document => NotImportedEdits.Done(document, part));
 		// The next one, which has moved up, so that Enter goes through all of them.
-		if (NotImported.In(Work.Document).Length is > 0 and var left)
+		if (NotImportedEdits.Shown(NotImportedEdits.Groups(NotImported.In(Work.Document)), _Open).Length is > 0 and var left)
 		{
 			_Focus = $"not-imported-done-{Math.Min(index, left - 1)}";
 		}

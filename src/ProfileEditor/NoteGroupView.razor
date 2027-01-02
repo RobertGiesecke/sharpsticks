@@ -1,0 +1,30 @@
+@* Notes of an import with the same text: the text once, and the first lines under it. The button opens the rest in place. *@
+@typeparam T
+<div class="note-group">
+	<div class="small d note-text">@Group.Text</div>
+	@foreach (var note in Group.Shown(Open))
+	{
+		@Line(note)
+	}
+	@if (Group.Notes.Length > NoteGroups.First)
+	{
+		var isOpen = Open.Contains(Group.Text!);
+		<div class="problem-more">
+			<button class="q" aria-expanded="@(isOpen ? "true" : "false")" data-action="" title="@(isOpen ? "Show only the first ones again." : "Show all of them.")"
+			        @onclick="() => OnToggle.InvokeAsync(Group.Text!)">@(isOpen ? "Show less" : $"and {Group.Notes.Length - NoteGroups.First} more")</button>
+		</div>
+	}
+</div>
+
+@code {
+	[Parameter, EditorRequired] public NoteGroup<T> Group { get; set; } = null!;
+
+	/// <summary>The texts of the groups that are open.</summary>
+	[Parameter, EditorRequired] public IReadOnlySet<string> Open { get; set; } = null!;
+
+	/// <summary>A line without the text.</summary>
+	[Parameter, EditorRequired] public RenderFragment<T> Line { get; set; } = null!;
+
+	/// <summary>Opens or closes the group with this text.</summary>
+	[Parameter] public EventCallback<string> OnToggle { get; set; }
+}

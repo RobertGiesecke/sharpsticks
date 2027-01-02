@@ -72,6 +72,33 @@ public sealed class NotImportedPageTests
 	}
 
 	[Fact]
+	public async Task TheSameReasonManyTimes_IsThereOnce_AndEachIsDoneByItself()
+	{
+		var notes = string.Join(", ", Enumerable.Range(1, 5).Select(static number => $$"""{ "code": "x", "name": "Condition {{number}}", "text": "Nothing here looks at that." }"""));
+		await using var page = await EditorPage.OpenAsync(EditorProfiles.Change("Old", $$""" "origin": { "program": "Other program", "script": "old.setup", "notes": [{ "code": "x", "name": "Merge", "text": "Not like that." }, {{notes}}] } """));
+		await page.UntilAsync(() => page.Has("#not-imported"));
+		await page.ClickAsync("#not-imported");
+
+		Assert.Equal("Nothing here looks at that.", Assert.Single(page.All("#not-imported-list .note-text")).Text);
+		Assert.Equal(["Merge, Whole profile", "Condition 1, Whole profile", "Condition 2, Whole profile", "Condition 3, Whole profile"], Lines(page));
+		Assert.Equal("and 2 more", page.Text("#not-imported-list .problem-more"));
+
+		// The next one moves up, also from those that are not shown, and has the focus.
+		await page.ClickAsync("#not-imported-done-3");
+		await page.UntilAsync(() => page.Text("#not-imported") == "5 not imported");
+		Assert.Equal("Condition 4, Whole profile", Lines(page)[^1]);
+		Assert.Equal("not-imported-done-3", page.FocusedId);
+
+		await page.ClickAsync("#not-imported-list .problem-more button");
+		Assert.Equal(5, Lines(page).Length);
+		await page.ClickAsync("#not-imported-done-4");
+		await page.UntilAsync(() => page.Text("#not-imported") == "4 not imported");
+		Assert.Equal("not-imported-done-3", page.FocusedId);
+		Assert.Equal(["Condition 1", "Condition 2", "Condition 4"], Lines(page)[1..].Select(static line => line.Split(",")[0]));
+		Assert.False(page.Has("#not-imported-list .problem-more"));
+	}
+
+	[Fact]
 	public async Task TheSummary_LeadsToTheList()
 	{
 		await using var page = await OpenAsync();

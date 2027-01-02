@@ -60,6 +60,31 @@ public sealed class WorksDifferentlyPageTests
 		await page.UntilAsync(() => !page.Has("#works-differently") && page.Text("main").Contains("Output devices in this profile", StringComparison.Ordinal));
 	}
 
+	/// <summary>A real profile can have the same note for each of its conditions.</summary>
+	[Fact]
+	public async Task TheSameTextAtManyPlaces_IsOneNote_WithTheFirstPlaces_AndOpensTheRest()
+	{
+		string[] ids = [..Enumerable.Range(1, 6).Select(static number => $"many{number}")];
+		var notes = string.Join(", ", ids.Select(static id => $$"""{ "text": "It looks once.", "route": "{{id}}" }"""));
+		var profile = EditorProfiles.Change("Old",
+			$$""" "origin": { "program": "Other program", "script": "old.setup", "differences": [{{notes}}, { "text": "It looks once." }, { "text": "It looks once.", "route": "gone" }, { "text": "It is slower.", "layer": "landing" }, { "text": "It looks once.", "route": "many1" }] } """,
+			string.Join(", ", ids.Select(static (id, index) => $$"""{ "kind": "button", "id": "{{id}}", "layer": "main", "source": { "kind": "button", "device": "left", "button": {{30 + index}} }, "target": { "kind": "outputButton", "output": "vjoy", "button": {{30 + index}} } }""")));
+		await using var page = await OpenAsync(new(profile));
+
+		Assert.Equal("It looks once.", Assert.Single(page.All("#works-differently .note-text")).Text);
+		Assert.Equal(3, page.All("#works-differently .note-group a[href]").Count);
+		// The one about the whole profile, and the one with a text of its own.
+		Assert.Equal(["It looks once.", "It is slower."], Lines(page));
+		Assert.Equal("and 3 more", page.Text("#works-differently .problem-more"));
+
+		await page.ClickAsync("#works-differently .problem-more button");
+
+		Assert.Equal(6, page.All("#works-differently .note-group a[href]").Count);
+		Assert.Equal("Show less", page.Text("#works-differently .problem-more"));
+		await page.ClickAsync(page.All("#works-differently .note-group a")[5]);
+		await page.UntilAsync(() => page.Has("main [data-route=many6]"));
+	}
+
 	[Fact]
 	public async Task TheVersionOfTheImport_HasThemLater_AndNoOtherOne()
 	{
