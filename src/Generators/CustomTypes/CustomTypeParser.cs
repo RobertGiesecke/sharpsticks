@@ -30,7 +30,7 @@ internal sealed partial class CustomTypeParser
 
 	/// <summary>What only means something inside a profile. A connection belongs to the PC.</summary>
 	private static readonly ImmutableHashSet<string> OfProfiles = ImmutableHashSet.Create("inputDevice", "outputDevice", "buttonNumber", "layer",
-		"modifier", "macroAction", "axisSource", "buttonSource", "buttonTarget", "connection");
+		"modifier", "macroAction", "axisSource", "buttonSource", "buttonTarget", "connection", SharedSettingsTypes.Category);
 
 	private const string ConfigLibrary = "global::SharpSticks.Config.";
 
@@ -79,6 +79,7 @@ internal sealed partial class CustomTypeParser
 	private bool _IsValueSource;
 	private bool _IsButtonSource;
 	private bool _IsConnection;
+	private bool _IsShared;
 
 	/// <summary>The type of the values of an output, if it isn't just on or off.</summary>
 	private ITypeSymbol? _ShownType;
@@ -219,6 +220,7 @@ internal sealed partial class CustomTypeParser
 		_IsConnection = IsConnection(_Type);
 		_IsImporter = Implements(_Type, Library + "IProfileImporter");
 		_IsCompanion = Implements(_Type, Library + "IProfileCompanion");
+		_IsShared = SharedSettingsTypes.SelfOf(_Type) is { } self && SymbolEqualityComparer.Default.Equals(self, _Type);
 		_ShownType = BaseTypes(_Type).FirstOrDefault(static part => Text(part.OriginalDefinition) == ValueTarget)?.TypeArguments[0];
 
 		_IsAxisSource = Implements(_Type, Library + "IComputedAxisSource");
@@ -236,12 +238,12 @@ internal sealed partial class CustomTypeParser
 			Add(CustomTypeDiagnostics.NotSupportedYet, _Type, _Type.Name, "IButtonSource",
 				"implement IComputedButtonSource, which is also for data from outside, or remove [DeriveConfig]");
 		}
-		else if (new[] { isModifier, _IsMacroAction, _IsOutput, _ShownType is not null, _IsAxisSource, _IsValueSource, _IsButtonSource, _IsConnection, _IsImporter, _IsCompanion }.Count(static implements => implements) != 1)
+		else if (new[] { isModifier, _IsMacroAction, _IsOutput, _ShownType is not null, _IsAxisSource, _IsValueSource, _IsButtonSource, _IsConnection, _IsImporter, _IsCompanion, _IsShared }.Count(static implements => implements) != 1)
 		{
 			Add(CustomTypeDiagnostics.NotSupported, _Type, _Type.Name);
 		}
 
-		return _Problems.Count > before ? null : isModifier ? "modifier" : _IsMacroAction ? "macroAction" : _IsOutput ? "output" : _ShownType is not null ? "valueOutput" : _IsConnection ? "connection" : _IsImporter ? "importer" : _IsCompanion ? "companion" : "source";
+		return _Problems.Count > before ? null : isModifier ? "modifier" : _IsMacroAction ? "macroAction" : _IsOutput ? "output" : _ShownType is not null ? "valueOutput" : _IsConnection ? "connection" : _IsImporter ? "importer" : _IsCompanion ? "companion" : _IsShared ? SharedSettingsTypes.Category : "source";
 	}
 
 	private static bool IsConnection(INamedTypeSymbol type) => BaseTypes(type).Any(static part => Text(part.OriginalDefinition) == ConnectionBase);
@@ -822,6 +824,13 @@ internal sealed partial class CustomTypeParser
 			return null;
 		}
 
+		if (described.Value == SharedSettingsTypes.Category && (_IsParts || list || !nullable || property.IsRequired))
+		{
+			Add(CustomTypeDiagnostics.UnsupportedSetting, property, property.Name, _IsParts ? "a part of a value can't have shared settings of its own"
+				: $"it has to be '{type.Name}?', because null means that nobody has chosen any here");
+			return null;
+		}
+
 		if (list && described.Value == "connection")
 		{
 			Add(CustomTypeDiagnostics.UnsupportedSetting, property, property.Name, "it can only be one connection, and not a list");
@@ -856,7 +865,7 @@ internal sealed partial class CustomTypeParser
 		var setting = described with
 		{
 			PropertyName = property.Name,
-			Name = customName ?? CamelCase(property.Name) + (described.Value == "duration" ? "Ms" : ""),
+			Name = StoredName(property, described.Value, type),
 			TypeName = Text(property.Type),
 			ValueTypeName = Text(type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)),
 			Write = WriteOf(described, customName ?? CamelCase(property.Name), type),
@@ -877,6 +886,26 @@ internal sealed partial class CustomTypeParser
 			ShownWithoutRule = HasAttribute(property, "ShownWithoutRuleAttribute"),
 			FollowsAxis = HasAttribute(property, "FollowsAxisAttribute"),
 		};
+		if (_IsShared && SharedSettingsTypes.WhyNotIn(setting) is { } whyNot)
+		{
+			Add(CustomTypeDiagnostics.InvalidShared, property, property.Name, whyNot);
+			return null;
+		}
+
+		if (property.GetAttributes().FirstOrDefault(static data => data.AttributeClass?.Name == "InPlaceOfAttribute") is { } inPlaceOf)
+		{
+			if (SharedSettingsTypes.WhyNot(_Type, property, inPlaceOf, out var settings, out var value) is { } problem)
+			{
+				Add(CustomTypeDiagnostics.InvalidInPlaceOf, property, property.Name, problem);
+				return null;
+			}
+
+			setting = setting with
+			{
+				SettingsFrom = StoredName(settings!, SharedSettingsTypes.Category, settings!.Type), InPlaceOf = StoredName(value!, described.Value, value!.Type),
+			};
+		}
+
 		if (setting.FollowsAxis && (_IsParts ? WhyNotAlong(setting) : "only a part of what an output shows can have it") is { } reason)
 		{
 			Add(CustomTypeDiagnostics.InvalidFollowing, property, property.Name, reason);
@@ -904,6 +933,11 @@ internal sealed partial class CustomTypeParser
 			: null);
 	}
 
+	/// <summary>What profiles call it: a time has its unit in the name, and a plain number that is a time has it in C# already.</summary>
+	private static string StoredName(IPropertySymbol property, string value, ITypeSymbol type) =>
+		property.GetAttributes().FirstOrDefault(static data => data.AttributeClass?.Name == "ConfigNameAttribute")?.ConstructorArguments.FirstOrDefault().Value as string
+		?? CamelCase(property.Name) + (value == "duration" && type.SpecialType != SpecialType.System_Double ? "Ms" : "");
+
 	private static bool LooksLikeDevice(string name, ITypeSymbol type) => type.SpecialType switch
 	{
 		SpecialType.System_Int32 or SpecialType.System_UInt32 => name.EndsWith("DeviceId", StringComparison.Ordinal),
@@ -923,7 +957,7 @@ internal sealed partial class CustomTypeParser
 		{
 			case SpecialType.System_Double:
 				return meaning is "InRange" or "ChooseFrom" ? Limited(Create("number", "{0}.Number()", "writer.Number({0})") with { FromNumber = "{0}" })
-					: meaning is null || (NumberAttributes.Contains(meaning) && meaning != "Duration")
+					: meaning is null || NumberAttributes.Contains(meaning)
 					? Range(property, attribute, Create(meaning is null ? "number" : CamelCase(meaning), "{0}.Number()", "writer.Number({0})") with { FromNumber = "{0}" })
 					: Wrong();
 			case SpecialType.System_Int32:
@@ -1001,6 +1035,17 @@ internal sealed partial class CustomTypeParser
 			}
 
 			Add(CustomTypeDiagnostics.UnsupportedSetting, property, property.Name, $"'{shared.Name}' needs [DeriveConfig], so that it can be set up");
+			return null;
+		}
+
+		if (property is not null && meaning is null && SharedSettingsTypes.SelfOf(type) is not null)
+		{
+			if (type.GetAttributes().FirstOrDefault(static data => data.AttributeClass?.Name == "DeriveConfigAttribute")?.ConstructorArguments.FirstOrDefault().Value is string { Length: > 0 } settings)
+			{
+				return Create(SharedSettingsTypes.Category, $"{{0}}.SharedSettings<{typeName}>()", "writer.SharedSettings({0})") with { SharedSettings = settings };
+			}
+
+			Add(CustomTypeDiagnostics.UnsupportedSetting, property, property.Name, $"'{type.Name}' needs [DeriveConfig], so that it can be set anywhere");
 			return null;
 		}
 
@@ -1310,7 +1355,7 @@ internal sealed partial class CustomTypeParser
 			return null;
 		}
 
-		if (setting.Value == "duration")
+		if (setting.Value == "duration" && type.SpecialType != SpecialType.System_Double)
 		{
 			return Milliseconds(initializer, model) is { } milliseconds ? Json(milliseconds) : null;
 		}

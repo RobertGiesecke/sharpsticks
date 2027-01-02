@@ -97,9 +97,11 @@ public sealed class StateProfileTests
 	}
 
 	[Fact]
-	public void TheMarginOfTheDescription_IsThatOfTheLibrary() => Assert.Equal(
-		AxisZoneState.DefaultMargin.ToString(CultureInfo.InvariantCulture),
-		BuiltInSources.Find(BuiltInSources.AxisZone)!.Schema.Find(BuiltInSources.Settings.Margin)!.DefaultJson);
+	public void AZoneWithoutAMargin_FollowsTheSharedOne()
+	{
+		var margin = BuiltInSources.Find(BuiltInSources.AxisZone)!.Schema.Find(BuiltInSources.Settings.Margin)!;
+		Assert.Equal(("null", "settings", "margin"), (margin.DefaultJson, margin.SettingsFrom, margin.InPlaceOf));
+	}
 
 	// ---- Export -----------------------------------------------------------------------------------
 

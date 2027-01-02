@@ -5,11 +5,19 @@ namespace SharpSticks.OutputAbstractions;
 /// <summary>The outputs that were written outside of the library. A runtime without any has none of these.</summary>
 /// <param name="opens">False for a runtime that only shows values: their devices must not be touched then.</param>
 /// <param name="connections">Whoever has made them closes them, after this.</param>
-internal sealed class ExtensionOutputs(bool opens, OpenConnections connections) : IDisposable, IOutputSinkContext
+/// <param name="settings">What they can follow, or null.</param>
+internal sealed class ExtensionOutputs(bool opens, OpenConnections connections, SettingsSource? settings = null) : IDisposable, IOutputSinkContext
 {
 	private readonly List<ExtensionOutput> _Outputs = [];
 
 	TClient IOutputSinkContext.Open<TClient>(Connection<TClient> connection) => connections.Open(connection);
+
+	FollowedSettings<T> IOutputSinkContext.Follow<T>(T? chosen) where T : class
+	{
+		var followed = new FollowedSettings<T>(chosen);
+		settings?.Add(followed);
+		return followed;
+	}
 
 	public IButtonStateSink Open(ButtonTarget target, IButtonSinkContext context)
 	{

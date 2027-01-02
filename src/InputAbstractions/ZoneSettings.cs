@@ -3,7 +3,7 @@ using System.ComponentModel;
 namespace SharpSticks.InputAbstractions;
 
 /// <summary>What all zones of axes and values have in common.</summary>
-[DisplayName("Zones")]
+[DeriveConfig("zoneSettings"), DisplayName("Zones")]
 public sealed record ZoneSettings : SharedSettings<ZoneSettings>
 {
 	/// <summary>How far outside of its zone an axis has to be before the zone lets go, so that it doesn't flicker at an edge.</summary>

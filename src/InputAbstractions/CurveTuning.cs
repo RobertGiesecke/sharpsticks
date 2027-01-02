@@ -101,16 +101,28 @@ public sealed class CurveTuning : IDisposable
 			return false;
 		}
 
+		Queue(first, last!);
+		return true;
+	}
+
+	/// <summary>Queues one change for something that has no id, among those of the curves.</summary>
+	internal void Queue(ITunableModifier target, object prepared)
+	{
+		var change = new Change { Target = target, Prepared = prepared };
+		Queue(change, change);
+	}
+
+	private void Queue(Change first, Change last)
+	{
 		Change? pending;
 		do
 		{
 			pending = Volatile.Read(ref _Pending);
-			last!.Next = pending;
+			last.Next = pending;
 		}
 		while (Interlocked.CompareExchange(ref _Pending, first, pending) != pending);
 
 		Changed.Set();
-		return true;
 	}
 
 	/// <summary>Whether <see cref="ApplyPending"/> has something to do. One volatile read.</summary>

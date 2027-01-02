@@ -191,6 +191,15 @@ internal sealed record SettingModel
 	/// <summary>What profiles call the type of the connection.</summary>
 	public string? Connection { get; init; }
 
+	/// <summary>What profiles call the shared settings that the property has.</summary>
+	public string? SharedSettings { get; init; }
+
+	/// <summary>Of [InPlaceOf]: the setting with the shared settings.</summary>
+	public string? SettingsFrom { get; init; }
+
+	/// <summary>Of [InPlaceOf]: the value of those.</summary>
+	public string? InPlaceOf { get; init; }
+
 	public string? DefaultJson { get; init; }
 	public double? Min { get; init; }
 	public double? MinExclusive { get; init; }
@@ -210,7 +219,7 @@ internal sealed record SettingModel
 	public string ToNumber => Value switch
 	{
 		"enum" => $"({{0}} switch {{{{ {string.Concat(Options.Select((_, index) => $"{ValueTypeName}.@{OptionNames.Items[index]} => {index}.0, "))}_ => 0.0 }}}})",
-		"duration" => "{0}.TotalMilliseconds",
+		"duration" when ValueTypeName != "double" => "{0}.TotalMilliseconds",
 		_ => "(double){0}",
 	};
 

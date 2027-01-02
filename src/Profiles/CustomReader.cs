@@ -26,6 +26,10 @@ internal interface ICustomValueSource
 	/// <param name="type">What the setting takes.</param>
 	/// <param name="name">Null for the default.</param>
 	object Connection(Type type, string? name);
+
+	/// <param name="type">What the setting takes.</param>
+	/// <param name="id">The id of named settings.</param>
+	object SharedSettings(Type type, string id) => throw new FormatException("There are no named settings here.");
 }
 
 /// <summary>The stored settings of one custom type. Used by generated code.</summary>
@@ -116,6 +120,8 @@ public readonly struct CustomValue
 		Expect<T>(_Source.ButtonTarget(CustomValueJson.Read(_Json, ProfileJsonContext.Default.ButtonTargetDto)));
 
 	public T Connection<T>() where T : Connection => Expect<T>(_Source.Connection(typeof(T), _Json.ValueKind == JsonValueKind.Undefined ? null : Text()));
+
+	public T SharedSettings<T>() where T : SharedSettings => Expect<T>(_Source.SharedSettings(typeof(T), Text()));
 
 	/// <summary>The parts of a value that is made of some.</summary>
 	public CustomReader Parts() => new(_Json, _Source);

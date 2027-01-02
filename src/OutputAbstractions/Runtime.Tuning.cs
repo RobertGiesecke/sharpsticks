@@ -17,6 +17,13 @@ public interface ITunableRuntime
 
 	/// <summary>Whether <see cref="TryTune"/> knows the id.</summary>
 	bool CanTune(string curveId);
+
+	/// <summary>
+	/// Gives other values to everything that follows shared settings. They apply together at the start of the next frame, and what has begun by
+	/// then keeps its own. On any thread.
+	/// </summary>
+	/// <returns>False if the runtime wasn't built with <c>EnableLiveTuning</c> and with <c>Defaults</c>, which can be empty. Nothing changes then.</returns>
+	bool TryChange(SettingsChange change);
 }
 
 public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITunableRuntime
@@ -28,4 +35,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITunableRunti
 	public bool TryTune(string curveId, IAxisModifier parameters) => _Tuning?.TryTune(curveId, parameters) ?? false;
 
 	public bool CanTune(string curveId) => _Tuning?.Has(curveId) ?? false;
+
+	public bool TryChange(SettingsChange change)
+	{
+		if (_Tuning is null || _Settings is null)
+		{
+			return false;
+		}
+
+		_Tuning.Queue(_Settings, _Settings.Prepare(change));
+		return true;
+	}
 }

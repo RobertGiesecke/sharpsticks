@@ -110,6 +110,9 @@ internal static class TypeDescription
 		Flag(json, "followsAxis", setting.FollowsAxis);
 		Flag(json, "secret", setting.Secret);
 		Text(json, "connection", setting.Connection);
+		Text(json, "sharedSettings", setting.SharedSettings);
+		Text(json, "settingsFrom", setting.SettingsFrom);
+		Text(json, "inPlaceOf", setting.InPlaceOf);
 		if (setting.DefaultJson is { } value)
 		{
 			Name(json, "default");

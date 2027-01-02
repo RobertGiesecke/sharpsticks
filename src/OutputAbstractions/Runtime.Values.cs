@@ -27,15 +27,32 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	}
 
 	/// <summary>Finds the zone in which an axis is, and keeps to it a little past its edges.</summary>
-	private sealed class ZoneTrack(ImmutableArray<AnyOutputZone> zones, INumberSource along)
+	private sealed class ZoneTrack
 	{
-		private readonly (double From, double To)[] _Zones = [..zones.Select(static zone => (zone.From, zone.To))];
-		private readonly (double Low, double High)[] _Outer = OutputZones.Outer([..zones.Select(static zone => (zone.From, zone.To))], along);
+		private readonly INumberSource _Along;
+		private readonly FollowedSettings<ZoneSettings> _Settings;
+
+		/// <summary>Those that <see cref="_Outer"/> is made with.</summary>
+		private ZoneSettings _Taken;
+
+		private readonly (double From, double To)[] _Zones;
+		private readonly (double Low, double High)[] _Outer;
 
 		/// <summary>How long an axis is. A value has no ends, so each of its zones counts as all of it.</summary>
-		private readonly double _Length = along is IAxisSource axis ? 1.0 - AxisArithmetic.Lowest(axis) : 0.0;
+		private readonly double _Length;
 
 		private int _Now = -1;
+
+		public ZoneTrack(ImmutableArray<AnyOutputZone> zones, INumberSource along, FollowedSettings<ZoneSettings> settings)
+		{
+			_Along = along;
+			_Settings = settings;
+			_Zones = [..zones.Select(static zone => (zone.From, zone.To))];
+			_Outer = new (double, double)[_Zones.Length];
+			_Length = along is IAxisSource axis ? 1.0 - AxisArithmetic.Lowest(axis) : 0.0;
+			_Taken = settings.Current;
+			OutputZones.Fill(_Outer, _Zones, along, _Taken);
+		}
 
 		/// <returns>-1 if it is in none.</returns>
 		public int Find(double value)
@@ -43,6 +60,13 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			if (_Now >= 0 && value >= _Outer[_Now].Low && value <= _Outer[_Now].High)
 			{
 				return _Now;
+			}
+
+			// The zone that was left until now has kept the margins that it was entered with.
+			if (!ReferenceEquals(_Taken, _Settings.Current))
+			{
+				_Taken = _Settings.Current;
+				OutputZones.Fill(_Outer, _Zones, _Along, _Taken);
 			}
 
 			// An edge between two belongs to the upper one.
@@ -108,7 +132,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		return when with
 		{
 			Along = axis is IComputedValueSource value ? new(RegisterValueSource(value).Index) : RegisterAxisSource((IAxisSource)axis),
-			Lowest = Lowest(axis), Zones = rule.Zones.IsDefaultOrEmpty ? null : new(rule.Zones, axis),
+			Lowest = Lowest(axis), Zones = rule.Zones.IsDefaultOrEmpty ? null : new(rule.Zones, axis, Follow<ZoneSettings>()),
 		};
 	}
 

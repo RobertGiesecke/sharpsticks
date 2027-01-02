@@ -21,6 +21,39 @@ public sealed class Layer
 	/// <summary>Single inherited routes, or everything one input does, that are off in this layer.</summary>
 	public ImmutableArray<LayerBlock> Blocks { get; init; } = [];
 
+	/// <summary>What <see cref="Defaults{T}(T)"/> has said.</summary>
+	internal ImmutableArray<LayerSettings> Settings { get; private set; } = [];
+
+	internal LayerSettings? SettingsFor(Type type) => Settings.FirstOrDefault(settings => settings.Type == type);
+
+	/// <summary>
+	/// Shared settings that are other ones in this layer and in those based on it: <c>combat.Defaults(new TapTimes { LongestMs = 180 })</c>, or
+	/// named ones. All values that it doesn't change stay as they are in the base.
+	/// </summary>
+	/// <exception cref="InvalidOperationException">It is the main layer, or this layer has some of the type already.</exception>
+	public Layer Defaults<T>(T settings) where T : SharedSettings<T>, new() => Add(new GivenLayerSettings<T>(settings ?? throw new ArgumentNullException(nameof(settings))));
+
+	/// <summary>The same from what it would have without it: <c>combat.Defaults&lt;TapTimes&gt;(times => times with { LongestMs = times.LongestMs / 2 })</c>.</summary>
+	/// <param name="change">Gets the values of the base. It is called while the setup is built.</param>
+	/// <inheritdoc cref="Defaults{T}(T)"/>
+	public Layer Defaults<T>(Func<T, T> change) where T : SharedSettings<T>, new() => Add(new ChangedLayerSettings<T>(change ?? throw new ArgumentNullException(nameof(change))));
+
+	private Layer Add(LayerSettings settings)
+	{
+		if (Name.Equals(Main.Name, StringComparison.OrdinalIgnoreCase))
+		{
+			throw new InvalidOperationException("The main layer has no defaults of its own. It uses those of the setup: Defaults = [...].");
+		}
+
+		if (SettingsFor(settings.Type) is not null)
+		{
+			throw new InvalidOperationException($"The layer '{Name}' has defaults of {settings.Type.Name} already.");
+		}
+
+		Settings = [..Settings, settings];
+		return this;
+	}
+
 	/// <summary>
 	/// A button that is pressed while this layer is active, or one that is based on it. For a state that is made from several
 	/// things: <c>landing.IsActive &amp; trigger</c>.

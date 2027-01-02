@@ -59,7 +59,7 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 		{
 			root["outputs"]!["vjoy"]!["hatCount"] = 1;
 			root["outputs"]!["second"]!["hatCount"] = 1;
-			root["namedSettings"] = JsonNode.Parse("""{ "taps": { "type": "tapTimes" }, "zones": { "type": "zoneSettings" }, "macros": { "type": "macroSettings" } }""");
+			root["namedSettings"] = JsonNode.Parse("""{ "taps": { "type": "tapTimes" }, "zones": { "type": "zoneSettings" }, "macros": { "type": "macroTimes" } }""");
 		}
 
 		var document = ProfileJson.Parse(root.ToJsonString());

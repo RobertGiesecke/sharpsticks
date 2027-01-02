@@ -302,7 +302,8 @@ public sealed class PerSecondAttribute : NumberSettingAttribute;
 
 /// <summary>
 /// Limits a <see cref="TimeSpan"/>, in milliseconds. Not needed without limits. Durations are 0 or
-/// more unless <see cref="NumberSettingAttribute.Min"/> says otherwise.
+/// more unless <see cref="NumberSettingAttribute.Min"/> says otherwise. On a <see cref="double"/> it says that the number is a time in
+/// milliseconds. Let the name of such a property end with Ms.
 /// </summary>
 public sealed class DurationAttribute : NumberSettingAttribute;
 

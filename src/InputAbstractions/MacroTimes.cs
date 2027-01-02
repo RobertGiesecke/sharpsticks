@@ -3,7 +3,7 @@ using System.ComponentModel;
 namespace SharpSticks.InputAbstractions;
 
 /// <summary>The times that all macros have in common.</summary>
-[DisplayName("Macros")]
+[DeriveConfig("macroTimes"), DisplayName("Macros")]
 public sealed record MacroTimes : SharedSettings<MacroTimes>
 {
 	/// <summary>How long a macro that repeats waits before it starts again.</summary>

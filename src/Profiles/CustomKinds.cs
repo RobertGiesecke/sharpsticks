@@ -198,10 +198,10 @@ public sealed class CustomKinds : IReadOnlyCollection<CustomKind>, ICustomTypes
 	/// <param name="key">The name from <see cref="DeriveConfigAttribute"/>, as profiles store it.</param>
 	/// <param name="kind">The type with that name.</param>
 	/// <param name="package">Two packages can use the same name, so it only finds the one of this package.</param>
-	/// <remarks>Also finds those of <see cref="BuiltInSources"/>, which every program knows. They aren't among the entries.</remarks>
+	/// <remarks>Also finds those of <see cref="BuiltInSources"/> and <see cref="BuiltInSharedSettings"/>, which every program knows. They aren't among the entries.</remarks>
 	public bool TryGet(string key, [NotNullWhen(true)] out CustomKind? kind, string? package = null)
 	{
-		kind = BuiltInSources.Find(key, package);
+		kind = BuiltInSources.Find(key, package) ?? BuiltInSharedSettings.Find(key, package);
 		if (kind is not null ||_ByName.TryGetValue(Key(key, package), out kind))
 		{
 			return true;
@@ -230,7 +230,7 @@ public sealed class CustomKinds : IReadOnlyCollection<CustomKind>, ICustomTypes
 	public CustomKind<T>? Find<T>() where T : class => Find(typeof(T)) as CustomKind<T>;
 
 	internal CustomKind? Find(Type type) =>
-		_ByType.GetValueOrDefault(type) ?? Exports.Select(export => export.Find(type)).FirstOrDefault(static kind => kind is not null);
+		_ByType.GetValueOrDefault(type) ?? BuiltInSharedSettings.Find(type) ?? Exports.Select(export => export.Find(type)).FirstOrDefault(static kind => kind is not null);
 
 	internal CustomKind? Find(ICustomDto custom, string category) =>
 		Find(custom.Type, custom.Package) is { } kind && kind.Schema.Category == category ? kind : null;

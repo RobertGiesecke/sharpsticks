@@ -24,6 +24,24 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		/// <summary>The other end of a range. It has to hold too, for the same value.</summary>
 		public Comparison? Upper { get; init; }
+
+		/// <summary>Null if the margins can not change.</summary>
+		public FollowedSettings<ZoneSettings>? Settings { get; init; }
+
+		/// <summary>See <see cref="ZoneSettings"/>. It keeps them for as long as it holds.</summary>
+		public double Margin { get; private set; } = ComparedState.Margin;
+
+		/// <inheritdoc cref="Margin"/>
+		public double ValueMargin { get; private set; } = ComparedState.ValueMargin;
+
+		public void TakeMargins()
+		{
+			if (Settings is { Current: var current })
+			{
+				(Margin, ValueMargin) = (Math.Max(current.Margin, 0.0), Math.Max(current.ValueMargin, 0.0));
+				Upper?.TakeMargins();
+			}
+		}
 	}
 
 	/// <summary>Something reads whether a layer is active.</summary>
@@ -82,6 +100,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			Comparison = new()
 			{
 				Value = value, Other = other, Number = compared.Number, Sign = compared.Sign, Lowest = Lowest(compared.Value), IsWhole = IsWhole(compared.Value),
+				Settings = FollowZones(),
 			},
 		}, compared);
 	}
@@ -106,9 +125,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		Comparison Limit(RangeLimit limit, int other, bool isLower, Comparison? next) => new()
 		{
-			Value = value, Other = other, Number = limit.Number, Sign = limit.Sign(isLower), Lowest = Lowest(range.Value), IsWhole = IsWhole(range.Value), Upper = next,
+			Value = value, Other = other, Number = limit.Number, Sign = limit.Sign(isLower), Lowest = Lowest(range.Value), IsWhole = IsWhole(range.Value), Upper = next, Settings = FollowZones(),
 		};
 	}
+
+	private FollowedSettings<ZoneSettings>? FollowZones() => _Settings is null ? null : Follow<ZoneSettings>();
 
 	private static double Lowest(INumberSource value) => value is IAxisSource axis ? AxisArithmetic.Lowest(axis) : double.NaN;
 	private static bool IsWhole(INumberSource value) => value is IComputedValueSource { IsWhole: true };
@@ -226,6 +247,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private bool? Compare(ref ComputedSlot slot, bool afterLoss, out LossCause lost)
 	{
 		var comparison = slot.Comparison!;
+		if (!slot.IsOn)
+		{
+			comparison.TakeMargins();
+		}
+
 		lost = afterLoss ? ReadsLost(in slot) : LossCause.None;
 		var (other, upper) = (comparison.Number, 0.0);
 		if (lost != LossCause.None || !Read(comparison.Value, out var value)
@@ -243,8 +269,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		bool Holds(Comparison part, double with, bool wasOn) => ComparedState.Holds(value, part.Sign, with, Math.Min(MarginOf(part, with), most), wasOn);
 
 		static double MarginOf(Comparison part, double with) => double.IsNaN(part.Lowest)
-			? ComparedState.MarginAt(with, part.IsWhole)
-			: ComparedState.MarginAt(part.Sign, with, part.Lowest);
+			? ComparedState.MarginAt(with, part.IsWhole, part.ValueMargin)
+			: ComparedState.MarginAt(part.Sign, with, part.Lowest, part.Margin);
 
 		bool ReadUpper(Comparison part, out double result)
 		{

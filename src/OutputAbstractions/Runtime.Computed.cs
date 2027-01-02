@@ -62,22 +62,31 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		/// <summary>The edges of a zone, and how far past each of them it may still be on at most.</summary>
 		public double Low, High, MostBelow, MostAbove;
 
-		/// <summary>How far past an edge a zone is still on. Null if it has a margin of its own in there.</summary>
+		/// <summary>Where a zone has its margin from. Null if it has one of its own.</summary>
 		public FollowedSettings<ZoneSettings>? Zones;
-		public double OwnMargin;
 
-		public readonly double Margin => Zones is { } zones ? zones.Current.Margin : OwnMargin;
+		/// <summary>How far past an edge a zone is still on. Taken when the axis comes in, so that the zone ends as it has begun.</summary>
+		public double Margin;
 
 		/// <summary>Only for a zone. What is inside is enough to come in, and it lets go only past the margin.</summary>
-		public readonly bool IsInZone(double value)
+		public bool IsInZone(double value)
 		{
-			if (!IsOn)
+			if (IsOn)
 			{
-				return value >= Low && value <= High;
+				return value >= Low - Math.Min(Margin, MostBelow) && value <= High + Math.Min(Margin, MostAbove);
 			}
 
-			var margin = Margin;
-			return value >= Low - Math.Min(margin, MostBelow) && value <= High + Math.Min(margin, MostAbove);
+			if (!(value >= Low && value <= High))
+			{
+				return false;
+			}
+
+			if (Zones is { } zones)
+			{
+				Margin = zones.Current.Margin;
+			}
+
+			return true;
 		}
 
 		// Only for custom ones.
@@ -302,10 +311,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 
 		var input = RegisterInputs(zone, () => AddAxisSource(zone.Axis)).Index;
+		var zones = zone.Margin is null ? Follow(zone.Settings) : null;
 		return AddComputed(new()
 		{
 			Kind = ComputedKind.Zone, Slot = _ButtonSourceRegistry!.Count, Input = input, IsInverted = zone.Inverted,
-			Low = zone.Min, High = zone.Max, Zones = zone.Margin is null ? Follow(zone.Settings) : null, OwnMargin = zone.Margin ?? 0.0,
+			Low = zone.Min, High = zone.Max, Zones = zones, Margin = zone.Margin ?? zones!.Current.Margin,
 			// An axis that can't get past the margin would stay in the zone.
 			MostBelow = ZoneSide.MostMargin(zone.Min - AxisArithmetic.Lowest(zone.Axis)), MostAbove = ZoneSide.MostMargin(1.0 - zone.Max),
 			AxisInputs = [], ButtonInputs = [],

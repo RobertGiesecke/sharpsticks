@@ -64,7 +64,7 @@ public sealed class FormatGapsTests
 		{ Zone(""", "settings": "slow" """), Named("zoneSettings") },
 		{ "", """ "outputs": { "vjoy": { "deviceId": 1, "axes": ["x", "y"], "atStart": { "x": -1 } } } """ },
 		{ Macro("""{ "kind": "wait", "durationMs": 5 }""", """, "repeat": { "how": "times", "times": 3, "pauseMs": 20 }"""), null },
-		{ Macro("""{ "kind": "wait", "durationMs": 5 }""", """, "repeat": { "how": "whileHeld", "settings": "slow" }"""), Named("macroSettings") },
+		{ Macro("""{ "kind": "wait", "durationMs": 5 }""", """, "repeat": { "how": "whileHeld", "settings": "slow" }"""), Named("macroTimes") },
 		{ Macro("""{ "kind": "wait", "durationMs": 5 }""", """, "repeat": { "how": "untilPressedAgain" }"""), null },
 		{ Macro("""{ "kind": "wait", "durationMs": 5 }""", """, "othersWait": true"""), null },
 		{ Macro("""{ "kind": "wait", "durationMs": 5 }, { "kind": "waitForPress", "startOverAfterMs": 500 }, { "kind": "wait", "durationMs": 5 }"""), null },

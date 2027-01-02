@@ -491,6 +491,15 @@ public sealed record CustomSettingSchema
 	/// <summary>The <see cref="CustomSchema.Type"/> of the connection, only for <see cref="CustomValueKinds.Connection"/>.</summary>
 	public string? Connection { get; init; }
 
+	/// <summary>The <see cref="CustomSchema.Type"/> of the settings, only for <see cref="CustomValueKinds.SharedSettings"/>.</summary>
+	public string? SharedSettings { get; init; }
+
+	/// <summary>From <see cref="InPlaceOfAttribute"/>: the setting that says which shared settings count without this one.</summary>
+	public string? SettingsFrom { get; init; }
+
+	/// <summary>The value of those that counts without this one. See <see cref="SettingsFrom"/>.</summary>
+	public string? InPlaceOf { get; init; }
+
 	/// <summary>
 	/// The value it has when it is left out, as JSON, so <c>"null"</c> means null. Null itself means
 	/// that it can't be told without running the code.
@@ -583,6 +592,9 @@ public sealed record CustomSettingSchema
 		WriteFlag("followsAxis", FollowsAxis);
 		WriteFlag("secret", Secret);
 		CustomSchema.WriteOptional(writer, "connection", Connection);
+		CustomSchema.WriteOptional(writer, "sharedSettings", SharedSettings);
+		CustomSchema.WriteOptional(writer, "settingsFrom", SettingsFrom);
+		CustomSchema.WriteOptional(writer, "inPlaceOf", InPlaceOf);
 		if (DefaultJson is not null)
 		{
 			writer.WritePropertyName("default");
@@ -687,6 +699,9 @@ public sealed record CustomSettingSchema
 			FollowsAxis = Flag("followsAxis"),
 			Secret = Flag("secret"),
 			Connection = CustomSchema.Text(json, "connection"),
+			SharedSettings = CustomSchema.Text(json, "sharedSettings"),
+			SettingsFrom = CustomSchema.Text(json, "settingsFrom"),
+			InPlaceOf = CustomSchema.Text(json, "inPlaceOf"),
 			DefaultJson = json.TryGetProperty("default", out var defaultValue) ? defaultValue.GetRawText() : null,
 			Min = Number("min"),
 			MinExclusive = Number("minExclusive"),

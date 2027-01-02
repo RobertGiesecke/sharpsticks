@@ -51,5 +51,5 @@ public static class SharedSettingTypes
 	public const string Zones = "zoneSettings";
 
 	/// <summary>For macros.</summary>
-	public const string Macros = "macroSettings";
+	public const string Macros = "macroTimes";
 }

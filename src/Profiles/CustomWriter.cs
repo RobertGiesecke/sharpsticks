@@ -27,6 +27,9 @@ internal interface ICustomValueTarget
 
 	/// <returns>The name of the one that the profile uses. Null for the default.</returns>
 	string? Connection(Connection connection);
+
+	/// <returns>The id of named settings with these values.</returns>
+	string SharedSettings(SharedSettings settings) => throw new FormatException("There are no named settings here.");
 }
 
 /// <summary>Collects the settings of one custom type. Used by generated code.</summary>
@@ -129,6 +132,8 @@ public sealed class CustomWriter
 	public JsonNode? ButtonTarget(ButtonTarget? target) => target is null ? null : _Target.ButtonTarget(target);
 
 	public JsonNode? Connection(Connection? connection) => connection is null ? null : Text(_Target.Connection(connection));
+
+	public JsonNode? SharedSettings(SharedSettings? settings) => settings is null ? null : Text(_Target.SharedSettings(settings));
 
 	public JsonNode? List<T>(ImmutableArray<T> values, Func<T, JsonNode?> write) =>
 		new JsonArray([..values.OrEmpty().Select(write)]);

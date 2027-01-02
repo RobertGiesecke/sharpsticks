@@ -248,6 +248,36 @@ public sealed class CustomTypesGeneratorTests
 		Assert.Empty(errors);
 	}
 
+	[Theory]
+	[InlineData("public double A { get; init; } = 1; [Duration] public double B { get; init; } = 5; public E C { get; init; } public string D { get; init; } = \"\"; public int F { get; init; } public TimeSpan G { get; init; }", null)]
+	[InlineData("public double? A { get; init; }", "STICKS053")]
+	[InlineData("public ImmutableArray<int> A { get; init; } = [];", "STICKS053")]
+	[InlineData("public IButtonSource? A { get; init; }", "STICKS053")]
+	public void SharedSettings_HaveValuesWithUsualOnes(string settings, string? id)
+	{
+		var (ids, _, errors) = Run(Compilation($"[DeriveConfig(\"test.pace\")] public sealed record Pace : SharedSettings<Pace> {{ {settings} }} public enum E {{ One, Two }}"));
+		Assert.Equal(id is null ? [] : [id], ids);
+		Assert.Empty(errors);
+	}
+
+	[Theory]
+	[InlineData("public TapTimes? Times { get; init; } [Duration, InPlaceOf(nameof(Times), nameof(TapTimes.LongestMs))] public double? WithinMs { get; init; }", null)]
+	[InlineData("public TapTimes? Times { get; init; } [InPlaceOf(nameof(Times), nameof(TapTimes.LongestMs))] public double WithinMs { get; init; }", "STICKS052")]
+	[InlineData("public TapTimes? Times { get; init; } [InPlaceOf(nameof(Times), nameof(TapTimes.LongestMs))] public int? WithinMs { get; init; }", "STICKS052")]
+	[InlineData("public TapTimes? Times { get; init; } [InPlaceOf(nameof(Times), \"Longest\")] public double? WithinMs { get; init; }", "STICKS052")]
+	[InlineData("public double? Times { get; init; } [InPlaceOf(nameof(Times), nameof(TapTimes.LongestMs))] public double? WithinMs { get; init; }", "STICKS052")]
+	public void InPlaceOf_NamesAValueOfSharedSettings(string settings, string? id)
+	{
+		var (ids, code, errors) = Run(Compilation(Modifier(settings)));
+		Assert.Equal(id is null ? [] : [id], ids);
+		Assert.Empty(errors);
+		if (id is null)
+		{
+			Assert.Contains("InPlaceOf = \"longestMs\"", code);
+			Assert.Contains("SharedSettings = \"tapTimes\"", code);
+		}
+	}
+
 	/// <summary>In the value, or in the output.</summary>
 	[Theory]
 	[InlineData("[TestValue] public static V Test => new() { Red = 1 };", "", null)]

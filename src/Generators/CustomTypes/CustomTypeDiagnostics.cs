@@ -107,13 +107,19 @@ internal static class CustomTypeDiagnostics
 	public static readonly DiagnosticDescriptor InvalidSwitch = Error(51, "A companion has to say what its switch does",
 		"[ProfileSwitch] on '{0}': {1}");
 
+	public static readonly DiagnosticDescriptor InvalidInPlaceOf = Error(52, "This can't count in place of a shared setting",
+		"[InPlaceOf] doesn't work on '{0}': {1}");
+
+	public static readonly DiagnosticDescriptor InvalidShared = Error(53, "This can't be in shared settings",
+		"'{0}' can't be a shared setting: {1}");
+
 	private const string Category ="SharpSticks.Generators";
 
 	private static readonly Dictionary<string, DiagnosticDescriptor> ById = new[]
 	{
 		NotARecord, NotSupported, NotSupportedYet, NotAccessible, InvalidName, DuplicateName, UnsupportedSetting, IgnoredRequired,
 		WrongAttribute, InvalidRange, DefaultOutOfRange, UnknownDevice, DuplicateSetting, LooksLikeDevice, NoProfiles, NotPublic,
-		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid, InvalidTestValue, HiddenDefault, InvalidRest, InvalidFollowing, NoVendor, InvalidFiles, InvalidSwitch,
+		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid, InvalidTestValue, HiddenDefault, InvalidRest, InvalidFollowing, NoVendor, InvalidFiles, InvalidSwitch, InvalidInPlaceOf, InvalidShared,
 	}.ToDictionary(static descriptor => descriptor.Id);
 
 	public static Diagnostic Create(Problem problem) => Diagnostic.Create(ById[problem.Id],

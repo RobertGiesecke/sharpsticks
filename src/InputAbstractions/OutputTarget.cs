@@ -65,22 +65,15 @@ public readonly record struct OutputZone<T>(double From, double To, T Value) whe
 /// <summary>How far past an edge of its zone an axis has to be before another zone counts, so that nothing flickers there.</summary>
 internal static class OutputZones
 {
-	public const double Margin = AxisZoneState.DefaultMargin;
-
 	/// <summary>The edges with the margin. It is less beside something narrow, which could be skipped otherwise, and for a narrow zone.</summary>
+	/// <param name="outer">Where they go, one for each zone. This is also called on the frame loop, after the settings have changed.</param>
 	/// <param name="zones">From the lowest to the highest.</param>
 	/// <param name="along">What they are on.</param>
-	public static (double Low, double High)[] Outer(ReadOnlySpan<(double From, double To)> zones, INumberSource along) =>
-		along is IComputedValueSource { IsWhole: var isWhole } ? Outer(zones, double.NegativeInfinity, double.PositiveInfinity, edge => ValueZones.MarginAt(edge, isWhole))
-			: Outer(zones, AxisArithmetic.Lowest((IAxisSource)along), 1.0, static _ => Margin);
-
-	/// <param name="zones">From the lowest to the highest.</param>
-	/// <param name="lowest">The end of what they are on.</param>
-	/// <param name="highest">The other end.</param>
-	/// <param name="marginAt">For an edge with much room beside it.</param>
-	public static (double Low, double High)[] Outer(ReadOnlySpan<(double From, double To)> zones, double lowest, double highest, Func<double, double> marginAt)
+	/// <param name="settings">What counts for zones.</param>
+	public static void Fill(Span<(double Low, double High)> outer, ReadOnlySpan<(double From, double To)> zones, INumberSource along, ZoneSettings settings)
 	{
-		var outer = new (double, double)[zones.Length];
+		var (lowest, highest) = along is IAxisSource axis ? (AxisArithmetic.Lowest(axis), 1.0) : (double.NegativeInfinity, double.PositiveInfinity);
+		var isWhole = along is IComputedValueSource { IsWhole: true };
 		for (var index = 0; index < outer.Length; index++)
 		{
 			var (from, to) = zones[index];
@@ -90,10 +83,8 @@ internal static class OutputZones
 				to + Math.Min(Beside(to, after - to, index == outer.Length - 1 ? 0.0 : Width(zones[index + 1])), RangeState.MostMargin(from, to)));
 		}
 
-		return outer;
-
 		static double Width((double From, double To) zone) => zone.To - zone.From;
-		double Beside(double edge, double gap, double zone) => Math.Min(marginAt(edge), (gap > 0.0 ? gap : zone) / 2.0);
+		double Beside(double edge, double gap, double zone) => Math.Min(along is IAxisSource ? settings.Margin : ComparedState.MarginAt(edge, isWhole, settings.ValueMargin), (gap > 0.0 ? gap : zone) / 2.0);
 	}
 }
 

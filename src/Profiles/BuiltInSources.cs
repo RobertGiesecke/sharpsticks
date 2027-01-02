@@ -49,6 +49,9 @@ public static partial class BuiltInSources
 		/// <summary>How far outside the zone the axis has to be before the state goes off.</summary>
 		public const string Margin = "margin";
 
+		/// <summary>The id of named <see cref="ZoneSettings"/> that count for the zone.</summary>
+		public const string Shared = "settings";
+
 		/// <summary>The file name of a program.</summary>
 		public const string Program = "program";
 
@@ -87,14 +90,16 @@ public static partial class BuiltInSources
 			new() { Name = Settings.Axis, Value = CustomValueKinds.AxisSource, Required = true },
 			new() { Name = Settings.Min, Value = CustomValueKinds.AxisPosition, Required = true },
 			new() { Name = Settings.Max, Value = CustomValueKinds.AxisPosition, Required = true },
-			new() { Name = Settings.Margin, Value = CustomValueKinds.Number, DefaultJson = "0.02" },
+			new() { Name = Settings.Margin, Value = CustomValueKinds.Number, Nullable = true, DefaultJson = "null", SettingsFrom = Settings.Shared, InPlaceOf = "margin" },
+			new() { Name = Settings.Shared, Value = CustomValueKinds.SharedSettings, SharedSettings = SharedSettingTypes.Zones, Nullable = true, DefaultJson = "null" },
 		],
 		static values => new AxisZoneState
 		{
 			Axis = values.Get(Settings.Axis).AxisSource<IAxisSource>(),
 			Min = values.Get(Settings.Min).Number(),
 			Max = values.Get(Settings.Max).Number(),
-			Margin = values.TryGet(Settings.Margin, out var margin) ? margin.Number() : null,
+			Margin = values.TryGet(Settings.Margin, out var margin) && !margin.IsNull ? margin.Number() : null,
+			Settings = values.TryGet(Settings.Shared, out var shared) && !shared.IsNull ? shared.SharedSettings<ZoneSettings>() : null,
 		},
 		static (source, values) =>
 		{
@@ -105,6 +110,11 @@ public static partial class BuiltInSources
 			if (zone.Margin is { } margin)
 			{
 				values.Set(Settings.Margin, values.Number(margin));
+			}
+
+			if (zone.Settings is { } shared)
+			{
+				values.Set(Settings.Shared, values.SharedSettings(shared));
 			}
 		});
 

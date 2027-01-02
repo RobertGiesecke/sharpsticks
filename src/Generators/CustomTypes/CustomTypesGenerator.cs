@@ -99,6 +99,7 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		{
 			var nothing = new StringBuilder(NothingToRun);
 			WriteBlends(nothing, types.Where(static type => type.IsUsable));
+			SharedSettingsCode.Write(nothing, types.Where(static type => type.IsUsable), package.Id);
 			output.AddSource("CustomTypes.g.cs", SourceText.From(nothing.ToString(), Encoding.UTF8));
 			return;
 		}
@@ -277,6 +278,7 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 
 		code.AppendLine("}");
 		WriteBlends(code, types);
+		SharedSettingsCode.Write(code, types, package.Id);
 		return code.ToString();
 	}
 
@@ -555,6 +557,9 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		Flag("FollowsAxis", setting.FollowsAxis);
 		Flag("Secret", setting.Secret);
 		Text("Connection", setting.Connection);
+		Text("SharedSettings", setting.SharedSettings);
+		Text("SettingsFrom", setting.SettingsFrom);
+		Text("InPlaceOf", setting.InPlaceOf);
 		Text("DefaultJson", setting.DefaultJson);
 		Number("Min", setting.Min);
 		Number("MinExclusive", setting.MinExclusive);

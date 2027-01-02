@@ -1,6 +1,6 @@
 namespace SharpSticks.OutputAbstractions;
 
-public static class RuntimeBuilder
+public static partial class RuntimeBuilder
 {
 	private static readonly TimeSpan DefaultPauseDelay = TimeSpan.FromMilliseconds(200);
 
@@ -151,6 +151,37 @@ public static class RuntimeBuilder
 		/// <see cref="IRuntimeContext.OutsideSignal"/> is null and they have no data: for a runtime that only shows what a setup would do.
 		/// </summary>
 		public bool OpensOutsideSources { get; init; } = true;
+
+		/// <summary>
+		/// Settings that are set once for the whole setup, such as how long a tap may last: <c>Defaults = [new TapTimes { LongestMs = 250 }]</c>.
+		/// At most one of each type. A layer can have others, see <see cref="Layer.Defaults{T}(T)"/>, and a single place can have named ones.
+		/// </summary>
+		public ImmutableArray<SharedSettings> Defaults
+		{
+			get;
+			init
+			{
+				field = value;
+				SettingsStart = SettingsLevels.Start;
+			}
+		}
+
+		/// <summary>
+		/// What counts where <see cref="Defaults"/> say nothing: <c>DefaultsOfThisPc = SharedSettings.ReadThisPc()</c> takes what the user has set in
+		/// the app for all profiles. Without it, the usual values count, and the setup works the same on every PC.
+		/// </summary>
+		public SettingsOfThisPc? DefaultsOfThisPc
+		{
+			get;
+			init
+			{
+				field = value;
+				SettingsStart = SettingsLevels.Start;
+			}
+		}
+
+		/// <summary>Null if nothing has set any. So the code for the levels is only in programs that use them.</summary>
+		internal Func<SettingsInput, SettingsSource>? SettingsStart { get; private init; }
 	}
 
 	/// <summary>Closes each of them, also if another one can't be closed, and empties the list.</summary>
@@ -583,7 +614,8 @@ public static class RuntimeBuilder
 						opened,
 						options.OpensOutsideSources,
 						outsideSources,
-						outputs)
+						outputs,
+						StartSettings(options, layers, table))
 					{
 						// In the order in which a trace numbers them.
 						Routes =

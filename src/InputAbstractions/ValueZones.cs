@@ -24,6 +24,4 @@ internal static class ValueZones
 		double Start(int index) => first + index * each + Math.Min(index, more);
 	}
 
-	/// <summary>How far past an edge a value has to be before another zone counts.</summary>
-	public static double MarginAt(double edge, bool isWhole) => ComparedState.MarginAt(edge, isWhole);
 }

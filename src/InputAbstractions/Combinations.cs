@@ -133,13 +133,15 @@ public sealed record ComparedState : IButtonSource
 	/// <param name="sign">How it is compared.</param>
 	/// <param name="other">What it is compared with.</param>
 	/// <param name="lowest">See <see cref="AxisArithmetic.Lowest"/>.</param>
-	public static double MarginAt(CompareSign sign, double other, double lowest) =>
-		Math.Min(Margin, Math.Max(0.0, sign is CompareSign.Less or CompareSign.LessOrEqual ? 1.0 - other : other - lowest) / 2.0);
+	/// <param name="margin">The most that it is, see <see cref="ZoneSettings.Margin"/>.</param>
+	public static double MarginAt(CompareSign sign, double other, double lowest, double margin = Margin) =>
+		Math.Min(margin, Math.Max(0.0, sign is CompareSign.Less or CompareSign.LessOrEqual ? 1.0 - other : other - lowest) / 2.0);
 
 	/// <summary>The same for a value, which has no end.</summary>
 	/// <param name="other">What it is compared with.</param>
 	/// <param name="isWhole">See <see cref="IComputedValueSource.IsWhole"/>.</param>
-	public static double MarginAt(double other, bool isWhole) => isWhole ? 0.0 : Math.Abs(other) * ValueMargin;
+	/// <param name="share">See <see cref="ZoneSettings.ValueMargin"/>.</param>
+	public static double MarginAt(double other, bool isWhole, double share = ValueMargin) => isWhole ? 0.0 : Math.Abs(other) * share;
 
 	/// <summary>How far past the other number a value has to go, as a share of that number.</summary>
 	public const double ValueMargin = 0.01;

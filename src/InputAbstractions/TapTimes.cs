@@ -4,7 +4,7 @@ namespace SharpSticks.InputAbstractions;
 
 /// <summary>How long a tap, a longer press and the pause between two presses are.</summary>
 /// <remarks>Everything that counts taps should follow these, also in an extension. Then one setting of the user is enough for all.</remarks>
-[DisplayName("Taps")]
+[DeriveConfig("tapTimes"), DisplayName("Taps")]
 public sealed record TapTimes : SharedSettings<TapTimes>
 {
 	/// <summary>A press that is let go within this time is a tap.</summary>

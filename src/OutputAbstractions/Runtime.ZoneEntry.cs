@@ -13,11 +13,18 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		private ZoneSide _Side;
 		private bool _IsOn;
 
+		/// <summary>Kept from when the axis comes in until it is out.</summary>
+		private double _Margin = zone.Margin ?? settings.Current.Margin;
+
 		public bool IsPressed(InputFrame frame)
 		{
 			var value = frame.GetAxisValue(axis);
-			var margin = zone.Margin ?? settings.Current.Margin;
-			var (below, above) = (Math.Min(margin, _MostBelow), Math.Min(margin, _MostAbove));
+			if (!_IsOn)
+			{
+				_Margin = zone.Margin ?? settings.Current.Margin;
+			}
+
+			var (below, above) = (Math.Min(_Margin, _MostBelow), Math.Min(_Margin, _MostAbove));
 			var isInside = value >= zone.Min && value <= zone.Max;
 			_IsOn = _IsOn ? value >= zone.Min - below && value <= zone.Max + above : isInside && _Side.Allows(zone.Entry);
 			if (!isInside)

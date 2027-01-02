@@ -402,8 +402,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		ICollection<IDisposable>? opened = null,
 		bool opensOutsideSources = true,
 		List<IOutsideRuntimeSource>? outsideSources = null,
-		ImmutableArray<OutputRules> outputs = default)
+		ImmutableArray<OutputRules> outputs = default,
+		SettingsSource? settings = null)
 	{
+		// Before anything that may follow them.
+		_Settings = settings;
 		// If something after this fails, nobody has this runtime, and whoever builds it closes them.
 		opened?.Add(_Connections);
 		_OpensOutsideSources = opensOutsideSources;
@@ -587,7 +590,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var sinks = new IButtonStateSink[_OutputButtonStates.Length];
 		if (!outputs.IsDefaultOrEmpty || _OutputStateIndexByTarget.Any(static entry => entry.Key.IsOfExtension))
 		{
-			_ExtensionOutputs = new(opensExtensionOutputs, _Connections);
+			_ExtensionOutputs = new(opensExtensionOutputs, _Connections, _Settings);
 			opened?.Add(_ExtensionOutputs);
 		}
 
@@ -1561,6 +1564,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_IsActiveLayerHeld = isHeld;
 		_ActiveSelection = next;
 		_ActiveLayerId = selected;
+		_Settings?.Pick(selected);
 	}
 
 	/// <summary>An axis route begins to work again.</summary>
