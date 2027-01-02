@@ -117,18 +117,24 @@ public sealed class DevicePictureTests : IDisposable
 	}
 
 	[Fact]
-	public void Zones_StayInsideThePicture_AndCanBeHit()
+	public void Zones_KeepTheirMiddleOnThePicture_AndCanBeHit()
 	{
 		var zone = new PictureZone { Id = "z", X = 0.9, Y = 0.9, Width = 0.05, Height = 0.05 };
-		Assert.Equal((0.95, 0.95), (PictureEdits.Moved(zone, 2.0, 1.5).X, PictureEdits.Moved(zone, 2.0, 1.5).Y));
-		Assert.Equal((0.0, 0.0), (PictureEdits.Moved(zone, -1.0, -0.2).X, PictureEdits.Moved(zone, -1.0, -0.2).Y));
+		Assert.Equal((0.975, 0.975), (PictureEdits.Moved(zone, 2.0, 1.5).X, PictureEdits.Moved(zone, 2.0, 1.5).Y));
+		Assert.Equal((-0.025, -0.025), (PictureEdits.Moved(zone, -1.0, -0.2).X, PictureEdits.Moved(zone, -1.0, -0.2).Y));
+		Assert.Equal((-0.01, 0.96), (PictureEdits.Fit(zone with { X = -0.01, Y = 0.96 }).X, PictureEdits.Fit(zone with { X = -0.01, Y = 0.96 }).Y));
 		var sized = PictureEdits.Sized(zone, 0.5, -1.0);
-		Assert.Equal(0.1, sized.Width, 6);
+		Assert.Equal(0.2, sized.Width, 6);
+		Assert.Equal(0.06, PictureEdits.Sized(zone with { X = -0.03, Width = 0.1 }, 0.01, 0.1).Width, 6);
 		Assert.Equal(PictureEdits.LeastSide, sized.Height);
 		var drawn = PictureEdits.Between(zone, (0.5, 0.6), (0.2, 0.1));
 		Assert.Equal((0.2, 0.1), (drawn.X, drawn.Y));
 		Assert.Equal(0.3, drawn.Width, 6);
 		Assert.Equal(0.5, drawn.Height, 6);
+		var beyond = PictureEdits.Between(zone, (0.1, 0.5), (-0.5, 1.2));
+		Assert.Equal((-0.1, 0.5), (beyond.X, beyond.Y));
+		Assert.Equal(0.2, beyond.Width, 6);
+		Assert.Equal(0.7, beyond.Height, 6);
 		Assert.Equal(PictureEdits.LeastSide, PictureEdits.Fit(zone with { Width = double.NaN }).Width);
 	}
 

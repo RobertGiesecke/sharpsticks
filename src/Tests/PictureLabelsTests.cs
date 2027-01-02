@@ -12,6 +12,30 @@ public sealed class PictureLabelsTests
 		Zone = new() { Id = id, X = x, Y = y, Width = size, Height = size }, Width = width, Height = 28.0, IsRouted = isRouted,
 	};
 
+	/// <summary>A zone beyond the edge of its picture can be seen whole. If there is room for it, the picture keeps its size.</summary>
+	[Theory]
+	[InlineData(740.0, 420.0, -0.1, 0.4)]
+	[InlineData(740.0, 200.0, 0.4, -0.1)]
+	[InlineData(740.0, 200.0, 0.4, 0.9)]
+	[InlineData(300.0, 420.0, 0.9, 0.4)]
+	[InlineData(150.0, 300.0, -0.1, -0.1)]
+	[InlineData(150.0, 300.0, 0.9, 0.9)]
+	public void AZoneBeyondTheEdge_IsNotCutOff_AndNoLabelCoversIt(double width, double height, double x, double y)
+	{
+		PictureLabel[] labels = [Label("a", x, y, size: 0.2), Label("b", 0.5, 0.5)];
+		var placed = PictureLabels.Place((width, height), 1.0, labels, LabelsShown.All);
+		var zone = placed.Labels[0].Zone;
+		Assert.InRange(zone.X, 5.0, width);
+		Assert.InRange(zone.Right, 0.0, width - 5.0);
+		Assert.InRange(zone.Y, PictureLabels.Top - 0.001, height);
+		Assert.InRange(zone.Bottom, 0.0, height - 5.0);
+		Assert.DoesNotContain(placed.Labels, label => label.IsShown && Math.Min(label.Rect.Right, zone.Right) - Math.Max(label.Rect.X, zone.X) > 0.1 && Math.Min(label.Rect.Bottom, zone.Bottom) - Math.Max(label.Rect.Y, zone.Y) > 0.1);
+		if (width == 740.0 && height == 420.0)
+		{
+			Assert.Equal(378.0, placed.Picture.Width, 6);
+		}
+	}
+
 	private static PictureLabel Pin(PictureLabel label, double x, double y) => label with { Zone = label.Zone with { LabelX = x, LabelY = y } };
 
 	private static void AssertNothingIsCovered(PictureLabels placed, (double Width, double Height) view)

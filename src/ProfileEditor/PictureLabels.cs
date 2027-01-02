@@ -213,8 +213,8 @@ public sealed record PictureLabels
 	/// <param name="device">What of the picture is the device: labels keep off it. Null if nobody can tell.</param>
 	public static PictureLabels Place((double Width, double Height) view, double ratio, IReadOnlyList<PictureLabel> labels, LabelsShown shown, LabelRect? held = null, LabelSteps? steps = null, DeviceShape? device = null)
 	{
-		var room = (Width: Math.Max(view.Width - 20.0, 1.0), Height: Math.Max(view.Height - Top - Bottom, 1.0));
-		var width = Math.Min(room.Width, room.Height * ratio);
+		var room = Math.Max(view.Height - Top - Bottom, 1.0);
+		var over = Over(labels, ratio);
 		if (labels.Count == 0)
 		{
 			return new() { Picture = held ?? At(1.0), Labels = [], Names = [] };
@@ -269,7 +269,7 @@ public sealed record PictureLabels
 			}
 
 			// From here on the picture gets smaller with the pane.
-			var first = Math.Ceiling(Math.Min((view.Width - 20.0) / ratio + Top + Bottom, 1000.0) / LabelSteps.Height) * LabelSteps.Height;
+			var first = Math.Ceiling(Math.Min((view.Width - 20.0) / (1.0 + over.Left + over.Right) / ratio * (1.0 + over.Top + over.Bottom) + Top + Bottom, 1000.0) / LabelSteps.Height) * LabelSteps.Height;
 			// The step at this size or the next smaller one: what fits there has room here too, so nothing changes between two of them.
 			var count = first <= view.Height ? 0 : (int)Math.Ceiling((first - view.Height) / LabelSteps.Height) + 1;
 			while (known.All.Count < count && held is null)
@@ -283,14 +283,15 @@ public sealed record PictureLabels
 		LabelRect Alone()
 		{
 			var (full, need) = (At(1.0), labels.Where(label => IsWanted(label, shown)).Select(static label => label.Height).DefaultIfEmpty().Max() + Gap);
-			var scale = Math.Min((room.Height - need) / full.Height, 1.0);
-			if (scale < LeastScaleAlone || full.Y - Top >= need)
+			var (above, below) = (over.Top * full.Height, over.Bottom * full.Height);
+			var scale = Math.Min((room - need) / (above + full.Height + below), 1.0);
+			if (scale < LeastScaleAlone || full.Y - above - Top >= need)
 			{
 				return full;
 			}
 
 			var picture = At(scale);
-			return picture with { Y = labels.SelectMany(static label => label.Others.Prepend(label.Zone)).Average(static zone => zone.Y + zone.Height / 2.0) > 0.5 ? Top : Top + room.Height - picture.Height };
+			return picture with { Y = labels.SelectMany(static label => label.Others.Prepend(label.Zone)).Average(static zone => zone.Y + zone.Height / 2.0) > 0.5 ? Top + over.Top * picture.Height : Top + room - (1.0 + over.Bottom) * picture.Height };
 		}
 
 		LabelRect At(double scale) => In(view, scale);
@@ -298,9 +299,38 @@ public sealed record PictureLabels
 		LabelRect In((double Width, double Height) part, double scale)
 		{
 			var (wide, high) = (Math.Max(part.Width - 20.0, 1.0), Math.Max(part.Height - Top - Bottom, 1.0));
-			var across = Math.Min(wide, high * ratio) * scale;
-			return new((part.Width - across) / 2.0, Top + (high - across / ratio) / 2.0, across, across / ratio);
+
+			// A zone beyond the edge isn't cut off at the pane. The picture only gets smaller, and leaves the middle, as far as that takes.
+			var across = Math.Min(Math.Min(wide, high * ratio) * scale, Math.Min(wide / (1.0 + over.Left + over.Right), high * ratio / (1.0 + over.Top + over.Bottom)));
+			var down = across / ratio;
+			return new(At(10.0, wide, across, over.Left, over.Right), At(Top, high, down, over.Top, over.Bottom), across, down);
+
+			static double At(double start, double room, double size, double before, double after) =>
+				Math.Max(Math.Min(start + (room - size) / 2.0, start + room - (1.0 + after) * size), start + before * size);
 		}
+	}
+
+	/// <summary>How far zones reach over each edge of their picture, as they are seen: in shares of its width, or of its height for the upper and the lower one.</summary>
+	private static (double Left, double Top, double Right, double Bottom) Over(IReadOnlyList<PictureLabel> labels, double ratio)
+	{
+		var (left, top, right, bottom) = (0.0, 0.0, 0.0, 0.0);
+		foreach (var zone in labels.SelectMany(static label => label.Others.Prepend(label.Zone)))
+		{
+			// The frame has all of it. What is seen of an arrow isn't its zone.
+			if (zone.Arc is not null || zone is { X: >= 0.0, Y: >= 0.0 } && zone.X + zone.Width <= 1.0 && zone.Y + zone.Height <= 1.0 && zone.Tilt is null)
+			{
+				continue;
+			}
+
+			var (x, y) = ZoneTilts.MiddleOf(zone);
+			foreach (var point in ZoneTilts.Outline(zone, zone.Width, zone.Height / ratio))
+			{
+				(left, right) = (Math.Max(left, -(x + point.X)), Math.Max(right, x + point.X - 1.0));
+				(top, bottom) = (Math.Max(top, -(y + point.Y * ratio)), Math.Max(bottom, y + point.Y * ratio - 1.0));
+			}
+		}
+
+		return (left, top, right, bottom);
 	}
 
 	/// <summary>Where a label is while it is dragged: where the pointer has it, whatever is there. No other label counts.</summary>
@@ -675,7 +705,9 @@ public sealed record PictureLabels
 			(_View, _Width, _Floor, _Side) = (view, view.Width, view.Height - Margin, side);
 			_All = [..labels.Select((label, index) => new Box(index, label, [..label.Others.Prepend(label.Zone).Select(zone => new LabelRect(picture.X + zone.X * picture.Width, picture.Y + zone.Y * picture.Height,
 				zone.Width * picture.Width, zone.Height * picture.Height))]))];
-			var (first, last) = (_All.Min(static box => box.Zone.X), _All.Max(static box => box.Zone.Right));
+			// Of a tilted zone beyond the edge, only what is seen needs room: its frame is larger.
+			var beyond = Over(labels, picture.Height > 0.0 ? picture.Width / picture.Height : 1.0);
+			var (first, last) = (Math.Max(_All.Min(static box => box.Zone.X), picture.X - beyond.Left * picture.Width), Math.Min(_All.Max(static box => box.Zone.Right), picture.Right + beyond.Right * picture.Width));
 			var middle = (first + last) / 2.0;
 			foreach (var box in _All)
 			{

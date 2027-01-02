@@ -448,7 +448,11 @@ public static class LinkedZones
 	private static PictureZone Grown(DevicePicture picture, PictureZone zone)
 	{
 		var (wide, high) = (Math.Max(zone.Width, LeastWhole), Math.Max(zone.Height, LeastWhole * RatioOf(picture)));
-		return PictureEdits.Fit(zone with { X = zone.X - (wide - zone.Width) / 2.0, Y = zone.Y - (high - zone.Height) / 2.0, Width = wide, Height = high });
+		return PictureEdits.Fit(zone with { X = Start(zone.X, zone.Width, wide), Y = Start(zone.Y, zone.Height, high), Width = wide, Height = high });
+
+		// It doesn't reach farther over the edge of the picture than before.
+		static double Start(double start, double length, double longer) =>
+			Math.Max(Math.Min(start - (longer - length) / 2.0, Math.Max(1.0, start + length) - longer), Math.Min(start, 0.0));
 	}
 
 	/// <summary>Makes a zone for each part of the one that stands for the whole control: a cross for a hat, round ones where the symbols of a stick are, a stack for all others. The first one keeps its id and the place of its label.</summary>

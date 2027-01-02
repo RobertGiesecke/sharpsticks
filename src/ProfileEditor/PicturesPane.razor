@@ -2150,7 +2150,7 @@
 
 		drag.Now = drag.Kind switch
 		{
-			DragKind.Draw => PictureEdits.Between(new() { Id = string.Empty }, drag.From, (Math.Clamp(point.X, 0.0, 1.0), Math.Clamp(point.Y, 0.0, 1.0))),
+			DragKind.Draw => PictureEdits.Between(new() { Id = string.Empty }, drag.From, point),
 			DragKind.Move when drag.Start!.Arc is not null => AxisArcs.Moved(PictureOf(drag), drag.Start, x, y),
 			DragKind.Move => PictureEdits.Moved(drag.Start!, drag.Start!.X + x, drag.Start.Y + y),
 			DragKind.Arc => AxisArcs.Dragged(PictureOf(drag), drag.Start!, drag.Now ?? drag.Start!, drag.Part, x, y, args.ShiftKey),

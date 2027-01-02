@@ -86,31 +86,38 @@ public static class PictureEdits
 	public static bool HasMovedLabel(ImmutableArray<DevicePicture> pictures) => pictures.Any(static picture => picture.Zones.Any(static zone => zone.LabelX is not null));
 
 	/// <summary>The zone between two corners, wherever the second one is from the first.</summary>
-	public static PictureZone Between(PictureZone zone, (double X, double Y) from, (double X, double Y) to) => Fit(zone with
+	/// <param name="from">A place on the picture. The other one can be beyond its edge.</param>
+	public static PictureZone Between(PictureZone zone, (double X, double Y) from, (double X, double Y) to)
 	{
-		X = Math.Min(from.X, to.X), Y = Math.Min(from.Y, to.Y), Width = Math.Abs(to.X - from.X), Height = Math.Abs(to.Y - from.Y),
-	});
+		to = (End(from.X, to.X), End(from.Y, to.Y));
+		return Fit(zone with { X = Math.Min(from.X, to.X), Y = Math.Min(from.Y, to.Y), Width = Math.Abs(to.X - from.X), Height = Math.Abs(to.Y - from.Y) });
 
-	/// <summary>The zone at another place, as far as the picture goes.</summary>
-	public static PictureZone Moved(PictureZone zone, double x, double y) => zone with
+		// The corner where it began stays, so the zone ends where its middle would leave the picture.
+		static double End(double from, double to) => Math.Clamp(to, Math.Max(-from, from - 1.0), Math.Min(2.0 - from, from + 1.0));
+	}
+
+	/// <summary>The zone at another place. Its middle stays on the picture, the rest can reach over the edge.</summary>
+	public static PictureZone Moved(PictureZone zone, double x, double y) => zone with { X = Start(x, zone.Width), Y = Start(y, zone.Height) };
+
+	// Where a side can begin so that its middle is on the picture.
+	private static double Start(double start, double length) => Math.Clamp(start, -length / 2.0, 1.0 - length / 2.0);
+
+	/// <summary>The zone with another size. Its upper left corner stays, and its middle on the picture.</summary>
+	public static PictureZone Sized(PictureZone zone, double width, double height)
 	{
-		X = Math.Clamp(x, 0.0, 1.0 - zone.Width), Y = Math.Clamp(y, 0.0, 1.0 - zone.Height),
-	};
+		return zone with { Width = Length(zone.X, width), Height = Length(zone.Y, height) };
 
-	/// <summary>The zone with another size. Its upper left corner stays.</summary>
-	public static PictureZone Sized(PictureZone zone, double width, double height) => zone with
-	{
-		Width = Math.Clamp(width, LeastSide, 1.0 - zone.X), Height = Math.Clamp(height, LeastSide, 1.0 - zone.Y),
-	};
+		static double Length(double start, double length) => Math.Max(Math.Min(Math.Max(length, -2.0 * start), Math.Min(2.0 * (1.0 - start), 1.0)), LeastSide);
+	}
 
-	/// <summary>Inside the picture and not too small to hit. Only an axis can have an arrow.</summary>
+	/// <summary>With its middle on the picture, and not too small to hit. Only an axis can have an arrow.</summary>
 	public static PictureZone Fit(PictureZone zone)
 	{
 		var width = Math.Clamp(Finite(zone.Width), LeastSide, 1.0);
 		var height = Math.Clamp(Finite(zone.Height), LeastSide, 1.0);
 		return zone with
 		{
-			Arc = zone.Axis is null ? null : zone.Arc, Width = width, Height = height, X = Math.Clamp(Finite(zone.X), 0.0, 1.0 - width), Y = Math.Clamp(Finite(zone.Y), 0.0, 1.0 - height),
+			Arc = zone.Axis is null ? null : zone.Arc, Width = width, Height = height, X = Start(Finite(zone.X), width), Y = Start(Finite(zone.Y), height),
 		};
 
 		static double Finite(double value) => double.IsFinite(value) ? value : 0.0;
