@@ -112,8 +112,21 @@ public static partial class ProfileValidator
 
 		private void CheckAlong(CustomSchema? schema, OutputRuleDto rule, AxisSourceDto along, string path)
 		{
-			CheckSource(along, $"{path}.along");
-			CheckReading(along, false, $"{path}.along", "rule");
+			if (IsValue(along))
+			{
+				CheckValue(along, $"{path}.along");
+				if (rule.Zones is null)
+				{
+					Error("output.rule.value", $"{path}.along", "A value has no ends, as an axis has. Divide it into zones.");
+					return;
+				}
+			}
+			else
+			{
+				CheckSource(along, $"{path}.along");
+				CheckReading(along, false, $"{path}.along", "rule");
+			}
+
 			if (along is MouseAxisSourceDto { Mode: MouseAxisMode.Delta })
 			{
 				Error("source.no-position", $"{path}.along", "This needs a position, and here the mouse reports only movement.");
@@ -161,22 +174,29 @@ public static partial class ProfileValidator
 				Error("value.missing", $"{path}.zones", "This needs at least one zone.");
 			}
 
-			var lowest = RangeOf(along)?.Low ?? -1.0;
+			var (isValue, isWhole) = (IsValue(along), NumberOf(along) is { IsWhole: true });
+			// Without the code of the extension, nobody knows. The runtime asks it.
+			var canBeOne = isWhole || isValue && NumberOf(along) is null;
+			var (lowest, highest) = isValue ? (double.MinValue, double.MaxValue) : (RangeOf(along)?.Low ?? -1.0, 1.0);
 			var end = lowest;
 			for (var index = 0; index < zones.Length; index++)
 			{
 				var (zone, zonePath) = (zones[index], $"{path}.zones[{index}]");
-				if (!(zone.From >= lowest) || !(zone.To <= 1.0))
+				if (!(zone.From >= lowest) || !(zone.To <= highest))
 				{
 					Error("output.rule.zone", $"{zonePath}.{(zone.To <= 1.0 ? "from" : "to")}", $"This axis only goes from {Text(lowest)} to 1.");
 				}
-				else if (!(zone.To > zone.From))
+				else if (isWhole && !(double.IsInteger(zone.From) && double.IsInteger(zone.To)))
+				{
+					Error("output.rule.zone", $"{zonePath}.{(double.IsInteger(zone.From) ? "to" : "from")}", "This is always a whole number, so its zones go from one whole number to another.");
+				}
+				else if (!(canBeOne ? zone.To >= zone.From : zone.To > zone.From))
 				{
 					Error("output.rule.zone", $"{zonePath}.to", "A zone has to end above where it begins.");
 				}
-				else if (zone.From < end)
+				else if (zone.From < end || isWhole && index > 0 && zone.From <= end)
 				{
-					Error("output.rule.zone", $"{zonePath}.from", "This zone begins before the one below it ends.");
+					Error("output.rule.zone", $"{zonePath}.from", isWhole ? "This number is in the zone below it already." : "This zone begins before the one below it ends.");
 				}
 
 				end = Math.Max(end, zone.To);
@@ -211,6 +231,12 @@ public static partial class ProfileValidator
 			if (rule is not { Along: { } along, Zones: { } zones })
 			{
 				return false;
+			}
+
+			// It can be any number, and nothing says that it stays where it usually is.
+			if (IsValue(along))
+			{
+				return true;
 			}
 
 			var end = RangeOf(along)?.Low ?? -1.0;

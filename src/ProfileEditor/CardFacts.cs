@@ -353,7 +353,7 @@ public sealed record CardFacts
 		var hardware = spot.Origin;
 		var device = end.Group;
 		string? about = null;
-		CardLine? from = null;
+		CardLine? from = null, ofZone = null;
 		if (end.Control is ICustomDto custom and (CustomButtonTargetDto or ValueOutputDto))
 		{
 			var schema = work.Kinds.Find(custom.Type, custom.Package)?.Schema;
@@ -377,6 +377,11 @@ public sealed record CardFacts
 		else if (spot.Group == States.Group && States.Find(document, spot.Origin) is { } state)
 		{
 			hardware = $"{States.Label(document, spot.Origin)}, {States.Describe(document, state)}";
+			if (!States.IsListed(state) && BuiltInSources.AxisIn(state) is { } read)
+			{
+				// It is a part of that, and not one of the states.
+				ofZone = new(ComputedInputs.NumberOf(work, read) is null ? "Axis" : "Value", state.Name is { Length: > 0 } ? States.Describe(document, state) : new RouteText(document).SourceOf(read).Full);
+			}
 		}
 		else if (id is not null && spot.IsOutput)
 		{
@@ -422,7 +427,7 @@ public sealed record CardFacts
 			Go = new(place),
 			Lines =
 			[
-				..from is not null ? [from] : spot.Group == States.Group ? [new CardLine("State", hardware)] : new CardLine[]
+				..from is not null ? [from] : spot.Group == States.Group ? [ofZone ?? new CardLine("State", hardware)] : new CardLine[]
 				{
 					new("Device", device) { Go = key is null ? null : ToDevice(work, key), More = key is null ? null : new CardSubject.Device(key) },
 				},

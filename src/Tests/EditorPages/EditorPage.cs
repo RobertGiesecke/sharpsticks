@@ -210,6 +210,9 @@ internal sealed class EditorPage : IAsyncDisposable
 	/// <summary>What the browser keeps for the page.</summary>
 	public string? Local(string key) => _Browser.Local(key);
 
+	/// <inheritdoc cref="FakeBrowser.Light"/>
+	public double[][] PictureLight { set => _Browser.Light = value; }
+
 	/// <inheritdoc cref="FakeBrowser.ClearPictures"/>
 	public HashSet<string> ClearPictures => _Browser.ClearPictures;
 

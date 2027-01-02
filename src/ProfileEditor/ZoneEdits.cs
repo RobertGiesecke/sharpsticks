@@ -16,12 +16,12 @@ public static class ZoneEdits
 	/// <param name="strip">The range that the route reads.</param>
 	public static ImmutableArray<ZoneDto> Add(ImmutableArray<ZoneDto> zones, IReadOnlyList<string> ids, ZoneStrip strip)
 	{
-		var (divided, end, added) = AxisZoneEdits.Share([..zones.Select(static zone => (zone.Min, zone.Max, zone.State is not null))], ids.Count, strip);
+		var (divided, added) = AxisZoneEdits.Share([..zones.Select(static zone => (zone.Min, zone.Max, zone.State is not null))], ids.Count, strip);
 		bool? includesEnd = null;
-		if (divided >= 0)
+		foreach (var (zone, end) in divided)
 		{
-			includesEnd = zones[divided].IncludeMax;
-			zones = zones.SetItem(divided, zones[divided] with { Max = end, IncludeMax = null, State = null });
+			includesEnd = zones[zone].IncludeMax;
+			zones = zones.SetItem(zone, zones[zone] with { Max = end, IncludeMax = null, State = null });
 		}
 
 		return [..zones, ..added.Select((zone, index) => new ZoneDto { Id = ids[index], Min = zone.Min, Max = zone.Max, IncludeMax = index == added.Length - 1 ? includesEnd : null })];

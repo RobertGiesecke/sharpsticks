@@ -42,7 +42,7 @@ public sealed class EditorStatesTests
 		(document, var program) = States.AddProgram(document);
 		(document, var zone) = States.AddZone(document, Twist);
 		(document, _) = States.CopyZone(document, new(Twist, -1, -0.5, Inverted: true));
-		Assert.Equal(["Zone 1: Twist 0.8 to 1", "Zone 2: Twist outside −1 to −0.5", "Program 1: InTheBlack.exe in front", "Button 1: Pinkie switched on"], Rows(document));
+		Assert.Equal(["Zone: Twist 0.8 to 1", "Zone: Twist outside −1 to −0.5", "Program 1: InTheBlack.exe in front", "Button 1: Pinkie switched on"], Rows(document));
 		Assert.Empty(Problems(document));
 
 		document = Change(document, button, static state => States.With(state, Setting.How, Setting.Held));
@@ -54,7 +54,7 @@ public sealed class EditorStatesTests
 
 		// The number of one that is gone is free again.
 		(document, _) = States.AddZone(ComputedInputs.Remove(document, zone), new DeviceAxisSourceDto { Device = "stick", Axis = Axis.X });
-		Assert.Equal($"Zone 1: {document.Devices!["stick"].Name} · X 0.8 to 1", Rows(document)[0]);
+		Assert.Equal($"Zone: {document.Devices!["stick"].Name} · X 0.8 to 1", Rows(document)[0]);
 	}
 
 	[Fact]
@@ -111,7 +111,7 @@ public sealed class EditorStatesTests
 		Assert.Same(document, States.Rename(document, id, "Brake"));
 
 		var end = new RouteText(document).Source(new ComputedButtonSourceDto { Source = id });
-		Assert.Equal(("Brake", "States", "States, Zone 1"), (end.Name, end.Group, end.Origin));
+		Assert.Equal(("Brake", "States", "States, Zone"), (end.Name, end.Group, end.Origin));
 		Assert.Equal("Twist 0.25 to 1", new RouteText(end.Rename!(document, null)).Source(new ComputedButtonSourceDto { Source = id }).Name);
 	}
 
@@ -138,7 +138,7 @@ public sealed class EditorStatesTests
 				.Add("c", new() { Type = BuiltInSources.Program, Settings = new() })
 				.Add("own", new() { Type = "Mine", Settings = new() }),
 		};
-		Assert.Equal(["Zone 1: Missing axis 0 to 1", "Program 1: No program in front", "Button 1: Missing button switched on"], Rows(document));
+		Assert.Equal(["Zone: Missing axis 0 to 1", "Program 1: No program in front", "Button 1: Missing button switched on"], Rows(document));
 		Assert.Equal((States.Group, ComputedInputs.Group), (ComputedInputs.GroupOf(document, "a"), ComputedInputs.GroupOf(document, "own")));
 	}
 
@@ -151,8 +151,8 @@ public sealed class EditorStatesTests
 		{
 			Computed = ImmutableSortedDictionary<string, ComputedSourceDto>.Empty.Add("zone1-a", zone).Add("zone1-b", zone).Add("zone3-c", zone).Add("byHand", zone),
 		};
-		Assert.Equal([("zone1-a", "Zone 1"), ("byHand", "Zone 2"), ("zone3-c", "Zone 3"), ("zone1-b", "Zone 4")],
-			States.All(document).Select(static entry => (entry.Id, entry.Label)));
+		Assert.Equal([("zone1-a", 1), ("byHand", 2), ("zone3-c", 3), ("zone1-b", 4)],
+			States.All(document).Select(static entry => (entry.Id, entry.Number)));
 		Assert.StartsWith("zone5-", States.AddZone(document, new DeviceAxisSourceDto { Device = "stick", Axis = Axis.X }).Id);
 	}
 
@@ -174,7 +174,7 @@ public sealed class EditorStatesTests
 		(document, var id) = States.CopyZone(document, new(x, -0.5, 0.5, Inverted: false));
 		(document, var low) = States.CopyZone(document, new(x, -1, -0.5, Inverted: false));
 		document = States.WithInput(States.WithInput(document, id, Twist, null), low, Twist, null);
-		Assert.Equal(["Zone 1: Twist 0 to 0.5", "Zone 2: Twist 0 to 0"], Rows(document));
+		Assert.Equal(["Zone: Twist 0 to 0.5", "Zone: Twist 0 to 0"], Rows(document));
 		Assert.DoesNotContain(Problems(document), static problem => problem.Code == "state.zone.range");
 	}
 
@@ -210,7 +210,7 @@ public sealed class EditorStatesTests
 		var document = Profile(routes: Zones("", Zone("\"min\": -0.5, \"max\": 0.5, \"inverted\": true")));
 		var route = (ZonesRouteDto)document.Routes!.Value[0];
 		(document, _) = States.CopyZone(document, States.OfRoute(document, route, route.Zones[0], null)! with { Inverted = true });
-		Assert.Equal(["Zone 1: Twist outside −0.5 to 0.5"], Rows(document));
+		Assert.Equal(["Zone: Twist outside −0.5 to 0.5"], Rows(document));
 		Assert.True(States.IsInZone(States.All(document)[0].State, 0.75));
 		Assert.False(States.IsInZone(States.All(document)[0].State, 0.5));
 	}

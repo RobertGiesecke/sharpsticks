@@ -30,6 +30,7 @@ public static class PickerStates
 		ImmutableArray<ListedProgram> programs = [];
 		_ = LoadAsync();
 		var (zone, button) = (AddZone(work, added), AddButton(work, added));
+		var value = HasValues(work) ? AddValueZone(work, added) : null;
 		var extensions = PickerCustom.StateExtensions(work);
 		return new()
 		{
@@ -39,16 +40,18 @@ public static class PickerStates
 			Items =
 			[
 				Kind("Axis zone…", "an axis is inside a range", () => zone),
+				..value is null ? [] : new[] { Kind("Value zone…", "a number is between two others", () => value) },
 				Kind("Button…", "switched by each press, or true while it is held", () => button),
 				Kind("Program…", ProgramIs, () => Program(work, commands, added)),
-				Kind("Custom expression…", "other states, buttons, modes and axes together", () => AddExpression(work, added)),
+				Kind("Custom expression…", "states, buttons, values and axes together", () => AddExpression(work, added)),
 				..extensions.Select(extension => Kind($"{extension.Name}…", "what it reports", () => PickerCustom.AddState(work, added, extension.Package, go))),
 				..PickerCustom.CanCreate(work)
 					? new[] { Kind(PickerCustom.NewText(CustomCategories.Source), "worked out by your own C# code", () => PickerCustom.NewState(work)) with { IsNew = true } }
 					: [],
 				..extensions.SelectMany(extension => PickerCustom.StateItems(work, added, extension.Package)
 					.Select(state => state.Item with { Sub = string.Join(", ", ((string?[])[state.Offer.Device is null ? null : state.Offer.Group, extension.Name, state.Item.Sub]).Where(static part => part is { Length: > 0 })), Group = FoundGroup, OnlyFiltered = true, SaysGroup = false })),
-				..zone.Items.Select(OfAxis),
+				..zone.Items.Where(static item => item.Refusal is null).Select(OfAxis),
+				..(value?.Items ?? []).Where(static item => item.Refusal is null).Select(OfAxis),
 				..button.Items.Select(OfButton).OfType<PickerItem>(),
 			],
 			Listen = (live, control) => zone.Listen!(live, control) is { } axis ? OfAxis(axis) : button.Listen!(live, control) is { } pressed ? OfButton(pressed) : null,
@@ -121,6 +124,24 @@ public static class PickerStates
 		return null;
 	});
 
+	/// <summary>There are values in the profile, or an extension has some.</summary>
+	public static bool HasValues(Workspace work) => PickerCustom.Schemas(work, CustomCategories.Source).Any(static schema => schema.Output == CustomOutputs.Value);
+
+	/// <summary>Asks for the value of a new zone.</summary>
+	/// <inheritdoc cref="AddZone"/>
+	public static PickerPage AddValueZone(Workspace work, Action<string> added) => Value(work, picked =>
+	{
+		added(Add(work, document =>
+		{
+			document = picked.Apply(document);
+			return States.AddZone(document, (AxisSourceDto)picked.Value, ComputedInputs.NumberOf(document, work.Kinds, picked.Value) ?? new());
+		}));
+		return null;
+	});
+
+	private static PickerPage Value(Workspace work, Func<Picked<object>, PickerPage?> done) =>
+		PickerControls.InputBut(work, "Value for the zone", static control => control is ComputedAxisSourceDto, done, static _ => null, static _ => null, numbers: NumberKinds.Values);
+
 	/// <summary>Asks for the button that switches a new state.</summary>
 	/// <inheritdoc cref="AddZone"/>
 	public static PickerPage AddButton(Workspace work, Action<string> added) => PickerControls.Input(work, "Button for the state", PickerControls.IsButton, picked =>
@@ -136,13 +157,22 @@ public static class PickerStates
 
 	public static string AddProgram(Workspace work) => Add(work, States.AddProgram);
 
-	/// <summary>A state of this axis or button, or the one that is there already.</summary>
+	/// <summary>A zone on this axis or value, or a state of this button, or the one that is there already. Nobody asked for the zone to be listed.</summary>
 	public static string AddFor(Workspace work, object control) =>
-		Add(work, document => control is AxisSourceDto axis ? States.AddZone(document, axis) : States.AddButton(document, (ButtonSourceDto)control));
+		Add(work, document => control is AxisSourceDto axis ? States.AddZone(document, axis, ComputedInputs.NumberOf(work, axis), isListed: false) : States.AddButton(document, (ButtonSourceDto)control));
 
-	/// <summary>Another axis or button for a state that is there.</summary>
+	/// <summary>Another axis, value or button for a state that is there.</summary>
 	public static PickerPage ChangeInput(Workspace work, string id)
 	{
+		if (States.Find(work.Document, id)?.Type == BuiltInSources.ValueZone)
+		{
+			return Value(work, picked =>
+			{
+				work.Edit(document => States.WithInput(picked.Apply(document), id, picked.Value, work.Kinds));
+				return null;
+			});
+		}
+
 		var isZone = States.Find(work.Document, id)?.Type == BuiltInSources.AxisZone;
 		return PickerControls.Input(work, isZone ? "Axis for the zone" : "Button for the state",
 			control => (isZone ? IsAxis(control) : PickerControls.IsButton(control)) && !ProfileIds.Comparer.Equals(ComputedInputs.IdIn(control), id),
@@ -153,11 +183,16 @@ public static class PickerStates
 			});
 	}
 
-	/// <summary>Where the page shows a state.</summary>
-	public static Place PlaceOf(Workspace work, string id) => new()
+	/// <summary>Where the page shows a state: in the States tab, or on the bar of its axis or value if it is a zone that isn't listed.</summary>
+	public static Place PlaceOf(Workspace work, string id)
 	{
-		Profile = work.ProfileId, Mode = work.Layer.Id, Tab = EditorTab.Inputs, Group = States.Group, Origin = ComputedInputs.Origin(id),
-	};
+		var place = new Place { Profile = work.ProfileId, Mode = work.Layer.Id, Tab = EditorTab.Inputs, Group = States.Group, Origin = ComputedInputs.Origin(id) };
+		// What is read directly has no details that could show the bar.
+		return States.Find(work.Document, id) is { IsListed: false } zone && BuiltInSources.AxisIn(zone) is { } axis && !DirectSources.IsDirect(ComputedInputs.IdIn(axis))
+		       && ControlsModel.Find(work, new RouteText(work.Document).Source(axis)) is { } spot
+			? place with { Group = spot.Group, Origin = spot.Origin, Zone = place.Origin }
+			: place;
+	}
 
 	internal static string Add(Workspace work, Func<ProfileDocument, (ProfileDocument Document, string Id)> add)
 	{

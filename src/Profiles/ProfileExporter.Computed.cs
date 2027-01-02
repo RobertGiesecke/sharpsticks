@@ -36,7 +36,7 @@ public static partial class ProfileExporter
 					{
 						Value = Source(compared.Value), Sign = compared.Sign, Number = compared.Other is null ? compared.Number : null, Other = compared.Other is { } other ? Source(other) : null,
 					};
-				case RangeState range:
+				case RangeState { IsZone: false } range:
 					return new RangeSourceDto { Value = Source(range.Value), Lower = Limit(range.Lower), Upper = Limit(range.Upper) };
 				case LayerState layer:
 					return new LayerSourceDto { Layer = LayerId(layer.Layer) };
@@ -103,6 +103,7 @@ public static partial class ProfileExporter
 			{
 				Name = DeclaredNames.Find(computed), Type = kind.Schema.Type, Package = kind.Schema.Package, Settings = settings,
 				Inverted = BuiltInSources.IsInverted(computed) ? true : null,
+				IsListed = BuiltInSources.IsZone(new() { Type = kind.Schema.Type, Package = kind.Schema.Package, Settings = settings }) && !DeclaredNames.IsListed(computed) ? false : null,
 			});
 			return id;
 		}

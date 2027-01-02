@@ -68,7 +68,8 @@ public static class ProfileJson
 
 	private static ProfileDocument Stored(ProfileDocument document) => FollowedDevices.Stored(document) with
 	{
-		FormatVersion = Expressions.HasRange(document) ? ProfileDocument.RangeFormatVersion
+		FormatVersion = document.Computed?.Values.Any(static source => source is { Type: BuiltInSources.ValueZone, Package: null } or { IsListed: not null }) == true ? ProfileDocument.ValueZoneFormatVersion
+			: Expressions.HasRange(document) ? ProfileDocument.RangeFormatVersion
 			: document.ValueOutputs.OrEmpty().Any(static output => output.Rules.OrEmpty().Any(static rule => rule.Zones is not null)) ? ProfileDocument.RuleZoneFormatVersion
 			: Expressions.IsIn(document) ? ProfileDocument.ExpressionFormatVersion
 			: document.ValueOutputs.OrEmpty().Any(static output => output.Rules.OrEmpty().Any(static rule => rule.Along is not null)) ? ProfileDocument.AxisRuleFormatVersion
@@ -94,7 +95,7 @@ public static class ProfileJson
 
 		if (DirectSources.IsIn(document) && DirectSources.Lower(root))
 		{
-			root["formatVersion"] = ProfileDocument.DirectSourceFormatVersion;
+			root["formatVersion"] = Math.Max(ProfileDocument.DirectSourceFormatVersion, document.FormatVersion);
 		}
 
 		return root;

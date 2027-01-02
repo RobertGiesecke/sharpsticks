@@ -7,8 +7,9 @@
 	var only = Rule.When is { } when ? ValueOutputEdits.Condition(document, when) : "Always";
 	var number = (Index + 1).ToString(CultureInfo.InvariantCulture);
 	var isBad = Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && CustomText.IsAbout(problem, $"{Path}.when"));
-	var strip = RuleZones.Strip(Work, Rule.Along!);
-	var zones = RuleZones.Of(Rule, strip.Lowest);
+	var strip = Strip;
+	var kind = strip.Number is null ? "axis" : "value";
+	var zones = RuleZones.Of(Rule, strip);
 	var bars = RuleZones.Bars(zones);
 	var picked = Math.Min(Zone, zones.Length - 1);
 	var place = new AxisPlace(Work, Rule.Along!);
@@ -17,14 +18,14 @@
 	var all = Picked(zones);
 }
 <div class="along" id="@Id" role="group" aria-label="@($"Rule {number}")" @onpointerdown:stopPropagation="true">
-	<AxisZonesBar Id="@($"{Id}-bar")" Label="@($"Zones of rule {number}")" Zones="bars" Strip="strip" Choice="Choice" ValueOf="(values, _) => (place.Read(values), true)" LiveKey="@place.Key" AtId="@($"{Id}-at")"
+	<AxisZonesBar Id="@($"{Id}-bar")" Label="@($"Zones of rule {number}")" Zones="bars" Strip="strip" Choice="Choice" ValueOf="(values, _) => (place.Read(values) is { } read ? strip.Number is null ? read : strip.Place(read) : null, true)" LiveKey="@place.Key" AtId="@($"{Id}-at")"
 	              OnStep="BeginStep" OnEdges="Drag" OnChoose="ChooseAsync" Fill="zone => Fill(zones, zone)" Says="at => Says(zones, strip, at)" SaysId="@($"rule-{Index.ToString(CultureInfo.InvariantCulture)}-now")"/>
 	<div class="along-row"><label class="d" for="@($"{Id}-zones")">Zones</label>
-		<input class="f" id="@($"{Id}-zones")" type="number" min="1" max="@RuleZones.Most" data-action="@($"Change how many zones rule {number} has")" title="More zones divide the last one. From one zone that fades, they become plain values. Fewer: the zone before takes the room."
+		<input class="f" id="@($"{Id}-zones")" type="number" min="1" max="@RuleZones.Most(strip)" data-action="@($"Change how many zones rule {number} has")" title="More zones divide the last one. From one zone that fades, they become plain values. Fewer: the zone before takes the room."
 		       @key="_Typed" value="@zones.Length" @onchange="args => SetCount(args, zones.Length)"/>
 		<button class="b along-right" id="@($"{Id}-equal")" data-action="@(some == 0 ? $"Make all zones of rule {number} equal" : "Make the selected zones equal")" data-why="they are equal already" disabled="@equal.IsEmpty"
-		        title="@(some == 0 ? "All zones get the same width and fill the whole axis, without gaps. To make only some equal, click one on the bar and Shift+click another. (Ctrl+A selects all.)" : $"These {some} zones get the same width, without gaps between them.")"
-		        @onclick="() => OnZones(old => RuleZones.WithEdges(old, equal, strip.Lowest), null)">@(some == 0 ? "Make all equal" : $"Make these {some} equal")</button></div>
+		        title="@(some == 0 ? $"All zones get the same width and fill {(strip.Number is null ? "the whole axis" : "all of the bar")}, without gaps. To make only some equal, click one on the bar and Shift+click another. (Ctrl+A selects all.)" : $"These {some} zones get the same width, without gaps between them.")"
+		        @onclick="() => OnZones(old => RuleZones.WithEdges(old, equal, strip), null)">@(some == 0 ? "Make all equal" : $"Make these {some} equal")</button></div>
 	@if (picked >= 0)
 	{
 		var zone = zones[picked];
@@ -33,14 +34,19 @@
 		@if (all.Length > 1)
 		{
 			@* The ends of each one are on the bar. *@
-			<div class="along-row along-several"><span class="d">@Capital(what)</span><span id="@($"{Id}-range")">@AxisZoneEdits.Text(zones[all[0]].From, zones[all[^1]].To)</span></div>
+			<div class="along-row along-several"><span class="d">@Capital(what)</span><span id="@($"{Id}-range")">@(strip.Stored(zones[all[0]].From, zones[all[^1]].To) is var (least, most) ? strip.Text(least, most) : null)</span></div>
 		}
 		else
 		{
+		var (from, to) = strip.Stored(zone.From, zone.To);
 		<div class="along-row"><span class="d">@(zones.Length == 1 ? "From" : Capital(what))</span>
-			<input class="f" id="@($"{Id}-from")" type="number" step="0.01" aria-label="@(zones.Length == 1 ? "Where the zone starts" : $"Where zone {picked + 1} starts")" title="Where the zone starts on the axis." @key="@($"from {picked} {_Typed}")" value="@Number(zone.From)" @onchange="args => SetEdge(args, picked, false)"/>
+			<input class="f" id="@($"{Id}-from")" type="number" step="@Number(strip.Step)" aria-label="@(zones.Length == 1 ? "Where the zone starts" : $"Where zone {picked + 1} starts")" title="@(strip.IsWhole ? "The first number of the zone." : $"Where the zone starts on the {kind}.")" @key="@($"from {picked} {_Typed}")" value="@Number(from)" @onchange="args => SetEdge(args, picked, false)"/>
 			<span class="d">to</span>
-			<input class="f" id="@($"{Id}-to")" type="number" step="0.01" aria-label="@(zones.Length == 1 ? "Where the zone ends" : $"Where zone {picked + 1} ends")" title="Where the zone ends on the axis." @key="@($"to {picked} {_Typed}")" value="@Number(zone.To)" @onchange="args => SetEdge(args, picked, true)"/></div>
+			<input class="f" id="@($"{Id}-to")" type="number" step="@Number(strip.Step)" aria-label="@(zones.Length == 1 ? "Where the zone ends" : $"Where zone {picked + 1} ends")" title="@(strip.IsWhole ? "The last number of the zone." : $"Where the zone ends on the {kind}.")" @key="@($"to {picked} {_Typed}")" value="@Number(to)" @onchange="args => SetEdge(args, picked, true)"/>
+			@if (strip.Number?.Unit is { } unit)
+			{
+				<span class="d" id="@($"{Id}-unit")">@unit</span>
+			}</div>
 		}
 		<div class="along-ends">
 			<span class="d">Shows</span>
@@ -125,18 +131,18 @@
 	[Parameter] public EventCallback OnOnly { get; set; }
 	[Parameter] public EventCallback OnAlways { get; set; }
 
-	private double Lowest => RuleZones.Strip(Work, Rule.Along!).Lowest;
+	private ZoneStrip Strip => RuleZones.Strip(Work, Rule);
 
 	private void BeginStep()
 	{
 		Work.EndStep();
-		_Before = RuleZones.Of(Rule, Lowest);
+		_Before = RuleZones.Of(Rule, Strip);
 	}
 
 	private void Drag(ImmutableArray<ZoneEdges> edges)
 	{
-		var (before, lowest) = (_Before ?? RuleZones.Of(Rule, Lowest), Lowest);
-		OnZones(_ => RuleZones.WithEdges(before, edges, lowest), new(null) { IsTyped = true, Path = $"{Path}.zones" });
+		var (before, strip) = (_Before ?? RuleZones.Of(Rule, Strip), Strip);
+		OnZones(_ => RuleZones.WithEdges(before, edges, strip), new(null) { IsTyped = true, Path = $"{Path}.zones" });
 	}
 
 	private async Task ChooseAsync()
@@ -144,7 +150,7 @@
 		if (Choice.Ids.IsEmpty)
 		{
 			// One is always open.
-			Choice.Select(RuleZones.Bars(RuleZones.Of(Rule, Lowest)), Zone.ToString(CultureInfo.InvariantCulture));
+			Choice.Select(RuleZones.Bars(RuleZones.Of(Rule, Strip)), Zone.ToString(CultureInfo.InvariantCulture));
 		}
 
 		await OnChoose.InvokeAsync();
@@ -153,9 +159,10 @@
 	private void SetCount(ChangeEventArgs args, int now)
 	{
 		_Typed++;
-		if (int.TryParse((string?)args.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) && Math.Clamp(count, 1, RuleZones.Most) != now)
+		var strip = Strip;
+		if (int.TryParse((string?)args.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) && Math.Clamp(count, 1, RuleZones.Most(strip)) != now)
 		{
-			OnZones(old => RuleZones.WithCount(old, Schema.Shown!, count), null);
+			OnZones(old => RuleZones.WithCount(old, Schema.Shown!, count, strip), null);
 		}
 	}
 
@@ -164,15 +171,18 @@
 		_Typed++;
 		if (double.TryParse((string?)args.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var typed) && double.IsFinite(typed))
 		{
-			var (old, lowest) = (RuleZones.Of(Rule, Lowest)[zone], Lowest);
-			ZoneEdges edge = new(zone.ToString(CultureInfo.InvariantCulture), isEnd ? old.From : typed, isEnd ? typed : old.To);
-			OnZones(zones => RuleZones.WithEdges(zones, [edge], lowest), null);
+			var strip = Strip;
+			var old = RuleZones.Of(Rule, strip)[zone];
+			typed = strip.IsWhole ? Math.Round(typed) : typed;
+			var (from, to) = strip.Place(typed, typed);
+			ZoneEdges edge = new(zone.ToString(CultureInfo.InvariantCulture), isEnd ? old.From : from, isEnd ? to : old.To);
+			OnZones(zones => RuleZones.WithEdges(zones, [edge], strip), null);
 		}
 	}
 
 	protected override void OnAfterRender(bool firstRender)
 	{
-		var zones = RuleZones.Of(Rule, Lowest);
+		var zones = RuleZones.Of(Rule, Strip);
 		var all = Picked(zones);
 		var isMixed = IsMixed(all.Count(index => zones[index].FadeTo is not null), all);
 		if (isMixed || _IsMixed)
@@ -231,7 +241,7 @@
 	{
 		var index = int.Parse(zone.Id, CultureInfo.InvariantCulture);
 		return Schema.Shown!.Preview == CustomPreviews.Color
-			? new(_Colors.Of(Work, Schema, zones[index], index), null)
+			? new(_Colors.Of(Work, Schema, zones[index], index, Strip), null)
 			: new([], ValueOutputEdits.Value(Work.Document, Schema, zones[index]));
 	}
 
@@ -241,7 +251,9 @@
 	/// <summary>What the rule gives where the axis is now, whether the rule counts or not. Nothing in a gap, which shows that itself.</summary>
 	private string? Says(ImmutableArray<OutputZoneDto> zones, ZoneStrip strip, double? at) =>
 		at is not { } place ? "no data"
-		: RuleZones.ValueAt(zones, Schema.Shown!, strip.Lowest, (place - strip.Lowest) / (1.0 - strip.Lowest)) is { } value ? ValueOutputEdits.Color(Work, Schema, value) ?? Looks.Said(Work, Schema, value)
+		// Each whole number has its own one below its cell. What the rule gives there is at the top right.
+		: strip.IsWhole ? null
+		: RuleZones.ValueAt(zones, Schema.Shown!, strip, place) is { } value ? ValueOutputEdits.Color(Work, Schema, value) ?? Looks.Said(Work, Schema, value)
 		: null;
 
 	private static string Number(double value) => value.ToString("0.####", CultureInfo.InvariantCulture);

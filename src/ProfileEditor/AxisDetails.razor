@@ -1,6 +1,9 @@
 @* The control selected in the Inputs or Outputs tab, at the right of the page: its name, the settings of an axis or computed input, and everything that uses it. Its content, the route, comes below. *@
 @implements IDisposable
-@if (Selected() is not { } line)
+@{
+	var selected = Selected(out var zone);
+}
+@if (selected is not { } line)
 {
 	@* A route can be shown without its control, after a link from elsewhere. *@
 	if (Work.Route is null)
@@ -33,12 +36,12 @@ else if (line.Offered is { } offered)
 }
 else if (isOfCode)
 {
-	<ComputedDetails @key="line.Origin" Work="Work" Line="line" IsState="_Place.Group == States.Group" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnRemoved="() => { _Place.Origin = null; }"/>
+	<ComputedDetails @key="line.Origin" Work="Work" Line="line" IsState="_Place.Group == States.Group" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnRemoved="() => { _Place.Origin = null; }" Zones="@ZonesOn(line, zone)"/>
 }
 else if (!IsOutputs && _Place.Group == States.Group)
 {
 	@* The bar of an axis goes from one of its states to another, so the pane has to stay. *@
-	<StateDetails @key="@(States.Find(Work.Document, line.Origin) is { Type: BuiltInSources.AxisZone } ? "zones" : line.Origin)" Work="Work" Line="line" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnSelect="SelectState" OnRemoved="() => { _Place.Origin = null; }">
+	<StateDetails @key="@(BuiltInSources.IsZone(States.Find(Work.Document, line.Origin)) ? "zones" : line.Origin)" Work="Work" Line="line" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnSelect="SelectState" OnRemoved="() => { _Place.Origin = null; }">
 		@if (Work.Route is not null)
 		{
 			@ChildContent
@@ -94,6 +97,7 @@ else
 		@if (!IsOutputs)
 		{
 			<StatesOf Work="Work" Control="line.Control" OnGo="OnGo"/>
+			@ZonesOn(line, zone)
 		}
 		@if (ReadBackMarks.OfControl(line.Control) is { } mark && Work.Document.ReadBack.OrEmpty().Contains(mark))
 		{
@@ -143,14 +147,36 @@ else
 		}
 	}
 
-	private ControlLine? Selected() => _Place.Origin is null ? null
-		: (IsOutputs ? ControlsModel.Outputs(Work) : ReportedThings.WithInputs(Work, Values?.Controls)).FirstOrDefault(group => group.Id == _Place.Group)?.Listed
-			.FirstOrDefault(line => line.Is(_Place.Origin));
+	private ControlLine? Selected() => Selected(out _);
+
+	/// <param name="zone">The zone that is selected on its bar.</param>
+	private ControlLine? Selected(out ControlLine? zone)
+	{
+		zone = null;
+		if (_Place.Origin is null)
+		{
+			return null;
+		}
+
+		var groups = IsOutputs ? ControlsModel.Outputs(Work) : ReportedThings.WithInputs(Work, Values?.Controls);
+		if (_Place.Zone is { } selected)
+		{
+			zone = groups.FirstOrDefault(static group => group.Id == States.Group) is { } states ? states.Lines.Concat(states.Zones).FirstOrDefault(line => line.Is(selected)) : null;
+		}
+
+		// The bar of a listed zone also selects those that aren't.
+		return groups.FirstOrDefault(group => group.Id == _Place.Group) is not { } group ? null : group.Listed.Concat(group.Zones).FirstOrDefault(line => line.Is(_Place.Origin));
+	}
+
+	private RenderFragment? ZonesOn(ControlLine line, ControlLine? zone) => line.Control is not AxisSourceDto axis || !PickerStates.IsAxis(axis) ? null
+		: @<ZonesOf @key="line.Origin" Work="Work" Axis="axis" Line="zone" OnSelect="SelectZone" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd"/>;
+
+	private void SelectZone(string? id) => _Place.Zone = id is null ? null : ComputedInputs.Origin(id);
 
 	// As a click in the list does. Going there like a link would take the keyboard focus from the bar.
-	private void SelectState(string id)
+	private void SelectState(string? id)
 	{
-		_Place.Origin = ComputedInputs.Origin(id);
+		_Place.Origin = ComputedInputs.Origin(id!);
 		Work.SelectRoute(Selected()?.Route?.Id);
 	}
 

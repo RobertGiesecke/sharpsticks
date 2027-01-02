@@ -135,7 +135,7 @@ public static class DirectSources
 
 	/// <summary>
 	/// Puts an input of the profile into every condition that uses it, and removes it. Conditions are those of modes and rules, and
-	/// expressions, wherever they are. A rule can also follow it.
+	/// expressions, wherever they are. A rule can also follow it, and it can have zones.
 	/// </summary>
 	/// <returns>Null if something else needs it, such as a route.</returns>
 	public static ProfileDocument? Instead(ProfileDocument document, string id)
@@ -161,7 +161,7 @@ public static class DirectSources
 
 		foreach (var (_, state) in root[Computed]!.AsObject())
 		{
-			if (state is JsonObject item && Text(item, Type) == BuiltInSources.Expression && !item.ContainsKey(Package))
+			if (state is JsonObject item && Text(item, Type) is BuiltInSources.Expression or BuiltInSources.ValueZone && !item.ContainsKey(Package))
 			{
 				Put(item[Settings]);
 			}

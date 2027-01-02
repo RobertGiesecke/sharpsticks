@@ -232,9 +232,9 @@ public sealed class ExpressionProfileTests
 								Button2: stick.BindButton(2)
 							),
 							Zones: (
-								Low: x.InZone(-1, -0.5).Named("Low"),
-								High: x.InZone(0.5, 1).Named("High"),
-								Left: y.InZone(-1, 0).Named("Left")
+								Low: x.InZone(-1, -0.5).ListedAsState().Named("Low"),
+								High: x.InZone(0.5, 1).ListedAsState().Named("High"),
+								Left: y.InZone(-1, 0).ListedAsState().Named("Left")
 							)
 						),
 					},

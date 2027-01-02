@@ -52,6 +52,9 @@
 .ss aside .share-name .bad { flex: 1 1 100%; padding-left: 72px; }
 /* A curve doesn't get better above a certain size, and what is below it would be out of sight. */
 .ss aside .curve-graph { width: min(100% - 24px, 536px); height: auto; aspect-ratio: 388 / 268; margin: 4px 12px 0; display: block; background: var(--bg); touch-action: none; user-select: none; cursor: crosshair; flex: none; }
+/* A wider graph has wider curves, but no larger words: 11 pixels at each width, within a third of a pixel. */
+.ss aside .curve-box { container-type: inline-size; }
+.ss aside .curve-graph text { font-size: calc(11px - max(0px, min(100cqi - 24px, 536px) - 388px) * .0205); }
 .ss aside .curve-graph.quarter { aspect-ratio: 388 / 134; }
 /* A label can need two lines. The fields of a row line up all the same. */
 .ss aside .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; align-items: end; }
@@ -129,6 +132,9 @@
 .ss .zone-tools > .f { width: 56px; }
 .ss .zone-tools > .b { margin-left: auto; }
 .ss .zone-stays { margin: 0; }
+.ss .zones-beside { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.ss .zones-beside .d.small { margin-left: 6px; }
+.ss .zones-beside > .d.small { margin-left: 0; }
 .ss .zones-chosen { display: flex; flex-direction: column; }
 .ss .zones-chosen > div { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 24px; }
 .ss .zones-chosen .q { padding: 0; justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; }

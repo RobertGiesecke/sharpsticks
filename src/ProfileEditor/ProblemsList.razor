@@ -16,7 +16,7 @@
 	</div>
 	@if (_ShowsWaiting)
 	{
-		@foreach (var problem in waiting)
+		@foreach (var problem in InOrder.OfPlaces(waiting, static problem => problem.Path, problem => ProblemPlace.Of(Work, problem).Words))
 		{
 			@Line(problem, null)
 		}
@@ -87,6 +87,10 @@
 			{
 				<button class="q problem-mark" data-action="Remove the mark for reading back" title="Nothing leads back through this control anymore, so the mark does nothing."
 				        @onclick="() => { Work.EndStep(); Work.Edit(document => ReadBackMarks.Remove(document, unused)); }">Remove mark</button>
+			}
+			@if (ProblemText.Newer(Work, problem) is { } row)
+			{
+				<PickerButton Id="@($"problem-newer-{row.Id}")" Class="q problem-mark" Action="@($"Update {row.Id}…")" Title="@($"A newer version of {row.Id} can give it as a number, which can be compared. You are asked before anything changes.")" Page="() => ExtensionPages.Update(Work, row, row.Update!)">Take @row.Available</PickerButton>
 			}
 			<ControlLink End="ProblemText.Controls(Work, problem)" IsIcon="true"/>
 		</div>;

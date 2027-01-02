@@ -59,6 +59,8 @@ public static class ProblemPlace
 					: null;
 			case ComputedInputs.Group when DirectSources.IsDirect(id):
 				return DirectOffers.ReaderOf(work, id!) ?? place with { Tab = EditorTab.Profile };
+			case ComputedInputs.Group when States.Find(document, id) is not null:
+				return PickerStates.PlaceOf(work, id!) with { Mode = place.Mode };
 			case ComputedInputs.Group when id is not null:
 				return place with { Tab = EditorTab.Inputs, Group = ComputedInputs.GroupOf(document, id), Origin = ComputedInputs.Origin(id) };
 			case ValueOutputEdits.Part when id is not null:

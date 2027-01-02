@@ -13,7 +13,7 @@
 		<defs><pattern id="@($"{Id}-gap")" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--up)"/><path d="M0 0V6" stroke="var(--rest-line)" stroke-width="2"/></pattern></defs>
 		<rect class="zone-gap" x="12" y="24" width="364" height="18" fill="@($"url(#{Id}-gap)")"><title>Nothing here. The next rule counts.</title></rect>
 	}
-	<LiveAxisZones Zones="Zones" Strip="Strip" Chosen="Choice.Ids" ValueOf="ValueOf" LiveKey="@LiveKey" AtId="@AtId" HasInput="OnInput.HasDelegate" Fill="Fill" Says="Says" SaysId="@SaysId"/>
+	<LiveAxisZones Zones="Zones" Strip="Shown" Chosen="Choice.Ids" ValueOf="ValueOf" LiveKey="@LiveKey" AtId="@AtId" HasInput="OnInput.HasDelegate" Fill="Fill" Says="Says" SaysId="@SaysId"/>
 	@if (!ReadOnly)
 	{
 		@* Above the zones, so that they stay where they are while the input moves. Inside of a zone each part belongs to that zone, also where two touch. *@
@@ -43,6 +43,10 @@
 	private const double ClickMoves = 3.0;
 
 	private DetailsRect? _Place;
+
+	// That of a value gets longer and shorter with its zones. Not while one is dragged, or it would run away below the pointer.
+	private ZoneStrip? _Held;
+	private ZoneStrip Shown => _Held ?? Strip;
 
 	// What is dragged, and where everything was before. Null while the pointer moves the input.
 	private (BarZone Zone, bool? IsEnd, ImmutableArray<BarZone> Before, ImmutableArray<string> Moved)? _Drag;
@@ -88,16 +92,16 @@
 
 	[Parameter] public bool ReadOnly { get; set; }
 
-	private (double From, double To) Places(BarZone zone) => (Math.Min(Strip.X(zone.Min), Strip.X(zone.Max)), Math.Max(Strip.X(zone.Min), Strip.X(zone.Max)));
+	private (double From, double To) Places(BarZone zone) => (Math.Min(Shown.X(zone.Min), Shown.X(zone.Max)), Math.Max(Shown.X(zone.Min), Shown.X(zone.Max)));
 
 	private RenderFragment Edge(BarZone zone, bool isEnd, bool isInside)
 	{
-		var x = Strip.X(isEnd ? zone.Max : zone.Min);
+		var x = Shown.X(isEnd ? zone.Max : zone.Min);
 		var (from, to) = Places(zone);
 		// The middle always stays free to take the whole zone.
 		var width = isInside ? Math.Min(Reach, (to - from) / 3.0) : Reach;
 		// The end is on the left if the strip is the other way round.
-		var isLeft = isEnd == Strip.Left > Strip.Right;
+		var isLeft = isEnd == Shown.Left > Shown.Right;
 		return @<rect @key="@($"{zone.Id}/{isEnd}/{isInside}")" class="zone-edge" data-edge="@(isInside ? $"{zone.Id}/{(isEnd ? "to" : "from")}" : null)" x="@F(isLeft == isInside ? x : x - width)" y="20" width="@F(width)" height="26" fill="transparent"
 		              @onpointerdown="args => OnZoneDown(args, zone, isEnd)" @onpointerdown:stopPropagation="true"><title>@(isEnd ? "Drag to change where the zone ends. Hold Shift for finer steps." : "Drag to change where the zone starts. Hold Shift for finer steps.")</title></rect>;
 	}
@@ -109,7 +113,7 @@
 			return;
 		}
 
-		_Place = DetailsRect.Capture(Js, Id, args.PointerId);
+		(_Place, _Held) = (DetailsRect.Capture(Js, Id, args.PointerId), Strip);
 		// A zone that is one of several selected ones takes them along.
 		_Drag = (zone, isEnd, Zones, isEnd is null && Choice.Has(zone.Id) ? Choice.Ids : [zone.Id]);
 		(_By, _StartX, _ClientX, _HasMoved, _Extends) = (0.0, args.ClientX, args.ClientX, false, args.ShiftKey);
@@ -146,7 +150,7 @@
 		{
 			if (OnInput.HasDelegate)
 			{
-				await OnInput.InvokeAsync(Math.Round(Strip.ValueAt((args.ClientX - place.Left) * scale), 2));
+				await OnInput.InvokeAsync(Math.Round(Shown.ValueAt((args.ClientX - place.Left) * scale), 2));
 			}
 
 			return;
@@ -167,24 +171,26 @@
 			}
 		}
 
-		_By += Strip.Distance((args.ClientX - _ClientX) * scale) * (args.ShiftKey ? 0.1 : 1.0);
+		_By += Shown.Distance((args.ClientX - _ClientX) * scale) * (args.ShiftKey ? 0.1 : 1.0);
 		_ClientX = args.ClientX;
-		await OnEdges.InvokeAsync(isEnd is { } end ? [MoveEdge(zone, end, args.ShiftKey)] : AxisZoneEdits.Move(before, moved, _By, Strip, args.ShiftKey));
+		await OnEdges.InvokeAsync(isEnd is { } end ? [MoveEdge(zone, end, args.ShiftKey)] : AxisZoneEdits.Move(before, moved, _By, Shown, args.ShiftKey));
 	}
 
 	// Neither edge can go past the other one, or leave the strip.
 	private ZoneEdges MoveEdge(BarZone zone, bool isEnd, bool isFine)
 	{
-		var value = Math.Round((isEnd ? zone.Max : zone.Min) + _By, isFine ? 3 : 2);
+		var value = Shown.Round((isEnd ? zone.Max : zone.Min) + _By, isFine);
+		// One number is the least that a zone of whole ones has.
+		var least = Shown.IsWhole ? 1.0 : 0.0;
 		return isEnd
-			? new(zone.Id, zone.Min, Math.Max(zone.Min, Math.Min(Strip.Highest, value)) + 0.0)
-			: new(zone.Id, Math.Min(zone.Max, Math.Max(Strip.Lowest, value)) + 0.0, zone.Max);
+			? new(zone.Id, zone.Min, Math.Max(zone.Min + least, Math.Min(Shown.Highest, value)) + 0.0)
+			: new(zone.Id, Math.Min(zone.Max - least, Math.Max(Shown.Lowest, value)) + 0.0, zone.Max);
 	}
 
 	private async Task OnUp(PointerEventArgs args)
 	{
 		var drag = _Drag;
-		(_Place, _Drag) = (null, null);
+		(_Place, _Drag, _Held) = (null, null, null);
 		if (drag is not { Zone: { } zone })
 		{
 			return;

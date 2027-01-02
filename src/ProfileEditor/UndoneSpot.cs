@@ -299,6 +299,12 @@ public sealed record UndoneSpot
 			var document = isGone ? before : _Now;
 			var isState = States.Find(document, id) is not null;
 			var place = _Blank with { Tab = EditorTab.Inputs, Group = ComputedInputs.GroupOf(document, id), Origin = ComputedInputs.Origin(id) };
+			if (!isGone && isState)
+			{
+				// One that isn't listed is at its axis.
+				place = PickerStates.PlaceOf(work, id) with { Mode = place.Mode, Branch = place.Branch };
+			}
+
 			if (isGone || rest.IsEmpty)
 			{
 				return new() { Place = place, IsGone = isGone, IsWhole = !isGone };

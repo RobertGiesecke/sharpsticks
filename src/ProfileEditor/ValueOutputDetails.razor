@@ -42,7 +42,8 @@
 			<span class="rules-adds"><button class="q" id="rule-add" data-action="Add rule…" title="Choose an input, a state or a mode, and what to show then." disabled="@(schema?.Shown is null)" data-why="its extension isn’t loaded" @onclick="() => AskNew(output, schema!.Shown!)">Add rule</button>
 			@if (schema?.Shown is not null)
 			{
-				<button class="q" id="rule-follow" data-action="Follow an axis…" title="Choose an axis, and what to show along it." @onclick="() => AskAlong(output, schema!.Shown!)">Follow an axis</button>
+				var followed = PickerStates.HasValues(Work) ? "axis or value" : "axis";
+				<button class="q" id="rule-follow" data-action="@($"Follow an {followed}…")" title="@($"Choose an {followed}, and what to show along it.")" @onclick="() => AskAlong(output, schema!.Shown!)">Follow an @followed</button>
 			}</span></div>
 		@for (var number = 0; number < rules.Length; number++)
 		{
@@ -64,7 +65,7 @@
 				}
 				else
 				{
-					<button class="b pick-what rule-when @(IsBad(whenPath) ? "missing" : null)" id="@($"{RowId(index)}-when")" title="@(end?.Origin ?? says)" data-action="@(rule.Along is null ? $"Choose when rule {Text(index + 1)} holds…" : $"Choose the axis of rule {Text(index + 1)}…")" aria-invalid="@(IsBad(whenPath) ? "true" : null)"
+					<button class="b pick-what rule-when @(IsBad(whenPath) ? "missing" : null)" id="@($"{RowId(index)}-when")" title="@(end?.Origin ?? says)" data-action="@(rule.Along is null ? $"Choose when rule {Text(index + 1)} holds…" : $"Choose what rule {Text(index + 1)} follows…")" aria-invalid="@(IsBad(whenPath) ? "true" : null)"
 					        @attributes="@(Cards?.On($"{RowId(index)}-when", end is not null ? end : rule.When is LayerConditionDto mode ? new CardSubject.Mode(mode.Layer) : null, CardOn.Button, end?.Origin))" @onclick="() => AskWhen(output, rule, index)">@says</button>
 				}
 				@if (rule is { Along: null, When: LayerConditionDto active } && ModeTree.Find(Work.Layers, active.Layer) is not null)
@@ -83,7 +84,7 @@
 					else if (rule.Along is not null)
 					{
 						var shows = ValueOutputEdits.Value(document, schema, rule);
-						<button class="b swatch-pick @(IsBad($"{rulePath}.value") || IsBad($"{rulePath}.highEnd") || IsBad($"{rulePath}.zones") ? "missing" : null)" id="@($"{RowId(index)}-ends")" aria-expanded="@(_Open == rule.Id ? "true" : "false")" title="@shows" aria-label="@($"What rule {Text(index + 1)} shows: {shows}")" data-action="@($"{(_Open == rule.Id ? "Close" : "Open")} what rule {Text(index + 1)} shows along its axis")"
+						<button class="b swatch-pick @(IsBad($"{rulePath}.value") || IsBad($"{rulePath}.highEnd") || IsBad($"{rulePath}.zones") ? "missing" : null)" id="@($"{RowId(index)}-ends")" aria-expanded="@(_Open == rule.Id ? "true" : "false")" title="@shows" aria-label="@($"What rule {Text(index + 1)} shows: {shows}")" data-action="@($"{(_Open == rule.Id ? "Close" : "Open")} what rule {Text(index + 1)} shows along {(ComputedInputs.NumberOf(Work, rule.Along) is null ? "its axis" : "its value")}")"
 						        @onclick="() => OpenZones(_Open == rule.Id ? null : rule.Id, null)">
 							@if (shown.Preview == CustomPreviews.Color)
 							{
@@ -302,11 +303,11 @@
 			Work.EndStep();
 		}
 
-		var lowest = RuleZones.Strip(Work, rule.Along!).Lowest;
-		ChangeRule(id, rule.Id, one => RuleZones.Store(one, change(RuleZones.Of(one, lowest)), lowest), edit?.Prepare, edit?.Key);
+		var strip = RuleZones.Strip(Work, rule);
+		ChangeRule(id, rule.Id, one => RuleZones.Store(one, change(RuleZones.Of(one, strip)), strip), edit?.Prepare, edit?.Key);
 
 		// There can be fewer now.
-		var zones = RuleZones.Of(ValueOutputEdits.Find(Work.Document, id)?.Rules.OrEmpty().FirstOrDefault(one => one.Id == rule.Id) ?? rule, lowest);
+		var zones = RuleZones.Of(ValueOutputEdits.Find(Work.Document, id)?.Rules.OrEmpty().FirstOrDefault(one => one.Id == rule.Id) ?? rule, strip);
 		var bars = RuleZones.Bars(zones);
 		_Zones.Keep(bars);
 		_Zone = Math.Clamp(_Zone, 0, zones.Length - 1);
@@ -362,11 +363,13 @@
 		StateHasChanged();
 	}), "rule-add");
 
-	private void AskAlong(ValueOutputDto output, CustomSettingSchema shown) => _Picker.Open(PickerRules.Along(Work, "Which axis should it follow?", (along, prepare) =>
+	private string AskWhat => PickerStates.HasValues(Work) ? "What should it follow?" : "Which axis should it follow?";
+
+	private void AskAlong(ValueOutputDto output, CustomSettingSchema shown) => _Picker.Open(PickerRules.Along(Work, AskWhat, (along, prepare) =>
 	{
 		var (id, rule) = (output.Id, ModeEdits.NewId(Work.Document, "or"));
 		Work.EndStep();
-		Work.Edit(document => ValueOutputEdits.ChangeRules(prepare?.Invoke(document) ?? document, id, rules => rules.Add(ValueOutputEdits.NewAlong(rule, along, shown, RuleZones.Strip(Work, along).Lowest))));
+		Work.Edit(document => ValueOutputEdits.ChangeRules(prepare?.Invoke(document) ?? document, id, rules => rules.Add(ValueOutputEdits.NewAlong(rule, along, shown, RuleZones.Strip(Work, along)))));
 		// What it shows at the first end is the next question.
 		OpenZones(rule, false);
 		StateHasChanged();
@@ -380,7 +383,11 @@
 			return;
 		}
 
-		_Picker.Open(PickerRules.Along(Work, "Which axis should it follow?", (along, prepare) => Choose(output.Id, rule.Id, one => one with { Along = along }, prepare)), $"{RowId(index)}-when");
+		_Picker.Open(PickerRules.Along(Work, AskWhat, (along, prepare) =>
+		{
+			var (before, after) = (RuleZones.Strip(Work, rule), RuleZones.Strip(Work, along));
+			Choose(output.Id, rule.Id, one => RuleZones.Onto(one, along, before, after), prepare);
+		}), $"{RowId(index)}-when");
 	}
 
 	private void AskOnly(ValueOutputDto output, OutputRuleDto rule, int index)

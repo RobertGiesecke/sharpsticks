@@ -53,7 +53,7 @@
 .ss #control-add { flex: 0 1 auto; max-width: 60%; }
 .ss .hold-test { padding: 4px 12px 12px; display: flex; gap: 10px; align-items: center; }
 .ss .hold-test button { touch-action: none; user-select: none; }
-.ss .axis-details > label {display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; }
+.ss .axis-details > label, .ss .zones-of > label { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; }
 .ss .axis-rest { display: grid; grid-template-columns: 52px 132px minmax(0, 1fr) 88px; gap: 4px 8px; align-items: center; }
 .ss .axis-details > .q { text-align: left; padding: 0; }
 .ss .axis-details .computed-type { grid-column: 2 / -1; }
@@ -89,10 +89,17 @@
 .ss .state-foot > .b { margin-left: auto; }
 .ss .state-foot > .b.alone { margin-left: 0; }
 .ss .state-problem { margin: 0; }
+/* The zones of an axis or a value, as a part of its details. */
+.ss .zones-of { display: flex; flex-direction: column; gap: 6px; padding-top: 2px; }
+.ss :is(.axis-details, .zones-of) > .state-listed, .ss .zone-state > .state-listed { display: flex; gap: 6px; align-items: center; }
+.ss .state-listed input { margin: 0; }
 /* The list of an expression. Groups stand in each other, each with a line at its left. */
 .ss .terms { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ss .terms .terms { margin-left: 5px; padding-left: 9px; border-left: 2px solid var(--line); }
 .ss .term { display: grid; grid-template-columns: 10px 10px minmax(0, 1fr) auto 16px; gap: 3px 6px; align-items: center; min-height: 28px; user-select: none; }
+.ss .term.wide:not(.term-range) { grid-template-columns: 10px 10px minmax(0, 1fr) 16px; }
+.ss .term.wide:not(.term-range) > .term-say { grid-row: 2; grid-column: 3 / -1; }
+.ss .term.wide:not(.term-range) > .term-say > .term-other { max-width: 260px; }
 .ss .term.term-top { grid-template-columns: minmax(0, 1fr) auto; }
 .ss .term.term-top > .term-problem { grid-column: 1 / -1; }
 .ss .term > .mod-grip { padding: 0; display: flex; align-items: center; color: var(--dim); cursor: grab; touch-action: none; }
@@ -103,7 +110,10 @@
 .ss .term-what { display: flex; min-width: 0; }
 .ss .term-what > .pick-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .ss .term-what > .pick-what.missing { color: var(--bad); border-color: var(--bad); }
-.ss .term-of { margin-left: 8px; }
+/* What stands behind the name is there as a whole or not at all: without room it goes to a second line, which nobody sees. Only the name is ever cut. */
+.ss .term-line { display: flex; flex-wrap: wrap; height: 1lh; overflow: hidden; }
+.ss .term-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ss .term-of { margin-left: 8px; line-height: inherit; }
 .ss .term-say { display: flex; gap: 4px; align-items: center; }
 /* Only the field: what it is called is its tooltip. */
 .ss .term-say > label { display: block; }
@@ -173,6 +183,8 @@
 .ss .offer.refused { cursor: default; color: var(--dim); }
 .ss .offer > .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss .offer > .nm + .nm { text-align: right; }
+.ss .fix { color: var(--ac); text-decoration: underline; }
+.ss .offer:has(.fix), .ss .pick-row:has(.fix) { cursor: pointer; }
 .ss .offer > .offer-why { grid-column: 1 / -1; margin-bottom: 2px; }
 .ss .offer-now { text-align: right; }
 .ss .formula-problem > p { margin: 0 0 4px; }

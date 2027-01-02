@@ -463,10 +463,36 @@ public static partial class ProfileScript
 			}
 
 			return Definition("source " + id.ToUpperInvariant(), $"the source “{id}”", "source", () =>
-				(Named(Inverted(builtIn is not null ? State(builtIn, source) : Custom(source), source),
+				(Named(Listed(Inverted(builtIn is not null ? State(builtIn, source) : Custom(source), source), source),
 					// The name of a button or a program is that of the state that it only stands for, and nothing would find it again.
-					BuiltInSources.Underlying(source) is null ? source.Name : null), source.Name ?? DirectSources.EntryOf(schema, source.Settings)?.Name ?? DirectSources.NameOf(id, source)),
+					BuiltInSources.Underlying(source) is null ? source.Name : null), source.Name ?? WordsFor(source) ?? DirectSources.EntryOf(schema, source.Settings)?.Name ?? DirectSources.NameOf(id, source)),
 				isState: schema?.Output == CustomOutputs.Button, ZoneOf(source));
+		}
+
+		private static string Listed(string code, ComputedSourceDto source) => BuiltInSources.IsZone(source) && source.IsListed != false ? $"{(IsJoined(code) ? $"({code})" : code)}.ListedAsState()" : code;
+
+		/// <summary>What the variable of a zone without a name is called after. Null for everything else.</summary>
+		private string? WordsFor(ComputedSourceDto source)
+		{
+			if (!BuiltInSources.IsZone(source) || BuiltInSources.AxisIn(source) is not { } axis)
+			{
+				return null;
+			}
+
+			var isValue = source.Type == BuiltInSources.ValueZone;
+			return $"{NameOf(axis)} {End(BuiltInSources.Settings.Min)} to {End(BuiltInSources.Settings.Max)}";
+
+			string End(string setting) => source.Settings[setting] is JsonValue json && CustomValueJson.ToElement(json) is { ValueKind: JsonValueKind.Number } number
+				? string.Create(Invariant, $"{(isValue ? number.GetDouble() : Math.Round(number.GetDouble() * 100.0, 1))}{(isValue ? null : "%")}") : "?";
+
+			string NameOf(AxisSourceDto of) => of switch
+			{
+				DeviceAxisSourceDto device => profile.Devices.GetValueOrDefault(device.Device) is { } known && AxisReading.Entry(known, device.Axis)?.Name is { Length: > 0 } name ? name : device.Axis.ToStringFast(),
+				MouseAxisSourceDto mouse => $"Mouse {mouse.Axis}",
+				ComputedAxisSourceDto { Source: var id } when _Document.Computed?.GetValueOrDefault(id) is { } computed =>
+					computed.Name ?? DirectSources.EntryOf(customTypes.Find(computed.Type, computed.Package)?.Schema, computed.Settings)?.Name ?? DirectSources.NameOf(id, computed),
+				_ => "Zone",
+			};
 		}
 
 		/// <summary>The axis of a device that a state is a zone of. Null for every other state, also for a zone of something computed.</summary>
@@ -498,6 +524,7 @@ public static partial class ProfileScript
 			{
 				BuiltInSources.AxisZone => Call(Setting(BuiltInSources.Settings.Axis) + ".InZone", Setting(BuiltInSources.Settings.Min), Setting(BuiltInSources.Settings.Max),
 					state.Settings.ContainsKey(BuiltInSources.Settings.Margin) ? Argument("margin", Setting(BuiltInSources.Settings.Margin)) : null),
+				BuiltInSources.ValueZone => Call(Setting(BuiltInSources.Settings.Value) + ".InZone", Setting(BuiltInSources.Settings.Min), Setting(BuiltInSources.Settings.Max)),
 				BuiltInSources.Program => $"ProcessEvents.For({Setting(BuiltInSources.Settings.Program)}).{(Is(BuiltInSources.Settings.When, BuiltInSources.Settings.Running) ? "Running" : "Focused")}",
 				BuiltInSources.ButtonState => Setting(BuiltInSources.Settings.Button) + (Is(BuiltInSources.Settings.How, BuiltInSources.Settings.Toggle) ? ".Toggled()" : null),
 				BuiltInSources.Expression => Setting(BuiltInSources.Settings.Condition),
@@ -728,7 +755,7 @@ public static partial class ProfileScript
 			CustomValueKinds.Layer => LayerTitle(Text(json)),
 			CustomValueKinds.Modifier => Modifier(CustomValueJson.Read(json, ProfileJsonContext.Default.ModifierDto))!,
 			CustomValueKinds.MacroAction => Action(CustomValueJson.Read(json, ProfileJsonContext.Default.MacroActionDto)),
-			CustomValueKinds.AxisSource => ModifierAxis(CustomValueJson.Read(json, ProfileJsonContext.Default.AxisSourceDto)),
+			CustomValueKinds.AxisSource or CustomValueKinds.ValueSource => ModifierAxis(CustomValueJson.Read(json, ProfileJsonContext.Default.AxisSourceDto)),
 			CustomValueKinds.ButtonSource => Source(CustomValueJson.Read(json, ProfileJsonContext.Default.ButtonSourceDto)),
 			CustomValueKinds.Parts => Parts(setting, json),
 			CustomValueKinds.ButtonTarget => Target(CustomValueJson.Read(json, ProfileJsonContext.Default.ButtonTargetDto)),

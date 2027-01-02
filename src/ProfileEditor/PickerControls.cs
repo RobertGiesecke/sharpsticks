@@ -73,8 +73,8 @@ public static class PickerControls
 
 	/// <summary>Asks for what a condition waits for or follows. What an extension offers is read there at once, and gets no entry of its own.</summary>
 	/// <inheritdoc cref="Input(Workspace, string, Func{object, bool}, Func{Picked{object}, PickerPage?})"/>
-	public static PickerPage InputOfCondition(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done) =>
-		Input(work, title, accepts, done, asksName: false, isDirect: true);
+	internal static PickerPage InputOfCondition(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, NumberKinds numbers = NumberKinds.Axes) =>
+		Input(work, title, accepts, done, asksName: false, isDirect: true, numbers: numbers);
 
 	/// <summary>Asks for a control of one device, as a picture of it does.</summary>
 	/// <param name="work">The profile.</param>
@@ -103,7 +103,7 @@ public static class PickerControls
 		// Whoever looks for a number where only an axis will do finds it, and why it won't.
 		var (listed, whyNot, whyNotNew) = numbers != NumberKinds.Axes ? (numbers, refuse, refuseNew)
 			: (NumberKinds.Both, control => refuse?.Invoke(control) ?? (ComputedInputs.NumberOf(work, control) is null ? null : _IsNumber), schema => refuseNew?.Invoke(schema) ?? (schema.Output == CustomOutputs.Value ? _IsNumber : null));
-		return Controls(work, "input", title, Lines(inputs.Groups, accepts, listed), done, PickerCustom.NamedInputs(work, accepts, done, whyNotNew, isDirect, listed), typed => PickerCustom.NewInputs(work, typed, accepts, done, refuseNew, numbers),
+		return Controls(work, "input", title, [..Lines(inputs.Groups, accepts, listed), ..Lines(inputs.Groups, accepts, listed, static group => group.Zones)], done, PickerCustom.NamedInputs(work, accepts, done, whyNotNew, isDirect, listed), typed => PickerCustom.NewInputs(work, typed, accepts, done, refuseNew, numbers),
 			(live, control) => inputs.Find(live, control, accepts), (list, heard) => Heard(work, list, heard, accepts, inputs), Hears(accepts, device), asksName,
 			refuse: whyNot);
 	}
@@ -362,14 +362,14 @@ public static class PickerControls
 	internal static string Quoted(string typed) => typed.Length > 0 ? $" “{typed}”" : string.Empty;
 	private static string Number(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
-	private static ImmutableArray<(ControlGroup Group, ControlLine Line)> Lines(ImmutableArray<ControlGroup> groups, Func<object, bool> accepts, NumberKinds numbers = NumberKinds.Axes) =>
+	private static ImmutableArray<(ControlGroup Group, ControlLine Line)> Lines(ImmutableArray<ControlGroup> groups, Func<object, bool> accepts, NumberKinds numbers = NumberKinds.Axes, Func<ControlGroup, ImmutableArray<ControlLine>>? of = null) =>
 	[
-		..groups.SelectMany(static group => group.Lines.Select(line => (group, line)))
+		..groups.SelectMany(group => (of?.Invoke(group) ?? group.Lines).Select(line => (group, line)))
 			.Where(entry => entry.line.Control is { } control && accepts(control) && (numbers == NumberKinds.Both || control is not AxisSourceDto || entry.line.Number is not null == (numbers == NumberKinds.Values))),
 	];
 
 	// Keys and the mouse always have a name, so there only being used counts.
-	private static bool IsKnown(ControlLine line) => line.InProfile || line.End is { IsNamed: true, Rename: not null };
+	private static bool IsKnown(ControlLine line) => line.InProfile || line.IsUnlisted || line.End is { IsNamed: true, Rename: not null };
 
 	private static PickerPage Controls(Workspace work, string what, string title, ImmutableArray<(ControlGroup Group, ControlLine Line)> lines,
 		Func<Picked<object>, PickerPage?> done, ImmutableArray<PickerItem> others, Func<string, ImmutableArray<PickerItem>>? create = null, Finder? find = null, Hearer? hear = null, ImmutableArray<string> hears = default, bool asksName = false,
@@ -419,9 +419,9 @@ public static class PickerControls
 			IsTaken = IsTaken(entry.Line),
 			Warning = warn?.Invoke(entry.Line.Control!),
 			Refusal = refuse?.Invoke(entry.Line.Control!),
-			Group = ComputedInputs.IsGroup(entry.Group.Id) ? entry.Group.Name : what == "input" ? "Inputs" : "Outputs",
+			Group = ComputedInputs.IsGroup(entry.Group.Id) && !entry.Line.IsUnlisted ? entry.Group.Name : what == "input" ? "Inputs" : "Outputs",
 			// Only for who looks for it.
-			OnlyFiltered = entry.Line.Number is not null && refuse?.Invoke(entry.Line.Control!) is not null,
+			OnlyFiltered = entry.Line.IsUnlisted || entry.Line.Number is not null && refuse?.Invoke(entry.Line.Control!) is not null,
 			Mark = MarkOf(entry),
 			Of = entry.Line.End,
 			Choose = () => done(new(entry.Line.Control!)),

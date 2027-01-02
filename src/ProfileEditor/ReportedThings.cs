@@ -552,5 +552,5 @@ public static class ReportedThings
 
 	// Never "-0".
 	private static string Rounded(double number, int decimals, string? format = null) =>
-		(Math.Round(number, decimals, MidpointRounding.AwayFromZero) + 0.0).ToString(format ?? $"F{decimals}", CultureInfo.InvariantCulture);
+		(Math.Round(number, decimals, MidpointRounding.AwayFromZero) + 0.0).ToString(format ?? $"F{decimals}", CultureInfo.InvariantCulture).Replace('-', '−');
 }

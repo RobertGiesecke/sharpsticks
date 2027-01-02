@@ -219,6 +219,9 @@ public static partial class ProfileExporter
 		JsonNode? ICustomValueTarget.AxisSource(IAxisSource axisSource) =>
 			JsonSerializer.SerializeToNode(Source(axisSource), ProfileJsonContext.Default.AxisSourceDto);
 
+		JsonNode? ICustomValueTarget.NumberSource(INumberSource number) =>
+			JsonSerializer.SerializeToNode(Source(number), ProfileJsonContext.Default.AxisSourceDto);
+
 		JsonNode? ICustomValueTarget.ButtonSource(IButtonSource buttonSource) =>
 			JsonSerializer.SerializeToNode(Source(buttonSource), ProfileJsonContext.Default.ButtonSourceDto);
 

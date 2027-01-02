@@ -99,6 +99,9 @@ public static class CustomValueKinds
 	/// <summary>An <see cref="AxisSourceDto"/>.</summary>
 	public const string AxisSource = "axisSource";
 
+	/// <summary>The same, for something that gives a number in its own unit.</summary>
+	public const string ValueSource = "valueSource";
+
 	/// <summary>A <see cref="ButtonSourceDto"/>.</summary>
 	public const string ButtonSource = "buttonSource";
 

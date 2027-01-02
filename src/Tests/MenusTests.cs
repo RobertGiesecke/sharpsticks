@@ -69,8 +69,8 @@ public sealed partial class MenusTests
 	[Fact]
 	public void InputsOutputsAndStates()
 	{
-		Assert.Equal(["Add route in Gimbals [Enter]", "Rename [F2]", "/ Zone as state"],
-			Lines("control", On("control-add", "Add route in Gimbals", keys: "Enter"), On(Menus.RenameControl, "Rename input…", keys: "F2"), On("control-state", "Zone as state")));
+		Assert.Equal(["Add route in Gimbals [Enter]", "Rename [F2]", "/ Add zones"],
+			Lines("control", On("control-add", "Add route in Gimbals", keys: "Enter"), On(Menus.RenameControl, "Rename input…", keys: "F2"), On("control-state", "Add zones")));
 		Assert.Equal(["Add route in Main", "Rename [F2] (It has a fixed name.)"],
 			Lines("control", On("control-add", "Add route in Main"), On(Menus.RenameControl, "Rename output…", why: "it has a fixed name", keys: "F2")));
 		Assert.Equal(["Add route in Main", "Rename [F2]", "/ Remove state (It is still used.)"],
@@ -82,8 +82,8 @@ public sealed partial class MenusTests
 	{
 		Assert.Equal(["Add route in Main", "Rename", "/ Part of a hat, trigger or wheel…", "Button as state"],
 			Lines("control", On("control-add", "Add route in Main"), On(Menus.RenameControl), On("control-state", "Button as state"), On("control-group", "Part of a hat, trigger or wheel…")));
-		Assert.Equal(["Add route in Main", "Rename", "/ Part of a stick…", "Zone as state"],
-			Lines("control", On("control-add", "Add route in Main"), On(Menus.RenameControl), On("control-state", "Zone as state"), On("control-group", "Part of a stick…")));
+		Assert.Equal(["Add route in Main", "Rename", "/ Part of a stick…", "Add zones"],
+			Lines("control", On("control-add", "Add route in Main"), On(Menus.RenameControl), On("control-state", "Add zones"), On("control-group", "Part of a stick…")));
 		Assert.Equal(["/ Go to Hat 2", "Show as Button 12", "Button as state"],
 			Lines("control", On("control-add", "Add route in Main"), On("control-state", "Button as state"), On("control-show-as", "Hat 2 right") with { IsOn = true }, On("control-show-as", "Button 12", index: 1), On("control-go-group", "Hat 2"))[1..]);
 	}

@@ -9,14 +9,20 @@ using Setting = SharpSticks.Profiles.BuiltInSources.Settings;
 namespace SharpSticks.ProfileEditor;
 
 /// <summary>A state in the lists.</summary>
-/// <param name="Label">Its kind and number, such as "Zone 1".</param>
-public sealed record StateEntry(string Id, ComputedSourceDto State, string Label);
+/// <param name="Label">Its kind and number, such as "Program 1". A zone has no number here: on its bar it is counted from the low end, and another axis has a "1" too.</param>
+/// <param name="Number">In the order in which they were made.</param>
+public sealed record StateEntry(string Id, ComputedSourceDto State, string Label, int Number);
 
-/// <summary>A zone as a state has it: its edges are in the axis' own range.</summary>
-public sealed record StateZone(AxisSourceDto Axis, double Min, double Max, bool Inverted);
+/// <summary>A zone as a state has it: its edges are in the axis' own range, or in the unit of the value.</summary>
+public sealed record StateZone(AxisSourceDto Axis, double Min, double Max, bool Inverted)
+{
+	public bool OfValue { get; init; }
+
+	internal string Type => OfValue ? BuiltInSources.ValueZone : BuiltInSources.AxisZone;
+}
 
 /// <summary>
-/// The states: true or false, and used like a button. An axis inside a zone, a program that runs or is in front,
+/// The states: true or false, and used like a button. An axis or a value inside a zone, a program that runs or is in front,
 /// or a button. The profile has them among the computed inputs, with the types of <see cref="BuiltInSources"/>.
 /// </summary>
 public static class States
@@ -30,19 +36,25 @@ public static class States
 	private const int MostNested = 8;
 
 	// In the order of the list. The id of a new one starts with the second text and its number.
-	private static readonly ImmutableArray<(string Type, string Id, string Label)> Kinds =
+	private static readonly ImmutableArray<(ImmutableArray<string> Types, string Id, string Label)> Kinds =
 	[
-		(BuiltInSources.AxisZone, "zone", "Zone"),
-		(BuiltInSources.Program, "program", "Program"),
-		(BuiltInSources.ButtonState, "button", "Button"),
-		(BuiltInSources.Expression, "expression", "Expression"),
+		([BuiltInSources.AxisZone, BuiltInSources.ValueZone], "zone", "Zone"),
+		([BuiltInSources.Program], "program", "Program"),
+		([BuiltInSources.ButtonState], "button", "Button"),
+		([BuiltInSources.Expression], "expression", "Expression"),
 	];
 
 	public static bool Is(ComputedSourceDto source) => BuiltInSources.Find(source.Type, source.Package) is not null;
 
 	public static ComputedSourceDto? Find(ProfileDocument document, string? id) => ComputedInputs.Find(document, id) is { } source && Is(source) ? source : null;
 
-	/// <summary>All of them, the zones first and each kind by its numbers.</summary>
+	/// <summary>
+	/// Whether the lists have it. A zone belongs to its axis or value, and is only listed if somebody asked for it. One from before there was a
+	/// choice counts as listed.
+	/// </summary>
+	public static bool IsListed(ComputedSourceDto state) => state.IsListed != false;
+
+	/// <summary>All of them, listed or not, the zones first and each kind by its numbers.</summary>
 	public static ImmutableArray<StateEntry> All(ProfileDocument document)
 	{
 		if (document.Computed is not { IsEmpty: false } computed)
@@ -53,7 +65,7 @@ public static class States
 		var all = ImmutableArray.CreateBuilder<StateEntry>();
 		foreach (var kind in Kinds)
 		{
-			var entries = computed.Where(entry => entry.Value.Package is null && entry.Value.Type == kind.Type).ToList();
+			var entries = computed.Where(entry => entry.Value.Package is null && kind.Types.Contains(entry.Value.Type)).ToList();
 			var numbers = new Dictionary<int, string>();
 			foreach (var (id, _) in entries)
 			{
@@ -70,13 +82,13 @@ public static class States
 			}
 
 			all.AddRange(numbers.OrderBy(static entry => entry.Key)
-				.Select(entry => new StateEntry(entry.Value, computed[entry.Value], $"{kind.Label} {entry.Key.ToString(CultureInfo.InvariantCulture)}")));
+				.Select(entry => new StateEntry(entry.Value, computed[entry.Value], BuiltInSources.IsZone(computed[entry.Value]) ? kind.Label : $"{kind.Label} {entry.Key.ToString(CultureInfo.InvariantCulture)}", entry.Key)));
 		}
 
 		return all.ToImmutable();
 	}
 
-	/// <summary>Such as "Zone 1".</summary>
+	/// <summary>Such as "Program 1", or "Zone".</summary>
 	public static string Label(ProfileDocument document, string id) => All(document).FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Id, id))?.Label ?? "State";
 
 	/// <summary>"Expression 1" for an expression without a name. Inside of another one its formula would read like a part of that. Null for everything else.</summary>
@@ -125,6 +137,10 @@ public static class States
 		{
 			case BuiltInSources.AxisZone:
 				return $"{Source(BuiltInSources.AxisIn(state), "Missing axis")}{(isInverted ? " outside" : null)} {Edge(state, Setting.Min)} to {Edge(state, Setting.Max)}";
+			case BuiltInSources.ValueZone:
+				var value = BuiltInSources.AxisIn(state);
+				var edges = Number(state, Setting.Min) is { } min && Number(state, Setting.Max) is { } max ? ValueNumbers.Zone(min, max, value is null ? null : CustomNames.UnitOf(document, value)) : "?";
+				return $"{Source(value, "Missing value")}{(isInverted ? " outside" : null)} {edges}";
 			case BuiltInSources.Program:
 				return $"{(BuiltInSources.TextIn(state, Setting.Program) is { Length: > 0 } program ? program : "No program")}{(isInverted ? " not" : null)} {(IsRunning(state) ? "running" : "in front")}";
 			case BuiltInSources.Expression:
@@ -154,6 +170,18 @@ public static class States
 		}
 	}
 
+	/// <summary>A zone where its axis or value is named already: "Low", or "1 to 2".</summary>
+	internal static string ShortZone(ProfileDocument document, ComputedSourceDto zone)
+	{
+		if (zone.Name is { Length: > 0 } name)
+		{
+			return name;
+		}
+
+		var all = Describe(document, zone);
+		return BuiltInSources.AxisIn(zone) is { } axis && new RouteText(document).SourceOf(axis).Name is var of && all.StartsWith($"{of} ", StringComparison.Ordinal) ? all[(of.Length + 1)..] : all;
+	}
+
 	private static string Edge(ComputedSourceDto zone, string setting) =>
 		Number(zone, setting) is { } value ? value.ToString("0.###", CultureInfo.InvariantCulture).Replace('-', '−') : "?";
 
@@ -179,10 +207,10 @@ public static class States
 		state.Settings[setting] is JsonValue value && value.GetValueKind() == JsonValueKind.Number
 		&& double.TryParse(value.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : null;
 
-	/// <summary>The axis or the button that it reads. Null for a program, and if it can't be read.</summary>
+	/// <summary>The axis, the value or the button that it reads. Null for a program, and if it can't be read.</summary>
 	public static object? Input(ComputedSourceDto state) => state.Type switch
 	{
-		BuiltInSources.AxisZone => BuiltInSources.AxisIn(state),
+		BuiltInSources.AxisZone or BuiltInSources.ValueZone => BuiltInSources.AxisIn(state),
 		BuiltInSources.ButtonState => BuiltInSources.ButtonIn(state),
 		_ => null,
 	};
@@ -245,56 +273,115 @@ public static class States
 
 	public static ComputedSourceDto WithTree(ComputedSourceDto state, ButtonSourceDto tree) => With(state, Setting.Condition, Node(tree)) with { Inverted = null };
 
-	/// <summary>A state for the top of an axis, or the one that is there already.</summary>
-	public static (ProfileDocument Document, string Id) AddZone(ProfileDocument document, AxisSourceDto axis)
+	/// <summary>Puts zones into the lists of states, or takes them out. Nothing else changes.</summary>
+	public static ProfileDocument SetListed(ProfileDocument document, IEnumerable<string> ids, bool isListed) => ids.Aggregate(document, (next, id) =>
+		ComputedInputs.Change(next, id, state => IsListed(state) == isListed ? state : state with { IsListed = isListed ? null : false }));
+
+	/// <summary>A zone at the top of an axis or of a value, or the one that is there already.</summary>
+	/// <param name="document">The profile.</param>
+	/// <param name="axis">The axis or the value.</param>
+	/// <param name="number">What the value is like. Null for an axis.</param>
+	/// <param name="isListed">Somebody asked for a state. Otherwise only the axis has it.</param>
+	public static (ProfileDocument Document, string Id) AddZone(ProfileDocument document, AxisSourceDto axis, NumberFacts? number = null, bool isListed = true)
 	{
+		if (number is not null)
+		{
+			var (from, to) = ValueNumbers.Range(number);
+			return CopyZone(document, new(axis, number.IsWhole ? Math.Ceiling((from + to) / 2.0) : ValueNumbers.Middle(number), to, Inverted: false) { OfValue = true }, isListed);
+		}
+
 		// One that rests at an end has all its travel above 0, so the same share of it is a smaller number.
 		var restsAtEnd = axis is DeviceAxisSourceDto device && AxisReading.RestingEnd(document.Devices, device) is not null;
-		return CopyZone(document, new(axis, restsAtEnd ? 0.9 : 0.8, 1.0, Inverted: false));
+		return CopyZone(document, new(axis, restsAtEnd ? 0.9 : 0.8, 1.0, Inverted: false), isListed);
 	}
 
 	/// <summary>A state for this zone, or the one that is there already.</summary>
-	public static (ProfileDocument Document, string Id) CopyZone(ProfileDocument document, StateZone zone) => FindZone(document, zone) is { } known
-		? (document, known.Id)
-		: Add(document, BuiltInSources.AxisZone, zone.Inverted, new()
-		{
-			[Setting.Axis] = Node(zone.Axis), [Setting.Min] = zone.Min, [Setting.Max] = zone.Max,
-		});
+	/// <param name="document">The profile.</param>
+	/// <param name="zone">Where it is.</param>
+	/// <param name="isListed">It gets into the lists if it isn't there. One that is stays there.</param>
+	public static (ProfileDocument Document, string Id) CopyZone(ProfileDocument document, StateZone zone, bool isListed = true) => FindZone(document, zone) is { } known
+		? (isListed ? SetListed(document, [known.Id], true) : document, known.Id)
+		: Add(document, zone.Type, zone.Inverted, Zone(zone.Axis, zone.OfValue, zone.Min, zone.Max), isListed: isListed);
+
+	private static JsonObject Zone(AxisSourceDto axis, bool isValue, double min, double max) => new() { [isValue ? Setting.Value : Setting.Axis] = Node(axis), [Setting.Min] = min, [Setting.Max] = max };
 
 	public static StateEntry? FindZone(ProfileDocument document, StateZone zone) => All(document).FirstOrDefault(entry =>
-		entry.State.Type == BuiltInSources.AxisZone && entry.State.Inverted == true == zone.Inverted
+		entry.State.Type == zone.Type && entry.State.Inverted == true == zone.Inverted
 		&& Number(entry.State, Setting.Min) == zone.Min && Number(entry.State, Setting.Max) == zone.Max
 		&& BuiltInSources.AxisIn(entry.State) == zone.Axis);
 
-	/// <summary>All zones with their edges in the same range of the same axis as this one, with itself. Only it alone if it has no axis.</summary>
+	/// <summary>All zones on the axis of this one, with itself and as <see cref="OnAxis"/> has them. Only it alone if it has no axis.</summary>
 	public static ImmutableArray<StateEntry> OnSameAxis(ProfileDocument document, string id, CustomKinds? kinds)
-	{
-		var all = All(document);
-		return Find(document, id) is not { } state ? []
-			: [..all.Where(entry => ProfileIds.Comparer.Equals(entry.Id, id) || BuiltInSources.AxisIn(state) is { } axis && entry.State.Type == BuiltInSources.AxisZone
-				&& BuiltInSources.AxisIn(entry.State) is { } other && ZoneLinks.AreTogether(document, axis, other, kinds))];
-	}
+		=> Find(document, id) is not { } state ? []
+			: BuiltInSources.AxisIn(state) is { } axis ? OnAxis(document, axis, kinds)
+			: [..All(document).Where(entry => ProfileIds.Comparer.Equals(entry.Id, id))];
 
 	/// <summary>
-	/// More zones on the axis of this one: they share its widest free part. If nothing is free, the widest zone is divided.
+	/// All zones of an axis or a value, listed or not. One that has its edges in another range of the axis has them here in the range of this
+	/// one. Without those of <see cref="BesideAxis"/>.
 	/// </summary>
-	public static ProfileDocument AddZones(ProfileDocument document, string id, int count, ZoneStrip strip, CustomKinds? kinds)
-	{
-		var there = OnSameAxis(document, id, kinds);
-		var axis = BuiltInSources.AxisIn(Find(document, id)!)!;
-		var (divided, end, added) = AxisZoneEdits.Share([..there.Select(entry => (Number(entry.State, Setting.Min) ?? strip.Lowest, Number(entry.State, Setting.Max) ?? strip.Highest, entry.State.Inverted == true))], count, strip);
-		if (divided >= 0)
-		{
-			document = ComputedInputs.Change(document, there[divided].Id, state => With(state, Setting.Max, end));
-		}
+	public static ImmutableArray<StateEntry> OnAxis(ProfileDocument document, AxisSourceDto axis, CustomKinds? kinds) =>
+		[..ZonesOf(document, axis).Select(entry => ZoneLinks.As(document, entry.State, axis, kinds) is { } shown ? entry with { State = shown } : null).OfType<StateEntry>()];
 
-		foreach (var (min, max) in added)
+	/// <summary>The zones of an axis that have no exact place in its range, as the profile has them: they read it with another deadzone.</summary>
+	public static ImmutableArray<StateEntry> BesideAxis(ProfileDocument document, AxisSourceDto axis, CustomKinds? kinds) =>
+		[..ZonesOf(document, axis).Where(entry => ZoneLinks.As(document, entry.State, axis, kinds) is null)];
+
+	/// <summary>All zones of an axis or a value, whatever range they have their edges in.</summary>
+	public static IEnumerable<StateEntry> ZonesOf(ProfileDocument document, AxisSourceDto axis) =>
+		All(document).Where(entry => BuiltInSources.IsZone(entry.State) && BuiltInSources.AxisIn(entry.State) is { } other && ZoneLinks.IsSameAxis(axis, other));
+
+	/// <summary>
+	/// More zones on an axis or a value: they share its widest free part. If nothing is free, the widest zone is divided. Nobody asked for states, so
+	/// the lists don't get them.
+	/// </summary>
+	public static ProfileDocument AddZones(ProfileDocument document, AxisSourceDto axis, int count, ZoneStrip strip, CustomKinds? kinds)
+	{
+		var there = OnAxis(document, axis, kinds);
+		var (divided, added) = AxisZoneEdits.Share([..there.Select(entry => PlaceOn(strip, entry.State)).Zip(there, static (place, entry) => (place.Min, place.Max, entry.State.Inverted == true))], count, strip);
+		document = divided.Aggregate(document, (next, part) => WithPlace(next, there[part.Zone].Id, axis, strip, PlaceOn(strip, there[part.Zone].State).Min, part.End, kinds));
+		foreach (var place in added)
 		{
-			(document, _) = Add(document, BuiltInSources.AxisZone, isInverted: false, new() { [Setting.Axis] = Node(axis), [Setting.Min] = min, [Setting.Max] = max });
+			var (min, max) = strip.Stored(place.Min, place.Max);
+			(document, _) = Add(document, strip.Number is null ? BuiltInSources.AxisZone : BuiltInSources.ValueZone, isInverted: false, Zone(axis, strip.Number is not null, min, max), isListed: false);
 		}
 
 		return document;
 	}
+
+	/// <summary>The strip for all zones of an axis or a value.</summary>
+	/// <param name="document">The profile.</param>
+	/// <param name="axis">The axis or the value.</param>
+	/// <param name="number">What the value is like. Null for an axis.</param>
+	/// <param name="zones">See <see cref="OnAxis"/>.</param>
+	/// <param name="kinds">The types of extensions.</param>
+	public static ZoneStrip StripOf(ProfileDocument document, AxisSourceDto axis, NumberFacts? number, ImmutableArray<StateEntry> zones, CustomKinds? kinds) => number is null
+		? ZoneStrip.Of(Reading(document, axis, kinds))
+		: ZoneStrip.Of(number, zones.Select(static entry => (Number(entry.State, Setting.Min) ?? double.NaN, Number(entry.State, Setting.Max) ?? double.NaN)).Where(static zone => !double.IsNaN(zone.Item1 + zone.Item2)));
+
+	/// <summary>Where a zone is on the strip of its axis.</summary>
+	public static (double Min, double Max) PlaceOn(ZoneStrip strip, ComputedSourceDto zone) =>
+		Number(zone, Setting.Min) is { } min && Number(zone, Setting.Max) is { } max ? strip.Place(min, max) : (strip.Lowest, strip.Highest);
+
+	/// <summary>Moves a zone to another place on the strip of its axis.</summary>
+	public static ProfileDocument WithPlace(ProfileDocument document, string id, AxisSourceDto axis, ZoneStrip strip, double from, double to, CustomKinds? kinds)
+	{
+		var (min, max) = strip.Stored(from, to);
+		return ChangeOn(document, id, axis, kinds, zone => With(With(zone, Setting.Min, min), Setting.Max, max));
+	}
+
+	/// <summary>Changes a zone in the numbers that it has on this axis, see <see cref="OnAxis"/>. The profile keeps its edges in the range that they are in.</summary>
+	public static ProfileDocument ChangeOn(ProfileDocument document, string id, AxisSourceDto axis, CustomKinds? kinds, Func<ComputedSourceDto, ComputedSourceDto> change) =>
+		ComputedInputs.Change(document, id, state =>
+		{
+			if (ZoneLinks.As(document, state, axis, kinds) is not { } shown || ReferenceEquals(shown, state))
+			{
+				return change(state);
+			}
+
+			var changed = change(shown);
+			return ReferenceEquals(changed, shown) ? state : ZoneLinks.Back(document, state, shown, changed, axis, kinds);
+		});
 
 	/// <summary>A state for the program that the profile is for.</summary>
 	public static (ProfileDocument Document, string Id) AddProgram(ProfileDocument document) => AddProgram(document, document.Activation?.Programs.OrEmpty().FirstOrDefault() ?? string.Empty);
@@ -309,12 +396,12 @@ public static class States
 		? (document, known.Id)
 		: Add(document, BuiltInSources.ButtonState, isInverted: false, new() { [Setting.Button] = Node(button), [Setting.How] = Setting.Toggle });
 
-	private static (ProfileDocument Document, string Id) Add(ProfileDocument document, string type, bool isInverted, JsonObject settings, string? id = null)
+	private static (ProfileDocument Document, string Id) Add(ProfileDocument document, string type, bool isInverted, JsonObject settings, string? id = null, bool isListed = true)
 	{
-		var kind = Kinds.First(kind => kind.Type == type);
-		var used = All(document).Where(entry => entry.State.Type == type).Select(entry => int.Parse(entry.Label.AsSpan(kind.Label.Length + 1), CultureInfo.InvariantCulture));
+		var kind = Kinds.First(kind => kind.Types.Contains(type));
+		var used = All(document).Where(entry => kind.Types.Contains(entry.State.Type)).Select(static entry => entry.Number);
 		id ??= ModeEdits.NewId(document, string.Create(CultureInfo.InvariantCulture, $"{kind.Id}{Free(used)}"));
-		var state = new ComputedSourceDto { Type = type, Inverted = isInverted ? true : null, Settings = settings };
+		var state = new ComputedSourceDto { Type = type, Inverted = isInverted ? true : null, IsListed = isListed ? null : false, Settings = settings };
 		return (document with { Computed = (document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty).SetItem(id, state) }, id);
 	}
 
@@ -339,12 +426,17 @@ public static class States
 		return state with { Settings = settings };
 	}
 
-	/// <summary>Reads another axis or button. The edges of a zone stay, as far as the range of the other axis has them.</summary>
+	/// <summary>Reads another axis, value or button. The edges of a zone stay, as far as the range of the other axis has them.</summary>
 	public static ProfileDocument WithInput(ProfileDocument document, string id, object source, CustomKinds? kinds) => ComputedInputs.Change(document, id, state =>
 	{
 		if (source is not AxisSourceDto axis)
 		{
 			return With(state, Setting.Button, Node((ButtonSourceDto)source)!);
+		}
+
+		if (state.Type == BuiltInSources.ValueZone)
+		{
+			return With(state, Setting.Value, Node(axis)!);
 		}
 
 		var lowest = Reading(document, axis, kinds) is DeviceAxisSourceDto { Mode: AxisMode.Unsigned } ? 0.0 : -1.0;

@@ -138,6 +138,7 @@ public static class SettingFields
 	public static readonly NumberField Margin = new("Margin", AxisZoneState.DefaultMargin);
 	public static readonly ItemField<ZoneDto> ButtonIs = new("Button is", static (_, zone) => ZoneHow.Text(zone));
 	public static readonly NumberField Tap = new("Tap, ms", new AxisZoneRoute { Source = null!, Target = null!, Min = 0.0, Max = 0.0 }.PulseDuration.TotalMilliseconds);
+	public static readonly FlagField ListAsState = new("List as a state", true);
 	public static readonly FlagField UpperEdge = new("Includes upper edge", true);
 	public const string ZoneName = "Name";
 	public static readonly TextField StateProgram = new("Program", "none");
@@ -319,6 +320,7 @@ public static class SettingFields
 		Add<ComputedSourceDto>(nameof(ComputedSourceDto.Type), new ItemField<ComputedSourceDto>("Type", static (_, source) => CustomText.Name(source.Type)));
 		Add<ComputedSourceDto>(nameof(ComputedSourceDto.Package), _Package);
 		Add<ComputedSourceDto>(nameof(ComputedSourceDto.Inverted), Invert);
+		Add<ComputedSourceDto>(nameof(ComputedSourceDto.IsListed), ListAsState);
 
 		Add<LayerDto>(nameof(LayerDto.Name), _Name);
 		Add<LayerDto>(nameof(LayerDto.HideSameSource), HideSameInput);
@@ -401,8 +403,8 @@ public static class SettingFields
 	/// <param name="type">Such as <see cref="BuiltInSources.AxisZone"/>.</param>
 	public static SettingField? OfState(string type, string setting) => (type, setting) switch
 	{
-		(BuiltInSources.AxisZone, StateSetting.Min) => From,
-		(BuiltInSources.AxisZone, StateSetting.Max) => To,
+		(BuiltInSources.AxisZone or BuiltInSources.ValueZone, StateSetting.Min) => From,
+		(BuiltInSources.AxisZone or BuiltInSources.ValueZone, StateSetting.Max) => To,
 		(BuiltInSources.AxisZone, StateSetting.Margin) => Margin,
 		(BuiltInSources.Program, StateSetting.Program) => StateProgram,
 		(BuiltInSources.Program, StateSetting.When) => ProgramWhen,

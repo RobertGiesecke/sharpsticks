@@ -9,6 +9,10 @@ internal interface ICustomValueTarget
 	JsonNode? Modifier(IAxisModifier modifier);
 	JsonNode? MacroAction(IMacroAction action);
 	JsonNode? AxisSource(IAxisSource source);
+
+	/// <summary>An axis or a value. Only the library's own states have one.</summary>
+	JsonNode? NumberSource(INumberSource source) => source is IAxisSource axis ? AxisSource(axis) : null;
+
 	JsonNode? ButtonSource(IButtonSource source);
 
 	/// <summary>A button, or the tree of an expression. Only the library's own state has one.</summary>
@@ -118,6 +122,7 @@ public sealed class CustomWriter
 	public JsonNode? Modifier(IAxisModifier? modifier) => modifier is null ? null : _Target.Modifier(modifier);
 	public JsonNode? MacroAction(IMacroAction? action) => action is null ? null : _Target.MacroAction(action);
 	public JsonNode? AxisSource(IAxisSource? source) => source is null ? null : _Target.AxisSource(source);
+	internal JsonNode? NumberSource(INumberSource source) => _Target.NumberSource(source);
 	internal JsonNode? Expression(IButtonSource source) => _Target.Expression(source);
 
 	public JsonNode? ButtonSource(IButtonSource? source) => source is null ? null : _Target.ButtonSource(source);

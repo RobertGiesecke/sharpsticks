@@ -1,0 +1,31 @@
+@* Below an axis or a value in Inputs: its zones, or the button that makes the first one. *@
+@if (!States.ZonesOf(Work.Document, Axis).Any())
+{
+	var what = ComputedInputs.NumberOf(Work, Axis) is null ? "axis" : "value";
+	<div class="states-of" id="states-of">
+		<button class="b" id="state-of-this" data-menu="control-state" data-action="@($"Add zones to this {what}")"
+		        title="@($"Divide this {what} into zones. Each is true while the {what} is inside it, and can be used like a button: to switch a mode, as the input of a route, or in a macro.")"
+		        @onclick="() => OnSelect.InvokeAsync(PickerStates.AddFor(Work, Axis))">Add zones</button>
+	</div>
+}
+else
+{
+	<StateDetails Work="Work" Line="Line" Of="Axis" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnSelect="OnSelect" OnRemoved="() => OnSelect.InvokeAsync(null)"/>
+}
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>See <see cref="ControlLine.Control"/>.</summary>
+	[Parameter, EditorRequired] public AxisSourceDto Axis { get; set; } = null!;
+
+	/// <summary>The zone that is selected, as the States group has it.</summary>
+	[Parameter] public ControlLine? Line { get; set; }
+
+	/// <summary>Gets the id of the zone that is selected now, or null.</summary>
+	[Parameter] public EventCallback<string?> OnSelect { get; set; }
+
+	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+	[Parameter] public EventCallback<object> OnAdd { get; set; }
+}

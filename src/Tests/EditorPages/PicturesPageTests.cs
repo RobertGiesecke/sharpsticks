@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Security.Cryptography;
 using SharpSticks.ProfileEditor;
 using SharpSticks.Profiles;
 
@@ -66,6 +67,25 @@ public sealed class PicturesPageTests
 		Assert.Equal(2, Zones(page).Length);
 		await page.ClickAsync("#undo");
 		Assert.Equal(["z1"], Zones(page));
+	}
+
+	/// <summary>The symbols are light with a dark edge, and nobody sees that on a white drawing.</summary>
+	[Fact]
+	public async Task AZone_IsDrawnDark_WhereThePictureIsLight()
+	{
+		byte[] photo = [.."RIFF"u8, 1, 0, 0, 0, .."WEBPVP8 "u8, 1];
+		var profile = Profile(Castle, Zone("dark", 18, 0.1, 0.5), Zone("light", 16, 0.6, 0.5), Zone("clear", 17, 0.9, 0.5));
+		var right = profile.Devices!["right"];
+		var host = new EditorHost(profile with { Devices = profile.Devices.SetItem("right", DevicePictures.With(right, [DevicePictures.Of(right)[0] with { File = Convert.ToHexStringLower(SHA256.HashData(photo)) + ".webp" }])) });
+		host.Pictures.Save(photo);
+		await using var page = await EditorPage.OpenAsync(host);
+		page.PictureLight = [..Enumerable.Repeat<double[]>([..Enumerable.Repeat(0.2, 20), ..Enumerable.Repeat(0.9, 14), ..Enumerable.Repeat(-1.0, 6)], 30)];
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync(page.All("#pictures [data-pic-device]").Single(static device => device.Text == "Right stick"));
+		await page.UntilAsync(() => Ground("light") == "on-light");
+		Assert.Equal((null, "on-page"), (Ground("dark"), Ground("clear")));
+
+		string? Ground(string zone) => page.One($"#pictures [data-zone={zone}]")["class"]!.Split(' ').SingleOrDefault(static name => name.StartsWith("on-", StringComparison.Ordinal));
 	}
 
 	[Fact]

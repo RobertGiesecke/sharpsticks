@@ -37,6 +37,12 @@ public sealed record Place
 	/// <summary>The selected control in it, as <c>ControlLine.Origin</c>.</summary>
 	public string? Origin { get; init; }
 
+	/// <summary>
+	/// The zone on the bar of that axis or value, as the <c>Origin</c> of a state, if it isn't listed as one. Like <see cref="Stage"/> it is no part
+	/// of <see cref="IsSame"/>.
+	/// </summary>
+	public string? Zone { get; init; }
+
 	public string? Device { get; init; }
 	public string? Version { get; init; }
 

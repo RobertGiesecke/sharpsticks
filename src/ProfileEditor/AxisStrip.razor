@@ -10,11 +10,11 @@
 
 	private string Style()
 	{
-		var strip = RuleZones.Strip(Work, Rule.Along!);
+		var strip = RuleZones.Strip(Work, Rule);
 		var stops = new List<string>();
 		var end = 0.0;
 		var index = 0;
-		foreach (var zone in RuleZones.Of(Rule, strip.Lowest))
+		foreach (var zone in RuleZones.Of(Rule, strip))
 		{
 			var (from, to) = (At(zone.From), At(zone.To));
 			if (from > end)
@@ -22,7 +22,7 @@
 				stops.Add($"transparent {Percent(end)} {Percent(from)}");
 			}
 
-			foreach (var (color, start, stop) in ZoneColors.Parts(_Colors.Of(Work, Schema, zone, index)))
+			foreach (var (color, start, stop) in ZoneColors.Parts(_Colors.Of(Work, Schema, zone, index, strip)))
 			{
 				stops.Add($"{color ?? "var(--rest)"} {Percent(from + start * (to - from))} {Percent(from + stop * (to - from))}");
 			}

@@ -22,6 +22,9 @@
 	/// <summary>The axis with the range that the edges are in.</summary>
 	[Parameter] public AxisSourceDto? Reading { get; set; }
 
+	/// <summary>It is a zone on a value, whose number is read as it is.</summary>
+	[Parameter] public bool IsNumber { get; set; }
+
 	/// <summary>It waits for a device, see <see cref="DeviceWaits.OfState"/>. It is off then, inverted or not.</summary>
 	[Parameter] public bool IsLost { get; set; }
 
@@ -33,7 +36,7 @@
 	protected override bool Update()
 	{
 		var before = (_Now, _At);
-		_At = Axis is { } axis && Reading is { } reading && Values?.Controls.Of(axis.Group, axis.Origin)?.Value is { } value ? Position(value, axis, reading) : null;
+		_At = Axis is { } axis && Reading is { } reading && Values?.Controls.Of(axis.Group, axis.Origin)?.Value is { } value ? IsNumber ? value : Position(value, axis, reading) : null;
 		var state = Values?.Controls.Of(States.Group, Origin);
 		// One without a value reads something that isn't there. In the profile that runs it is off.
 		_Now = IsLost && state?.Value is not null || (IsLost || IsKnown) && state?.IsUnavailable == true ? false

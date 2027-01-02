@@ -92,7 +92,7 @@ public static partial class ProfileCompiler
 			return target.WithRules(output.Rules.OrEmpty().Select(rule =>
 			{
 				var when = rule.When is { } condition ? ToCondition(condition) : default;
-				var axis = rule.Along is { } along ? ModifierAxis(along) : null;
+				var axis = rule.Along is { } along ? Compared(along) : null;
 				if (axis is null || rule.Zones.OrEmpty() is not { IsEmpty: false } zones)
 				{
 					return new AnyOutputRule(when, ToShown(read, rule.Value!), axis, axis is not null && rule.HighEnd is { } high ? ToShown(read, high) : null);
@@ -169,6 +169,7 @@ public static partial class ProfileCompiler
 
 		// Like every axis inside a modifier: see AxisReading.InModifier.
 		IAxisSource ICustomValueSource.AxisSource(AxisSourceDto source) => ModifierAxis(source);
+		INumberSource ICustomValueSource.NumberSource(AxisSourceDto source) => Compared(source);
 
 		IButtonSource ICustomValueSource.ButtonSource(ButtonSourceDto source) => Source(source);
 		ButtonTarget ICustomValueSource.ButtonTarget(ButtonTargetDto target) => Target(target);

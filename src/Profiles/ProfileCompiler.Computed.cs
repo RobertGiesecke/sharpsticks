@@ -101,7 +101,7 @@ public static partial class ProfileCompiler
 			};
 		}
 
-		/// <summary>An axis as elsewhere, or a value, which only a comparison can read.</summary>
+		/// <summary>An axis as elsewhere, or a value, which only comparisons, zones and rules of outputs can read.</summary>
 		private INumberSource Compared(AxisSourceDto dto) =>
 			dto is ComputedAxisSourceDto { Source: var id } && _Document.Computed!.TryGetValue(id, out var source)
 			&& customTypes.Find(source, CustomCategories.Source)?.Schema.Output == CustomOutputs.Value && !(IsLenient && HasNoClass(id))

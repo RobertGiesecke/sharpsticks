@@ -24,11 +24,6 @@
 	}
 	<span class="d small">Used by</span>
 	<ControlUses Work="Work" Uses="uses" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
-	@* One that is on or off is among the states already. *@
-	@if (isAxis)
-	{
-		<StatesOf Work="Work" Control="Line.Control" OnGo="OnGo"/>
-	}
 	<div class="axis-rest"><span class="d">Type</span><span class="nm computed-type" id="computed-type" title="@schema?.Description"><CardText Of="new CardSubject.Custom(source.Type, source.Package)">@(schema is null ? source.Type : $"{CustomText.Name(schema)}, {CustomText.Origin(schema)}")</CardText></span></div>
 	@if (schema is not null)
 	{
@@ -37,6 +32,10 @@
 	@if (number is not null && ValueNumbers.Usual(number) is { } usual)
 	{
 		<div class="axis-rest" id="computed-usual"><span class="d">Usually</span><span class="m computed-type">@usual</span></div>
+	}
+	@if (isAxis || number is not null)
+	{
+		@Zones
 	}
 	<LiveProblem Kind="SetupPartKind.Source" Part="@Id"/>
 	@if (CustomOffer.Describe(schema, source.Settings) is { Length: > 0 } description)
@@ -107,6 +106,9 @@
 	[Parameter] public EventCallback<Place> OnGo { get; set; }
 	[Parameter] public EventCallback<object> OnAdd { get; set; }
 	[Parameter] public EventCallback OnRemoved { get; set; }
+
+	/// <summary>Its zones, if it is an axis or a value.</summary>
+	[Parameter] public RenderFragment? Zones { get; set; }
 
 	private ComputedSourceDto? Source => ComputedInputs.Find(Work.Document, Line.Origin);
 

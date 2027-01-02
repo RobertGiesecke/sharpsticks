@@ -259,6 +259,13 @@ public static partial class ProfileValidator
 					}
 
 					break;
+				case CustomValueKinds.ValueSource:
+					if (Parse(value, ProfileJsonContext.Default.AxisSourceDto, path, out var number))
+					{
+						CheckValue(number, path);
+					}
+
+					break;
 				case CustomValueKinds.AxisSource:
 					if (Parse(value, ProfileJsonContext.Default.AxisSourceDto, path, out var axis))
 					{

@@ -367,7 +367,7 @@ public sealed class StatesPageTests
 	}
 
 	[Fact]
-	public async Task AnAxisInInputs_LeadsToItsState_AndCountsAsUsed()
+	public async Task AZoneOfAnAxis_StaysWithIt_UntilSomebodyListsIt()
 	{
 		await using var page = await OpenAsync();
 		await page.ClickAsync("#tab-inputs");
@@ -377,16 +377,37 @@ public sealed class StatesPageTests
 		await ChooseControlAsync(page, "Twist");
 
 		await page.ClickAsync("#state-of-this");
+		// It is on the bar of its axis, and selected.
+		Assert.Equal(["Inputs"], OpenTabs(page));
+		Assert.Equal("Twist 0.8 to 1", page.One("#state-name")["placeholder"]);
+		Assert.Null(page.One("#state-listed")["checked"]);
+		await page.ClickAsync("#tab-states");
+		Assert.Empty(Rows(page));
+
+		await page.ClickAsync("#tab-inputs");
+		await ChooseControlAsync(page, "Twist");
+		await page.ClickAsync("#state-chosen button");
+		await page.ClickAsync("#state-listed");
+		await page.ClickAsync("#tab-states");
 		Assert.Contains("Twist 0.8 to 1", Assert.Single(Rows(page)), StringComparison.Ordinal);
 
 		await page.ClickAsync("#tab-inputs");
 		Assert.Contains("Right stick", page.All("main [data-device].on").Select(static device => device.Text));
 		await ChooseControlAsync(page, "Twist");
 		Assert.Contains("state Twist 0.8 to 1", string.Join(' ', page.All("main .row.ctl").Select(static row => row.Text)), StringComparison.Ordinal);
-		Assert.Equal("Zone as state", page.One("#states-of").Parts);
+		Assert.True(page.Has("#zones-of"));
 		var use = Assert.Single(page.All("[data-use]"), static use => use.Text == "State Twist 0.8 to 1");
 		await page.ClickAsync(use);
+		Assert.Equal(["States"], OpenTabs(page));
 		Assert.Equal("Twist 0.8 to 1", page.One("#state-name")["placeholder"]);
+
+		// Without the check its row goes, and the page goes along to where the zone still is.
+		await page.ClickAsync("#state-listed");
+		Assert.Equal(["Inputs"], OpenTabs(page));
+		Assert.Equal("Twist 0.8 to 1", page.One("#state-name")["placeholder"]);
+		await page.ClickAsync("#undo");
+		await page.ClickAsync("#tab-states");
+		Assert.Single(Rows(page));
 	}
 
 	[Fact]
@@ -430,7 +451,7 @@ public sealed class StatesPageTests
 		await page.PressAsync("Ctrl+k");
 		await page.TypeAsync("brake pulled");
 		await page.UntilAsync(() => page.Has("#search-row-0"));
-		Assert.Contains("States, Zone 1", page.Text("[role=dialog]"), StringComparison.Ordinal);
+		Assert.Contains("States, Zone", page.Text("[role=dialog]"), StringComparison.Ordinal);
 		await page.PressAsync("Escape");
 
 		await page.PressAsync("Ctrl+k");

@@ -230,7 +230,7 @@ public sealed class FormulaScope
 			{
 				Range = schema.Output == CustomOutputs.Axis ? (schema.Centered == false ? 0.0 : -1.0, 1.0) : null,
 				Number = schema.Output == CustomOutputs.Value ? OfferedEntries.NumberOf(schema, entry.Value.NewValues(work.Document)) ?? new() : null,
-				Refusal = PickerExpressions.WhyNot(schema)?.Text,
+				Refusal = PickerExpressions.WhyNot(work, schema)?.Whole,
 			};
 
 		static bool IsSame(Endpoint one, Endpoint other) => (one.Group, one.Origin) == (other.Group, other.Origin);
@@ -247,7 +247,7 @@ public sealed class FormulaScope
 			{
 				DirectOffers.Remember(work, read);
 				var direct = ComputedInputs.NumberOf(work, source);
-				return new(end.Group, null, end.Name, source) { Number = direct, Range = source is AxisSourceDto place && direct is null ? ExpressionText.Range(work, place) : null, Refusal = PickerExpressions.WhyNot(work, source)?.Text };
+				return new(end.Group, null, end.Name, source) { Number = direct, Range = source is AxisSourceDto place && direct is null ? ExpressionText.Range(work, place) : null, Refusal = PickerExpressions.WhyNot(work, source)?.Whole };
 			}
 
 			var number = ComputedInputs.NumberOf(work, source);
@@ -258,7 +258,7 @@ public sealed class FormulaScope
 				Short = States.ShortOf(work.Document, source),
 				Whole = States.WholeOf(work.Document, source),
 				Number = number, Range = source is AxisSourceDto axis && number is null ? ExpressionText.Range(work, axis) : null,
-				Refusal = PickerExpressions.Reads(work, source, self) ? "An expression can’t be a part of itself." : PickerExpressions.WhyNot(work, source)?.Text,
+				Refusal = PickerExpressions.Reads(work, source, self) ? "An expression can’t be a part of itself." : PickerExpressions.WhyNot(work, source)?.Whole,
 			};
 		}
 	}

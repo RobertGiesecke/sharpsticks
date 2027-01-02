@@ -627,9 +627,14 @@
 
 	private void Choose(PickerRow row)
 	{
-		if (row.Item.Refusal is not null)
+		if (row.Item.Refusal is { } refusal)
 		{
 			// The row says why, and the question stays.
+			if (refusal.Fix is { } fix)
+			{
+				Continue(fix.Ask());
+			}
+
 			return;
 		}
 
@@ -789,7 +794,7 @@
 	// Chooses a file in the browser. It isn't an answer itself.
 	private static readonly PickerItem _ChooseFile = new() { Text = "Choose a file…", Sub = "a .nupkg file", IsNew = true, Choose = static () => null };
 
-	private RenderFragment Line(PickerRow row, int index) => @<button type="button" class="row pick-row @(index == _Index ? "on" : null) @(row.Item.Refusal is null ? null : "refused") @(IsUnsure(row, index) ? "unsure" : null)" id="@RowId(index)" title="@(IsUnsure(row, index) ? UnsureTip : null)" role="option" tabindex="-1" aria-disabled="@(row.Item.Refusal is null ? null : "true")"
+	private RenderFragment Line(PickerRow row, int index) => @<button type="button" class="row pick-row @(index == _Index ? "on" : null) @(row.Item.Refusal is null ? null : "refused") @(IsUnsure(row, index) ? "unsure" : null)" id="@RowId(index)" title="@(IsUnsure(row, index) ? UnsureTip : null)" role="option" tabindex="-1" aria-disabled="@(row.Item.Refusal is null or { Fix: not null } ? null : "true")"
 	        aria-selected="@(index == _Index ? "true" : "false")" @onclick="() => Choose(row)">
 		@if (row.Item is { Hardware: { } hardware, IsPartInSub: false })
 		{
@@ -812,7 +817,10 @@
 		<span class="d small right">@(IsHeard(index) ? Reaction(row.Item) : row.Item.Category)</span>
 		@if (row.Item.Refusal is { IsSentence: true, Text: var why })
 		{
-			<span class="small pick-why" style="height: @(row.Item.Refusal.Lines * 17)px">@why</span>
+			<span class="small pick-why" style="height: @(row.Item.Refusal.Lines * 17)px">@why@if (row.Item.Refusal.Fix is { } fix)
+				{
+					<text>@(" ")<span class="fix">@fix.Text</span></text>
+				}</span>
 		}
 	</button>;
 

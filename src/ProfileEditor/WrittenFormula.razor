@@ -28,6 +28,6 @@
 
 		_Of = (Work.Document, Expression, style);
 		var scope = FormulaScope.Of(Work, Expression, null);
-		_Formula = Formula.Parse(Formula.Canonical(Expression) is { } tree ? Formula.Write(tree, scope, style) : string.Empty, scope);
+		_Formula = Formula.Parse(Formula.Canonical(Expression) is { } tree ? Formula.Write(tree, scope, style, Formula.ModeLine) : string.Empty, scope);
 	}
 }

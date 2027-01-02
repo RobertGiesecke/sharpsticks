@@ -49,6 +49,10 @@ internal static class CustomNames
 	/// <summary>What the value of a comparison is in, such as "m". Null if it has none.</summary>
 	public static string? UnitOf(ProfileDocument document, AxisSourceDto value) => ComputedInputs.NumberOf(document, Kinds, value)?.Unit;
 
+	/// <summary>The edges of a zone as a text, with the unit of its value.</summary>
+	public static string ZoneOf(ProfileDocument document, AxisSourceDto? along, double min, double max) =>
+		along is not null && ComputedInputs.NumberOf(document, Kinds, along) is { } number ? ValueNumbers.Zone(min, max, number.Unit) : AxisZoneEdits.Text(min, max);
+
 	/// <summary>"Virpil shift: Left stick, Shift 3".</summary>
 	public static string OfOutput(ProfileDocument document, ICustomDto target) =>
 		Which(document, target) is { Length: > 0 } which ? $"{OfType(target)}: {which}" : OfType(target);

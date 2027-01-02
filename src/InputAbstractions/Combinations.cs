@@ -97,7 +97,7 @@ public enum CompareSign
 /// <remarks>
 /// A value counts as it was measured, in its own unit: <c>speed &gt; 200</c>. It changes back 1 % of the other number past it, and at once if
 /// it <see cref="IComputedValueSource.IsWhole"/>. The axis counts as it is read, from 0 to 1 or from -1 to 1. So that it doesn't flicker, it changes back only
-/// <see cref="Margin"/> past the number, or halfway to the end of the axis if that is nearer. For another margin, take <see cref="StateExtensions.InZone"/>.
+/// <see cref="Margin"/> past the number, or halfway to the end of the axis if that is nearer. For another margin, take <see cref="StateExtensions.InZone(IAxisSource, double, double, double)"/>.
 /// </remarks>
 public sealed record ComparedState : IButtonSource
 {
@@ -189,7 +189,7 @@ public readonly record struct RangeLimit
 
 /// <summary>
 /// A button that is pressed while an axis or a value is between two others or two numbers: <c>brake.InRange(0.2, 0.6, includeLower: false)</c>.
-/// At each end, it changes back like a <see cref="ComparedState"/>. Without data of any of them, it has none either.
+/// At each end, it changes back like a <see cref="ComparedState"/>, but at the latest a quarter of its own width past it. Without data of any of them, it has none either.
 /// </summary>
 public sealed record RangeState : IButtonSource
 {
@@ -197,12 +197,18 @@ public sealed record RangeState : IButtonSource
 	public required RangeLimit Lower { get; init; }
 	public required RangeLimit Upper { get; init; }
 
+	/// <summary>It is one of the parts that a value is divided into, see <see cref="StateExtensions.InZone(IComputedValueSource, double, double)"/>. It works the same: an editor shows it with the others.</summary>
+	public bool IsZone { get; init; }
+
 	public void FillDevices(ICollection<int> deviceIds)
 	{
 		Value.FillDevices(deviceIds);
 		Lower.Other?.FillDevices(deviceIds);
 		Upper.Other?.FillDevices(deviceIds);
 	}
+
+	/// <summary>How far past one of its ends a value may still be at most. Otherwise a narrow range would stay on far outside. Nothing for a single number.</summary>
+	public static double MostMargin(double lower, double upper) => Math.Max(0.0, upper - lower) / 4.0;
 
 	/// <summary>Whether no number can be in it.</summary>
 	/// <param name="isWhole">Only whole numbers count: there is none between 1 and 2.</param>

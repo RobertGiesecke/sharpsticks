@@ -26,6 +26,16 @@ public static partial class ProfileValidator
 					CheckZone(CustomValueJson.ToElement(source.Settings), $"{path}.settings");
 				}
 
+				if (source is { Type: BuiltInSources.ValueZone, Package: null })
+				{
+					CheckValueZone(source, $"{path}.settings");
+				}
+
+				if (source.IsListed is not null && !BuiltInSources.IsZone(source))
+				{
+					Error("state.listed", $"{path}.isListed", "Only a zone can be left out of the states.");
+				}
+
 				if (!knowsWindowInFront && FocusWarnings.AsksForFront(source))
 				{
 					Warning(FocusWarnings.StateCode, path, FocusWarnings.State(source.Inverted == true));
@@ -56,6 +66,28 @@ public static partial class ProfileValidator
 
 			double? Number(string name) =>
 				settings.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
+		}
+
+		private void CheckValueZone(ComputedSourceDto zone, string path)
+		{
+			var settings = CustomValueJson.ToElement(zone.Settings);
+			if (Number(BuiltInSources.Settings.Min) is not { } min || Number(BuiltInSources.Settings.Max) is not { } max)
+			{
+				return;
+			}
+
+			// Without the code of the extension, nobody knows. The runtime asks it.
+			var isWhole = BuiltInSources.AxisIn(zone) is { } value ? NumberOf(value)?.IsWhole : null;
+			if (min > max || min == max && isWhole == false)
+			{
+				Error("state.zone.range", $"{path}.{BuiltInSources.Settings.Min}", min > max ? "The zone starts above its end." : "The zone ends where it starts.");
+			}
+			else if (isWhole == true && Math.Ceiling(min) > Math.Floor(max))
+			{
+				Error("state.zone.range", $"{path}.{BuiltInSources.Settings.Min}", "No whole number fits between them.");
+			}
+
+			double? Number(string name) => settings.TryGetProperty(name, out var number) && number.ValueKind == JsonValueKind.Number ? number.GetDouble() : null;
 		}
 
 		/// <summary>The range that the axis of a zone is read in. Null if it has none, or if something is wrong with the axis.</summary>

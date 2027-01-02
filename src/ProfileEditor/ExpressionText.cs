@@ -42,6 +42,9 @@ public static class ExpressionText
 	public static string NameOf(ProfileDocument document, object source) =>
 		DirectSources.IsDirect(ComputedInputs.IdIn(source)) ? Name(document, source, 0) : new RouteText(document).SourceOf(source).Full;
 
+	/// <summary>Whether something that is read directly has to say which extension it is of, because something else has the name too.</summary>
+	public static bool NeedsGroup(ProfileDocument document, object source) => IsTwice(document, new RouteText(document).SourceOf(source).Name, isState: false);
+
 	public static string Cut(string text) => text.Length <= MostInName ? text : string.Concat(text.AsSpan(0, MostInName - 1).TrimEnd(), "…");
 
 	private static string Write(ButtonSourceDto part, Func<object, string> nameOf, Func<AxisSourceDto, string?> unitOf, bool isInside)

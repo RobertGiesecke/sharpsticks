@@ -98,7 +98,7 @@
 	}
 
 	/// <summary>Only its values are of interest, so it doesn't matter where the axis begins.</summary>
-	private OutputZoneDto? ZoneOf(OutputRuleDto rule) => RuleZones.Of(rule, 0.0) is { IsEmpty: false } zones ? zones[Math.Clamp(Zone, 0, zones.Length - 1)] : null;
+	private OutputZoneDto? ZoneOf(OutputRuleDto rule) => RuleZones.Of(rule, new(0.0, 1.0)) is { IsEmpty: false } zones ? zones[Math.Clamp(Zone, 0, zones.Length - 1)] : null;
 
 	/// <returns>Null if there is only one value.</returns>
 	private string? Where(OutputRuleDto rule)

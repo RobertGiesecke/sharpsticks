@@ -206,6 +206,7 @@ public partial class Editor
 			Stage = work.RouteId is not null && PaneSelection.Of(work).ShowsPrecision ? ModifierSlots.Precision : null,
 			Group = controls?.Group,
 			Origin = controls?.Origin,
+			Zone = controls?.Zone,
 			Device = tab == EditorTab.Devices ? selection.Device : null,
 			Version = tab == EditorTab.Profile ? selection.Version : null,
 			Extension = tab == EditorTab.Profile ? selection.Extension : null,
@@ -339,6 +340,7 @@ public partial class Editor
 		}
 
 		(controls.Group, controls.Origin) = (place.Group, place.Origin);
+		controls.Zone = place.Zone;
 		view.IsPlaced = place.Group is not null;
 		if (place.Origin is null)
 		{
@@ -1082,6 +1084,11 @@ public partial class Editor
 
 		yield return Do("Add state…", "something that is true or false: first you choose what makes it true", AddState, "Insert");
 		yield return Do("Add axis zone…", "a state that is true while an axis is inside a zone", () => _Asker.Open(PickerStates.AddZone(work, GoToState), "controls"));
+		if (PickerStates.HasValues(work))
+		{
+			yield return Do("Add value zone…", "a state that is true while a number is between two others", () => _Asker.Open(PickerStates.AddValueZone(work, GoToState), "controls"));
+		}
+
 		yield return Do("Add program", "a state that is true while a program runs, or while it is in front", () => GoAsync(PickerStates.PlaceOf(work, PickerStates.AddProgram(work))));
 		yield return Do("Add button…", "a state that a button switches, or that is true while it is held", () => _Asker.Open(PickerStates.AddButton(work, GoToState), "controls"));
 

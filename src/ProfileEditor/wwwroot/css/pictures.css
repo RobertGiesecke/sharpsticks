@@ -71,7 +71,7 @@
 	.ss .pic-head .b { padding: 0 6px; }
 	.ss .pic-head .b > svg { vertical-align: -2px; }
 }
-/* On a photo the colors of the theme can't be relied on: every line is a light one with a dark one around it, in both themes. The labels stand mostly beside the photo and keep the theme, which --t-… hands on to them. */
+/* On a photo the colors of the theme can't be relied on: every line is a light one with a dark one around it, in both themes, and the other way round where the photo itself is light. The labels stand mostly beside the photo and keep the theme, which --t-… hands on to them. */
 /* Quiet until highlighted: the device is what one looks at, and the shapes only mark it. How much of each is there at rest, and how strong a fill is. */
 .ss .pic-box { --rest-rim: 50%; --rest-edge: .4; --rest-fill: 0%; --rest-axis: 0%; --rest-sign: .3; --rest-size: .667; --rest-line: .55; --fill-ac: 12%; --fill-live: 35%; --fill-level: 35%; --live-sign: var(--tx); --live-edge: 1px; --live-rim: 80%;
 	--arc-body: 30%; --arc-edge: 55%; --arc-out: .4; --arc-signs: .7; --arc-body-on: 60%; --arc-live: 75%; --arc-hidden: .6; }
@@ -83,19 +83,23 @@
 .ss .pic-box img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 .ss .pic-missing { position: absolute; inset: 0; border: 1px dashed var(--line); }
 .ss .pic.editing .pic-box { cursor: crosshair; }
-.ss .pz { --bg: #121518; --tx: #fff; --dim: #e4e8eb; --ac: #7ab8ff; --live: #ffb547; --under: rgba(14, 17, 20, var(--rest-edge)); --edge: 1px; --sign-shown: var(--rest-sign); --sign-size: var(--rest-size); --line-shown: var(--rest-line); box-shadow: 0 0 0 1px var(--under); position: absolute; z-index: var(--z, auto); display: block; --rim: color-mix(in srgb, var(--dim) var(--rest-rim), transparent); --fill: color-mix(in srgb, var(--bg) var(--rest-fill), transparent); border: var(--edge) var(--rim-style, solid) var(--rim); border-radius: 3px; background: var(--fill); color: var(--tx); text-decoration: none; cursor: pointer; }
+.ss .pz { --bg: #121518; --tx: #fff; --dim: #e4e8eb; --ac: #7ab8ff; --live: #ffb547; --under: color-mix(in srgb, var(--bg) calc(var(--rest-edge) * 100%), transparent); --edge: 1px; --sign-shown: var(--rest-sign); --sign-size: var(--rest-size); --line-shown: var(--rest-line); box-shadow: 0 0 0 1px var(--under); position: absolute; z-index: var(--z, auto); display: block; --rim: color-mix(in srgb, var(--dim) var(--rest-rim), transparent); --fill: color-mix(in srgb, var(--bg) var(--rest-fill), transparent); border: var(--edge) var(--rim-style, solid) var(--rim); border-radius: 3px; background: var(--fill); color: var(--tx); text-decoration: none; cursor: pointer; }
+/* The other way round where the picture is light (PictureGround), and as the page where it is transparent. */
+.ss .pz.on-light { --bg: #fff; --tx: #14181b; --dim: #2f3840; --ac: #0a58a6; --live: #9a5200; }
+.ss .pz.on-page { --bg: var(--t-bg); --tx: var(--t-tx); --dim: var(--t-dim); --ac: var(--t-ac); --live: var(--t-live); }
+.ss .pz:where(.on-light, .on-page) { --sign-shown: max(var(--rest-sign), .55); }
 .ss .pz.round { border-radius: 50%; }
 .ss .pz:where(.axis) { --fill: color-mix(in srgb, var(--bg) var(--rest-axis), transparent); }
 /* Highlighted: pointed at, itself or one of the same input or their label, with the focus, selected, or used. Nothing else changes with it. */
-.ss .pz:where(.cur, .sel, .with, .lit, :hover, :focus-visible, :has(.pz-at, .gr-sign.live)), .ss :where(.pz-block:has(> .pz-rows:hover):not(:has(.pz-row:hover))) > .pz { --sign-shown: 1; --sign-size: 1; --line-shown: 1; --under: rgba(14, 17, 20, .8); --edge: 2px; --rim: var(--ac); --fill: color-mix(in srgb, var(--ac) var(--fill-ac), transparent); }
+.ss .pz:where(.cur, .sel, .with, .lit, :hover, :focus-visible, :has(.pz-at, .gr-sign.live)), .ss :where(.pz-block:has(> .pz-rows:hover):not(:has(.pz-row:hover))) > .pz { --sign-shown: 1; --sign-size: 1; --line-shown: 1; --under: color-mix(in srgb, var(--bg) 80%, transparent); --edge: 2px; --rim: var(--ac); --fill: color-mix(in srgb, var(--ac) var(--fill-ac), transparent); }
 .ss .pz.free { --rim-style: dashed; }
 /* Its dark edge is dashed too, or on a light photo the two look like one whole line. */
 .ss .pz.free:not(.tilted, :focus-visible), .ss .pz.free.tilted:not(:focus-visible) > .pz-face { box-shadow: none; outline: 1px dashed var(--under); }
 /* PictureZoneView says which ones are. */
 .ss .pz.hollow { --fill: none; }
-/* The symbols stand on the photo itself, so they are light with a dark edge, which is just as faint at rest. */
+/* The symbols stand on the photo itself, so they are light with a dark edge or the other way round, which is just as faint at rest. */
 .ss .pz .part-sign { scale: var(--sign-size); }
-.ss .pz :is(.part-sign, .live-hat) { opacity: var(--sign-shown); filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+.ss .pz :is(.part-sign, .live-hat) { opacity: var(--sign-shown); filter: drop-shadow(0 0 1px var(--bg)) drop-shadow(0 0 1px var(--bg)); }
 .ss .pz.cur, .ss .pz.sel { --edge: 2px; --rim: var(--ac); }
 .ss .pz:is(.cur, .sel):not(.hollow) { --fill: color-mix(in srgb, var(--ac) var(--fill-ac), transparent); }
 .ss .pz.lit { --edge: 2px; --rim: var(--live); }
@@ -120,6 +124,8 @@
 /* Beside the picture a line is on the pane, and has the colors of the theme. */
 .ss .pz-line path.out { --dim: var(--t-dim); --ac: var(--t-ac); --live: var(--t-live); }
 .ss .pz-line path.under { stroke: var(--under); stroke-width: 3; }
+/* With a transparent picture, most of it is on the page. */
+.ss .pic-box.clear .pz-line path { --dim: var(--t-dim); --ac: var(--t-ac); --live: var(--t-live); --under: color-mix(in srgb, var(--t-bg) 60%, transparent); }
 .ss .pz:is(.cur, .sel) .pz-line:not(.several) path:not(.under) { stroke: var(--ac); }
 .ss .pz.lit .pz-line:not(.several) path:not(.under) { stroke: var(--live); }
 .ss .pz-label.shown { display: flex; }

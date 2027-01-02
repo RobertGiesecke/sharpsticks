@@ -119,10 +119,10 @@
 			@Limit(range, name, path, isLower: true)
 			@LimitSign(range, name, path, isLower: true)
 		</span>
-		<span class="term-what" @onpointerdown:stopPropagation="true"><PickerButton Id="@($"{RowId(path)}-what")" Class="@(IsValueBad(path) ? "b pick-what missing" : "b pick-what")" Title="@origin" Of="about" Action="" Page="() => Ask(ChangeTitle, input => Change(path, found => With(found, input)))">@name@if (of is not null)
+		<span class="term-what" @onpointerdown:stopPropagation="true"><PickerButton Id="@($"{RowId(path)}-what")" Class="@(IsValueBad(path) ? "b pick-what missing" : "b pick-what")" Title="@origin" Of="about" Action="" Page="() => Ask(ChangeTitle, input => Change(path, found => With(found, input)))"><span class="term-line"><span class="term-name">@name</span>@if (of is not null)
 			{
 				<span class="d small term-of">@of</span>
-			}</PickerButton></span>
+			}</span></PickerButton></span>
 		<span class="term-say term-upper @(IsLimitBad(path, "upper") ? "bad-limit" : null)" @onpointerdown:stopPropagation="true">
 			@LimitSign(range, name, path, isLower: false)
 			@Limit(range, name, path, isLower: false)
@@ -164,17 +164,17 @@
 
 	private RenderFragment PartRow(ButtonSourceDto part, ImmutableArray<int> path) => part is RangeSourceDto range ? RangeRow(range, path) : SingleRow(part, path);
 
-	private RenderFragment SingleRow(ButtonSourceDto part, ImmutableArray<int> path) => @<div class="term @DropClass(path)" id="@RowId(path)" role="treeitem" aria-level="@(path.Length + 1)" style="@RowStyle(path)" @onpointerdown="args => Down(args, path)">
+	private RenderFragment SingleRow(ButtonSourceDto part, ImmutableArray<int> path) => @<div class="term @(IsWide(part, path) ? "wide" : null) @DropClass(path)" id="@RowId(path)" role="treeitem" aria-level="@(path.Length + 1)" style="@RowStyle(path)" @onpointerdown="args => Down(args, path)">
 		@Handle(path)
 		<LiveTerm Work="Work" Part="part"/>
 		@{
 			var plain = ExpressionTree.Plain(part);
 			var (name, of, about, origin) = Named(plain);
 		}
-		<span class="term-what" @onpointerdown:stopPropagation="true"><PickerButton Id="@($"{RowId(path)}-what")" Class="@(IsBad(path) ? "b pick-what missing" : "b pick-what")" Title="@origin" Of="about" Action="" Page="() => Ask(ChangeTitle, input => Change(path, found => With(found, input)))">@name@if (of is not null)
+		<span class="term-what" @onpointerdown:stopPropagation="true"><PickerButton Id="@($"{RowId(path)}-what")" Class="@(IsBad(path) ? "b pick-what missing" : "b pick-what")" Title="@origin" Of="about" Action="" Page="() => Ask(ChangeTitle, input => Change(path, found => With(found, input)))"><span class="term-line"><span class="term-name">@name</span>@if (of is not null)
 			{
 				<span class="d small term-of">@of</span>
-			}</PickerButton></span>
+			}</span></PickerButton></span>
 		<span class="term-say" @onpointerdown:stopPropagation="true">
 			@if (part is CompareSourceDto compare)
 			{
@@ -200,7 +200,7 @@
 					<DetailsNumber Id="@($"{RowId(path)}-number")" Label="@($"The number that {name} is compared with")" Action="" Tip="@($"A place on the axis, {ExpressionText.Number(low)} to {ExpressionText.Number(high)}.")" Value="compare.Number" Step="0.05" Min="low" Max="high"
 					               OnChange="number => SetNumber(path, number)" OnDone="Work.EndStep"/>
 				}
-				<PickerButton Id="@($"{RowId(path)}-other")" Class="@(compare.Other is null ? "b term-other" : "b term-other pick-what")" Title="@(compare.Other is { } shown ? End(shown).Origin : $"Compare it with another {KindOf(compare)} instead of a number.")" Label="@(compare.Other is null ? $"Compare it with another {KindOf(compare)}" : null)" Of="@(compare.Other is { } other ? End(other) : null)" Action=""
+				<PickerButton Id="@($"{RowId(path)}-other")" Class="@(compare.Other is null ? "b term-other" : "b term-other pick-what")" Title="@(compare.Other is { } shown ? IsDirect(shown) ? End(shown).Full : End(shown).Origin : $"Compare it with another {KindOf(compare)} instead of a number.")" Label="@(compare.Other is null ? $"Compare it with another {KindOf(compare)}" : null)" Of="@(compare.Other is { } other ? End(other) : null)" Action=""
 				              Page="() => PickerExpressions.Other(Work, compare.Value, compare.Other is not null, Self, (axis, prepare) => SetOther(path, axis, prepare))">@(compare.Other is { } axis ? ShortOf(axis) : "▾")@ExtensionOf(compare.Other)</PickerButton>
 			}
 			else
@@ -354,7 +354,10 @@
 	private Endpoint End(AxisSourceDto axis) => new RouteText(Work.Document).Source(axis);
 
 	/// <summary>Its name, where it is from, its card, and the physical control.</summary>
-	private (string Name, string? Of, CardSubject? About, string? Origin) Named(ButtonSourceDto part)
+	private (string Name, string? Of, CardSubject? About, string? Origin) Named(ButtonSourceDto part) =>
+		NamedFully(part) is var named && string.Equals(named.Name, named.Of, StringComparison.OrdinalIgnoreCase) ? named with { Of = null } : named;
+
+	private (string Name, string? Of, CardSubject? About, string? Origin) NamedFully(ButtonSourceDto part)
 	{
 		if (part is LayerSourceDto mode)
 		{
@@ -369,7 +372,12 @@
 			return (small, null, end.Control is null ? null : end, States.WholeOf(Work.Document, part));
 		}
 
-		return (end.Name, end.Group is "" or States.GroupName ? null : ComputedInputs.IdIn(axis ?? (object)part) is { } id && ComputedInputs.Find(Work.Document, id) is { } computed ? Work.Kinds.Find(computed.Type, computed.Package)?.Schema.Label ?? computed.Type : end.Group, end.Control is null ? null : end, end.Origin);
+		if (axis is not null && IsDirect(axis) || DirectSources.IsDirect(ComputedInputs.IdIn(part)))
+		{
+			return (end.Name, ExpressionText.NeedsGroup(Work.Document, axis ?? (object)part) ? end.Group : null, end.Control is null ? null : end, end.Full);
+		}
+
+		return (end.Name, end.Group is "" or States.GroupName ? null : ComputedInputs.IdIn(axis ?? (object)part) is { } id && ComputedInputs.Find(Work.Document, id) is { } computed && !States.Is(computed) ? Work.Kinds.Find(computed.Type, computed.Package)?.Schema.Label ?? computed.Type : end.Group, end.Control is null ? null : end, end.Origin);
 	}
 
 	// An axis is hardly ever exactly at a place, so "or equal" makes no difference. A script can have it. Between whole numbers it does.
@@ -401,9 +409,13 @@
 	/// <summary>A value of an extension by its own name, because that is what somebody looks for. The extension is behind it and is cut off first.</summary>
 	private string ShortOf(AxisSourceDto axis) => End(axis) is var end && IsDirect(axis) ? end.Name : end.Full;
 
-	private RenderFragment? ExtensionOf(AxisSourceDto? axis) => axis is not null && IsDirect(axis) ? @<span class="d small"> @End(axis).Group</span> : null;
+	private RenderFragment? ExtensionOf(AxisSourceDto? axis) => axis is not null && IsDirect(axis) && ExpressionText.NeedsGroup(Work.Document, axis) ? @<span class="d small"> @End(axis).Group</span> : null;
 
 	private static bool IsDirect(AxisSourceDto axis) => DirectSources.IsDirect(ComputedInputs.IdIn(axis));
+
+	/// <summary>Two long names don't fit beside each other. Each level has a little less room.</summary>
+	private bool IsWide(ButtonSourceDto part, ImmutableArray<int> path) => part is CompareSourceDto { Other: { } other } && Named(part) is var (name, of, _, _)
+		&& name.Length + (of?.Length + 2 ?? 0) + ShortOf(other).Length + (IsDirect(other) && ExpressionText.NeedsGroup(Work.Document, other) ? End(other).Group.Length + 1 : 0) > 30 - 2 * path.Length;
 
 	/// <summary>An axis as a limit can need more room than one line has.</summary>
 	private bool IsWide(RangeSourceDto range) => NumberOf(range) is { } number && (number.Unit is not null || ((RangeLimitDto[])[range.Lower, range.Upper]).Any(static limit => limit.Number is { } typed && ExpressionText.Number(typed).Length > 4))

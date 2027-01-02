@@ -567,9 +567,9 @@ else
 	private static double OriginWidth(Endpoint end, int from) => TextWidth.Of(end.Origin == end.Name ? "Choose another" : end.Origin[from..]);
 
 
-	private Place PlaceOfComputed(string id) => new()
+	private Place PlaceOfComputed(string id) => States.Find(Work.Document, id) is not null ? PickerStates.PlaceOf(Work, id) : new()
 	{
-		Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Inputs, Group = ComputedInputs.GroupOf(Work.Document, id), Origin = ComputedInputs.Origin(id),
+		Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Inputs, Group = ComputedInputs.Group, Origin = ComputedInputs.Origin(id),
 	};
 
 	protected override void OnInitialized()

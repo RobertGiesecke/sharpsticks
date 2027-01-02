@@ -27,10 +27,13 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	}
 
 	/// <summary>Finds the zone in which an axis is, and keeps to it a little past its edges.</summary>
-	private sealed class ZoneTrack(ImmutableArray<AnyOutputZone> zones, double lowest)
+	private sealed class ZoneTrack(ImmutableArray<AnyOutputZone> zones, INumberSource along)
 	{
 		private readonly (double From, double To)[] _Zones = [..zones.Select(static zone => (zone.From, zone.To))];
-		private readonly (double Low, double High)[] _Outer = OutputZones.Outer([..zones.Select(static zone => (zone.From, zone.To))], lowest);
+		private readonly (double Low, double High)[] _Outer = OutputZones.Outer([..zones.Select(static zone => (zone.From, zone.To))], along);
+
+		/// <summary>How long an axis is. A value has no ends, so each of its zones counts as all of it.</summary>
+		private readonly double _Length = along is IAxisSource axis ? 1.0 - AxisArithmetic.Lowest(axis) : 0.0;
 
 		private int _Now = -1;
 
@@ -55,7 +58,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		public AxisPlace PlaceOf(double value)
 		{
 			var (from, to) = _Zones[_Now];
-			return new(Math.Clamp((value - from) / (to - from), 0.0, 1.0), _Now, Math.Min((to - from) / (1.0 - lowest), 1.0));
+			// A single whole number has no way from one end to the other.
+			return new(to > from ? Math.Clamp((value - from) / (to - from), 0.0, 1.0) : 0.0, _Now, _Length > 0.0 ? Math.Min((to - from) / _Length, 1.0) : 1.0);
 		}
 	}
 
@@ -101,8 +105,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			return when;
 		}
 
-		var lowest = AxisArithmetic.Lowest(axis);
-		return when with { Along = RegisterAxisSource(axis), Lowest = lowest, Zones = rule.Zones.IsDefaultOrEmpty ? null : new(rule.Zones, lowest) };
+		return when with
+		{
+			Along = axis is IComputedValueSource value ? new(RegisterValueSource(value).Index) : RegisterAxisSource((IAxisSource)axis),
+			Lowest = Lowest(axis), Zones = rule.Zones.IsDefaultOrEmpty ? null : new(rule.Zones, axis),
+		};
 	}
 
 	/// <summary>By the number of the active layer: whether this one is active then.</summary>

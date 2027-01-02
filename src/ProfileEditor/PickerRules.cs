@@ -8,13 +8,13 @@ internal static class PickerRules
 {
 	private const string ModesGroup = "Modes";
 
-	/// <summary>Asks for the axis that a rule follows. The mouse is left out: it has no place where it stays.</summary>
+	/// <summary>Asks for the axis or the value that a rule follows. The mouse is left out: it has no place where it stays.</summary>
 	public static PickerPage Along(Workspace work, string title, Action<AxisSourceDto, Func<ProfileDocument, ProfileDocument>?> done) =>
 		PickerControls.InputOfCondition(work, title, static control => control is AxisSourceDto and not MouseAxisSourceDto, picked =>
 		{
 			done((AxisSourceDto)picked.Value, picked.Prepare);
 			return null;
-		});
+		}, NumberKinds.Both);
 
 	/// <param name="work">The profile.</param>
 	/// <param name="title">The question.</param>

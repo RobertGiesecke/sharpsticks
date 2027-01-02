@@ -45,6 +45,8 @@ public sealed class AxisRuleTests : IDisposable
 
 	private static readonly ConcurrentDictionary<string, List<string>> _Logs = new();
 
+	internal static List<string> LogOf(string name) => _Logs.GetOrAdd(name, static _ => []);
+
 	private sealed class Sink<T>(string name) : IOutputSink<T> where T : struct
 	{
 		private readonly List<string> _Log = _Logs.GetOrAdd(name, static _ => []);

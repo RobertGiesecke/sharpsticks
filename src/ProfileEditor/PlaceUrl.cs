@@ -30,6 +30,7 @@ public static class PlaceUrl
 			case EditorTab.Inputs or EditorTab.Outputs:
 				Add("group", place.Group);
 				Add("origin", place.Origin);
+				Add("zone", place.Origin is null ? null : place.Zone);
 				break;
 			case EditorTab.Devices:
 				Add("device", place.Device);
@@ -84,6 +85,7 @@ public static class PlaceUrl
 			Stage = values.GetValueOrDefault("stage"),
 			Group = values.GetValueOrDefault("group"),
 			Origin = values.GetValueOrDefault("origin"),
+			Zone = values.GetValueOrDefault("zone"),
 			Device = values.GetValueOrDefault("device"),
 			Version = values.GetValueOrDefault("version"),
 			Extension = values.GetValueOrDefault("extension"),

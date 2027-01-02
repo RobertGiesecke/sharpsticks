@@ -2,7 +2,7 @@ namespace SharpSticks.InputAbstractions;
 
 /// <summary>
 /// A button that is pressed while an axis is between two positions. Make one with
-/// <see cref="StateExtensions.InZone"/>. Entering the zone is the press, leaving it the release.
+/// <see cref="StateExtensions.InZone(IAxisSource, double, double, double)"/>. Entering the zone is the press, leaving it the release.
 /// </summary>
 /// <remarks>While the axis is unavailable, the button is too, inverted or not.</remarks>
 public sealed record AxisZoneState : IButtonSource
@@ -73,6 +73,31 @@ public static class StateExtensions
 	public static AxisZoneState InZone(this IAxisSource axis, double min, double max, double margin = AxisZoneState.DefaultMargin) =>
 		new() { Axis = axis, Min = min, Max = max, Margin = margin };
 
+	/// <summary>Pressed while the value is from <paramref name="min"/> to <paramref name="max"/>, in its own unit. Both belong to the zone.</summary>
+	/// <remarks>It lets go a little outside, see <see cref="ComparedState.ValueMargin"/>. Whole numbers need no such margin.</remarks>
+	/// <param name="value">The value.</param>
+	/// <param name="min">The lowest number of the zone.</param>
+	/// <param name="max">The highest one. For a single whole number the same.</param>
+	public static RangeState InZone(this IComputedValueSource value, double min, double max) => new()
+	{
+		Value = value, Lower = new() { Number = min, IsIncluded = true }, Upper = new() { Number = max, IsIncluded = true }, IsZone = true,
+	};
+
+	/// <summary>
+	/// Several zones of the same width side by side. Whole numbers are shared out: if that doesn't come out even, the first zones get one more.
+	/// </summary>
+	/// <param name="value">The value.</param>
+	/// <param name="count">How many. Not more than there are whole numbers.</param>
+	/// <param name="from">Where the first one starts. Without it, at the lowest number that the value usually has.</param>
+	/// <param name="to">Where the last one ends.</param>
+	/// <returns>From the lowest to the highest.</returns>
+	public static ImmutableArray<RangeState> InEqualZones(this IComputedValueSource value, int count, double? from = null, double? to = null)
+	{
+		var start = from ?? value.UsualRange?.From ?? throw new ArgumentException("Nobody knows where this value usually is. Say where the zones start.", nameof(from));
+		var end = to ?? value.UsualRange?.To ?? throw new ArgumentException("Nobody knows where this value usually is. Say where the zones end.", nameof(to));
+		return [..ValueZones.Share(start, end, count, value.IsWhole).Select(zone => value.InZone(zone.From, zone.To))];
+	}
+
 	/// <summary>
 	/// Several zones of the same width side by side, such as one for each step of a lever. Each is a state of its own.
 	/// </summary>
@@ -99,6 +124,7 @@ public static class StateExtensions
 	{
 		// It stays the one with the name, in a profile and in messages.
 		not InvertedButton when DeclaredNames.Find(source) is not null => new InvertedButton { Button = source },
+		AxisZoneState zone when DeclaredNames.IsListed(zone) => (zone with { Inverted = !zone.Inverted }).ListedAsState(),
 		AxisZoneState zone => zone with { Inverted = !zone.Inverted },
 		ToggleState toggle => toggle with { Inverted = !toggle.Inverted },
 		InvertedButton inverted => inverted.Button,

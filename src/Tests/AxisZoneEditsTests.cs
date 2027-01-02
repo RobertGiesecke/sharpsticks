@@ -75,8 +75,8 @@ public sealed class AxisZoneEditsTests
 	[InlineData("0 to 0.2, 0.2 to 0.8, 0.8 to 1", 2, 1, "0.4 to 0.6, 0.6 to 0.8")]
 	public void NewOnes_ShareTheWidestFreePart(string before, int count, int divided, string added)
 	{
-		var (at, _, zones) = AxisZoneEdits.Share([..Zones(before).Select(static zone => (zone.Min, zone.Max, false))], count, _FromZero);
-		Assert.Equal((divided, added), (at, string.Join(", ", zones.Select(static zone => Text(Math.Round(zone.Min, 6), Math.Round(zone.Max, 6))))));
+		var (makesRoom, zones) = AxisZoneEdits.Share([..Zones(before).Select(static zone => (zone.Min, zone.Max, false))], count, _FromZero);
+		Assert.Equal((divided, added), (makesRoom is [var (at, _)] ? at : -1, string.Join(", ", zones.Select(static zone => Text(Math.Round(zone.Min, 6), Math.Round(zone.Max, 6))))));
 	}
 
 	[Theory]

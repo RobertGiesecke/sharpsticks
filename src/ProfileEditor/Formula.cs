@@ -575,9 +575,11 @@ public sealed class Formula
 
 	// ---- Writing ---------------------------------------------------------------------------------
 
-	private const int MostInLine = 36;
+	/// <summary>How much fits into a line in the details, and where a mode is set up. Those fields are always as wide.</summary>
+	public const int DetailsLine = 46, ModeLine = 34;
 
-	public static string Write(ButtonSourceDto tree, FormulaScope scope, FormulaStyle style)
+	/// <param name="line">How long a comparison may be to stay in one line.</param>
+	public static string Write(ButtonSourceDto tree, FormulaScope scope, FormulaStyle style, int line = DetailsLine)
 	{
 		var (and, or, not) = style == FormulaStyle.Signs ? (" && ", " || ", "!") : (" and ", " or ", "not ");
 		return Canonical(tree) is { } known ? Part(known, isInside: false) : string.Empty;
@@ -602,7 +604,7 @@ public sealed class Formula
 		}
 
 		// A line breaks between two comparisons and not inside of one, as long as it fits into a line.
-		static string Together(string text) => text.Length <= MostInLine ? text.Replace(' ', '\u00a0') : text;
+		string Together(string text) => text.Length <= line ? text.Replace(' ', '\u00a0') : text;
 
 		string End(RangeLimitDto limit) => limit.Other is { } other ? Name(other) : Write(limit.Number ?? 0.0);
 

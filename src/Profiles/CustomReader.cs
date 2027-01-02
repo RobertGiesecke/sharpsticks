@@ -10,6 +10,10 @@ internal interface ICustomValueSource
 	IAxisModifier Modifier(ModifierDto modifier);
 	IMacroAction MacroAction(MacroActionDto action);
 	IAxisSource AxisSource(AxisSourceDto source);
+
+	/// <summary>An axis or a value. Only the library's own states have one.</summary>
+	INumberSource NumberSource(AxisSourceDto source) => AxisSource(source);
+
 	IButtonSource ButtonSource(ButtonSourceDto source);
 	ButtonTarget ButtonTarget(ButtonTargetDto target);
 	InputDeviceRef InputDevice(string alias);
@@ -100,6 +104,8 @@ public readonly struct CustomValue
 
 	public T AxisSource<T>() where T : IAxisSource =>
 		Expect<T>(_Source.AxisSource(CustomValueJson.Read(_Json, ProfileJsonContext.Default.AxisSourceDto)));
+
+	internal INumberSource NumberSource() => _Source.NumberSource(CustomValueJson.Read(_Json, ProfileJsonContext.Default.AxisSourceDto));
 
 	public T ButtonSource<T>() where T : IButtonSource =>
 		Expect<T>(_Source.ButtonSource(CustomValueJson.Read(_Json, ProfileJsonContext.Default.ButtonSourceDto)));

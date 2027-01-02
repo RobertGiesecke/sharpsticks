@@ -75,10 +75,12 @@
 						<button class="q" id="@($"zone-{index}-state-unlink")" data-action="Unlink the zone from its state" title="Give this zone edges of its own again. The state stays." @onclick="() => SetState(document => Unlink(document, zone.Id))">Unlink</button>
 					}
 				}
-				else if (!ReadOnly)
+				@if (!ReadOnly)
 				{
-					<button class="q" id="@($"zone-{index}-state-add")" data-action="Use this zone as a state" title="Make a state that is true while the axis is in this zone. Both then have the same edges."
-					        @onclick="() => SetState(document => ZoneLinks.Link(document, Route.Id, zone.Id, Work.Kinds))">Use this zone as a state</button>
+					var linked = ZoneLinks.Of(Work.Document, zone);
+					var isListed = linked is not null && States.IsListed(linked.State);
+					<label class="state-listed" title="With a check, there is a state that is true while the axis is in this zone, with the same edges. Without one, it isn’t in the lists. What uses it goes on."><input type="checkbox" id="@($"zone-{index}-state-{(linked is null ? "add" : "listed")}")" data-action="@($"List zone {index + 1} as a state")"
+						checked="@isListed" @onchange="args => SetListed(zone.Id, args.Value is true)"/>List as a state</label>
 				}
 			</div>
 		}
@@ -233,6 +235,9 @@
 		Work.EndStep();
 		Work.Edit(change);
 	}
+
+	private void SetListed(string zoneId, bool isListed) => SetState(document => isListed ? ZoneLinks.Link(document, Route.Id, zoneId, Work.Kinds)
+		: document.Routes.OrEmpty().OfType<ZonesRouteDto>().FirstOrDefault(route => route.Id == Route.Id)?.Zones.FirstOrDefault(zone => zone.Id == zoneId)?.State is { } state ? States.SetListed(document, [state], false) : document);
 
 	private ProfileDocument Unlink(ProfileDocument document, string zoneId) => RouteModifier.Replace(document, Route.Id, route =>
 		route is ZonesRouteDto zones ? zones with { Zones = [..zones.Zones.Select(zone => zone.Id == zoneId ? zone with { State = null } : zone)] } : route);

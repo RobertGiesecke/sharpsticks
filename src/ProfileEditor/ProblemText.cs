@@ -50,6 +50,13 @@ public static partial class ProblemText
 			: outputs;
 	}
 
+	/// <summary>The extension that has a newer version, if that could be what a problem needs.</summary>
+	public static Extension? Newer(Workspace work, ProfileProblem problem) =>
+		problem.Code == ProfileValidator.ComparesNumber && Quoted().Match(problem.Message) is { Success: true } match 
+			? work.Document.Computed?.Values.Where(source => ProfileValidator.ReportsNumber(work.Kinds, source) && (source.Name is { Length: > 0 } name ? name : ComputedInputs.Schema(work.Kinds, source)?.Label) == match.Groups[1].Value)
+				.Select(source => PickerExpressions.Newer(work, source.Package)).FirstOrDefault(static row => row is not null)
+			: null;
+
 	public static string Message(Workspace work, ProfileProblem problem)
 	{
 		if (problem.Code == ProfileValidator.UnreachableRule && ValueOutputEdits.WhyNever(work.Document, problem.Path) is { } never)

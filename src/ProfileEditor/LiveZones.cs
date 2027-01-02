@@ -16,6 +16,10 @@ public static class LiveZones
 	public static double? Value(LiveValues? values, ControlSpot? axis, AxisSourceDto source) =>
 		axis is { } spot && values?.Controls.Of(spot.Group, spot.Origin)?.Value is { } value ? LiveState.Position(value, spot, source) : null;
 
+	/// <summary>The same for a zone of a state: where its axis or value is on the strip.</summary>
+	public static double? At(LiveValues? values, ControlSpot? axis, AxisSourceDto source, ZoneStrip strip) =>
+		strip.Number is null ? Value(values, axis, source) : axis is { } spot && values?.Controls.Of(spot.Group, spot.Origin)?.Value is { } number ? strip.Place(number) : null;
+
 	/// <summary>
 	/// Worked out from the raw position, because the edges on screen can already be in another range than
 	/// the running profile reads.

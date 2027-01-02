@@ -40,6 +40,36 @@ public sealed class NewerExtensionPageTests
 		await page.UntilAsync(() => page.Has("#extension-details"));
 	}
 
+	/// <summary>An older version gives its numbers as axes. What compares such a number has the way to the version that gives it as one.</summary>
+	[Fact]
+	public async Task WhatNeedsANewerVersion_LeadsToIt()
+	{
+		const string kinds = """
+			{ "type": "their.old", "category": "source", "output": "axis", "centered": false, "package": "Their.Light", "label": "Their value", "properties": [{ "name": "field", "value": "text", "required": true }],
+			  "entries": [{ "name": "Crimes", "values": { "field": "crime" } }] }
+			""";
+		var host = new EditorHost(kinds, Extensions, [Change("Extensions", """
+			"packages": [{ "id": "Their.Light", "version": "1.0.0-alpha.6" }],
+			"computed": { "crime": { "type": "their.old", "package": "Their.Light", "name": "Crimes so far", "settings": { "field": "crime" } },
+			  "expression1": { "type": "expression", "settings": { "condition": { "kind": "compare", "value": { "kind": "computed", "source": "crime" }, "sign": "greater", "number": 2 } } } }
+			""")]);
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.UntilAsync(() => page.Has(Notice) && page.Has("#to-fix"));
+		await page.ClickAsync("#to-fix");
+		await page.UntilAsync(() => page.Has("[id='problem-newer-Their.Light']"));
+		Assert.Equal("Take 1.0.0-alpha.7", page.Text("[id='problem-newer-Their.Light']"));
+
+		await page.ClickAsync("#tab-states");
+		await page.ClickAsync("main .row.ctl[data-control=EXPRESSION1]");
+		await page.ClickAsync("[id$=condition-0-what], [id$=condition-what]");
+		await page.FillAsync("#picker-text", "crimes");
+		Assert.Equal("This version of the extension can’t compare it. Take 1.0.0-alpha.7", page.One("#pick-list .pick-why").Text);
+		await page.ClickAsync(page.One("#pick-list .pick-row:has(.fix)"));
+		Assert.Contains("Update Their.Light from 1.0.0-alpha.6 to 1.0.0-alpha.7?", page.Text("#picker"), StringComparison.Ordinal);
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Version(page, "Their.Light") == "1.0.0-alpha.7");
+	}
+
 	private static string State(EditorPage page, string extension) => page.Text($"[data-extension='{extension}'] .ext-state");
 	private static string? Version(EditorPage page, string id) => page.Host.Edited("extensions").Packages!.Value.FirstOrDefault(package => package.Id == id)?.Version;
 

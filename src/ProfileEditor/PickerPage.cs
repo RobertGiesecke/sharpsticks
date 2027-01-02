@@ -9,11 +9,21 @@ internal enum NumberKinds
 	Axes, Values, Both,
 }
 
+/// <param name="Text">Such as "Take 2.1.0".</param>
+/// <param name="Ask">The question before it happens.</param>
+public sealed record PickerFix(string Text, Func<PickerPage> Ask);
+
 /// <summary>Why a line can't be chosen.</summary>
 public sealed record PickerRefusal(string Text)
 {
 	/// <summary>It has a line of its own, in full. Otherwise it is a few words behind where the line is.</summary>
 	public bool IsSentence { get; init; }
+
+	/// <summary>What can be done about it. Choosing the line does that then. Only with <see cref="IsSentence"/>.</summary>
+	public PickerFix? Fix { get; init; }
+
+	/// <summary>All of it, where nothing can be chosen.</summary>
+	public string Whole => Fix is null ? Text : $"{Text} {Fix.Text}.";
 
 	// What is left for it in the row, a little less for a scroll bar.
 	private const double Width = 600.0;
@@ -29,7 +39,7 @@ public sealed record PickerRefusal(string Text)
 			}
 
 			var (lines, used) = (1, 0.0);
-			foreach (var word in Text.Split(' '))
+			foreach (var word in Whole.Split(' '))
 			{
 				var width = TextWidth.Of(word + " ", TextWidth.Small);
 				(lines, used) = used > 0.0 && used + width > Width ? (lines + 1, width) : (lines, used + width);

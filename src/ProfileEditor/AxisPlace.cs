@@ -38,8 +38,8 @@ internal readonly struct AxisPlace
 
 	private AxisMode Mode => _Reading is { } reading ? reading.Mode ?? AxisMode.Signed : _IsCentered ? AxisMode.Signed : AxisMode.Unsigned;
 
-	/// <returns>From 0 at the low end to 1. Null if nobody can tell, and for a value, which has no ends.</returns>
-	public double? Find(LiveValues? values) => _IsNumber || Read(values) is not { } value ? null
+	/// <returns>From 0 at the low end to 1, or the number of a value, which has no ends. Null if nobody can tell.</returns>
+	public double? Find(LiveValues? values) => Read(values) is not { } value ? null : _IsNumber ? value
 		// Finer than can be seen, and a part that shows it is only drawn again when it changes.
 		: Math.Round(Math.Clamp(Mode == AxisMode.Unsigned ? value : (value + 1.0) / 2.0, 0.0, 1.0), 3);
 

@@ -195,12 +195,14 @@ public sealed class AxisZonesPageTests
 
 		await page.EnterAsync("#state-zones-count", "5");
 		await page.UntilAsync(() => page.Host.Stored("states").Computed!.Count == 6);
-		Assert.Contains("0.1 to 0.25", page.Text("#controls"), StringComparison.Ordinal);
-		Assert.Contains("0.25 to 0.4", page.Text("#controls"), StringComparison.Ordinal);
+		// Nobody asked for them in the lists.
+		Assert.DoesNotContain("0.1 to 0.25", page.Text("#controls"), StringComparison.Ordinal);
 		await page.FocusAsync("#state-strip");
 		await page.PressAsync("Escape");
-		// In the order of the bar, and not of the list.
-		Assert.Equal(["1", "5", "6", "2", "3"], page.All("#state-chosen button").Select(static zone => zone.Text.Split(':')[0]));
+		// From the low end of the axis, whichever was made first.
+		Assert.Equal(["1", "2", "3", "4", "5"], page.All("#state-chosen button").Select(static zone => zone.Text.Split(':')[0]));
+		Assert.Contains("0.1 to 0.25", page.Text("#state-chosen"), StringComparison.Ordinal);
+		Assert.Contains("0.25 to 0.4", page.Text("#state-chosen"), StringComparison.Ordinal);
 
 		// The third one is selected and goes too. The second one has a route.
 		await page.EnterAsync("#state-zones-count", "1");
@@ -212,6 +214,42 @@ public sealed class AxisZonesPageTests
 		await page.ClickAsync("#undo");
 		await page.ClickAsync("main .row.ctl[data-control=ZONE1]");
 		Assert.Equal("5", page.One("#state-zones-count")["value"]);
+	}
+
+	/// <summary>The zones of a brake can be from 0 to 1, and somebody has chosen another range for it since, or none.</summary>
+	[Fact]
+	public async Task AnAxis_HasAllItsZones_WhateverRangeTheyAreIn()
+	{
+		var other = Change("States",
+			$$"""
+			"computed": {
+			  {{Zone("zone1", "\"min\": 0, \"max\": 0.25")}},
+			  {{Zone("zone2", "\"min\": 0.5, \"max\": 1, \"margin\": 0.03", "\"name\": \"Half\", \"isListed\": false, ")}},
+			  {{Zone("zone3", "\"min\": 0.2, \"max\": 0.4", "\"name\": \"Touched\", ").Replace("\"mode\"", "\"deadzone\": 0.1, \"mode\"", StringComparison.Ordinal)}} }
+			""");
+		await using var page = await EditorPage.OpenAsync(new EditorHost(other).With(Connected));
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device='Left stick']");
+		await page.ClickAsync("main .row.ctl[data-control='Slider 1']");
+		Assert.False(page.Has("#state-of-this"));
+		Assert.Equal(["zone1", "zone2"], page.All(".zone-body").Select(static zone => zone["data-zone"]!));
+		Assert.Contains("1: Brake lever −1 to −0.5", page.Text("#state-chosen"), StringComparison.Ordinal);
+		Assert.Contains("2: Half", page.Text("#state-chosen"), StringComparison.Ordinal);
+		Assert.Contains("0 to 1", page.Text("#state-chosen"), StringComparison.Ordinal);
+		Assert.Contains("because it uses another deadzone", page.Text("#zones-beside"), StringComparison.Ordinal);
+		Assert.Contains("0.2 to 0.4", page.Text("#zones-beside button"), StringComparison.Ordinal);
+
+		await page.ClickAsync("#state-chosen [data-zone=zone2]");
+		Assert.Equal(("0", "1", "0.06"), (page.One(Setting("min")).Value, page.One(Setting("max")).Value, page.One(Setting("margin")).Value));
+		await page.EnterAsync(Setting("min"), "0.5");
+		await page.UntilAsync(() => Edges(page.Host.Stored("states")) == "0 to 0.25, 0.75 to 1, 0.2 to 0.4");
+		Assert.Equal("0.03", page.Host.Stored("states").Computed!["zone2"].Settings["margin"]!.ToString());
+
+		await page.ClickAsync("#zones-beside [data-zone=zone3]");
+		Assert.Equal(("0.2", "0.4"), (page.One(Setting("min")).Value, page.One(Setting("max")).Value));
+		Assert.Equal("Touched", page.One("#state-name").Value);
+		await page.EnterAsync(Setting("max"), "0.3");
+		await page.UntilAsync(() => Edges(page.Host.Stored("states")) == "0 to 0.25, 0.75 to 1, 0.2 to 0.3");
 	}
 
 	[Fact]

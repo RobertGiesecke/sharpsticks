@@ -13,6 +13,9 @@ public static class BuiltInSources
 	/// <summary>On while an axis is between two positions. An <see cref="AxisZoneState"/>.</summary>
 	public const string AxisZone = "axisZone";
 
+	/// <summary>On while a value is between two numbers of its own unit. A <see cref="RangeState"/> with <see cref="RangeState.IsZone"/>.</summary>
+	public const string ValueZone = "valueZone";
+
 	/// <summary>On while a program runs or has the focus. A <see cref="ProcessCondition"/>.</summary>
 	public const string Program = "program";
 
@@ -28,7 +31,10 @@ public static class BuiltInSources
 		/// <summary>An <see cref="AxisSourceDto"/>.</summary>
 		public const string Axis = "axis";
 
-		/// <summary>The edges are positions in the range that the axis reads. Both belong to the zone.</summary>
+		/// <summary>The same for a <see cref="ValueZone"/>: a <see cref="ComputedAxisSourceDto"/> of something that gives a value.</summary>
+		public const string Value = "value";
+
+		/// <summary>The edges are positions in the range that the axis reads, or numbers in the unit of the value. Both belong to the zone.</summary>
 		public const string Min = "min";
 
 		/// <inheritdoc cref="Min"/>
@@ -79,6 +85,21 @@ public static class BuiltInSources
 			values.Set(Settings.Min, values.Number(zone.Min));
 			values.Set(Settings.Max, values.Number(zone.Max));
 			values.Set(Settings.Margin, values.Number(zone.Margin));
+		});
+
+	private static readonly CustomKind _ValueZone = Kind(ValueZone, "Value zone",
+		[
+			new() { Name = Settings.Value, Value = CustomValueKinds.ValueSource, Required = true },
+			new() { Name = Settings.Min, Value = CustomValueKinds.Number, Required = true },
+			new() { Name = Settings.Max, Value = CustomValueKinds.Number, Required = true },
+		],
+		static values => ((IComputedValueSource)values.Get(Settings.Value).NumberSource()).InZone(values.Get(Settings.Min).Number(), values.Get(Settings.Max).Number()),
+		static (source, values) =>
+		{
+			var zone = (RangeState)(source is InvertedButton inverted ? inverted.Button : source);
+			values.Set(Settings.Value, values.NumberSource(zone.Value));
+			values.Set(Settings.Min, values.Number(zone.Lower.Number));
+			values.Set(Settings.Max, values.Number(zone.Upper.Number));
 		});
 
 	private static readonly CustomKind _Program = Kind(Program, "Program",
@@ -134,7 +155,7 @@ public static class BuiltInSources
 		static values => values.Get(Settings.Condition).ButtonSource<IButtonSource>(),
 		static (source, values) => values.Set(Settings.Condition, values.Expression((IButtonSource)source)));
 
-	public static ImmutableArray<CustomKind> All { get; } = [_AxisZone, _Program, _ButtonState, _Expression];
+	public static ImmutableArray<CustomKind> All { get; } = [_AxisZone, _ValueZone, _Program, _ButtonState, _Expression];
 
 	/// <returns>Null if it is not one of them.</returns>
 	public static CustomKind? Find(string type, string? package = null) => package is not null
@@ -142,6 +163,7 @@ public static class BuiltInSources
 		: type switch
 		{
 			AxisZone => _AxisZone,
+			ValueZone => _ValueZone,
 			Program => _Program,
 			ButtonState => _ButtonState,
 			Expression => _Expression,
@@ -155,6 +177,7 @@ public static class BuiltInSources
 	internal static CustomKind? FindFor(object source) => source switch
 	{
 		AxisZoneState => _AxisZone,
+		RangeState { IsZone: true } or InvertedButton { Button: RangeState { IsZone: true } } => _ValueZone,
 		ToggleState => _ButtonState,
 		InvertedButton { Button: ProcessCondition } => _Program,
 		_ when IsExpression(source) => _Expression,
@@ -163,7 +186,7 @@ public static class BuiltInSources
 	};
 
 	/// <summary>Whether a source from code is stored as an expression.</summary>
-	internal static bool IsExpression(object? source) => source is CombinedState or ComparedState or RangeState or LayerState or InvertedButton { Button: LayerState or RangeState };
+	internal static bool IsExpression(object? source) => source is CombinedState or ComparedState or RangeState { IsZone: false } or LayerState or InvertedButton { Button: LayerState or RangeState { IsZone: false } };
 
 	/// <summary>What <see cref="ComputedSourceDto.Inverted"/> is for a state from code. An expression says it itself.</summary>
 	internal static bool IsInverted(object source) =>
@@ -211,8 +234,11 @@ public static class BuiltInSources
 		};
 	}
 
-	/// <summary>The axis of a zone. Null if it isn't set or can't be read, which the validator reports.</summary>
-	public static AxisSourceDto? AxisIn(ComputedSourceDto zone) => Read(zone, Settings.Axis, ProfileJsonContext.Default.AxisSourceDto);
+	/// <summary>Whether it is a zone, on an axis or on a value.</summary>
+	public static bool IsZone(ComputedSourceDto? state) => state is { Type: AxisZone or ValueZone, Package: null };
+
+	/// <summary>The axis or the value of a zone. Null if it isn't set or can't be read, which the validator reports.</summary>
+	public static AxisSourceDto? AxisIn(ComputedSourceDto zone) => Read(zone, zone.Type == ValueZone ? Settings.Value : Settings.Axis, ProfileJsonContext.Default.AxisSourceDto);
 
 	/// <summary>The button of a button state. Null as in <see cref="AxisIn"/>.</summary>
 	public static ButtonSourceDto? ButtonIn(ComputedSourceDto state) => Read(state, Settings.Button, ProfileJsonContext.Default.ButtonSourceDto);

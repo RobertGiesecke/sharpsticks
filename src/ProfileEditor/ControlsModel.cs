@@ -61,6 +61,9 @@ public sealed record ControlLine
 	/// <summary>It is one of the States tab.</summary>
 	public bool IsState { get; init; }
 
+	/// <summary>A zone that is only on the bar of its axis or value, see <see cref="ControlGroup.Zones"/>.</summary>
+	public bool IsUnlisted { get; init; }
+
 	/// <summary>Not an input of the profile but what an extension reports, see <see cref="ReportedThings"/>. Its values can be added as inputs.</summary>
 	public ReportedThing? Thing { get; init; }
 
@@ -132,6 +135,9 @@ public sealed record ControlGroup(string Id, string Name, string? Hint, Immutabl
 	/// <summary>What conditions read of an extension without an entry here. Only the list of the extension says so.</summary>
 	public ImmutableArray<ControlLine> Direct { get; init; } = [];
 
+	/// <summary>Zones that nobody wanted to have in the lists. They belong to their axis or value, and whoever types their name still finds them.</summary>
+	public ImmutableArray<ControlLine> Zones { get; init; } = [];
+
 	/// <summary>What the headings say, by <see cref="ControlLine.Heading"/>.</summary>
 	public ImmutableSortedDictionary<string, HeadingNote> Notes { get; init; } = ImmutableSortedDictionary<string, HeadingNote>.Empty;
 
@@ -177,7 +183,7 @@ public sealed record ControlUse(string Id, string Text, Place Place)
 public sealed record ControlSpot(bool IsOutput, string Group, string Origin)
 {
 	/// <summary>A state that code works out is in both lists. Links lead to the one of the states.</summary>
-	public Place In(Workspace work) => Group == ComputedInputs.Group && DirectSources.IsDirect(Origin) ? DirectOffers.PlaceOf(work, Origin) : new()
+	public Place In(Workspace work) => Group == ComputedInputs.Group && DirectSources.IsDirect(Origin) ? DirectOffers.PlaceOf(work, Origin) : !IsOutput && Group == States.Group && States.Find(work.Document, Origin) is not null ? PickerStates.PlaceOf(work, Origin) : new()
 	{
 		Profile = work.ProfileId, Mode = work.Layer.Id, Tab = IsOutput ? EditorTab.Outputs : EditorTab.Inputs, Origin = Origin,
 		Group = !IsOutput && Group == ComputedInputs.Group && ComputedInputs.IsButton(work.Kinds, ComputedInputs.Find(work.Document, Origin)) ? States.Group : Group,
@@ -253,7 +259,25 @@ public sealed class ControlsPlace
 	public string? Origin
 	{
 		get;
-		set => Set(ref field, value);
+		set
+		{
+			if (field != value)
+			{
+				// It was one of the axis before.
+				_Zone = null;
+			}
+
+			Set(ref field, value);
+		}
+	}
+
+	private string? _Zone;
+
+	/// <summary>See <see cref="Place.Zone"/>.</summary>
+	public string? Zone
+	{
+		get => _Zone;
+		set => Set(ref _Zone, value);
 	}
 
 	private void Set(ref string? field, string? value)
@@ -541,6 +565,12 @@ public sealed class ControlsModel
 		{
 			if (model.Reads(source).Any(read => read.Id == wanted))
 			{
+				if (source.IsListed == false)
+				{
+					uses.AddRange(Uses(work, States.Group, ComputedInputs.Origin(id)).Select(use => use with { Detail = States.ShortZone(work.Document, source) }));
+					continue;
+				}
+
 				var name = States.ShortOf(work.Document, new ComputedButtonSourceDto { Source = id }) ?? ComputedInputs.Name(work.Document, source);
 				uses.Add(new(id, States.Is(source) ? $"State {name}" : $"{ComputedInputs.GroupName}: {name}",
 					place with { Mode = work.Layer.Id, Tab = EditorTab.Inputs, Group = ComputedInputs.GroupOf(work.Document, id), Origin = ComputedInputs.Origin(id) }));
@@ -658,7 +688,8 @@ public sealed class ControlsModel
 		}
 
 		// Last, because an input is used where the computed one that reads it is.
-		foreach (var (id, source) in _Document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty)
+		// Zones that aren't listed come after everything that can use them.
+		foreach (var (id, source) in (_Document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty).OrderBy(static entry => entry.Value.IsListed == false))
 		{
 			var computed = _Usages.GetValueOrDefault(ComputedId(id));
 			foreach (var read in Reads(source))
@@ -667,6 +698,18 @@ public sealed class ControlsModel
 				usage.InProfile = true;
 				usage.InMode |= computed?.InMode == true;
 				usage.IsOwn |= computed?.IsOwn == true;
+				if (source.IsListed == false)
+				{
+					// It has no row of its own that could say it.
+					foreach (var text in computed?.Texts ?? [])
+					{
+						usage.Say(text);
+					}
+
+					usage.Ends.AddRange(computed?.Ends ?? []);
+					continue;
+				}
+
 				var name = States.ShortOf(_Document, new ComputedButtonSourceDto { Source = id }) ?? ComputedInputs.Name(_Document, source);
 				usage.Say(States.Is(source) ? $"state {name}" : name, _Text.Source(new ComputedAxisSourceDto { Source = id }));
 			}
@@ -907,8 +950,10 @@ public sealed class ControlsModel
 		}
 
 		// Always there, because the States tab shows it. The Inputs tab has no button for it.
-		groups.Add(new(States.Group, States.GroupName, null, [..States.All(_Document).Select(State)])
+		var states = States.All(_Document).Select(State).ToList();
+		groups.Add(new(States.Group, States.GroupName, null, [..states.Where(static line => !line.IsUnlisted)])
 		{
+			Zones = [..states.Where(static line => line.IsUnlisted)],
 			Guests = [..ofCode.Where(entry => ComputedInputs.IsButton(_Work.Kinds, entry.Value)).Select(entry => Computed(entry) with { Label = "Extension", About = TypeOf(entry.Value), IsState = true })],
 		});
 		return groups.ToImmutable();
@@ -978,7 +1023,7 @@ public sealed class ControlsModel
 	private ControlLine State(StateEntry entry) => Line(States.Group, new ComputedButtonSourceDto { Source = entry.Id }) with
 	{
 		Words = ComputedInputs.Find(_Document, entry.Id) is { } source && ComputedInputs.OfferedName(_Document, _Work.Kinds, source) is { } offered ? [offered] : [],
-		Label = entry.Label, IsState = true,
+		Label = entry.Label, IsState = true, IsUnlisted = !States.IsListed(entry.State),
 		About = entry.State.Name is { Length: > 0 } ? States.Describe(_Document, entry.State) : null,
 	};
 

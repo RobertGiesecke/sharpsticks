@@ -2,6 +2,7 @@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
 @* The mark of a lever in it says where that is, which an image as a whole would hide. *@
+<div class="curve-box">
 <svg id="@($"graph{Key}")" class="@(IsQuarter ? "curve-graph quarter" : "curve-graph")" viewBox="@(IsQuarter ? "0 0 388 134" : "0 0 388 268")" role="@(IsQuarter ? "group" : "img")" aria-label="@(IsQuarter ? "Lever curve: lever left to right, result bottom to top" : "Curve: input left to right, output bottom to top")"
      @onpointerdown="e => OnDown(e, Handle.Live)" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp">
 	@if (IsQuarter)
@@ -54,6 +55,7 @@
 		<LiveDot RouteId="@RouteId" Preview="Preview" Idle="Idle" Flow="Flow" Input="Input" Output="Output" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
 	}
 </svg>
+</div>
 
 @code {
 	private enum Handle

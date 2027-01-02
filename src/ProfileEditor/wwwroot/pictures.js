@@ -257,12 +257,14 @@ export async function cutAt(name) {
  * base: the middle of its lowest part, how far down that goes, and half its width.
  * rows: from where to where it is in each of the rows from the top, one after the other. Each is as high as a 40th of the width.
  * All are empty for a photo in which nobody can tell.
+ * light: how bright it is, see lightOf.
  */
 export async function placesOf(name) {
     const { image } = await pixels(name, 300) ?? {};
     const { isDevice } = image ? deviceIn(image) : {};
+    const light = image ? lightOf(image) : [];
     if (!isDevice) {
-        return { tops: [], base: null, rows: [] };
+        return { tops: [], base: null, rows: [], light };
     }
 
     const { width, height } = image;
@@ -278,7 +280,34 @@ export async function placesOf(name) {
         }
     }
 
-    return { tops, base: baseOf(isDevice, width, height), rows: rowsOf(isDevice, width, height) };
+    return { tops, base: baseOf(isDevice, width, height), rows: rowsOf(isDevice, width, height), light };
+}
+
+/** How bright a picture is in squares of a 40th of its width, 0 to 1, row by row from the top. -1 for one that is mostly transparent. */
+function lightOf({ width, height, data }) {
+    const rows = [];
+    const side = width / 40;
+    for (let top = 0; top < height; top += side) {
+        const row = [];
+        for (let left = 0; left < 40; left++) {
+            let [count, seen, sum] = [0, 0, 0];
+            for (let y = Math.floor(top); y < Math.min(top + side, height); y++) {
+                for (let x = Math.floor(left * side); x < Math.min((left + 1) * side, width); x++) {
+                    const at = (y * width + x) * 4;
+                    const alpha = data[at + 3] / 255;
+                    count++;
+                    seen += alpha;
+                    sum += alpha * (data[at] * 0.2126 + data[at + 1] * 0.7152 + data[at + 2] * 0.0722) / 255;
+                }
+            }
+
+            row.push(seen > count / 2 ? Math.round(sum / seen * 100) / 100 : -1);
+        }
+
+        rows.push(row);
+    }
+
+    return rows;
 }
 
 function rowsOf(isDevice, width, height) {

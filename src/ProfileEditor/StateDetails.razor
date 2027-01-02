@@ -2,50 +2,80 @@
 @using System.Text.Json.Nodes
 @using Setting = SharpSticks.Profiles.BuiltInSources.Settings
 @using System.Collections.Immutable
-@if (States.Find(Work.Document, Line.Origin) is not { } state)
+@{
+	var state = Line is null ? null : States.Find(Work.Document, Line.Origin);
+}
+@if (state is null && Of is null)
 {
 	return;
 }
 @{
-	var id = Id;
-	var uses = ControlsModel.Uses(Work, States.Group, Line.Origin);
-	var input = States.Input(state);
+	var id = state is null ? null : Id;
+	List<ControlUse> uses = state is null ? [] : ControlsModel.Uses(Work, States.Group, Line!.Origin);
+	var input = Of ?? States.Input(state!);
 	var source = input is null ? null : new RouteText(Work.Document).SourceOf(input);
-	var reading = input is AxisSourceDto readAxis ? States.Reading(Work.Document, readAxis, Work.Kinds) : null;
+	var readAxis = input as AxisSourceDto;
+	var reading = readAxis is null ? null : States.Reading(Work.Document, readAxis, Work.Kinds);
 	var axis = reading is null || source is null ? null : ControlsModel.Find(Work, source);
-	var wait = DeviceWaits.OfState(Work, Line.Origin);
+	var wait = Line is null ? null : DeviceWaits.OfState(Work, Line.Origin);
 	// One that is switched on and off keeps its value, and only the app knows it.
-	var isOff = wait is { Lacks: null } && States.DeviceOf(Work.Document, Line.Origin) is not null;
-	var together = state.Type == BuiltInSources.AxisZone ? States.OnSameAxis(Work.Document, id, Work.Kinds) : [];
-	var strip = ZoneStrip.Of(reading ?? new DeviceAxisSourceDto { Device = string.Empty, Axis = Axis.X });
-	ImmutableArray<BarZone> zones =
-	[
-		..together.Select(entry => new BarZone(entry.Id, entry.Label[(entry.Label.LastIndexOf(' ') + 1)..], States.Name(Work.Document, entry.State),
-			States.Number(entry.State, Setting.Min) ?? strip.Lowest, States.Number(entry.State, Setting.Max) ?? strip.Highest) { IsInverted = entry.State.Inverted == true }),
-	];
-	_Choice.Keep(zones);
+	var isOff = wait is { Lacks: null } && States.DeviceOf(Work.Document, Line!.Origin) is not null;
+	var isZone = Of is not null || BuiltInSources.IsZone(state);
+	var number = Of is not null ? ComputedInputs.NumberOf(Work, Of) : state!.Type == BuiltInSources.ValueZone ? ComputedInputs.NumberOf(Work, input) ?? new() : null;
+	var together = Of is not null ? States.OnAxis(Work.Document, Of, Work.Kinds) : isZone ? States.OnSameAxis(Work.Document, id!, Work.Kinds) : [];
+	var strip = readAxis is null ? number is null ? new(-1.0, 1.0) : ZoneStrip.Of(number, []) : States.StripOf(Work.Document, readAxis, number, together, Work.Kinds);
+	var beside = readAxis is not null && isZone ? States.BesideAxis(Work.Document, readAxis, Work.Kinds) : [];
+	ImmutableArray<BarZone> zones = BarZones(together, strip);
+	_Choice.Keep([..zones, ..beside.Select(static entry => new BarZone(entry.Id, string.Empty, string.Empty, 0.0, 0.0))]);
+	// As the bar has it: with its edges in the range that is shown.
+	var shown = state is null ? null : together.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Id, id))?.State ?? state;
+	// One that has no place on this bar has its own numbers.
+	var ownAxis = isZone && state is not null ? BuiltInSources.AxisIn(state) : null;
+	var ownReading = ownAxis is null ? reading : States.Reading(Work.Document, ownAxis, Work.Kinds);
+	var ownStrip = ownAxis is null || number is not null || beside.All(entry => !ProfileIds.Comparer.Equals(entry.Id, id)) ? strip : ZoneStrip.Of(ownReading!);
 	// With one selected, this is about that one. Otherwise about all that are selected, or all there are.
-	var isOne = zones.IsEmpty || _Choice.Ids is [var only] && ProfileIds.Comparer.Equals(only, id);
-	Func<LiveValues?, LiveSample?, (double? At, bool IsLive)> at = (values, _) => (isOff || reading is null ? null : LiveZones.Value(values, axis, reading), true);
+	var isOne = state is not null && (zones.IsEmpty || _Choice.Ids is [var only] && ProfileIds.Comparer.Equals(only, id));
+	Func<LiveValues?, LiveSample?, (double? At, bool IsLive)> at = (values, _) => (isOff || reading is null ? null : LiveZones.At(values, axis, reading, strip), true);
 	var liveKey = axis is { } spot ? LiveControl.KeyOf(spot.Group, spot.Origin) : null;
+	var what = number is null ? "axis" : "value";
 }
-<div class="axis-details" id="state-details" data-control="@Line.Origin" data-about="@(isOne ? Line.End.Name : null)">
+<div class="@(Of is null ? "axis-details" : "zones-of")" id="@(Of is null ? "state-details" : "zones-of")" data-control="@(Of is null ? Line!.Origin : null)" data-about="@(isOne ? Line!.End.Name : null)">
+@if (Of is not null)
+{
+	@* Above its own bar, the axis needs no more words. *@
+	@Bar(zones, strip, at, liveKey, beside)
+}
 @if (isOne)
 {
-	<div class="axis-head"><span class="axis-title nm"><CardText Of="Line.End">@Line.End.Origin</CardText></span>
+	@if (Of is null)
+	{
+	<div class="axis-head"><span class="axis-title nm"><CardText Of="Line!.End">@Line.End.Origin</CardText></span>
 		<AddRouteHere Work="Work" Control="Line.Control" HasRoute="Line.Route is not null" OnAdd="OnAdd"/></div>
+	}
+	else
+	{
+		<div class="axis-head zone-head"><span class="axis-title nm"><CardText Of="Line!.End">@States.Name(Work.Document, shown!)</CardText></span>
+			@if (OutsideInputs.WhyNotInput(Work, Line.Control!) is null)
+			{
+				<button class="q" id="zone-route" data-action="Add a route with this zone…" title="@($"Add a route with this zone as its input, in {ModeTree.Name(Work.Layer)}.")" @onclick="() => OnAdd.InvokeAsync(Line.Control)">Add route</button>
+			}</div>
+	}
 	@if (!IsNamedBelow)
 	{
-		<label><span class="d">Name</span><input class="f" id="state-name" title="Your name for this state. Leave it empty for the automatic name. (F2)" data-action="Rename state…"
-			@attributes="@(Cards?.On("state-name", Line.End, CardOn.Text))"
-			placeholder="@Line.End.Name" @bind:get="state.Name" @bind:set="Rename"/></label>
+		<label><span class="d">Name</span><input class="f" id="state-name" title="@(Of is null ? "Your name for this state. Leave it empty for the automatic name. (F2)" : "Your name for this zone. Leave it empty for the automatic name.")" data-action="@(Of is null ? "Rename state…" : "Rename the zone…")"
+			@attributes="@(Cards?.On("state-name", Line!.End, CardOn.Text))"
+			placeholder="@(isZone ? States.Name(Work.Document, shown! with { Name = null }) : Line!.End.Name)" @bind:get="state!.Name" @bind:set="Rename"/></label>
 	}
-	<ControlUses Work="Work" Uses="uses" Nothing="@ZoneLinks.NotUsed(Work.Document, id)" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
-	@if (OutsideInputs.WhatFor(Work, Line.Control) is { } chooses)
+	@if (isZone)
+	{
+		@ListedBox([id!], [..together, ..beside])
+	}
+	<ControlUses Work="Work" Uses="uses" Nothing="@ZoneLinks.NotUsed(Work.Document, id!)" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
+	@if (Of is null && OutsideInputs.WhatFor(Work, Line!.Control) is { } chooses)
 	{
 		<p class="d note" id="state-chooses">@chooses</p>
 	}
-	@if (wait is not null)
+	@if (wait is not null && Of is null)
 	{
 		<div class="wait" id="state-waits" role="status" data-device="@wait.Alias">
 			<span>@wait.Text</span>
@@ -53,37 +83,48 @@
 			        @onclick="() => OnGo.InvokeAsync(new() { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Devices, Device = PlaceText.DeviceKey(wait.Alias) })">Show device</button>
 		</div>
 	}
-	@if (state.Type == BuiltInSources.AxisZone)
+	@if (isZone && Of is null)
 	{
-			<div class="d small state-text">True while <ControlLink End="source" Text="@(source?.Control is null ? "Missing axis" : null)" Class="q"/> is @(state.Inverted == true ? "outside" : "inside") the zone.<span class="state-gap">@(" ")</span>
-				<PickerButton Id="state-input" Action="Change the axis of the state…" Class="q" Title="Choose another axis for this state." Page="() => PickerStates.ChangeInput(Work, id)">Change axis</PickerButton></div>
+			<div class="d small state-text">True while <ControlLink End="source" Text="@(source?.Control is null ? $"Missing {what}" : null)" Class="q"/> is @(state!.Inverted == true ? "outside" : "inside") the zone.<span class="state-gap">@(" ")</span>
+				<PickerButton Id="state-input" Action="@($"Change the {what} of the state…")" Class="q" Title="@($"Choose another {what} for this state.")" Page="() => PickerStates.ChangeInput(Work, id!)">Change @what</PickerButton></div>
 	}
 }
-else
+else if (Of is null)
 {
 	<div class="axis-head"><span class="axis-title nm">@(_Choice.IsSeveral ? $"States, {_Choice.Ids.Length} zones" : $"Zones on {source!.Name}")</span></div>
 	<div class="d small state-text">Each is true while <ControlLink End="source" Class="q"/> is inside its zone.</div>
 }
 @* Here for one zone and for several. It has to stay the same one, because dragging another zone goes to that one. *@
-@if (state.Type == BuiltInSources.AxisZone)
+@if (isZone && Of is null)
 {
-	@Bar(zones, strip, at, liveKey)
+	@Bar(zones, strip, at, liveKey, beside)
 }
 @if (isOne)
 {
-	@switch (state.Type)
+	@switch (state!.Type)
 	{
-		case BuiltInSources.AxisZone:
-			var (min, max) = (States.Number(state, Setting.Min) ?? strip.Lowest, States.Number(state, Setting.Max) ?? strip.Highest);
+		case BuiltInSources.ValueZone:
+			var (low, high) = (States.Number(state, Setting.Min) ?? 0.0, States.Number(state, Setting.Max) ?? 0.0);
+			var unit = number!.Unit is { } named ? $", {named}" : null;
+			@* It can also go beyond what is usual. *@
 			<div class="state-edges" @key="id">
-				<DetailsNumber Id="@Field(id, Setting.Min)" Action="Edit where the zone of the state starts" Label="@SettingFields.From.Label" Tip="Where the zone starts on the axis." Value="min" Step="0.01" Min="strip.Lowest" Max="max" OnDone="Work.EndStep"
-				               OnChange="value => SetEdge(isEnd: false, value!.Value, nameof(Setting.Min))"/>
-				<DetailsNumber Id="@Field(id, Setting.Max)" Action="Edit where the zone of the state ends" Label="@SettingFields.To.Label" Tip="Where the zone ends on the axis." Value="max" Step="0.01" Min="min" Max="strip.Highest" OnDone="Work.EndStep"
-				               OnChange="value => SetEdge(isEnd: true, value!.Value, nameof(Setting.Max))"/>
-				<DetailsNumber Id="@Field(id, Setting.Margin)" Action="Edit the margin of the zone of the state" Label="@SettingFields.Margin.Label" Tip="How far past an edge the axis must go before the state changes back. Keeps it from flickering." Value="States.Number(state, Setting.Margin)"
-				               Usual="SettingFields.Margin.Usual" Step="0.01" Min="0" OnDone="Work.EndStep" OnChange="SetMargin"/>
+				<DetailsNumber Id="@Field(id!, Setting.Min)" Action="Edit where the zone of the state starts" Label="@($"{SettingFields.From.Label}{unit}")" Tip="@(strip.IsWhole ? "The first number of the zone." : "Where the zone starts.")" Value="low" Step="strip.Step" Max="high" OnDone="Work.EndStep"
+				               OnChange="value => SetEdge(isEnd: false, strip.IsWhole ? Math.Round(value!.Value) : value!.Value, nameof(Setting.Min))"/>
+				<DetailsNumber Id="@Field(id!, Setting.Max)" Action="Edit where the zone of the state ends" Label="@($"{SettingFields.To.Label}{unit}")" Tip="@(strip.IsWhole ? "The last number of the zone." : "Where the zone ends.")" Value="high" Step="strip.Step" Min="low" OnDone="Work.EndStep"
+				               OnChange="value => SetEdge(isEnd: true, strip.IsWhole ? Math.Round(value!.Value) : value!.Value, nameof(Setting.Max))"/>
 			</div>
-			@if (ZoneLinks.Routes(Work, id) is { Count: > 0 } sharing)
+			break;
+		case BuiltInSources.AxisZone:
+			var (min, max) = (States.Number(shown!, Setting.Min) ?? ownStrip.Lowest, States.Number(shown!, Setting.Max) ?? ownStrip.Highest);
+			<div class="state-edges" @key="id">
+				<DetailsNumber Id="@Field(id!, Setting.Min)" Action="Edit where the zone of the state starts" Label="@SettingFields.From.Label" Tip="Where the zone starts on the axis." Value="min" Step="0.01" Min="ownStrip.Lowest" Max="max" OnDone="Work.EndStep"
+				               OnChange="value => SetEdge(isEnd: false, value!.Value, nameof(Setting.Min))"/>
+				<DetailsNumber Id="@Field(id!, Setting.Max)" Action="Edit where the zone of the state ends" Label="@SettingFields.To.Label" Tip="Where the zone ends on the axis." Value="max" Step="0.01" Min="min" Max="ownStrip.Highest" OnDone="Work.EndStep"
+				               OnChange="value => SetEdge(isEnd: true, value!.Value, nameof(Setting.Max))"/>
+				<DetailsNumber Id="@Field(id!, Setting.Margin)" Action="Edit the margin of the zone of the state" Label="@SettingFields.Margin.Label" Tip="How far past an edge the axis must go before the state changes back. Keeps it from flickering." Value="States.Number(shown!, Setting.Margin)"
+				               Usual="SettingFields.Margin.Usual * (ReferenceEquals(shown, state) ? 1.0 : ZoneLinks.Share(Work.Document, state, readAxis!, Work.Kinds))" Step="0.01" Min="0" OnDone="Work.EndStep" OnChange="SetMargin"/>
+			</div>
+			@if (ZoneLinks.Routes(Work, id!) is { Count: > 0 } sharing)
 			{
 				<div class="state-shared" id="state-shared">
 					<span class="d">Edges shared with</span>
@@ -92,9 +133,9 @@ else
 			}
 			break;
 		case BuiltInSources.Program:
-			<label><span class="d">@SettingFields.StateProgram.Label</span><input class="f" id="@Field(id, Setting.Program)" placeholder="Game.exe" title="File name only. Upper and lower case are equal, and .exe can be left out." autocomplete="off" spellcheck="false" data-action="Edit the program of the state"
+			<label><span class="d">@SettingFields.StateProgram.Label</span><input class="f" id="@Field(id!, Setting.Program)" placeholder="Game.exe" title="File name only. Upper and lower case are equal, and .exe can be left out." autocomplete="off" spellcheck="false" data-action="Edit the program of the state"
 				@bind:get="@(BuiltInSources.TextIn(state, Setting.Program))" @bind:set="value => Set(Setting.Program, value?.Trim() ?? string.Empty)"/></label>
-			<label><span class="d">@SettingFields.ProgramWhen.Label</span><select class="f" id="@Field(id, Setting.When)" data-action="when the state is true"
+			<label><span class="d">@SettingFields.ProgramWhen.Label</span><select class="f" id="@Field(id!, Setting.When)" data-action="when the state is true"
 				@bind:get="@(States.IsRunning(state) ? Setting.Running : Setting.Focused)" @bind:set="value => Set(Setting.When, value!)">
 				@foreach (var (choice, words) in SettingFields.ProgramWhen.Choices)
 				{
@@ -109,13 +150,13 @@ else
 		case BuiltInSources.Expression:
 			@if (States.Tree(state) is { } tree)
 			{
-				<ExpressionPart @key="id" Work="Work" Tree="tree" Id="@Field(id, Setting.Condition)" Path="@ConditionPath(id)" Self="@id" OnChange="SetTree"/>
+				<ExpressionPart @key="id" Work="Work" Tree="tree" Id="@Field(id!, Setting.Condition)" Path="@ConditionPath(id!)" Self="@id" OnChange="SetTree"/>
 			}
 			break;
 		default:
 			<div class="state-line"><span class="d">Button</span><span class="state-text"><ControlLink End="source" Text="@(source?.Control is null ? "Missing button" : null)" Class="q"/>
-				<PickerButton Id="state-input" Action="Change the button of the state…" Class="q" Title="Choose another button for this state." Page="() => PickerStates.ChangeInput(Work, id)">Change button</PickerButton></span></div>
-			<label><span class="d">@SettingFields.ButtonHow.Label</span><select class="f" id="@Field(id, Setting.How)" data-action="when the state is true"
+				<PickerButton Id="state-input" Action="Change the button of the state…" Class="q" Title="Choose another button for this state." Page="() => PickerStates.ChangeInput(Work, id!)">Change button</PickerButton></span></div>
+			<label><span class="d">@SettingFields.ButtonHow.Label</span><select class="f" id="@Field(id!, Setting.How)" data-action="when the state is true"
 				title="Switched: the first press turns it on, the next one off. Held: true only while the button is down, which is the same as the button itself under another name."
 				@bind:get="@(States.IsHeld(state) ? Setting.Held : Setting.Toggle)" @bind:set="value => Set(Setting.How, value!)">
 				@foreach (var (choice, words) in SettingFields.ButtonHow.Choices)
@@ -126,7 +167,7 @@ else
 			break;
 	}
 	@* The list of an expression has the problems of its parts. *@
-	@foreach (var problem in ComputedInputs.ProblemsOf(Work.Problems, id).Where(problem => state.Type != BuiltInSources.Expression || !problem.Path.StartsWith(ConditionPath(id), StringComparison.Ordinal)))
+	@foreach (var problem in ComputedInputs.ProblemsOf(Work.Problems, id!).Where(problem => state.Type != BuiltInSources.Expression || !problem.Path.StartsWith(ConditionPath(id!), StringComparison.Ordinal)))
 	{
 		<p class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") state-problem" role="status">@ProblemText.Message(Work, problem)</p>
 	}
@@ -134,7 +175,7 @@ else
 		@if (state.Type != BuiltInSources.Expression)
 		{
 		<label title="Turns the state around: true where it would be false. A zone is then true outside, a program while it is not in front or not running, a button while it is not held or switched off."><input type="checkbox" id="state-invert" data-action="Invert the state" @bind:get="state.Inverted == true" @bind:set="Invert"/>@SettingFields.Invert.Label</label>
-		<LiveState Work="Work" Origin="@Line.Origin" State="state" Axis="axis" Reading="reading" IsLost="wait is not null"/>
+		<LiveState Work="Work" Origin="@Line!.Origin" State="state" Axis="axis" Reading="ownReading" IsNumber="number is not null" IsLost="wait is not null"/>
 		}
 		else if (States.Tree(state) is { } whole)
 		{
@@ -144,21 +185,25 @@ else
 				<button class="b" data-copy-to="@hold.Layer" data-action="@($"Copy the expression into {mode}")" title="@($"{mode} gets the expression itself in place of this state. Later changes here don’t reach it.")" @onclick="() => CopyInto(hold, whole)">Copy into @mode</button>
 			}
 		}
-		<button class="b @(state.Type == BuiltInSources.Expression ? "alone" : null)" id="state-remove" data-menu="state-remove" data-action="Remove state" data-why="it is still used" disabled="@(uses.Count > 0)" title="@(uses.Count > 0 ? "It is still used. Remove its routes and mode switches first." : "Remove this state from the profile.")" @onclick="RemoveAsync">Remove state</button>
+		<button class="b @(state.Type == BuiltInSources.Expression ? "alone" : null)" id="state-remove" data-menu="state-remove" data-action="@(Of is null ? "Remove state" : "Remove zone")" data-why="it is still used" disabled="@(uses.Count > 0)" title="@(uses.Count > 0 ? "It is still used. Remove its routes and mode switches first." : Of is null ? "Remove this state from the profile." : "Remove this zone.")" @onclick="RemoveAsync">@(Of is null ? "Remove state" : "Remove zone")</button>
 	</div>
-	@if (_Refused == (Work.Document, Line.Origin))
+	@if (_Refused == (Work.Document, Line!.Origin))
 	{
 		<p class="small bad state-problem" id="state-refused" role="alert">It can’t be removed: something in this profile still uses it.</p>
 	}
 }
 else
 {
+	@if (_Choice.IsSeveral)
+	{
+		@ListedBox(_Choice.Ids, [..together, ..beside])
+	}
 	<div class="zones-chosen" id="state-chosen">
 		@foreach (var zone in ZoneChoice.Sort(zones).Where(zone => !_Choice.IsSeveral || _Choice.Has(zone.Id)))
 		{
 			var entry = together.First(entry => entry.Id == zone.Id);
 			<div @key="zone.Id"><LiveInZone Zone="zone" ValueOf="at" LiveKey="@liveKey"/><button class="q" data-zone="@zone.Id" title="Show only this zone." @onclick="() => ShowOne(zones, zone.Id)">@zone.Number: @zone.Name</button>
-				<span class="d small">@(entry.State.Name is { Length: > 0 } ? AxisZoneEdits.Text(zone.Min, zone.Max) : null)</span></div>
+				<span class="d small">@(entry.State.Name is { Length: > 0 } ? States.ShortZone(Work.Document, entry.State with { Name = null }) : null)</span></div>
 		}
 	</div>
 }
@@ -173,16 +218,24 @@ else
 	private readonly ZoneChoice _Choice = new();
 	private string? _Origin;
 
+	// Some of the selected zones are listed and some aren't.
+	private bool _IsMixed, _WasMixed;
+
 	// Why a zone wasn't removed. Only until the profile changes.
 	private (ProfileDocument Document, string Id, string Text)? _Stays;
 
 	// Only until the profile changes, because then the reason can be gone.
 	private (ProfileDocument, string)? _Refused;
 
+	[Inject] private Microsoft.JSInterop.IJSRuntime Js { get; set; } = null!;
 	[CascadingParameter] public ControlCards? Cards { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
-	[Parameter, EditorRequired] public ControlLine Line { get; set; } = null!;
+	/// <summary>The state. Null while no zone of <see cref="Of"/> is selected.</summary>
+	[Parameter, EditorRequired] public ControlLine? Line { get; set; }
+
+	/// <summary>The axis or the value whose zones these are, where this is a part of its details. Null in the States tab.</summary>
+	[Parameter] public AxisSourceDto? Of { get; set; }
 
 	/// <summary>The route below shows the name of its input, which is this one.</summary>
 	[Parameter] public bool IsNamedBelow { get; set; }
@@ -191,8 +244,8 @@ else
 	[Parameter] public EventCallback<Place> OnGo { get; set; }
 	[Parameter] public EventCallback<object> OnAdd { get; set; }
 
-	/// <summary>The bar has selected another state, by its id.</summary>
-	[Parameter] public EventCallback<string> OnSelect { get; set; }
+	/// <summary>The bar has selected another state, by its id. Null for none, which only happens with <see cref="Of"/>.</summary>
+	[Parameter] public EventCallback<string?> OnSelect { get; set; }
 	[Parameter] public EventCallback OnRemoved { get; set; }
 
 	/// <summary>The route of the state. Not while this is about several zones.</summary>
@@ -208,10 +261,14 @@ else
 
 	protected override void OnParametersSet()
 	{
-		if (_Origin != Line.Origin)
+		if (_Origin != Line?.Origin)
 		{
-			_Origin = Line.Origin;
-			if (_Choice.Head is not { } head || !ProfileIds.Comparer.Equals(head, _Origin))
+			_Origin = Line?.Origin;
+			if (_Origin is null)
+			{
+				_Choice.Clear();
+			}
+			else if (_Choice.Head is not { } head || !ProfileIds.Comparer.Equals(head, _Origin))
 			{
 				// The list has selected it.
 				_Choice.Select([], States.All(Work.Document).FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Id, _Origin))?.Id ?? _Origin);
@@ -219,16 +276,75 @@ else
 		}
 	}
 
-	private RenderFragment Bar(ImmutableArray<BarZone> zones, ZoneStrip strip, Func<LiveValues?, LiveSample?, (double? At, bool IsLive)> at, string? liveKey) => @<div class="zones state-zone">
-		<AxisZonesBar Id="state-strip" Label="Zones of the states on this axis" Zones="zones" Strip="strip" Choice="_Choice" ValueOf="at" LiveKey="@liveKey" AtId="state-at" OnStep="Work.EndStep"
-		              OnEdges="edges => SetEdges(edges, true)" OnChoose="ChooseAsync"/>
-		@if (Work.Document.Computed is not null && States.Input(States.Find(Work.Document, Line.Origin)!) is not null)
+	/// <summary>In the order in which they were made, with the numbers that they have from the low end to the high one.</summary>
+	private ImmutableArray<BarZone> BarZones(ImmutableArray<StateEntry> together, ZoneStrip strip)
+	{
+		ImmutableArray<BarZone> zones =
+		[
+			..together.Select(entry => States.PlaceOn(strip, entry.State) is var (from, to)
+				? new BarZone(entry.Id, string.Empty, States.Name(Work.Document, entry.State), from, to) { IsInverted = entry.State.Inverted == true }
+				: null!),
+		];
+		var order = ZoneChoice.Order(zones);
+		return [..zones.Select(zone => zone with { Number = (order.IndexOf(zone.Id) + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) })];
+	}
+
+	private RenderFragment Bar(ImmutableArray<BarZone> zones, ZoneStrip strip, Func<LiveValues?, LiveSample?, (double? At, bool IsLive)> at, string? liveKey, ImmutableArray<StateEntry> beside) => @<div class="zones state-zone">
+		<AxisZonesBar Id="state-strip" Label="@(strip.Number is null ? "Zones of the states on this axis" : "Zones on this value")" Zones="zones" Strip="strip" Choice="_Choice" ValueOf="at" LiveKey="@liveKey" AtId="state-at" OnStep="Work.EndStep"
+		              OnEdges="edges => SetEdges(edges, strip, true)" OnChoose="ChooseAsync"/>
+		@if (Axis is not null)
 		{
-			<AxisZonesTools Prefix="state-zones" Zones="zones" Strip="strip" Choice="_Choice" Note="@(_Stays is var (document, stays, text) && ReferenceEquals(document, Work.Document) && zones.Any(zone => zone.Id == stays) ? text : null)" OnCount="count => SetCountAsync(count, zones, strip)" OnEqual="edges => SetEdges(edges, false)"/>
+			<AxisZonesTools Prefix="state-zones" Zones="zones" Strip="strip" Choice="_Choice" Note="@(_Stays is var (document, stays, text) && ReferenceEquals(document, Work.Document) && zones.Any(zone => zone.Id == stays) ? text : null)" OnCount="count => SetCountAsync(count, zones, strip)" OnEqual="edges => SetEdges(edges, strip, false)"/>
+		}
+		@if (!beside.IsEmpty)
+		{
+			<div class="zones-beside" id="zones-beside">
+				<span class="d small">@(beside.Length == 1 ? "Not on the bar, because it uses another deadzone:" : "Not on the bar, because they use another deadzone:")</span>
+				@foreach (var entry in beside)
+				{
+					<button @key="entry.Id" class="q @(_Choice.Has(entry.Id) ? "on" : null)" data-zone="@entry.Id" title="Show this zone." @onclick="() => ShowOne(zones, entry.Id)">@States.Name(Work.Document, entry.State)@if (entry.State.Name is { Length: > 0 })
+						{
+							<span class="d small">@States.ShortZone(Work.Document, entry.State with { Name = null })</span>
+						}</button>
+				}
+			</div>
 		}
 	</div>;
 
-	private Task ChooseAsync() => _Choice.Head is { } head && !ProfileIds.Comparer.Equals(head, Line.Origin) ? OnSelect.InvokeAsync(head) : Task.CompletedTask;
+	/// <summary>What the zones are on. Null if that is missing, or if it is no zone.</summary>
+	private AxisSourceDto? Axis => Of ?? (Line is null || States.Find(Work.Document, Line.Origin) is not { } state ? null : BuiltInSources.IsZone(state) ? BuiltInSources.AxisIn(state) : null);
+
+	private Task ChooseAsync() => _Choice.Head is { } head ? ProfileIds.Comparer.Equals(head, Line?.Origin) ? Task.CompletedTask : OnSelect.InvokeAsync(head)
+		: Of is not null && Line is not null ? OnSelect.InvokeAsync(null) : Task.CompletedTask;
+
+	/// <summary>Whether the lists of states have a zone, or all that are selected.</summary>
+	private RenderFragment ListedBox(ImmutableArray<string> ids, ImmutableArray<StateEntry> together)
+	{
+		var listed = together.Count(entry => ids.Contains(entry.Id, ProfileIds.Comparer) && States.IsListed(entry.State));
+		_IsMixed = listed > 0 && listed < ids.Length;
+		return @<label class="state-listed" title="@(ids.Length > 1 ? "With a check, these zones are in the States tab and in the lists of inputs. Without one, they are only here on the bar. What uses them goes on either way." : "With a check, this zone is in the States tab and in the lists of inputs. Without one, it is only here on the bar. What uses it goes on either way.")"><input type="checkbox" id="state-listed" data-action="@(ids.Length > 1 ? "List the selected zones as states" : "List this zone as a state")"
+			aria-checked="@(_IsMixed ? "mixed" : null)" checked="@(listed == ids.Length)" @onchange="args => SetListedAsync(ids, args.Value is true)"/>List as a state</label>;
+	}
+
+	private async Task SetListedAsync(ImmutableArray<string> ids, bool isListed)
+	{
+		Work.EndStep();
+		Work.Edit(document => States.SetListed(document, ids, isListed));
+		if (!isListed && Of is null && Line is not null)
+		{
+			// Its row is gone, so this goes to where the zone is.
+			await OnGo.InvokeAsync(PickerStates.PlaceOf(Work, Line.Origin));
+		}
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_IsMixed || _WasMixed)
+		{
+			_WasMixed = _IsMixed;
+			ModeDom.SetMixed(Js, "state-listed", _IsMixed);
+		}
+	}
 
 	private Task ShowOne(ImmutableArray<BarZone> zones, string id)
 	{
@@ -236,24 +352,23 @@ else
 		return ChooseAsync();
 	}
 
-	private void SetEdges(ImmutableArray<ZoneEdges> edges, bool isDrag)
+	private void SetEdges(ImmutableArray<ZoneEdges> edges, ZoneStrip strip, bool isDrag)
 	{
 		if (!isDrag)
 		{
 			Work.EndStep();
 		}
 
-		Work.Edit(document => edges.Aggregate(document, static (next, edge) => ComputedInputs.Change(next, edge.Id, state =>
-			States.With(States.With(state, Setting.Min, edge.Min), Setting.Max, edge.Max))), isDrag ? "state.zones.drag" : null);
+		Work.Edit(document => edges.Aggregate(document, (next, edge) => States.WithPlace(next, edge.Id, Axis!, strip, edge.Min, edge.Max, Work.Kinds)), isDrag ? "state.zones.drag" : null);
 	}
 
 	private async Task SetCountAsync(int count, ImmutableArray<BarZone> zones, ZoneStrip strip)
 	{
 		Work.EndStep();
-		var id = Id;
 		if (count > zones.Length)
 		{
-			Work.Edit(document => States.AddZones(document, id, count - zones.Length, strip, Work.Kinds));
+			var axis = Axis!;
+			Work.Edit(document => States.AddZones(document, axis, count - zones.Length, strip, Work.Kinds));
 			return;
 		}
 
@@ -266,7 +381,7 @@ else
 
 		if (left < zones.Length)
 		{
-			var isGone = zones.Skip(left).Any(zone => ProfileIds.Comparer.Equals(zone.Id, id));
+			var isGone = zones.Skip(left).Any(zone => ProfileIds.Comparer.Equals(zone.Id, Line?.Origin));
 			Work.Edit(document => zones.Skip(left).Aggregate(document, static (next, zone) => ComputedInputs.Remove(next, zone.Id)));
 			if (isGone)
 			{
@@ -276,14 +391,14 @@ else
 
 		if (left > count)
 		{
-			_Stays = (Work.Document, zones[left - 1].Id, $"Zone {zones[left - 1].Number} stays, because something in this profile uses it.");
+			_Stays = (Work.Document, zones[left - 1].Id, $"Zone {zones[..left].Count(zone => string.CompareOrdinal(zone.Number.PadLeft(3), zones[left - 1].Number.PadLeft(3)) <= 0)} stays, because something in this profile uses it.");
 		}
 	}
 
 	private bool IsUsed(string id) => ComputedInputs.IsReferred(Work.Document, id) || ControlsModel.Uses(Work, States.Group, id).Count > 0 || ZoneLinks.Routes(Work, id).Count > 0;
 
 	// As the profile writes it, because the problems have it like that.
-	private string Id => Work.Document.Computed!.First(entry => ProfileIds.Comparer.Equals(entry.Key, Line.Origin)).Key;
+	private string Id => Work.Document.Computed!.First(entry => ProfileIds.Comparer.Equals(entry.Key, Line!.Origin)).Key;
 
 	/// <summary>The same as in the form of a custom type, so that a problem leads to its field.</summary>
 	private static string Field(string id, string setting) => CustomText.FieldId($"{ComputedInputs.Path(id)}.settings.{setting}");
@@ -298,7 +413,7 @@ else
 
 	private void Rename(string? name)
 	{
-		if ((name?.Trim() ?? "") != (States.Find(Work.Document, Line.Origin)?.Name ?? ""))
+		if ((name?.Trim() ?? "") != (States.Find(Work.Document, Line!.Origin)?.Name ?? ""))
 		{
 			Work.Edit(document => Line.End.Rename!(document, name));
 		}
@@ -313,10 +428,17 @@ else
 
 	private void Set(string setting, string value) => Edit(state => States.With(state, setting, JsonValue.Create(value)));
 
-	private void SetEdge(bool isEnd, double value, string field) => Edit(state => States.WithEdge(state, isEnd, value), field);
+	private void SetEdge(bool isEnd, double value, string field) => EditShown(state => States.WithEdge(state, isEnd, value), field);
+
+	/// <summary>The same for what is in the range that is shown.</summary>
+	private void EditShown(Func<ComputedSourceDto, ComputedSourceDto> change, string field)
+	{
+		var id = Id;
+		Work.Edit(document => Axis is { } axis ? States.ChangeOn(document, id, axis, Work.Kinds, change) : ComputedInputs.Change(document, id, change), $"state.{field}:{id}");
+	}
 
 	/// <param name="value">Null for the usual one, which the profile then doesn't mention.</param>
-	private void SetMargin(double? value) => Edit(state => States.With(state, Setting.Margin, value is { } margin ? JsonValue.Create(margin) : null), nameof(Setting.Margin));
+	private void SetMargin(double? value) => EditShown(state => States.With(state, Setting.Margin, value is { } margin ? JsonValue.Create(margin) : null), nameof(Setting.Margin));
 
 	private void Invert(bool isInverted) => Edit(state => state with { Inverted = isInverted ? true : null });
 
@@ -325,7 +447,7 @@ else
 		var id = Id;
 		if (ComputedInputs.IsReferred(Work.Document, id))
 		{
-			_Refused = (Work.Document, Line.Origin);
+			_Refused = (Work.Document, Line!.Origin);
 			return;
 		}
 

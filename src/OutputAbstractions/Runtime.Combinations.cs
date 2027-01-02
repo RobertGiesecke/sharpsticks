@@ -237,9 +237,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			return null;
 		}
 
+		var most = comparison.Upper is null ? double.PositiveInfinity : RangeState.MostMargin(other, upper);
 		return slot.IsOn = Holds(comparison, other, slot.IsOn) && (comparison.Upper is null || Holds(comparison.Upper, upper, slot.IsOn));
 
-		bool Holds(Comparison part, double with, bool wasOn) => ComparedState.Holds(value, part.Sign, with, MarginOf(part, with), wasOn);
+		bool Holds(Comparison part, double with, bool wasOn) => ComparedState.Holds(value, part.Sign, with, Math.Min(MarginOf(part, with), most), wasOn);
 
 		static double MarginOf(Comparison part, double with) => double.IsNaN(part.Lowest)
 			? ComparedState.MarginAt(with, part.IsWhole)

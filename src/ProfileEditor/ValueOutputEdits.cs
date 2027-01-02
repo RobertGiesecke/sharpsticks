@@ -149,7 +149,7 @@ internal static class ValueOutputEdits
 	public static int? Blocking(ProfileDocument document, ImmutableArray<OutputRuleDto> rules)
 	{
 		var index = rules.OrEmpty().ToList().FindIndex(rule => rule is { When: null, Along: DeviceAxisSourceDto or MouseAxisSourceDto }
-			&& (rule.Zones is not { } zones || !RuleZones.HasGap(zones, RouteReading.InModifier(document, rule.Along, null) is DeviceAxisSourceDto { Mode: AxisMode.Unsigned } ? 0.0 : -1.0)));
+			&& (rule.Zones is not { } zones || !RuleZones.HasGap(zones, new(RouteReading.InModifier(document, rule.Along, null) is DeviceAxisSourceDto { Mode: AxisMode.Unsigned } ? 0.0 : -1.0, 1.0))));
 		return index < 0 ? null : index;
 	}
 
@@ -176,14 +176,15 @@ internal static class ValueOutputEdits
 
 	/// <summary>What it shows now.</summary>
 	/// <param name="now">See <see cref="RulesNow.Find"/>.</param>
-	/// <param name="at">Where the axis of that rule is. Null if it has none, or if nobody can tell.</param>
+	/// <param name="at">Where the axis of that rule is, see <see cref="AxisPlace.Find"/>. Null if it has none, or if nobody can tell.</param>
 	/// <returns>Null if nobody can tell, or if the device decides. Without a rule nothing is sent, and then it does too.</returns>
 	public static JsonNode? Shows(Workspace work, CustomSchema? schema, ValueOutputDto output, int? now, double? at) => output.Rules.OrEmpty() is not { IsEmpty: false } rules || now is null ? null
 		: now is >= 0 and var index ? index < rules.Length ? ValueAt(work, schema, rules[index], at) : null
 		: Rest(schema, output);
 
-	private static JsonNode? ValueAt(Workspace work, CustomSchema? schema, OutputRuleDto rule, double? at) => rule.Along is not { } along ? rule.Value
-		: at is { } place && schema?.Shown is { } shown && RuleZones.Strip(work, along).Lowest is var lowest ? RuleZones.ValueAt(RuleZones.Of(rule, lowest), shown, lowest, place)
+	private static JsonNode? ValueAt(Workspace work, CustomSchema? schema, OutputRuleDto rule, double? at) => rule.Along is null ? rule.Value
+		: at is { } place && schema?.Shown is { } shown && RuleZones.Strip(work, rule) is var strip
+			? RuleZones.ValueAt(RuleZones.Of(rule, strip), shown, strip, strip.Number is null ? strip.Lowest + place * (strip.Highest - strip.Lowest) : strip.Place(place))
 		: null;
 
 	// ---- Words -----------------------------------------------------------------------------------
@@ -204,19 +205,22 @@ internal static class ValueOutputEdits
 	{
 		if (rule.Zones is { } zones)
 		{
-			return string.Join("; ", zones.Select(zone => $"{AxisZoneEdits.Text(zone.From, zone.To)}: {Value(document, schema, zone)}"));
+			return string.Join("; ", zones.Select(zone => $"{CustomNames.ZoneOf(document, rule.Along, zone.From, zone.To)}: {Value(document, schema, zone)}"));
 		}
 
 		return rule.Value is not { } value ? "nothing" : rule is { Along: not null, HighEnd: { } high } ? Value(document, schema, value, high) : Value(document, schema, value);
 	}
 
 	/// <summary>A new rule along an axis: one zone that fades. If nothing of the value can fade, there are two, because one would always show the same.</summary>
-	public static OutputRuleDto NewAlong(string id, AxisSourceDto along, CustomSettingSchema shown, double lowest)
+	public static OutputRuleDto NewAlong(string id, AxisSourceDto along, CustomSettingSchema shown, ZoneStrip strip)
 	{
-		var middle = (lowest + 1.0) / 2.0;
-		return AxisValues.CanFollow(shown)
-			? new() { Id = id, Along = along, Value = First(shown), HighEnd = First(shown) }
-			: new() { Id = id, Along = along, Zones = [new() { From = lowest, To = middle, Value = First(shown) }, new() { From = middle, To = 1.0, Value = First(shown) }] };
+		ImmutableArray<OutputZoneDto> zones = [new() { From = strip.Lowest, To = strip.Highest, Value = First(shown), FadeTo = First(shown) }];
+		if (!AxisValues.CanFollow(shown))
+		{
+			zones = RuleZones.WithCount([zones[0] with { FadeTo = null }], shown, 2, strip);
+		}
+
+		return RuleZones.Store(new() { Id = id, Along = along }, zones, strip);
 	}
 
 	/// <summary>The same where there is little room: without the edges of the zones.</summary>

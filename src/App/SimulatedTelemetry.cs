@@ -720,7 +720,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		}
 
 		private string? LostDeviceOf(string state, int depth) => _LostAt.Count == 0 && _Lacking.Count == 0 || _Document.Computed?.GetValueOrDefault(state) is not { Package: null } found ? null
-			: found.Type == BuiltInSources.AxisZone ? LostDeviceOf(BuiltInSources.AxisIn(found), depth)
+			: BuiltInSources.IsZone(found) ? LostDeviceOf(BuiltInSources.AxisIn(found), depth)
 			: found.Type == BuiltInSources.ButtonState && !IsToggle(found) ? LostDeviceOf(BuiltInSources.ButtonIn(found), depth)
 			: null;
 
@@ -1204,7 +1204,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		{
 			switch (state.Type)
 			{
-				case BuiltInSources.AxisZone when BuiltInSources.AxisIn(state) is { } axis:
+				case BuiltInSources.AxisZone or BuiltInSources.ValueZone when BuiltInSources.AxisIn(state) is { } axis:
 					var value = Normalized(axis is DeviceAxisSourceDto known ? As(known, AxisReading.InModifier(_Document.Devices, known)) : axis, seconds);
 					return value >= Number(BuiltInSources.Settings.Min) && value <= Number(BuiltInSources.Settings.Max);
 				case BuiltInSources.ButtonState when BuiltInSources.ButtonIn(state) is { } button:

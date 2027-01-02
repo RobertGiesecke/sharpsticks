@@ -61,7 +61,7 @@ public sealed class MeasuredValuePageTests
 		// Enter takes the one that can be compared. Of the other, all of the reason is there, and not what it says now.
 		Assert.Equal("CrimeStat", page.One(".offer.cur .nm").Text);
 		var refused = page.One(".offer.refused");
-		Assert.Equal("This version of the extension can’t compare it. Take a newer one.", refused.One(".offer-why").Text);
+		Assert.Equal("This extension only gives it as an axis.", refused.One(".offer-why").Text);
 		Assert.Empty(refused.All(".offer-now"));
 		await page.PressAsync("Enter");
 		Assert.Equal("[Demo Game.CrimeStat] ", page.One(Field).Value.Replace('\u00a0', ' '));
@@ -94,6 +94,24 @@ public sealed class MeasuredValuePageTests
 		Assert.Contains("Height over ground", page.Text(".offer.cur"), StringComparison.Ordinal);
 		await page.PressAsync("Enter");
 		Assert.Equal("[How high] ", page.One(Field).Value.Replace('\u00a0', ' '));
+	}
+
+	/// <summary>The extension is named only if something else has the name too, and a long comparison isn't broken inside.</summary>
+	[Theory]
+	[InlineData("", "CrimeStat")]
+	[InlineData(""" "other": { "type": "demo.value", "package": "Demo.Game", "name": "CrimeStat", "settings": { "field": "before" } } """, "CrimeStatDemo Game")]
+	public async Task ARowOfTheList_NamesTheExtension_OnlyWhereItHasTo(string computed, string row)
+	{
+		var (page, _) = await OpenAsync(computed);
+		await using var closes = page;
+		await OpenRuleAsync(page);
+		await page.FillAsync(Field, "[Demo Game.CrimeStat] > 2 and 10 < [Demo Game.Height over ground] < 120.5");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Waits(page).Contains("120.5", StringComparison.Ordinal));
+		await page.ClickAsync("#rule-0-condition-as-list");
+		Assert.Equal([row, "Height over ground"], page.All(".term-what").Select(static what => what.Text.Trim()));
+		await page.ClickAsync("#rule-0-condition-as-formula");
+		Assert.Equal(["[Demo Game.CrimeStat] > 2", "and", "10 < [Demo Game.Height over ground] < 120.5"], page.One(Field).Value.Split(' ').Select(static part => part.Replace('\u00a0', ' ')));
 	}
 
 	[Fact]

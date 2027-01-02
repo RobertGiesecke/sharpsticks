@@ -123,6 +123,11 @@ public static class PlaceText
 			place = place with { Origin = null };
 		}
 
+		if (place.Zone is not null && States.Find(work.Document, place.Zone) is null)
+		{
+			place = place with { Zone = null };
+		}
+
 		return Device(work.Document, place.Device) is null ? place with { Device = null } : place;
 	}
 
@@ -181,7 +186,8 @@ public static class PlaceText
 
 	/// <summary>Where custom types are used. Several settings of one route are one line, and no line shows a path of the file.</summary>
 	public static IEnumerable<(string Text, Place? Place)> OfUses(Workspace work, IEnumerable<CustomUse> uses) =>
-		uses.Select(use => OfPath(work, use.Path) ?? ("Somewhere in the profile", null)).DistinctBy(static use => use.Text);
+		InOrder.OfPlaces(uses.Select(use => (use.Path, Found: OfPath(work, use.Path) ?? ("Somewhere in the profile", null))), static use => use.Path, static use => use.Found.Item1)
+			.Select(static use => use.Found).DistinctBy(static use => use.Item1);
 
 	/// <summary>
 	/// The first route that uses a shared curve: the details show the curve of a route. With the part of its

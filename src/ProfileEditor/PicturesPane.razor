@@ -355,7 +355,7 @@
 						</div>
 						@if (placed is not null)
 						{
-						<div class="pic-box" id="@boxId" role="group" aria-label="@($"{Shown.Name}, {picture.Name}")" style="@Place(placed.Picture)" data-menu-of="picture"
+						<div class="pic-box @(_Places.GetValueOrDefault(picture.File).Ground?.IsClear == true ? "clear" : null)" id="@boxId" role="group" aria-label="@($"{Shown.Name}, {picture.Name}")" style="@Place(placed.Picture)" data-menu-of="picture"
 						     @oncontextmenu="args => BoxMenu(args, picture, boxId)"
 						     @onpointerdown="args => BoxDown(args, picture, boxId)" @attributes="@(_Drag?.Picture == picture.Id ? BoxEvents : null)">
 							@if (!IsFlat(picture))
@@ -639,7 +639,7 @@
 	private readonly Dictionary<string, bool> _IsClear = [];
 
 	/// <summary>Where the device is in a picture: new arrows begin at its top (<see cref="PictureViews.TopOf"/>), and the ring at its base.</summary>
-	private readonly Dictionary<string, (double[] Tops, DeviceBase? Base, DeviceShape? Shape)> _Places = [];
+	private readonly Dictionary<string, (double[] Tops, DeviceBase? Base, DeviceShape? Shape, PictureGround? Ground)> _Places = [];
 
 	/// <summary>Zones that a click has put somewhere, as they were then.</summary>
 	private readonly List<PictureZone> _Placed = [];
@@ -1349,7 +1349,7 @@
 		@<PictureZoneView @key="zone.Zone.Id" Id="@ZoneId(zone)" Zone="Drawn(zone)" Stack="view.StackOf(zone)" Ratio="LinkedZones.RatioOf(view.Picture)" IsFlat="IsFlat(view.Picture)" Placed="label" Short="name" Group="@Shown!.Group" Origin="@zone.Origin" Twin="@(zone.IsOneInput ? zone.Line?.TwinOrigin : null)" Work="Work" Axis="zone.Axis"
 		                  Name="@zone.Name" Cut="view.Cuts[zone.Name]" Out="@zone.Out" Device="zone.Device" More="@zone.More" Href="@Cards?.Href(zone.Place)" Subject="zone.Subject" IsEditing="View.IsEditing"
 		                  Part="@(zone.WholeOf is null ? zone.Rows.FirstOrDefault()?.Part : null)" Signs="@(zone.WholeOf is null ? null : SignsOf(zone, label, view.SignsOf(zone, KindOf(zone), picture)))" SignsAcross="@(zone.WholeOf is null ? 1 : ZoneSign.Across(KindOf(zone), zone.Rows.Length))" Rows="zone.Rows" PartAt="args => PartAt(zone, args)"
-		                  Pointed="_Pointed" Same="SameAs(zone)" HasLabel="@(block.Group is null && zone.Zone.Id == block.Zones[0].Zone.Id)" LabelState="@LabelState(block)"
+		                  Ground="@_Places.GetValueOrDefault(view.Picture.File).Ground?.Of(Drawn(zone), LinkedZones.RatioOf(view.Picture))" Pointed="_Pointed" Same="SameAs(zone)" HasLabel="@(block.Group is null && zone.Zone.Id == block.Zones[0].Zone.Id)" LabelState="@LabelState(block)"
 		                  IsSelected="@IsSelected(zone)" IsTilting="IsTilting" IsWith="IsWith(zone)" Grip="GripOf(view, zone, picture)" IsCurrent="zone.IsCurrent" Light="zone.Light" ShowsControl="LinesOf(zone).Control" ShowsLight="LinesOf(zone).Light" OnPickLight="args => PickLightAsync(args, zone.Light)"
 		                  OnPick="args => PickAsync(args, zone)" OnOpen="() => Open(zone)" OnDown="down => ZoneDown(down.Args, zone, boxId, down.Part, label)" OnKey="args => ZoneKey(args, zone)"
 		                  Loose="@(IsLoose(block, label) ? _Loose : null)" Mark="@(IsLoose(block, label) ? LooseMarkOf(ZoneId(zone), loose) : null)" OnMenu="() => ZoneMenu(zone)"/>;
@@ -1578,7 +1578,7 @@
 
 		foreach (var file in _Views.Where(view => (View.IsEditing || view.Zones.Count > 0) && _Urls.ContainsKey(view.Picture.File) && !_Places.ContainsKey(view.Picture.File)).Select(static view => view.Picture.File).ToList())
 		{
-			_Places[file] = ([], null, null);
+			_Places[file] = ([], null, null, null);
 			var places = await module.InvokeAsync<JsonElement>("placesOf", file);
 			if (_IsDisposed)
 			{
@@ -1587,7 +1587,7 @@
 
 			_Places[file] = ([..places.GetProperty("tops").EnumerateArray().Select(static top => top.GetDouble())],
 				places.GetProperty("base") is { ValueKind: JsonValueKind.Object } foot ? new(foot.GetProperty("x").GetDouble(), foot.GetProperty("y").GetDouble(), foot.GetProperty("radius").GetDouble()) : null,
-				DeviceShape.Of([..places.GetProperty("rows").EnumerateArray().Select(static row => row.EnumerateArray().Select(static x => x.GetDouble()).ToArray())]));
+				DeviceShape.Of(Rows(places, "rows")), new(Rows(places, "light")));
 			isNew = true;
 		}
 
@@ -1596,6 +1596,8 @@
 			StateHasChanged();
 		}
 	}
+
+	private static double[][] Rows(JsonElement places, string name) => [..places.GetProperty(name).EnumerateArray().Select(static row => row.EnumerateArray().Select(static x => x.GetDouble()).ToArray())];
 
 	private bool IsFlat(DevicePicture picture) => !_IsClear.GetValueOrDefault(picture.File);
 

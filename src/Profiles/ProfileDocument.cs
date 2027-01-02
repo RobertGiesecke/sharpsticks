@@ -41,11 +41,14 @@ public sealed record ProfileDocument
 	/// <summary>The version of a file with a range in a condition, see <see cref="RangeSourceDto"/>. It came together with the direct sources.</summary>
 	public const int RangeFormatVersion = DirectSourceFormatVersion;
 
+	/// <summary>The version of a file with a zone on a value, or with one that isn't among the states, see <see cref="ComputedSourceDto.IsListed"/>.</summary>
+	public const int ValueZoneFormatVersion = 11;
+
 	/// <summary>
 	/// A file with a higher version is refused. A profile is written with the lowest version that has everything in it,
 	/// so an app from before can still open all the others.
 	/// </summary>
-	public const int NewestFormatVersion = DirectSourceFormatVersion;
+	public const int NewestFormatVersion = ValueZoneFormatVersion;
 
 	public required int FormatVersion { get; init; }
 
@@ -124,6 +127,12 @@ public sealed record ComputedSourceDto : ICustomDto
 
 	/// <summary>Only for one that gives a button: it is pressed while the button wouldn't be.</summary>
 	public bool? Inverted { get; init; }
+
+	/// <summary>
+	/// Only for a zone. False if it only belongs to its axis or value: nobody has asked for it among the states. Such a profile has the
+	/// version <see cref="ProfileDocument.ValueZoneFormatVersion"/>.
+	/// </summary>
+	public bool? IsListed { get; init; }
 
 	/// <summary>Its settings, among them the inputs that it reads. See <see cref="CustomSchema"/>.</summary>
 	public required JsonObject Settings { get; init; }

@@ -122,16 +122,27 @@ public static partial class ProfileValidator
 		private NumberFacts? NumberOf(AxisSourceDto source) => source is ComputedAxisSourceDto computed && _Computed.TryGetValue(computed.Source, out var entry)
 			&& customTypes.Find(entry, CustomCategories.Source)?.Schema is { } schema ? OfferedEntries.NumberOf(schema, entry.Settings) : null;
 
+		/// <summary>For a place where only a value will do, or for one that is a value.</summary>
+		private void CheckValue(AxisSourceDto source, string path)
+		{
+			if (source is not ComputedAxisSourceDto value)
+			{
+				Error("value.kind", path, "This needs a value, such as a number from a game. For an axis, take an axis zone.");
+				return;
+			}
+
+			CheckComputed(value.Source, CustomOutputs.Value, path);
+			if (value.Invert == true || value.Deadzone is not (null or 0))
+			{
+				Error("value.adjusted", path, $"'{NameOfComputed(value.Source)}' is a number as it was measured, so it can't be inverted and has no deadzone.");
+			}
+		}
+
 		private void CheckCompared(AxisSourceDto axis, string path)
 		{
 			if (IsValue(axis))
 			{
-				var value = (ComputedAxisSourceDto)axis;
-				if (value.Invert == true || value.Deadzone is not (null or 0))
-				{
-					Error("value.adjusted", path, $"'{NameOfComputed(value.Source)}' is a number as it was measured, so it can't be inverted and has no deadzone.");
-				}
-
+				CheckValue(axis, path);
 				return;
 			}
 
@@ -143,7 +154,7 @@ public static partial class ProfileValidator
 			}
 			else if (axis is ComputedAxisSourceDto computed && _Computed.TryGetValue(computed.Source, out var source) && ReportsNumber(customTypes, source))
 			{
-				Error(ComparesNumber, path, $"'{NameOfComputed(computed.Source)}' can't be compared yet. It comes from an older version of the extension, which only gives its place on an axis. Take a newer version, or use an axis zone.");
+				Error(ComparesNumber, path, $"'{NameOfComputed(computed.Source)}' can't be compared, because its extension only gives it as an axis. Use a zone on that axis instead.");
 			}
 		}
 	}

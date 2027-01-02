@@ -32,7 +32,10 @@
 				@if (offer.Refusal is { } why)
 				{
 					@* All of it, in lines of its own. What it is now helps nobody who can't take it. *@
-					<span class="small offer-why">@why</span>
+					<span class="small offer-why">@why@if (offer.Fix is { } fix)
+						{
+							<text>@(" ")<span class="fix">@fix.Text</span></text>
+						}</span>
 				}
 				else if (offer.Control is { } control)
 				{
@@ -88,6 +91,9 @@ else if (_Formula.Problem is null)
 	{
 		public string? Heading { get; init; }
 		public string? Refusal { get; init; }
+
+		/// <inheritdoc cref="PickerRefusal.Fix"/>
+		public PickerFix? Fix { get; init; }
 		public object? Control { get; init; }
 		public PickerItem? Item { get; init; }
 
@@ -594,7 +600,7 @@ else if (_Formula.Problem is null)
 			var heading = index < used.Count ? PickerSearch.Detected : item.Group;
 			_Offers.Add(new(item.Text, WithoutType(item), () => Take(item))
 			{
-				Heading = heading.Length > 0 && heading != last ? heading : null, Refusal = item.Refusal?.Text, Item = item,
+				Heading = heading.Length > 0 && heading != last ? heading : null, Refusal = item.Refusal?.Text, Fix = item.Refusal?.Fix, Item = item,
 				Control = item.Of switch { CardSubject.Control { End.Control: { } control } when control is ButtonSourceDto or AxisSourceDto => control, CardSubject.Mode mode => new LayerSourceDto { Layer = mode.Id }, _ => null },
 				Thing = item.Mark?.Line.Thing is { Number: not null } thing ? thing : null,
 			});
@@ -638,6 +644,10 @@ else if (_Formula.Problem is null)
 		if (_Offers.ElementAtOrDefault(index) is { Refusal: null } offer)
 		{
 			offer.Choose();
+		}
+		else if (_Offers.ElementAtOrDefault(index)?.Fix is { } fix)
+		{
+			_Dialog.Open(fix.Ask(), FieldId);
 		}
 
 		return true;

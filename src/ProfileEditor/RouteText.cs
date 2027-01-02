@@ -348,10 +348,16 @@ public sealed class RouteText(ProfileDocument document)
 	/// <summary>"up right", as the user reads it.</summary>
 	public static string DirectionName(HatDirection direction) => InputNames.OfDirection(direction);
 
+	/// <summary>A zone that isn't in the lists of states belongs to its axis or value, so that is where it is from. Null for every other state.</summary>
+	private string? AxisOfUnlisted(ComputedSourceDto state) =>
+		!States.IsListed(state) && BuiltInSources.IsZone(state) && BuiltInSources.AxisIn(state) is { } axis ? SourceOf(axis).Full : null;
+
 	// Without a name of its own it is called like its type, so it always has one.
 	private Endpoint Computed(string id, object control) => States.Find(document, id) is { } state
-		? new(States.Name(document, state), States.GroupName, $"{States.GroupName}, {States.Label(document, id)}", IsNamed: true,
-			(changed, to) => States.Rename(changed, id, to)) { Control = control, IsAutomatic = state.Name is null or "" }
+		? AxisOfUnlisted(state) is { } axis
+			? new(States.Name(document, state), axis, axis, IsNamed: true, (changed, to) => States.Rename(changed, id, to)) { Control = control, IsAutomatic = state.Name is null or "" }
+			: new(States.Name(document, state), States.GroupName, $"{States.GroupName}, {States.Label(document, id)}", IsNamed: true,
+				(changed, to) => States.Rename(changed, id, to)) { Control = control, IsAutomatic = state.Name is null or "" }
 		: ComputedInputs.Find(document, id) is not { } source ? new("Missing input", ComputedInputs.GroupName, $"{ComputedInputs.GroupName}, missing")
 		: DirectSources.IsDirect(id) ? CustomNames.Direct(document, source) with { Control = control }
 		: new(ComputedInputs.Name(document, source), ComputedInputs.GroupName,

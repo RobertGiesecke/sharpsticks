@@ -44,7 +44,7 @@ public static class ZoneLinks
 	public static string NotUsed(ProfileDocument document, string stateId) =>
 		Linked(document).Any(entry => ProfileIds.Comparer.Equals(entry.Zone.State, stateId)) ? "No route has it as its input." : ControlUses.NotUsed;
 
-	/// <summary>Makes the zone a state. One that is there already with the same edges on this axis is taken, whichever way round it is.</summary>
+	/// <summary>Makes the zone a state that is listed. One that is there already with the same edges on this axis is taken, whichever way round it is.</summary>
 	public static ProfileDocument Link(ProfileDocument document, string routeId, string zoneId, CustomKinds? kinds)
 	{
 		if (document.Routes.OrEmpty().FirstOrDefault(route => route.Id == routeId) is not ZonesRouteDto route || route.Zones.OrEmpty().FirstOrDefault(zone => zone.Id == zoneId) is not { } zone
@@ -53,10 +53,15 @@ public static class ZoneLinks
 			return document;
 		}
 
+		if (Linked(document).Any(entry => entry.Zone.Id == zoneId && ProfileIds.Comparer.Equals(entry.Zone.State, zone.State)) && States.Find(document, zone.State!) is not null)
+		{
+			return States.SetListed(document, [zone.State!], true);
+		}
+
 		(document, var id) = States.FindZone(document, place with { Inverted = true }) is { } inverted && States.FindZone(document, place) is null
 			? (document, inverted.Id)
 			: States.CopyZone(document, place);
-		return Change(document, (at, other) => at.Id == routeId && other.Id == zoneId ? other with { State = id } : other);
+		return Change(States.SetListed(document, [id], true), (at, other) => at.Id == routeId && other.Id == zoneId ? other with { State = id } : other);
 	}
 
 	/// <summary>The profile without anything that follows a state. The zones keep their edges.</summary>
@@ -123,9 +128,51 @@ public static class ZoneLinks
 	private static bool IsOnAxis(ProfileDocument document, ZonesRouteDto route, string stateId) =>
 		Find(document, stateId) is { } state && BuiltInSources.AxisIn(state) is { } axis && Alone(axis) == Alone(route.Source);
 
-	/// <summary>Whether two states have their edges on the same axis, and in the same range of it.</summary>
-	public static bool AreTogether(ProfileDocument document, AxisSourceDto one, AxisSourceDto other, CustomKinds? kinds) =>
-		Alone(one) == Alone(other) && IsSameRange(States.Reading(document, one, kinds), States.Reading(document, other, kinds));
+	/// <summary>Whether both read the same axis or value, in whatever range.</summary>
+	public static bool IsSameAxis(AxisSourceDto one, AxisSourceDto other) => Alone(one) == Alone(other);
+
+	/// <summary>
+	/// A zone with its edges and its margin in the range in which this one reads the axis. The same one if that is its own range. Null if it isn't on
+	/// this axis, or if it has no exact place there: a deadzone makes one place of many.
+	/// </summary>
+	public static ComputedSourceDto? As(ProfileDocument document, ComputedSourceDto zone, AxisSourceDto axis, CustomKinds? kinds)
+	{
+		if (BuiltInSources.AxisIn(zone) is not { } own || !IsSameAxis(own, axis))
+		{
+			return null;
+		}
+
+		var (from, to) = (States.Reading(document, own, kinds), States.Reading(document, axis, kinds));
+		return zone.Type == BuiltInSources.ValueZone || IsSameRange(from, to) ? zone
+			: from is not DeviceAxisSourceDto { Deadzone: null or 0.0 } || to is not DeviceAxisSourceDto { Deadzone: null or 0.0 } || Edges(zone) is not { } edges ? null
+			: Put(zone, Move(edges, from, to), States.Number(zone, Setting.Margin) * Width(to) / Width(from));
+	}
+
+	/// <summary>The opposite: a zone in its own range again. What wasn't changed stays exactly as it was.</summary>
+	/// <param name="before">As the profile has it.</param>
+	/// <param name="shown">The same from <see cref="As"/>.</param>
+	/// <param name="changed">What became of that.</param>
+	public static ComputedSourceDto Back(ProfileDocument document, ComputedSourceDto before, ComputedSourceDto shown, ComputedSourceDto changed, AxisSourceDto axis, CustomKinds? kinds)
+	{
+		var (own, here) = (States.Reading(document, BuiltInSources.AxisIn(before)!, kinds), States.Reading(document, axis, kinds));
+		if (Edges(before) is not { } edges || Edges(shown) is not { } was || Edges(changed) is not { } now)
+		{
+			return before;
+		}
+
+		var (old, next) = (Move(was, here, own), Move(now, here, own));
+		return Put(before, (next.Min == old.Min ? edges.Min : next.Min, next.Max == old.Max ? edges.Max : next.Max),
+			States.Number(changed, Setting.Margin) is var margin && margin == States.Number(shown, Setting.Margin) ? States.Number(before, Setting.Margin) : margin * Width(own) / Width(here));
+	}
+
+	/// <summary>How much of the numbers of its own range a zone has in this one: half of them if the axis goes from 0 to 1 here, and from -1 to 1 there.</summary>
+	public static double Share(ProfileDocument document, ComputedSourceDto zone, AxisSourceDto axis, CustomKinds? kinds) =>
+		zone.Type == BuiltInSources.ValueZone || BuiltInSources.AxisIn(zone) is not { } own ? 1.0 : Width(States.Reading(document, axis, kinds)) / Width(States.Reading(document, own, kinds));
+
+	private static double Width(AxisSourceDto reading) => reading is DeviceAxisSourceDto { Mode: AxisMode.Unsigned } ? 1.0 : 2.0;
+
+	private static ComputedSourceDto Put(ComputedSourceDto zone, (double Min, double Max) edges, double? margin) =>
+		States.With(States.With(States.With(zone, Setting.Min, edges.Min), Setting.Max, edges.Max), Setting.Margin, margin is { } some ? System.Text.Json.Nodes.JsonValue.Create(Math.Round(some, 6)) : null);
 
 	/// <summary>Only which axis it is, however it is read.</summary>
 	private static AxisSourceDto? Alone(AxisSourceDto? source) => source switch

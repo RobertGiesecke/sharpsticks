@@ -200,21 +200,21 @@ public sealed class MeasuredValueTests : IDisposable
 	private static string Range(string lower, string upper, string value = Read) => $$"""{ "kind": "range", "value": {{value}}, "lower": { {{lower}} }, "upper": { {{upper}} } }""";
 
 	// As the editor and the app have them: only the program with the code knows what each number is like.
-	private static readonly CustomKinds _Asked = Ask();
+	internal static readonly CustomKinds Asked = Ask();
 
 	private static CustomKinds Ask()
 	{
 		using var stream = new MemoryStream();
 		using (var writer = new Utf8JsonWriter(stream))
 		{
-			CustomKinds.Create([CustomTypes.All.Find("test.measured")!]).WriteSchemas(writer, static (_, exception) => throw exception);
+			CustomKinds.Create([CustomTypes.All.Find("test.measured")!, CustomTypes.All.Find("test.needle")!]).WriteSchemas(writer, static (_, exception) => throw exception);
 		}
 
 		using var json = JsonDocument.Parse(stream.ToArray());
 		return CustomKinds.ReadSchemas(json.RootElement);
 	}
 
-	private static string Problem(string condition) => string.Join('|', ProfileValidator.Validate(Profile(condition), _Asked).Select(static problem => $"{problem.Code}: {problem.Message}"));
+	private static string Problem(string condition) => string.Join('|', ProfileValidator.Validate(Profile(condition), Asked).Select(static problem => $"{problem.Code}: {problem.Message}"));
 
 	[Fact]
 	public void Mistakes_AreFound()
@@ -247,7 +247,7 @@ public sealed class MeasuredValueTests : IDisposable
 	]);
 
 	// The same class for a script, which can't see the one above.
-	private const string InScript = """
+	internal const string InScript = """
 		namespace SharpSticks.Tests;
 		public static class MeasuredValueTests
 		{
@@ -295,7 +295,7 @@ public sealed class MeasuredValueTests : IDisposable
 	[Fact]
 	public void TheEditor_KnowsWhatEachNumberIsLike()
 	{
-		var again = _Asked.Find("test.measured")!.Schema;
+		var again = Asked.Find("test.measured")!.Schema;
 		Assert.Equal(CustomOutputs.Value, again.Output);
 		Assert.Equal(new() { IsWhole = true, UsualRange = new(0, 5) }, OfferedEntries.NumberOf(again, new() { ["of"] = "fine" }));
 		Assert.Equal(new() { Unit = "m", UsualRange = new(0, 200) }, OfferedEntries.NumberOf(again, new() { ["of"] = "height" }));

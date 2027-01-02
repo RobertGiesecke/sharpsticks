@@ -12,14 +12,17 @@
 	<rect class="zone-input" width="388" height="74" fill="transparent"><title>Click or drag to move the input without the device.</title></rect>
 }
 <g pointer-events="none">
-	@foreach (var (x, place, anchor) in new[] { (12.0, Strip.Left, "start"), (194.0, Strip.Middle, "middle"), (376.0, Strip.Right, "end") })
+	@if (Strip.Cells().ToList() is { Count: > 0 } cells)
 	{
-		var number = DetailsText.Short(place);
+		<path class="zone-cells" d="@string.Concat(cells.Select(static x => $"M{F(x)} 24V42"))" stroke="var(--rest-line)" fill="none"/>
+	}
+	@foreach (var (x, number, anchor) in Strip.Scale())
+	{
 		var middle = anchor == "start" ? x + Half(number) : anchor == "end" ? x - Half(number) : x;
 		@* What it gives now is more important than a number of the scale. *@
 		@if (said is null || Math.Abs(middle - saidAt) > half + Half(number) + 4.0)
 		{
-			<g @key="anchor"><text class="zone-scale" x="@F(x)" y="64" font-size="11" text-anchor="@anchor" fill="var(--dim)">@number</text></g>
+			<g @key="@($"scale {x}")"><text class="zone-scale" x="@F(x)" y="64" font-size="11" text-anchor="@anchor" fill="var(--dim)">@number</text></g>
 		}
 	}
 	@if (said is not null)

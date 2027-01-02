@@ -1,6 +1,6 @@
 @* One zone of a device picture: a link to its control that lights up while the control is used. While zones are edited it is what gets dragged. *@
 @inherits LivePart
-<a class="pz @(IsTilted ? "tilted" : null) @(Zone.Arc is not null ? "arc" : Zone.Shape == PictureZoneShape.Ellipse ? "round" : null) @(IsAxis ? "axis" : null) @(IsWholeHat ? "hat" : null) @(SignBox == 0.0 ? "no-sign" : null) @(IsHollow ? "hollow" : null) @(Stack.HasOthers ? "under" : null) @(Signs is null ? null : "whole") @(IsSelected ? "sel" : null) @(IsWith ? "with" : null) @(IsCurrent ? "cur" : null) @(_Level > 0.0 ? "lit" : null) @(Zone.IsAssigned || Zone.Light is not null ? null : "free")"
+<a class="pz @(IsTilted ? "tilted" : null) @(Zone.Arc is not null ? "arc" : Zone.Shape == PictureZoneShape.Ellipse ? "round" : null) @(IsAxis ? "axis" : null) @(IsWholeHat ? "hat" : null) @(SignBox == 0.0 ? "no-sign" : null) @(IsHollow ? "hollow" : null) @(Stack.HasOthers ? "under" : null) @(Signs is null ? null : "whole") @(IsSelected ? "sel" : null) @(IsWith ? "with" : null) @(IsCurrent ? "cur" : null) @(_Level > 0.0 ? "lit" : null) @(Zone.IsAssigned || Zone.Light is not null ? null : "free") @(Zone.Arc is null ? Ground : null)"
    id="@Id" href="@Href" draggable="false" tabindex="0" data-zone="@Zone.Id" data-menu-of="zone" @oncontextmenu="() => OnMenu.InvokeAsync()" data-control="@Origin" data-hat="@(IsWholeHat ? Zone.Hat : null)" data-action="" style="@Style" aria-label="@Label"
    title="@(!IsEditing ? null : IsTilting ? "Drag to tilt it. Arrow keys tilt it, with Shift in larger steps, and with Ctrl they turn it. (Escape: done)" : Zone.Arc is not null ? "Drag to move it, and its handles to change it. Arrow keys move it, with Shift they turn and resize it. (Delete removes it, Enter assigns a control)" : "Drag to move it, or its corner to resize it. Arrow keys move it, with Shift they resize it. (Delete removes it, Enter assigns a control)")"
    @attributes="_Events" @onclick="args => OnPick.InvokeAsync(args)" @ondblclick="() => OnOpen.InvokeAsync()"
@@ -108,6 +108,9 @@
 
 	/// <summary>The picture would hide what is behind it, see <see cref="AxisArrow.IsFlat"/>.</summary>
 	[Parameter] public bool IsFlat { get; set; }
+
+	/// <inheritdoc cref="PictureGround.Of"/>
+	[Parameter] public string? Ground { get; set; }
 
 	/// <summary>Which other zones it is above and below.</summary>
 	[Parameter] public ZoneStack Stack { get; set; }

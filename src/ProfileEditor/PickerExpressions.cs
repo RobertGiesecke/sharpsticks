@@ -8,8 +8,14 @@ internal static class PickerExpressions
 {
 	public const string ModesGroup = "Modes";
 
+	/// <summary>An older version of an extension gives its numbers as axes. Says which one has them as numbers, if somebody knows a newer one.</summary>
 	//TODO: remove it together with IReportsNumber.
-	private static readonly PickerRefusal _NoNumbers = new("This version of the extension can’t compare it. Take a newer one.") { IsSentence = true };
+	private static PickerRefusal NoNumbers(Workspace work, string? package) => Newer(work, package) is { } row
+		? new("This version of the extension can’t compare it.") { IsSentence = true, Fix = new($"Take {row.Available}", () => ExtensionPages.Update(work, row, row.Update!)) }
+		: new("This extension only gives it as an axis.") { IsSentence = true };
+
+	/// <summary>The extension, if there is a newer version of it that it can go over to.</summary>
+	public static Extension? Newer(Workspace work, string? package) => package is not null && work.Code?.Extensions.Find(package) is { Update.IsTooNew: false } row ? row : null;
 
 	public const string CustomText = "Custom expression…";
 
@@ -78,14 +84,14 @@ internal static class PickerExpressions
 		{
 			done(picked.Value, picked.Prepare);
 			return next?.Invoke();
-		}, control => WhyNot(work, control) ?? (isOfRoute ? OutsideInputs.WhyNotChoosing(work, control) : null), schema => WhyNot(schema) ?? (isOfRoute && schema.ChoosesOnly ? OutsideInputs.WhyNotInput(schema) : null), isDirect: true, NumberKinds.Both);
+		}, control => WhyNot(work, control) ?? (isOfRoute ? OutsideInputs.WhyNotChoosing(work, control) : null), schema => WhyNot(work, schema) ?? (isOfRoute && schema.ChoosesOnly ? OutsideInputs.WhyNotInput(schema) : null), isDirect: true, NumberKinds.Both);
 		var modes = PickerControls.Mode(work, title, picked =>
 		{
 			done(new LayerSourceDto { Layer = picked.Value }, picked.Prepare);
 			return next?.Invoke();
 		});
 		// Not the main one, which is always active.
-		var isState = inputs.Items.ToLookup(static item => item.Group == States.GroupName || item.Mark?.Line.IsState == true);
+		var isState = inputs.Items.ToLookup(static item => item.Group == States.GroupName || item.Mark?.Line is { IsState: true, IsUnlisted: false });
 		return inputs with
 		{
 			Items =
@@ -105,7 +111,7 @@ internal static class PickerExpressions
 		{
 			done((AxisSourceDto)picked.Value, picked.Prepare);
 			return null;
-		}, control => WhyNot(work, control), WhyNot, isDirect: true, value is null ? NumberKinds.Both : isValue ? NumberKinds.Values : NumberKinds.Axes);
+		}, control => WhyNot(work, control), schema => WhyNot(work, schema), isDirect: true, value is null ? NumberKinds.Both : isValue ? NumberKinds.Values : NumberKinds.Axes);
 		return !isAxis ? axes : axes with
 		{
 			Items = axes.Items.Insert(0, new()
@@ -119,9 +125,9 @@ internal static class PickerExpressions
 		};
 	}
 
-	internal static PickerRefusal? WhyNot(CustomSchema schema) => ProfileValidator.ReportsNumber(schema) ? _NoNumbers : null;
+	internal static PickerRefusal? WhyNot(Workspace work, CustomSchema schema) => ProfileValidator.ReportsNumber(schema) ? NoNumbers(work, schema.Package) : null;
 
-	public static PickerRefusal? WhyNot(Workspace work, object control) => control is ComputedAxisSourceDto axis && ComputedInputs.Schema(work.Kinds, ComputedInputs.Find(work.Document, axis.Source)) is { } schema ? WhyNot(schema) : null;
+	public static PickerRefusal? WhyNot(Workspace work, object control) => control is ComputedAxisSourceDto axis && ComputedInputs.Schema(work.Kinds, ComputedInputs.Find(work.Document, axis.Source)) is { } schema ? WhyNot(work, schema) : null;
 
 	// One that is only offered isn't in the profile yet.
 	private static PickerRefusal? WhyNotOfRoute(Workspace work, object input) =>

@@ -222,17 +222,17 @@ public static class SearchItems
 		{
 			foreach (var controls in groups)
 			{
-				foreach (var line in controls.Lines)
+				foreach (var line in controls.Lines.Concat(controls.Zones))
 				{
 					// Keys and mouse buttons always have a name, so there only the used ones count. A part of a group says what it is.
-					if (line.InProfile || !line.Words.IsEmpty || line.End is { IsNamed: true, Rename: not null })
+					if (line.InProfile || !line.Words.IsEmpty || line.IsUnlisted || line.End is { IsNamed: true, Rename: not null })
 					{
 						items.Add(new(group, line.End.Name, line.End.Where)
 						{
 							Words = line.Words,
 							Hardware = line.Hardware,
 							IsPartInDetail = !line.IsCalledByLabel,
-							Place = here with { Tab = tab, Group = controls.Id, Origin = line.Origin },
+							Place = line.IsUnlisted ? PickerStates.PlaceOf(work, line.Origin) : here with { Tab = tab, Group = controls.Id, Origin = line.Origin },
 							Mark = new(controls.Id, line, tab == EditorTab.Outputs),
 							Of = line.End,
 						});

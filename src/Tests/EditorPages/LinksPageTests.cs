@@ -174,7 +174,7 @@ public sealed class LinksPageTests
 
 		await page.ClickAsync("#computed-remove");
 
-		Assert.Equal(["control-use-0", "states-of", "computed-type", "source-try", "source-out", "computed-refused", "computed-remove"],
+		Assert.Equal(["control-use-0", "computed-type", "states-of", "source-try", "source-out", "computed-refused", "computed-remove"],
 			page.All("[data-use], #states-of, #computed-type, #source-try, [data-try], #source-out, [data-reads], #computed-refused, #computed-remove").Where(static part => part["data-try"] is null).Select(static part => part.Id));
 		var trying = page.One("#source-try").Parts.Split(" | ");
 		Assert.Equal("Try it without the device", trying[0]);

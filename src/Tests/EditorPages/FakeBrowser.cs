@@ -343,6 +343,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	/// <summary>What of all pictures is the device, see DeviceShape.</summary>
 	public double[][] DeviceRows { set => _Pictures.DeviceRows = value; }
 
+	/// <summary>How bright all pictures are, see PictureGround.</summary>
+	public double[][] Light { set => _Pictures.Light = value; }
+
 	/// <summary>Where the app would keep the package files that the page sends over HTTP.</summary>
 	public SentPackages Packages { get; set; } = null!;
 
@@ -384,6 +387,7 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 
 		/// <summary>Where the device is in each row of a picture, see DeviceShape. Empty if nobody can tell.</summary>
 		public double[][] DeviceRows { get; set; } = [];
+		public double[][] Light { get; set; } = [];
 
 		public void Give(string file, bool isChosen)
 		{
@@ -417,7 +421,7 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 
 				case "placesOf":
 					// The device is in the middle, from a tenth of the width downwards.
-					using (var tops = JsonDocument.Parse($$"""{ "tops": [{{string.Join(',', Enumerable.Range(0, 100).Select(static column => column is >= 40 and < 60 ? "0.1" : "-1"))}}], "base": { "x": 0.45, "y": 0.7, "radius": 0.08 }, "rows": {{JsonSerializer.Serialize(DeviceRows)}} }"""))
+					using (var tops = JsonDocument.Parse($$"""{ "tops": [{{string.Join(',', Enumerable.Range(0, 100).Select(static column => column is >= 40 and < 60 ? "0.1" : "-1"))}}], "base": { "x": 0.45, "y": 0.7, "radius": 0.08 }, "rows": {{JsonSerializer.Serialize(DeviceRows)}}, "light": {{JsonSerializer.Serialize(Light)}} }"""))
 					{
 						return tops.RootElement.Clone();
 					}

@@ -9,6 +9,12 @@ internal static class ValueNumbers
 	// For one whose extension doesn't say what is usual.
 	private static readonly NumberRange _Any = new(0.0, 10.0);
 
+	/// <summary>The usual range, or any if the extension doesn't say one.</summary>
+	public static NumberRange Range(NumberFacts number) => number.UsualRange ?? _Any;
+
+	/// <summary>"1 to 2", "3" for a single number, or "50 to 100 m".</summary>
+	public static string Zone(double min, double max, string? unit) => $"{(min == max ? null : $"{ExpressionText.Number(min)} to ")}{ExpressionText.Number(max)}{(unit is null ? null : $" {unit}")}";
+
 	/// <summary>In the middle of the usual range. The number that a new comparison has.</summary>
 	public static double Middle(NumberFacts number) => number.IsWhole && (number.UsualRange ?? _Any) is var (from, to) ? Math.Floor((from + to) / 2.0) : At(number, 0.5);
 

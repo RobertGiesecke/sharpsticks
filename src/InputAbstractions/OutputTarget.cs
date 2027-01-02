@@ -26,22 +26,22 @@ public readonly record struct OutputRule<T>(OutputCondition When, T Value) where
 	/// Each part of an axis has its own value, which can also go over into another one there. Only that needs <see cref="FollowsAxisAttribute"/>.
 	/// </summary>
 	/// <remarks>Where the axis is in none of the zones, the rule doesn't hold, and the next one gets its turn.</remarks>
-	/// <param name="along">The axis, as it is read: inverted ones and those from 0 to 1 too.</param>
+	/// <param name="along">The axis, as it is read: inverted ones and those from 0 to 1 too. Or a value, such as a speed in a game.</param>
 	/// <param name="zones">From the lowest to the highest.</param>
-	public OutputRule(IAxisSource along, ImmutableArray<OutputZone<T>> zones) : this(default(OutputCondition), zones.IsDefaultOrEmpty ? default : zones[0].Value)
+	public OutputRule(INumberSource along, ImmutableArray<OutputZone<T>> zones) : this(default(OutputCondition), zones.IsDefaultOrEmpty ? default : zones[0].Value)
 	{
 		Along = along ?? throw new ArgumentNullException(nameof(along));
 		Zones = zones.IsDefaultOrEmpty ? throw new ArgumentException("There has to be at least one zone.", nameof(zones)) : zones;
 		HighEnd = zones[^1].FadeTo ?? zones[^1].Value;
 	}
 
-	/// <summary>Null if it shows the same value all the time.</summary>
-	public IAxisSource? Along { get; }
+	/// <summary>An axis or a value. Null if it shows the same all the time.</summary>
+	public INumberSource? Along { get; }
 
 	/// <summary>What it shows where the axis reads 1. <see cref="Value"/> is the other end. Only with <see cref="Along"/>.</summary>
 	public T HighEnd { get; }
 
-	/// <summary>The parts of the axis, if they have values of their own. Default if it goes from one end to the other.</summary>
+	/// <summary>The parts of the axis, if they have values of their own. Default if it goes from one end to the other, which a value never does: it has no ends.</summary>
 	public ImmutableArray<OutputZone<T>> Zones { get; }
 
 	/// <summary>When a rule along an axis counts. Without it, it always does.</summary>
@@ -52,9 +52,9 @@ public readonly record struct OutputRule<T>(OutputCondition When, T Value) where
 	}
 }
 
-/// <summary>A part of an axis, and what an output shows there. See <see cref="OutputRule{T}(IAxisSource,ImmutableArray{OutputZone{T}})"/>.</summary>
-/// <param name="From">The lower edge, in the range that the axis reads.</param>
-/// <param name="To">The upper edge.</param>
+/// <summary>A part of an axis or of a value, and what an output shows there. See <see cref="OutputRule{T}(INumberSource,ImmutableArray{OutputZone{T}})"/>.</summary>
+/// <param name="From">The lower edge, in the range that the axis reads, or the lowest number of the value in its own unit.</param>
+/// <param name="To">The upper edge. For a single whole number the same as <paramref name="From"/>.</param>
 /// <param name="Value">What it shows, or what it shows at the lower edge.</param>
 public readonly record struct OutputZone<T>(double From, double To, T Value) where T : struct
 {
@@ -67,23 +67,33 @@ internal static class OutputZones
 {
 	public const double Margin = AxisZoneState.DefaultMargin;
 
-	/// <summary>The edges with the margin. It is less beside something narrow, which could be skipped otherwise.</summary>
-	public static (double Low, double High)[] Outer(ReadOnlySpan<(double From, double To)> zones, double lowest)
+	/// <summary>The edges with the margin. It is less beside something narrow, which could be skipped otherwise, and for a narrow zone.</summary>
+	/// <param name="zones">From the lowest to the highest.</param>
+	/// <param name="along">What they are on.</param>
+	public static (double Low, double High)[] Outer(ReadOnlySpan<(double From, double To)> zones, INumberSource along) =>
+		along is IComputedValueSource { IsWhole: var isWhole } ? Outer(zones, double.NegativeInfinity, double.PositiveInfinity, edge => ValueZones.MarginAt(edge, isWhole))
+			: Outer(zones, AxisArithmetic.Lowest((IAxisSource)along), 1.0, static _ => Margin);
+
+	/// <param name="zones">From the lowest to the highest.</param>
+	/// <param name="lowest">The end of what they are on.</param>
+	/// <param name="highest">The other end.</param>
+	/// <param name="marginAt">For an edge with much room beside it.</param>
+	public static (double Low, double High)[] Outer(ReadOnlySpan<(double From, double To)> zones, double lowest, double highest, Func<double, double> marginAt)
 	{
 		var outer = new (double, double)[zones.Length];
 		for (var index = 0; index < outer.Length; index++)
 		{
 			var (from, to) = zones[index];
-			var (before, after) = (index == 0 ? lowest : zones[index - 1].To, index == outer.Length - 1 ? 1.0 : zones[index + 1].From);
+			var (before, after) = (index == 0 ? lowest : zones[index - 1].To, index == outer.Length - 1 ? highest : zones[index + 1].From);
 			outer[index] = (
-				from - Beside(from - before, index == 0 ? 0.0 : Width(zones[index - 1])),
-				to + Beside(after - to, index == outer.Length - 1 ? 0.0 : Width(zones[index + 1])));
+				from - Math.Min(Beside(from, from - before, index == 0 ? 0.0 : Width(zones[index - 1])), RangeState.MostMargin(from, to)),
+				to + Math.Min(Beside(to, after - to, index == outer.Length - 1 ? 0.0 : Width(zones[index + 1])), RangeState.MostMargin(from, to)));
 		}
 
 		return outer;
 
 		static double Width((double From, double To) zone) => zone.To - zone.From;
-		static double Beside(double gap, double zone) => Math.Min(Margin, (gap > 0.0 ? gap : zone) / 2.0);
+		double Beside(double edge, double gap, double zone) => Math.Min(marginAt(edge), (gap > 0.0 ? gap : zone) / 2.0);
 	}
 }
 
@@ -95,7 +105,7 @@ internal readonly record struct AnyOutputZone(double From, double To, object Val
 /// <param name="Value">What it shows, or what it shows at the low end.</param>
 /// <param name="Along">Null if it shows the same value all the time.</param>
 /// <param name="HighEnd">Only with <paramref name="Along"/>.</param>
-internal readonly record struct AnyOutputRule(OutputCondition When, object Value, IAxisSource? Along = null, object? HighEnd = null)
+internal readonly record struct AnyOutputRule(OutputCondition When, object Value, INumberSource? Along = null, object? HighEnd = null)
 {
 	/// <summary>If it has any, they count, and not the two ends.</summary>
 	public ImmutableArray<AnyOutputZone> Zones { get; init; } = [];
@@ -157,11 +167,11 @@ public abstract record OutputTarget<T> : OutputTarget where T : struct
 	public OutputRules<T> ShowAlong(IAxisSource axis, T lowEnd, T highEnd, OutputCondition onlyWhile = default) =>
 		new() { Target = this, Rules = [new(axis, lowEnd, highEnd) { OnlyWhile = onlyWhile }] };
 
-	/// <summary>Each part of an axis has its own value, see <see cref="OutputRule{T}(IAxisSource,ImmutableArray{OutputZone{T}})"/>.</summary>
-	/// <param name="axis">The axis.</param>
+	/// <summary>Each part of an axis or of a value shows something of its own, see <see cref="OutputRule{T}(INumberSource,ImmutableArray{OutputZone{T}})"/>.</summary>
+	/// <param name="axis">The axis or the value.</param>
 	/// <param name="zones">From the lowest to the highest. Where there is none, the device decides again.</param>
 	/// <param name="onlyWhile">When it does. Without it, always.</param>
-	public OutputRules<T> ShowAlong(IAxisSource axis, ImmutableArray<OutputZone<T>> zones, OutputCondition onlyWhile = default) =>
+	public OutputRules<T> ShowAlong(INumberSource axis, ImmutableArray<OutputZone<T>> zones, OutputCondition onlyWhile = default) =>
 		new() { Target = this, Rules = [new(axis, zones) { OnlyWhile = onlyWhile }] };
 
 	internal sealed override Type ValueType => typeof(T);
@@ -174,7 +184,7 @@ public abstract record OutputTarget<T> : OutputTarget where T : struct
 			..rules.Select(static rule => rule switch
 			{
 				{ Along: { } axis, Zones: { IsDefaultOrEmpty: false } zones } => new OutputRule<T>(axis, [..zones.Select(static zone => new OutputZone<T>(zone.From, zone.To, (T)zone.Value) { FadeTo = (T?)zone.FadeTo })]) { OnlyWhile = rule.When },
-				{ Along: { } axis } => new OutputRule<T>(axis, (T)rule.Value, (T)rule.HighEnd!) { OnlyWhile = rule.When },
+				{ Along: IAxisSource axis } => new OutputRule<T>(axis, (T)rule.Value, (T)rule.HighEnd!) { OnlyWhile = rule.When },
 				_ => new OutputRule<T>(rule.When, (T)rule.Value),
 			}),
 		],
@@ -303,12 +313,18 @@ public sealed record OutputRules<T> : OutputRules where T : struct
 
 	private string? WhyNotZones(in OutputRule<T> rule, Func<T, T, double, T>? between)
 	{
-		var end = AxisArithmetic.Lowest(rule.Along!);
+		var value = rule.Along as IComputedValueSource;
+		var (end, highest) = value is null ? (AxisArithmetic.Lowest((IAxisSource)rule.Along!), 1.0) : (double.MinValue, double.MaxValue);
+		var isWhole = value?.IsWhole == true;
+		var isFirst = true;
 		foreach (var zone in rule.Zones)
 		{
-			if (!(zone.From >= end) || !(zone.To > zone.From) || !(zone.To <= 1.0))
+			// A whole number is in one zone only, so the next one begins above it.
+			var isInPlace = isWhole ? (isFirst || zone.From > end) && zone.To >= zone.From && double.IsInteger(zone.From) && double.IsInteger(zone.To) : zone.From >= end && zone.To > zone.From;
+			isFirst = false;
+			if (!isInPlace || !(zone.To <= highest))
 			{
-				return FormattableString.Invariant($"The output {Target} has a zone from {zone.From} to {zone.To} that can't be there. They go from the lowest to the highest, within what the axis reads, and not over each other.");
+				return FormattableString.Invariant($"The output {Target} has a zone from {zone.From} to {zone.To} that can't be there. They go from the lowest to the highest{(value is null ? ", within what the axis reads" : isWhole ? ", with whole numbers as their edges" : null)}, and not over each other.");
 			}
 
 			end = zone.To;
