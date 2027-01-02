@@ -17,7 +17,11 @@ public sealed class HostException(string code, string message, JsonElement? deta
 /// <summary>The WebSocket to the tray app: one reply per request, matched by id.</summary>
 /// <param name="open">Opens the socket in another way than over the network.</param>
 /// <param name="clock">For the wait before it connects again.</param>
-public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>? open = null, TimeProvider? clock = null) : IAsyncDisposable
+/// <param name="answers">
+/// Asks in another way whether the app is there, before it connects again. Firefox lets each WebSocket to the same host and port
+/// wait longer after one has failed, up to a minute and in all tabs. So none is opened that would fail. Without this, it just tries.
+/// </param>
+public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>? open = null, TimeProvider? clock = null, Func<Task<bool>>? answers = null) : IAsyncDisposable
 {
 	private WebSocket? _Socket;
 	private readonly CancellationTokenSource _Stop = new();
@@ -57,7 +61,7 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 	/// <summary>The code of a <see cref="HostException"/> for a request that got no answer because of the connection.</summary>
 	public const string ClosedCode = "connection.closed";
 
-	/// <summary>How long it waits before each new attempt to connect.</summary>
+	/// <summary>How long it waits before it asks whether the app is there, and before each new attempt to connect.</summary>
 	private static readonly TimeSpan _TryAgainAfter = TimeSpan.FromSeconds(2);
 
 	private const string LostText = "The connection to SharpSticks is lost.";
@@ -74,11 +78,13 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 	/// <summary>What the app wants to see from this page. Another one is used the next time it connects.</summary>
 	public string Token { get; set; } = string.Empty;
 
+	/// <summary>Connects for the first time. Goes on trying while the app can't be reached.</summary>
 	/// <returns>The reply to hello.</returns>
+	/// <exception cref="HostException">The app doesn't take this page.</exception>
 	public async Task<JsonElement> ConnectAsync(Uri endpoint, string token)
 	{
 		Token = token;
-		var hello = await OpenAsync(endpoint);
+		var hello = await OpenFirstAsync(endpoint);
 		var build = BuildIn(hello);
 		_Again = async () => IsOtherBuild = BuildIn(await OpenAsync(endpoint)) != build;
 		return hello;
@@ -91,6 +97,30 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 
 	/// <summary>Null until the app has taken this page once.</summary>
 	private Func<Task>? _Again;
+
+	private async Task<JsonElement> OpenFirstAsync(Uri endpoint)
+	{
+		while (true)
+		{
+			try
+			{
+				return await OpenAsync(endpoint);
+			}
+			catch (Exception exception) when (exception is WebSocketException or HostException { Code: ClosedCode })
+			{
+				await WaitForAppAsync();
+			}
+		}
+	}
+
+	/// <summary>Returns when it is time for the next attempt to connect.</summary>
+	private async Task WaitForAppAsync()
+	{
+		do
+		{
+			await Task.Delay(_TryAgainAfter, clock ?? TimeProvider.System, _Stop.Token);
+		} while (answers is not null && !await answers().WaitAsync(_Stop.Token));
+	}
 
 	private async Task<JsonElement> OpenAsync(Uri endpoint)
 	{
@@ -128,7 +158,7 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 		{
 			try
 			{
-				await Task.Delay(_TryAgainAfter, clock ?? TimeProvider.System, _Stop.Token);
+				await WaitForAppAsync();
 				await _Again!();
 			}
 			catch (HostException exception) when (exception.Code != ClosedCode)

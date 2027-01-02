@@ -119,6 +119,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - An extension can bring outputs, such as a function of a device. They are listed with the keys and the mouse, and their settings are shown where they are used. A profile that uses one needs this version.
 - What an output shows can follow an axis, such as a light that goes from green to red with a lever. An older version doesn't open such a profile.
 - When SharpSticks is replaced by another version, an open editor page saves what was edited and loads itself again.
+- When SharpSticks is started again after a while, an open editor page finds it within a few seconds, also in Firefox, where it could take a minute.
 - Extensions: packages with your own code, for one profile or for all. Your code opens in Rider, VS Code, Passenger, Zed or another program that you choose on the Settings page.
 - A profile with your own code gets a program of its own for each applied version, so it starts faster. For other profiles you can have one made. The Settings page lists these programs with their size, and you choose there how many programs and versions are kept.
 - Scripts can be imported as profiles, also ones for an older version. The app builds them with its package `SharpSticks.ScriptExport`, which writes the setup instead of running it. Nothing of this is in the programs that you publish yourself.

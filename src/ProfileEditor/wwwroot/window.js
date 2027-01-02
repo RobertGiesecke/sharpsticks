@@ -22,6 +22,17 @@ function sharpsticksAsksBeforeLeaving(asks) {
     }
 }
 
+// Whether the app runs, see HostConnection. The answer never comes from a cache, and worker.js lets this pass. Another program could
+// have the port by now, so the answer has to be ours.
+async function sharpsticksAnswers() {
+    try {
+        const answer = await fetch('/manifest.webmanifest', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+        return answer.ok && (await answer.json()).name === 'SharpSticks';
+    } catch {
+        return false;
+    }
+}
+
 // Shows a page of ours while the app doesn't run. An address that is only for this run of the app has no worker, see EditorServer.
 navigator.serviceWorker?.register('worker.js', { updateViaCache: 'none' }).catch(() => { });
 

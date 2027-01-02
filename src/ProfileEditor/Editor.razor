@@ -317,8 +317,8 @@ else
 }
 
 @code {
-	/// <summary>The connection to the app, which isn't there yet.</summary>
-	[Parameter] public Func<TimeProvider, HostConnection> NewHost { get; set; } = static clock => new(clock: clock);
+	/// <summary>The connection to the app, which isn't there yet. Null for the one over the network.</summary>
+	[Parameter] public Func<TimeProvider, HostConnection>? NewHost { get; set; }
 
 	private ProfilePicker? _Picker;
 	private BranchPicker? _Branches;
@@ -569,7 +569,7 @@ else
 				return;
 			}
 
-			_Host = NewHost(Clock);
+			_Host = NewHost?.Invoke(Clock) ?? new(clock: Clock, answers: () => Js.InvokeAsync<bool>("sharpsticksAnswers").AsTask());
 			_Host.LostChanged += () => InvokeAsync(OnLostChangedAsync);
 			_Host.Refused += exception => InvokeAsync(() => OnRefused(exception));
 			_Host.On("profiles.status", message =>
