@@ -515,6 +515,8 @@ public static partial class ProfileExporter
 			Macros.PressAction press => new PressDto { Output = Output(press.Button), Button = press.Button.ButtonNumber },
 			Macros.ReleaseAction release => new ReleaseDto { Output = Output(release.Button), Button = release.Button.ButtonNumber },
 			Macros.WaitAction wait => new WaitDto { DurationMs = wait.Duration.TotalMilliseconds },
+			//TODO: keep that it follows the shared time, once the profile can store that.
+			Macros.HoldAction hold => new WaitDto { DurationMs = hold.HeldMs ?? (hold.Follows ?? new()).HeldMs },
 			Macros.KeyAction { Down: true } key => new PressKeyDto { Key = key.Key },
 			Macros.KeyAction key => new ReleaseKeyDto { Key = key.Key },
 			Macros.MouseButtonAction { Down: true } mouse => new PressMouseButtonDto { Button = mouse.Button },

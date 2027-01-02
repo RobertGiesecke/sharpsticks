@@ -117,6 +117,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 
 		reporters.AddRange(_Connections.Reporters);
+		foreach (var call in _Calls ?? [])
+		{
+			reporters.Add((call.Call, call));
+		}
 
 		return reporters.ToImmutable();
 	}

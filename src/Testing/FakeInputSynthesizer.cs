@@ -42,6 +42,9 @@ public sealed class FakeInputSynthesizer : IInputSynthesizer
 	public IReadOnlyList<Event> Events => _Events;
 	public int FlushCount { get; private set; }
 
+	/// <summary>Forgets what was sent so far.</summary>
+	public void Clear() => _Events.Clear();
+
 	public void KeyDown(Key key) => _Events.Add(new(EventKind.KeyDown, Key: key));
 	public void KeyUp(Key key) => _Events.Add(new(EventKind.KeyUp, Key: key));
 	public void MouseButtonDown(OutputMouseButton button) => _Events.Add(new(EventKind.MouseButtonDown, MouseButton: button));

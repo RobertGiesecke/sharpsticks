@@ -25,6 +25,9 @@ public readonly record struct OutputDeviceRequest(
 	/// it. Backends whose devices start empty anyway ignore this.
 	public bool KeepValues { get; init; }
 
+	/// Axes that steps of macros move, whether a route drives them too or not. They are created like those of the routes.
+	public ImmutableArray<Axis> MacroAxes { get => field.IsDefault ? [] : field; init; }
+
 	/// Declared axis set from [OutputDevice], so axes the device advertises but no route drives
 	/// are still created. Default (empty) when nothing is declared.
 	public ImmutableArray<Axis> DeclaredAxes { get; init; }

@@ -15,6 +15,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				continue;
 			}
 
+			if (_MacroAxes is not null && KeepsMoved(i, state is { Route: < 0, Rest.IsKept: true }))
+			{
+				continue;
+			}
+
 			var position = state.Rest.Position;
 			if (state.Route >= 0)
 			{
@@ -55,6 +60,13 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			if (isPaused && i < _WhilePaused.Length && _WhilePaused[i] is { IsKept: false })
 			{
+				continue;
+			}
+
+			if (HeldAt(i) is { } held)
+			{
+				// In a pause, PauseMacroAxes has the value for it, and otherwise the next frame.
+				held.IsWritten = false;
 				continue;
 			}
 

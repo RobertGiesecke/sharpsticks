@@ -263,6 +263,14 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			}
 		}
 
+		foreach (var axis in _MacroAxes ?? [])
+		{
+			if (axis.IsHeld)
+			{
+				positions[NameOfMacroAxis(axis)] = axis.Position;
+			}
+		}
+
 		var layerNames = ((ITraceableRuntime)this).LayerNames;
 		return new()
 		{
@@ -375,6 +383,14 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			if (axis.Axis.Id is { } id && handover.Positions.TryGetValue(NameOfMoved(id), out var position))
 			{
 				axis.PutTo(position);
+			}
+		}
+
+		foreach (var axis in _MacroAxes ?? [])
+		{
+			if (handover.Positions.TryGetValue(NameOfMacroAxis(axis), out var position))
+			{
+				axis.HoldAt(position);
 			}
 		}
 
@@ -640,11 +656,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		ContinueModifiers(old);
 		ContinueModifierStates(old);
 		ContinueSmoothed(old);
+		ContinueMacroAxes(old);
 		IgnoreHeldButtons();
 
 		if (old._Macros is { } oldMacros)
 		{
-			_Macros?.TakeTriggers(oldMacros);
+			_Macros?.TakeTriggers(oldMacros, old._ActiveSelection.Macros, _ActiveSelection.Macros);
 		}
 
 		int? Find(int oldLayerId) => FindLayer(old, oldLayerId);

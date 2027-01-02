@@ -53,6 +53,8 @@ public static class FactoryExtensions
 					[ExportCommand.NotExported("runEventFactory", "RunEventFactory, for example an overlay")],
 				..options.InputSynthesizer is null ? [] : (OriginNoteDto[])
 					[ExportCommand.NotExported("inputSynthesizer", "the script's own InputSynthesizer")],
+				..options.MacroHost is null ? [] : (OriginNoteDto[])
+					[ExportCommand.NotExported("macroHost", "the script's own MacroHost")],
 				..options.HostInput is null ? [] : (OriginNoteDto[])
 					[ExportCommand.NotExported("hostInput", "the script's own HostInput")],
 				..options.DebugLogger is null ? [] : (OriginNoteDto[])

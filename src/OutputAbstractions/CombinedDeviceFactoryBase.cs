@@ -1,3 +1,5 @@
+using SharpSticks.InputSynthesis.Calls;
+
 namespace SharpSticks.OutputAbstractions;
 
 public abstract class CombinedDeviceFactoryBase<TInput, TOutput> : ICombinedDeviceFactory<TInput, TOutput>
@@ -17,6 +19,8 @@ public abstract class CombinedDeviceFactoryBase<TInput, TOutput> : ICombinedDevi
 	}
 
 	public IInputSynthesizer? InputSynthesizer => _OutputDeviceFactory.InputSynthesizer;
+
+	public IMacroHost? CreateMacroHost() => _OutputDeviceFactory.CreateMacroHost();
 
 	public PooledList<TInput> EnumerateConnectedInputDevices() =>
 		_JoystickDeviceFactory.EnumerateConnectedInputDevices();

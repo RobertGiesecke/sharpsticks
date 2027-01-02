@@ -38,6 +38,17 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			}
 		}
 
+		foreach (var axis in _MacroAxes ?? [])
+		{
+			foreach (var paused in whilePaused.IsDefault ? [] : whilePaused)
+			{
+				if (paused.Output.OutputDeviceId == axis.Device.DeviceId && paused.Output.Axis == axis.Axis)
+				{
+					axis.WhilePaused = paused.Position;
+				}
+			}
+		}
+
 		_PauseDelayTicks = (long)(delay.TotalSeconds * _Time.Frequency);
 		if (when is null && unless is null)
 		{
@@ -87,12 +98,14 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		WriteHats();
 		ReleaseValues();
+		StopMouseMoves();
 		PauseAxisOutputs();
 		_InputSynthesizer?.Flush();
 	}
 
 	private void PauseAxisOutputs()
 	{
+		PauseMacroAxes();
 		var outputs = _LayerTable.AxisOutputs;
 		for (var place = 0; place < outputs.Length; place++)
 		{
@@ -196,6 +209,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 
 		_SmoothedAt = now;
+		_MouseMovedAt = now;
+		foreach (var axis in _MacroAxes ?? [])
+		{
+			axis.Skip(now - since);
+		}
 
 		// The mouse has moved for somebody else in the meantime.
 		_HasLastMouseState = false;
@@ -241,7 +259,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		for (var place = 0; place < _WhilePaused.Length; place++)
 		{
 			var state = _ActiveSelection.Outputs[place];
-			if (_WhilePaused[place] is { IsKept: false } && state is { Route: < 0, Rest.IsKept: false })
+			if (_WhilePaused[place] is { IsKept: false } && state is { Route: < 0, Rest.IsKept: false } && HeldAt(place) is null)
 			{
 				var target = _AxisRoutes[outputs[place]];
 				Write(target, state.Rest.Position);
@@ -255,6 +273,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		IgnoreReporters();
 		RuntimeBuilder.CloseAll(_OutsideSources);
 		_Macros?.Dispose();
+		DisposeCalls();
 		_Mouse?.Dispose();
 		_Keyboard?.Dispose();
 		foreach (var slot in _ConditionSlots)
@@ -308,6 +327,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		long? wantedSince = null;
 		while (true)
 		{
+			if (_IsStopWanted)
+			{
+				return;
+			}
+
 			if (_AreWaitHandlesStale)
 			{
 				// A device came or went in the last frame. While paused nobody waits for a device, so nothing changes there.

@@ -3,7 +3,7 @@ using SharpSticks.InputSynthesis.Mouse;
 
 namespace SharpSticks.InputAbstractions;
 
-public static class Macros
+public static partial class Macros
 {
 	// The action types are internal instead of private so that a script can be exported as a profile.
 	public static IMacroAction Press(this OutputButtonBinding button) => new PressAction(button);
@@ -24,12 +24,9 @@ public static class Macros
 	public static IMacroAction Release(this ButtonTarget target) =>
 		target is OutputButtonBinding button ? button.Release() : new TargetAction(target, Down: false);
 
-	/// <summary>
-	/// press for 15ms
-	/// </summary>
+	/// <summary>Press for <see cref="MacroTimes.HeldMs"/>.</summary>
 	/// <returns>a list of <see cref="IMacroAction"/></returns>
-	public static ImmutableArray<IMacroAction> PressShortly(this OutputButtonBinding button) => 
-		button.PressFor(TimeSpan.FromMilliseconds(15));
+	public static ImmutableArray<IMacroAction> PressShortly(this OutputButtonBinding button) => [button.Press(), WaitWhileHolding(), button.Release()];
 
 	public static IMacroAction WaitFor(TimeSpan duration) => new WaitAction(duration);
 	public static IMacroAction ActivateLayer(LayerReference layer) => new ActivateLayerAction(layer);

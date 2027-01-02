@@ -65,6 +65,35 @@ internal sealed class MacroInputs(HeldInputSynthesizer inner) : IInputSynthesize
 	public void EnsureInitialized() => inner.EnsureInitialized();
 	public void Flush() => inner.Flush();
 
+	/// <summary>What this macro pressed and nobody has let go of since.</summary>
+	public void ReleaseAllOf(MacroRouteState macro)
+	{
+		// Taking one out doesn't disturb going through them.
+		foreach (var (key, holder) in _Keys)
+		{
+			if (ReferenceEquals(holder, macro))
+			{
+				_Keys.Remove(key);
+				if (inner.IsHeld(key))
+				{
+					inner.KeyUp(key);
+				}
+			}
+		}
+
+		foreach (var (button, holder) in _MouseButtons)
+		{
+			if (ReferenceEquals(holder, macro))
+			{
+				_MouseButtons.Remove(button);
+				if (inner.IsHeld(button))
+				{
+					inner.MouseButtonUp(button);
+				}
+			}
+		}
+	}
+
 	/// <summary>Everything was released at once.</summary>
 	public void Clear()
 	{

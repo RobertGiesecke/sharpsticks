@@ -23,6 +23,9 @@ public interface IButtonSinkContext
     IButtonStateSink CreateOutputHatSink(OutputHatBinding binding) =>
         throw new NotSupportedException("There are no hats of output devices here.");
 
+    /// <summary>Builds the sink that moves the mouse while it is pressed, in pixels for each second to the right and down.</summary>
+    IButtonStateSink CreateMouseMoveSink(double x, double y) => throw new NotSupportedException("Nothing moves the mouse here.");
+
     /// <inheritdoc cref="IOutputSinkContext.Open{TClient}"/>
     TClient Open<TClient>(Connection<TClient> connection) where TClient : class, IDisposable =>
         throw new NotSupportedException("There are no connections here.");

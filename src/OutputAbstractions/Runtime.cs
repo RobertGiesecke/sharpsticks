@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
+using SharpSticks.InputSynthesis.Calls;
 using SharpSticks.InputSynthesis.Keyboard;
 using SharpSticks.InputSynthesis.Mouse;
 
@@ -262,6 +263,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		/// <summary>Null if the output axis isn't smoothed. All routes to the same one have the same.</summary>
 		public SmoothedOutput? Smoothed { get; set; }
+
+		/// <summary>Null if no step of a macro moves the output axis. All routes to the same one have the same.</summary>
+		public MacroAxis? Moved { get; set; }
+
+		/// <summary>One of these two is there, so what a route writes doesn't just go to the device.</summary>
+		public bool HasDetour { get; set; }
 		public required double Scale { get; init; }
 		public required double Offset { get; init; }
 		public required IAxisModifier? Modifier { get; init; }
@@ -411,10 +418,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		List<IOutsideRuntimeSource>? outsideSources = null,
 		ImmutableArray<OutputRules> outputs = default,
 		SettingsSource? settings = null,
-		IButtonSource? pauseWhilePressed = null)
+		IButtonSource? pauseWhilePressed = null,
+		IMacroHost? macroHost = null,
+		IOutputDeviceFactory? macroHostFactory = null)
 	{
 		// Before anything that may follow them.
 		_Settings = settings;
+		_GivenMacroHost = macroHost;
+		_MacroHostFactory = macroHostFactory;
+		_OpensExtensions = opensExtensionOutputs;
 		// If something after this fails, nobody has this runtime, and whoever builds it closes them.
 		opened?.Add(_Connections);
 		_OpensOutsideSources = opensOutsideSources;
@@ -1189,6 +1201,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				ProcessFrame(debugLogger);
 				if (_AreWaitHandlesStale)
 				{
+					if (_IsStopWanted)
+					{
+						break;
+					}
+
 					// A device came or went in this frame. The one that went is closed already.
 					waitHandles = TakeWaitHandles(cancellationToken);
 					cancelIndex = waitHandles.Length - 1;
@@ -1346,9 +1363,20 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			WriteHats(hats);
 		}
 
+		if (_MouseMoves is { } moves)
+		{
+			StepMouseMoves(moves);
+		}
+
+		if (_MacroAxes is { } moved)
+		{
+			StepMacroAxes(moved);
+		}
+
 		if (_Trace is { } trace)
 		{
 			ApplyAxesTraced(trace, shouldLogNow ? debugLogger : null);
+			TraceMacroAxes(trace);
 		}
 		else
 		{
@@ -2014,6 +2042,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_Tuning?.Dispose();
 		IgnoreReporters();
 		_Macros?.Dispose();
+		DisposeCalls();
 		DisposeDevices();
 		_Mouse?.Dispose();
 		_Keyboard?.Dispose();

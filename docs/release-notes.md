@@ -59,6 +59,13 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - `FallbackTo` says where an axis goes when its device is gone.
 - Packages can say in their tags for which devices or games they are, and the editor then suggests them to people who have those. The README of a new extension has the list of tags. Packing warns with `STICKS054` if a class asks for devices of a maker and the package has no tag for it.
 - New extensions get an id such as `YourName.SharpSticks.ButtonBox`. Ids of those you have already stay as they are.
+- Macros can repeat: `Repeat = MacroRepeat.Times(5)`, `MacroRepeat.WhileHeld()` or `MacroRepeat.UntilPressedAgain()`, each with a pause of its own if it needs one.
+- `Macros.WaitForNextPress()` makes a chain: each press runs the next part. With a time, a press that comes later starts over.
+- `OthersWait = true` in a macro: no other macro begins while it runs.
+- `vJoy.BindAxis(Axis.Z).MoveTo(1, TimeSpan.FromSeconds(2))` moves an output axis as a step of a macro. What changed last counts, so a route to the same axis takes over when its input moves.
+- Macros can play a sound, say a text, start a program and end the script: `Macros.PlaySound`, `Say`, `StartProgram` and `StopProfile`. A script that uses none of them doesn't get any bigger. `BuildOptions.MacroHost` replaces what the system does for them.
+- `button.RouteToMouseMove(MouseMoveDirection.Left, speed: 400)` moves the mouse steadily while the button is held.
+- `PressShortly`, `Macros.PressKeyShortly` and `Macros.PressMouseButtonShortly` hold for the time in `MacroTimes`, which is 15 ms as before.
 - `Name` in the options of `ComplexRoute` says what the route is for, such as "Hold for gimbals". The editor calls it that when the script is imported.
 - `button.BackToPreviousLayer()` goes back to the layer that was chosen before, and so does the macro step `BackToPreviousLayer()`. `TakesOverNothing = true` on a layer makes one that has only its own routes: everything else does nothing while it is active.
 - `StartLayer` says in which layer a setup starts. With `LastLayer = new LastLayerFile("flight.layer")` it starts in the one it was in when it ended. `PauseWhilePressed` pauses it for as long as a button or a state is on.

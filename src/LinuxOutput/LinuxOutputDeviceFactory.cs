@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Text;
 using Collections.Pooled;
+using SharpSticks.InputSynthesis.Calls;
+using SharpSticks.InputSynthesis.Linux.Calls;
 using SharpSticks.LinuxInput;
 
 namespace SharpSticks.LinuxOutput;
@@ -62,6 +64,8 @@ public sealed class LinuxOutputDeviceFactory : IOutputDeviceFactory<LinuxOutputD
 	
 	public IInputSynthesizer InputSynthesizer => LinuxInputSynthesizer.Instance;
 
+	public IMacroHost CreateMacroHost() => LinuxMacroHost.Instance;
+
 	void ISupportsOutputSetup.RunSetup(
 		IReadOnlyCollection<OutputButtonBinding> outputButtons,
 		IReadOnlyCollection<AxisRoute> axisRoutes,
@@ -108,7 +112,8 @@ public sealed class LinuxOutputDeviceFactory : IOutputDeviceFactory<LinuxOutputD
 
 		try
 		{
-			DeclareCapabilities(fd, request.AxisRoutes, request.OutputButtons, request.MacroButtonNumbers,
+			Axis[] axes = [..request.AxisRoutes.Select(static route => route.OutputBinding.Axis).Concat(request.MacroAxes).Distinct()];
+			DeclareCapabilities(fd, axes, request.OutputButtons, request.MacroButtonNumbers,
 				request.ButtonCount, request.DeclaredAxes, (int)request.HatCount);
 			SetupDevice(fd, request.DeviceId);
 			CreateDevice(fd);
@@ -122,7 +127,7 @@ public sealed class LinuxOutputDeviceFactory : IOutputDeviceFactory<LinuxOutputD
 			return new(
 				request.DeviceId,
 				new UinputDevice(fd),
-				CollectAxisCodes(request.AxisRoutes),
+				CollectAxisCodes(axes),
 				CollectButtonCodes(request.OutputButtons, request.MacroButtonNumbers),
 				(int)request.HatCount,
 				inputDeviceId);
@@ -136,7 +141,7 @@ public sealed class LinuxOutputDeviceFactory : IOutputDeviceFactory<LinuxOutputD
 
 	private static void DeclareCapabilities(
 		int fd,
-		IReadOnlyCollection<AxisRoute> axisRoutes,
+		Axis[] usedAxes,
 		IReadOnlyCollection<OutputButtonBinding> outputButtons,
 		IReadOnlyCollection<int>? macroButtonNumbers,
 		uint declaredButtonCount,
@@ -147,9 +152,9 @@ public sealed class LinuxOutputDeviceFactory : IOutputDeviceFactory<LinuxOutputD
 		MustSucceed(LinuxLibc.IoctlInt(fd, LinuxUinput.UiSetEvBit, EvType.Abs.ToNative()), "UI_SET_EVBIT(EV_ABS)");
 		MustSucceed(LinuxLibc.IoctlInt(fd, LinuxUinput.UiSetEvBit, EvType.Syn.ToNative()), "UI_SET_EVBIT(EV_SYN)");
 
-		// Declared axes (from [OutputDevice]) unioned with routed axes, so the device advertises
+		// Declared axes (from [OutputDevice]) unioned with those that routes and macros use, so the device advertises
 		// its full axis set even for axes no route drives.
-		var axes = axisRoutes.Select(static r => r.OutputBinding.Axis);
+		IEnumerable<Axis> axes = usedAxes;
 		if (!declaredAxes.IsDefaultOrEmpty)
 		{
 			axes = axes.Concat(declaredAxes);
@@ -260,10 +265,10 @@ public sealed class LinuxOutputDeviceFactory : IOutputDeviceFactory<LinuxOutputD
 		return null;
 	}
 
-	private static FrozenDictionary<Axis, ushort> CollectAxisCodes(IReadOnlyCollection<AxisRoute> axisRoutes)
+	private static FrozenDictionary<Axis, ushort> CollectAxisCodes(Axis[] axes)
 	{
 		var dict = new Dictionary<Axis, ushort>();
-		foreach (var axis in axisRoutes.Select(static r => r.OutputBinding.Axis).Distinct())
+		foreach (var axis in axes)
 		{
 			dict[axis] = LinuxOutputAxisCodes.GetAbsCode(axis);
 		}

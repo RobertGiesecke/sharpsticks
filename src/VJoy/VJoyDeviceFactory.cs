@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using Collections.Pooled;
+using SharpSticks.InputSynthesis.Calls;
+using SharpSticks.InputSynthesis.Windows.Calls;
 
 namespace SharpSticks.VJoy;
 
@@ -18,6 +20,8 @@ public sealed class VJoyDeviceFactory : IOutputDeviceFactory<VJoyDevice>
 	internal const string VJoyProductName = "vJoy Device";
 
 	public IInputSynthesizer? InputSynthesizer => WindowsInputSynthesizer.Instance;
+
+	public IMacroHost CreateMacroHost() => WindowsMacroHost.Instance;
 
 	public AvailableOutputDevice DescribeDeclaredOutput(uint deviceId, ImmutableArray<Axis> axes, uint buttonCount) =>
 		new(deviceId, axes, buttonCount, VJoyProductGuid, VJoyProductName);
@@ -151,7 +155,7 @@ public sealed class VJoyDeviceFactory : IOutputDeviceFactory<VJoyDevice>
 		try
 		{
 			using var axisLimits = new PooledDictionary<Axis, AxisLimits>();
-			foreach (var axis in request.AxisRoutes.Select(static route => route.OutputBinding.Axis).Distinct())
+			foreach (var axis in request.AxisRoutes.Select(static route => route.OutputBinding.Axis).Concat(request.MacroAxes).Distinct())
 			{
 				var hidUsage = axis.GetVJoyAxisId();
 				if (!VJoyNative.GetVJDAxisExist(deviceId, hidUsage))

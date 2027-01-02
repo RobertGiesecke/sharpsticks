@@ -18,6 +18,15 @@ public sealed record ButtonMacroRoute : IBoundRoute, IConfigurableRoute
 	public const MacroReentry DefaultReentry = MacroReentry.QueueUntilDone;
 	public MacroReentry Reentry { get; init; } = DefaultReentry;
 
+	/// <summary>Whether the steps of the press run again.</summary>
+	public MacroRepeat Repeat { get; init; } = MacroRepeat.Once;
+
+	/// <summary>
+	/// While it runs, no other macro begins: a press of another one waits until this one is through. Those that run already go on, and so does
+	/// what modes do when they begin and end.
+	/// </summary>
+	public bool OthersWait { get; init; }
+
 	/// <summary>
 	/// With <see cref="MacroReentry.QueueUntilDone"/>, how many presses wait while the steps run. A further one is
 	/// dropped, together with its release.

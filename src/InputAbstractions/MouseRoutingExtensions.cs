@@ -32,6 +32,13 @@ public static class MouseRoutingExtensions
 	public static ButtonToTargetRoute RouteToMouse(this IButtonSource source, OutputMouseButton button) =>
 		new() { Source = source, Target = new MouseButtonTarget { Button = button } };
 
+	/// <summary>Move the mouse steadily while this button is held.</summary>
+	/// <param name="source">The button.</param>
+	/// <param name="direction">Where to.</param>
+	/// <param name="speed">In pixels for each second.</param>
+	public static ButtonToTargetRoute RouteToMouseMove(this IButtonSource source, MouseMoveDirection direction, double speed = 500.0) =>
+		new() { Source = source, Target = MouseMoveTarget.Towards(direction, speed) };
+
 	/// <summary>
 	/// Route this axis to mouse-wheel scrolling along <paramref name="axis"/>. The
 	/// normalized axis controls scroll speed: <paramref name="sensitivity"/> is notches

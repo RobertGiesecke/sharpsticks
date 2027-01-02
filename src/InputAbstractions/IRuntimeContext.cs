@@ -1,3 +1,5 @@
+using SharpSticks.InputSynthesis.Calls;
+
 namespace SharpSticks.InputAbstractions;
 
 public interface IRuntimeContext
@@ -73,6 +75,18 @@ public interface IRuntimeContext
 	/// </summary>
 	/// <param name="chosen">Named ones that were chosen here, and count before all others. Null: none.</param>
 	public FollowedSettings<T> Follow<T>(T? chosen = null) where T : SharedSettings<T>, new() => new(chosen ?? new());
+
+	/// <summary>
+	/// Moves an output axis for a step of a macro. Only while the runtime is built. Null for one that no step has reported in
+	/// <see cref="IMacroAction.FillAxes"/>, and where no axes are moved.
+	/// </summary>
+	public IOutputAxisMover? TryGetAxisMover(OutputAxisBinding axis) => null;
+
+	/// <summary>
+	/// Makes a call ready that the host does on another thread. Only while the runtime is built, which disposes it at its end. Null where
+	/// nothing may happen, as in a preview.
+	/// </summary>
+	public IPreparedCall? Prepare(MacroCall call) => null;
 
 	/// <summary>Resolve a layer reference once while a macro is prepared.</summary>
 	public int ResolveLayer(LayerReference layer);

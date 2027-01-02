@@ -23,5 +23,10 @@ public interface IMacroAction
 	{
 	}
 
+	/// <summary>The same for output axes, for <see cref="IRuntimeContext.TryGetAxisMover"/>.</summary>
+	void FillAxes(ICollection<OutputAxisBinding> axes)
+	{
+	}
+
 	IRuntimeMacroAction CreateRuntimeAction(IRuntimeContext runtimeContext);
 }

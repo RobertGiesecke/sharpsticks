@@ -366,6 +366,12 @@ public static class BindingExtensions
 		public ImmutableArray<IMacroAction> OnPress { get; init; } = [];
 		public ImmutableArray<IMacroAction> OnRelease { get; init; } = [];
 		public MacroReentry? Reentry { get; init; }
+
+		/// <inheritdoc cref="ButtonMacroRoute.Repeat"/>
+		public MacroRepeat? Repeat { get; init; }
+
+		/// <inheritdoc cref="ButtonMacroRoute.OthersWait"/>
+		public bool OthersWait { get; init; }
 	}
 
 	public static ButtonMacroRoute ComplexRoute(this IButtonSource binding, ComplexRouteOptions options) =>
@@ -374,6 +380,8 @@ public static class BindingExtensions
 			Name = options.Name,
 			Binding = binding,
 			Reentry = options.Reentry ?? ButtonMacroRoute.DefaultReentry,
+			Repeat = options.Repeat ?? MacroRepeat.Once,
+			OthersWait = options.OthersWait,
 			OnPress = options.OnPress,
 			OnRelease = options.OnRelease,
 		};
@@ -386,11 +394,9 @@ public static class BindingExtensions
 			OnPress = [outputButton.Press(), Macros.WaitFor(duration), outputButton.Release()],
 		};
 
-	/// <summary>
-	/// press for 15ms
-	/// </summary>
-	public static ButtonMacroRoute PressShortly(this IButtonSource binding, OutputButtonBinding outputButton) => 
-		binding.PressFor(outputButton, TimeSpan.FromMilliseconds(15));
+	/// <summary>Press for <see cref="MacroTimes.HeldMs"/>.</summary>
+	public static ButtonMacroRoute PressShortly(this IButtonSource binding, OutputButtonBinding outputButton) =>
+		new() { Binding = binding, OnPress = outputButton.PressShortly() };
 
 	public static ButtonsRoutedToOutput<TDevice> RouteButtonsToOutput<TDevice>(
 		this TDevice device,

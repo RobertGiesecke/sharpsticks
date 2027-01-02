@@ -99,6 +99,8 @@ public sealed class SimulatedAction : SimulatedPart
 
 		public void FillTargets(ICollection<ButtonTarget> targets) => action.FillTargets(targets);
 
+		public void FillAxes(ICollection<OutputAxisBinding> axes) => action.FillAxes(axes);
+
 		public IRuntimeMacroAction CreateRuntimeAction(IRuntimeContext runtimeContext)
 		{
 			_Inner = action.CreateRuntimeAction(new LayerListener(runtimeContext, sink));
@@ -130,6 +132,8 @@ public sealed class SimulatedAction : SimulatedPart
 		public OutputButtonStateIndex? TryGetTargetStateIndex(ButtonTarget target) => inner.TryGetTargetStateIndex(target);
 		public AxisSourceSlot RegisterAxisSource(IAxisSource source) => inner.RegisterAxisSource(source);
 		public ButtonSourceSlot RegisterButtonSource(IButtonSource source) => inner.RegisterButtonSource(source);
+		public FollowedSettings<T> Follow<T>(T? chosen = null) where T : SharedSettings<T>, new() => inner.Follow(chosen);
+		public IOutputAxisMover? TryGetAxisMover(OutputAxisBinding axis) => inner.TryGetAxisMover(axis);
 
 		public int ResolveLayer(LayerReference layer)
 		{

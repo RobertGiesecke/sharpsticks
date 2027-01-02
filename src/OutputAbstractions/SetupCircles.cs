@@ -155,7 +155,8 @@ internal sealed partial class SetupCircles
 					yield return new(ModeStepKind.Back, []);
 					break;
 				case Macros.PressAction or Macros.ReleaseAction or Macros.KeyAction or Macros.MouseButtonAction
-					or Macros.ScrollAction or Macros.MoveMouseAction or Macros.MoveMouseToAction:
+					or Macros.ScrollAction or Macros.MoveMouseAction or Macros.MoveMouseToAction
+					or Macros.MoveAxisAction or Macros.CallAction { WaitsForEnd: false }:
 					break;
 				default:
 					yield return new(ModeStepKind.Wait, []);
@@ -280,6 +281,12 @@ internal sealed partial class SetupCircles
 
 			switch (entry.Route)
 			{
+				case ButtonToTargetRoute { Target: MouseMoveTarget target }:
+					SendMoves(target);
+					break;
+				case AxisZoneRoute { Target: MouseMoveTarget target }:
+					SendMoves(target);
+					break;
 				case ButtonToTargetRoute route when SentBy(route.Target) is { } control:
 					Send(check.AddControl(control));
 					break;
@@ -299,6 +306,14 @@ internal sealed partial class SetupCircles
 					AddActions(route.OnPress, Send, SwitchFromRoute);
 					AddActions(route.OnRelease, Send, SwitchFromRoute);
 					break;
+			}
+
+			void SendMoves(MouseMoveTarget target)
+			{
+				foreach (var control in MovesOf(target))
+				{
+					Send(check.AddControl(control));
+				}
 			}
 
 			void Send(int control)
@@ -484,6 +499,12 @@ internal sealed partial class SetupCircles
 		_ => CircleControl.OfOutside(target),
 	};
 
+	private static IEnumerable<CircleControl> MovesOf(MouseMoveTarget target)
+	{
+		var (x, y) = target.Velocity;
+		return [..x == 0 ? [] : new[] { CircleControl.Of(MouseAxis.X) }, ..y == 0 ? [] : new[] { CircleControl.Of(MouseAxis.Y) }];
+	}
+
 	/// <summary>What a step presses or moves. One that lets go of something starts nothing.</summary>
 	private static IEnumerable<CircleControl> SentBy(IMacroAction action)
 	{
@@ -501,6 +522,10 @@ internal sealed partial class SetupCircles
 				return [..move.Dx == 0 ? [] : new[] { CircleControl.Of(MouseAxis.X) }, ..move.Dy == 0 ? [] : new[] { CircleControl.Of(MouseAxis.Y) }];
 			case Macros.MoveMouseToAction:
 				return [CircleControl.Of(MouseAxis.X), CircleControl.Of(MouseAxis.Y)];
+			case Macros.MoveAxisAction { Axis: var axis }:
+				return [CircleControl.OfOutput($"{axis.OutputDeviceId}", $"output {axis.OutputDeviceId}", axis.Axis)];
+			case Macros.TargetAction { Down: true, Target: MouseMoveTarget target }:
+				return MovesOf(target);
 			case Macros.TargetAction { Down: true } press:
 				return SentBy(press.Target) is { } sent ? [sent] : [];
 			case Macros.TargetAction or Macros.ReleaseAction or Macros.KeyAction or Macros.MouseButtonAction or Macros.ScrollAction:

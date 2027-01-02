@@ -1,3 +1,5 @@
+using SharpSticks.InputSynthesis.Calls;
+
 namespace SharpSticks.OutputAbstractions;
 
 public interface IOutputDeviceFactory<T> : IOutputDeviceFactory
@@ -60,4 +62,10 @@ public interface IOutputDeviceFactory
 	/// The runtime uses it as the default synthesizer unless the build supplies one.
 	/// </summary>
 	IInputSynthesizer? InputSynthesizer { get; }
+
+	/// <summary>
+	/// What plays sounds, speaks and starts programs for steps of macros, unless the build supplies one. Null if this backend can't. Only called for
+	/// a setup with such a step.
+	/// </summary>
+	IMacroHost? CreateMacroHost() => null;
 }

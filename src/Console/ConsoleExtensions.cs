@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+using SharpSticks.InputSynthesis.Calls;
 
 namespace SharpSticks.Console;
 
@@ -34,6 +35,9 @@ public static class ConsoleExtensions<TInputDevice, TOutputDevice>
 		/// to keep the synthetic device from being created.
 		/// </summary>
 		public bool InitializeInputSynthesizer { get; init; } = true;
+
+		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.MacroHost"/>
+		public IMacroHost? MacroHost { get; init; }
 
 		/// <summary>
 		/// System mouse, keyboard and process watcher. Leave null to use the input

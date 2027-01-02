@@ -1,4 +1,5 @@
 using Collections.Pooled;
+using SharpSticks.InputSynthesis.Calls;
 
 namespace SharpSticks.OutputAbstractions;
 
@@ -18,6 +19,8 @@ public sealed class KeptOutputDevices<TOutputDevice>(IOutputDeviceFactory<TOutpu
 	private readonly Dictionary<uint, TOutputDevice> _Devices = [];
 
 	public IInputSynthesizer? InputSynthesizer => inner.InputSynthesizer;
+
+	public IMacroHost? CreateMacroHost() => inner.CreateMacroHost();
 
 	/// <summary>The devices that are open.</summary>
 	public IReadOnlyCollection<TOutputDevice> Devices => _Devices.Values;

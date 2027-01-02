@@ -27,6 +27,14 @@ internal sealed class MacroEngine : IDisposable
 	private bool _HasLayerChanged;
 
 	private readonly ITimeSource _Time;
+	internal long Now => _Time.GetTimestamp();
+
+	/// <summary>The macro that runs while all others wait. Null if none of that kind runs.</summary>
+	internal MacroRouteState? Exclusive { get; set; }
+
+	/// <summary>A press has waited for <see cref="Exclusive"/> in the last frame.</summary>
+	private bool _HasWaiting;
+
 	public IRuntimeContext RuntimeContext { get; }
 
 	/// <summary>Where the macros press keys and mouse buttons. Null if nothing can be pressed.</summary>
@@ -119,6 +127,7 @@ internal sealed class MacroEngine : IDisposable
 	{
 		var now = _Time.GetTimestamp();
 		long? earliest = null;
+		_HasWaiting = false;
 		for (var index = 0; index < _Routes.Length; index++)
 		{
 			if (!activeRoutes[index]) continue;
@@ -152,7 +161,28 @@ internal sealed class MacroEngine : IDisposable
 				earliest = deadline;
 		}
 
-		NextDeadlineTicks = earliest;
+		// Those before it have had their turn in this frame already, and nothing else may ask for the next one.
+		NextDeadlineTicks = _HasWaiting && Exclusive is null ? now : earliest;
+	}
+
+	/// <summary>Whether a press of this one has to wait for another macro.</summary>
+	internal bool MustWait(MacroRouteState route)
+	{
+		if (Exclusive is null || ReferenceEquals(Exclusive, route))
+		{
+			return false;
+		}
+
+		_HasWaiting = true;
+		return true;
+	}
+
+	internal void LetOthersGo(MacroRouteState route)
+	{
+		if (ReferenceEquals(Exclusive, route))
+		{
+			Exclusive = null;
+		}
 	}
 
 	public void ActivateLayer(int layerId) => TriggerLayerHook(layerId, TriggerKind.OnPress);
@@ -169,12 +199,28 @@ internal sealed class MacroEngine : IDisposable
 		_ScheduledLayerHooks[_ScheduledLayerHookCount++] = layerId;
 	}
 
-	/// <summary>Buttons that were down in the engine that this one replaces are no new presses.</summary>
-	public void TakeTriggers(MacroEngine previous)
+	/// <summary>
+	/// Buttons that were down in the engine that this one replaces are no new presses. A chain stays at its place, and what repeats goes on.
+	/// </summary>
+	/// <param name="previous">The other one.</param>
+	/// <param name="before">Which of its macros work.</param>
+	/// <param name="active">Which ones of this one work.</param>
+	public void TakeTriggers(MacroEngine previous, ImmutableArray<bool> before, ImmutableArray<bool> active)
 	{
-		foreach (var route in _Routes)
+		for (var index = 0; index < _Routes.Length; index++)
 		{
+			var route = _Routes[index];
 			route.WasPressedLastFrame = previous._Routes.Any(old => old.WasPressedLastFrame && Equals(old.Route!.Binding, route.Route!.Binding));
+			// The one at the same place first: a button can have a macro in several modes.
+			for (var step = 0; step <= previous._Routes.Length; step++)
+			{
+				var same = step == 0 ? index : step - 1;
+				if (same < previous._Routes.Length && previous._Routes[same].IsLike(route))
+				{
+					route.ContinueFrom(previous._Routes[same], before[same] && active[index]);
+					break;
+				}
+			}
 		}
 	}
 
@@ -224,6 +270,9 @@ internal sealed class MacroEngine : IDisposable
 			if (hook?.NextDeadlineTicks is { } hookDeadline
 				&& (NextDeadlineTicks is not { } earliestHookDeadline || hookDeadline < earliestHookDeadline))
 				NextDeadlineTicks = hookDeadline;
+
+		if (_HasWaiting && Exclusive is null)
+			NextDeadlineTicks = _Time.GetTimestamp();
 
 		// A macro has changed the layer in this frame, after the macros had their turn. Those of the new layer and the
 		// hooks only run in the next one, and nothing else may ask for it.
@@ -293,6 +342,13 @@ internal sealed class MacroEngine : IDisposable
 		}
 	}
 
+	/// <summary>A macro was stopped: nothing that it pressed stays down.</summary>
+	internal void LetGo(MacroRouteState route)
+	{
+		ReleaseAllForRoute(route);
+		Inputs?.ReleaseAllOf(route);
+	}
+
 	internal void ReleaseAllForRoute(MacroRouteState route)
 	{
 		foreach (var button in route.PressedButtons)
@@ -342,11 +398,10 @@ internal enum SessionStepResult
 	Waiting,
 }
 
-internal sealed class MacroRouteState : IDisposable
+internal sealed partial class MacroRouteState : IDisposable
 {
 	private readonly MacroEngine _Engine;
 	private readonly long _Frequency;
-	private readonly ImmutableArray<IRuntimeMacroAction> _OnPress;
 	private readonly ImmutableArray<IRuntimeMacroAction> _OnRelease;
 
 	public MacroRouteState(
@@ -376,7 +431,14 @@ internal sealed class MacroRouteState : IDisposable
 		Source = source;
 		_Frequency = frequency;
 
-		_OnPress = CreateRuntimeActions(onPress);
+		_Repeat = route?.Repeat ?? MacroRepeat.Once;
+		if (_Repeat is { Kind: MacroRepeatKind.Count, Count: < 1 })
+		{
+			throw new InvalidOperationException($"A macro can't run {_Repeat.Count} times. Once is the least.");
+		}
+
+		_Times = engine.RuntimeContext.Follow(_Repeat.Follows);
+		_Parts = CreateParts(onPress, out _StartOverTicks);
 		_OnRelease = CreateRuntimeActions(onRelease);
 
 		// A route can press/release at most the distinct output buttons its
@@ -417,7 +479,7 @@ internal sealed class MacroRouteState : IDisposable
 		}
 	}
 
-	private ImmutableArray<IRuntimeMacroAction> CreateRuntimeActions(ImmutableArray<IMacroAction> actions)
+	private ImmutableArray<IRuntimeMacroAction> CreateRuntimeActions(ImmutableArray<IMacroAction> actions, bool isPress = false)
 	{
 		if (actions.IsDefaultOrEmpty)
 		{
@@ -426,7 +488,7 @@ internal sealed class MacroRouteState : IDisposable
 		using var list = new PooledList<IRuntimeMacroAction>(actions.Length);
 		foreach (var macroAction in actions)
 		{
-			list.Add(macroAction.CreateRuntimeAction(_Engine.RuntimeContext));
+			list.Add(isPress && macroAction is Macros.ReleaseWaitAction ? new ReleaseWait(this) : macroAction.CreateRuntimeAction(_Engine.RuntimeContext));
 		}
 
 		return [..list.Span];
@@ -480,35 +542,80 @@ internal sealed class MacroRouteState : IDisposable
 			WasPressedLastFrame = isPressed;
 		}
 
-		if (Running is null && Pending.Count > 0)
+		while (true)
 		{
-			StartFromQueue();
-		}
-
-		while (Running is not null)
-		{
-			var result = Running.Step(now);
-			if (result is SessionStepResult.Finished)
+			if (Running is null && !StartNext(now))
 			{
-				FinishSession();
-				if (Running is null && Pending.Count > 0)
-				{
-					StartFromQueue();
-				}
-
-				continue;
+				break;
 			}
 
-			break;
+			if (Running!.Step(now) is SessionStepResult.Waiting)
+			{
+				break;
+			}
+
+			FinishSession();
+			if (_IsPressing)
+			{
+				FinishPass(now);
+			}
 		}
 
-		NextDeadlineTicks = Running is { RunsAgainNextFrame: true } ? now + _Engine.NextFrameTicks : Running?.NextStepDeadline;
+		if (!IsBusy && KeepsOthersWaiting)
+		{
+			_Engine.LetOthersGo(this);
+		}
+
+		NextDeadlineTicks = Running is { RunsAgainNextFrame: true } ? now + _Engine.NextFrameTicks : Running?.NextStepDeadline ?? _RepeatsAt;
+	}
+
+	/// <returns>Whether steps run now.</returns>
+	private bool StartNext(long now)
+	{
+		if (_RepeatsAt is not { } at)
+		{
+			return Pending.Count > 0 && StartFromQueue(now);
+		}
+
+		if (!GoesOn())
+		{
+			EndPress(now);
+			return StartFromQueue(now);
+		}
+
+		if (now < at)
+		{
+			return false;
+		}
+
+		_RepeatsAt = null;
+		_TimesLeft--;
+		Start(_Pressing);
+		return true;
+	}
+
+	private void Start(ImmutableArray<IRuntimeMacroAction> actions)
+	{
+		Running = _Engine.RentSession();
+		Running.Reset(this, actions);
 	}
 
 	public void Trigger(TriggerKind kind) => HandleTrigger(kind);
 
 	private void HandleTrigger(TriggerKind kind)
 	{
+		// The first one after the press is its own. Before the press has its turn, the release waits behind it.
+		_IsLetGo |= kind is TriggerKind.OnRelease && _IsPressing;
+		if (_Repeat.Kind == MacroRepeatKind.UntilPressedAgain)
+		{
+			if (kind is TriggerKind.OnPress)
+			{
+				SwitchOnOrOff();
+			}
+
+			return;
+		}
+
 		switch (Route?.Reentry ?? ButtonMacroRoute.DefaultReentry)
 		{
 			case MacroReentry.QueueUntilDone:
@@ -531,45 +638,49 @@ internal sealed class MacroRouteState : IDisposable
 				Pending.Enqueue(kind);
 				return;
 			case MacroReentry.DropIfBusy:
-				if (Running is null)
-				{
-					Pending.Enqueue(kind);
-				}
-
+				DropIfBusy(kind);
 				return;
 			case MacroReentry.CancelAndRestart:
-				if (Running is not null)
-				{
-					_Engine.ReleaseAllForRoute(this);
-					_Engine.ReturnSession(Running);
-					Running = null;
-				}
-
-				Pending.Clear();
-				Pending.Enqueue(kind);
+				CancelAndRestart(kind);
 				return;
 		}
 	}
 
-	private void StartFromQueue()
+	/// <returns>Whether something in it had steps, which run now.</returns>
+	private bool StartFromQueue(long now)
 	{
-		while (Pending.TryDequeue(out var kind))
+		while (Pending.TryPeek(out var kind))
 		{
-			if (kind is TriggerKind.OnPress && _WaitingPresses > 0)
+			if (kind is TriggerKind.OnPress && Route is not null && _Engine.MustWait(this))
+			{
+				return false;
+			}
+
+			Pending.Dequeue();
+			if (kind is TriggerKind.OnRelease)
+			{
+				if (_OnRelease.IsEmpty)
+				{
+					continue;
+				}
+
+				Start(_OnRelease);
+				return true;
+			}
+
+			if (_WaitingPresses > 0)
 			{
 				_WaitingPresses--;
 			}
 
-			var actions = kind is TriggerKind.OnPress ? _OnPress : _OnRelease;
-			if (actions.IsDefaultOrEmpty)
+			if (BeginPress(now))
 			{
-				continue;
+				Start(_Pressing);
+				return true;
 			}
-
-			Running = _Engine.RentSession();
-			Running.Reset(this, actions);
-			return;
 		}
+
+		return false;
 	}
 
 	private void FinishSession()
@@ -586,17 +697,20 @@ internal sealed class MacroRouteState : IDisposable
 		Running = null;
 	}
 
+	/// <summary>Ends it where it is. The place in a chain stays.</summary>
 	public void Cancel()
 	{
-		if (Running is not null)
+		StopSteps();
+		_IsOn = false;
+		if (KeepsOthersWaiting)
 		{
-			_Engine.ReturnSession(Running);
-			Running = null;
+			_Engine.LetOthersGo(this);
 		}
+
 		Pending.Clear();
 		_WaitingPresses = 0;
 		_DropsRelease = false;
-		_Engine.ReleaseAllForRoute(this);
+		_Engine.LetGo(this);
 		WasPressedLastFrame = false;
 		NextDeadlineTicks = null;
 	}
@@ -623,6 +737,9 @@ internal sealed class MacroSession : IDisposable, IMacroOutputSink
 	private readonly PooledStack<MacroFrame> _FrameFreePool = new(4);
 	private readonly MacroContext _Ctx;
 	private MacroRouteState? _Route;
+
+	/// <summary>The step that it waits for.</summary>
+	private IRuntimeMacroAction? _WaitsFor;
 
 	public long? NextStepDeadline { get; private set; }
 
@@ -657,6 +774,9 @@ internal sealed class MacroSession : IDisposable, IMacroOutputSink
 	/// </summary>
 	public void Recycle()
 	{
+		// Only set if it was stopped in the middle.
+		(_WaitsFor as ICancellableRuntimeMacroAction)?.Cancel();
+		_WaitsFor = null;
 		while (_CallStack.Count > 0)
 		{
 			_FrameFreePool.Push(_CallStack.Pop());
@@ -678,6 +798,7 @@ internal sealed class MacroSession : IDisposable, IMacroOutputSink
 
 		NextStepDeadline = null;
 		RunsAgainNextFrame = false;
+		_WaitsFor = null;
 		if (_Engine.Inputs is not { } inputs)
 		{
 			return StepActions(now);
@@ -721,11 +842,13 @@ internal sealed class MacroSession : IDisposable, IMacroOutputSink
 					frame.Cursor++;
 					continue;
 				case MacroStatusKind.RunAgainNextFrame:
-					RunsAgainNextFrame = true;
+					RunsAgainNextFrame = action is not MacroRouteState.ReleaseWait;
+					_WaitsFor = action;
 					return SessionStepResult.Waiting;
 				case MacroStatusKind.WaitUntil:
 					frame.Cursor++;
 					NextStepDeadline = status.DeadlineTicks;
+					_WaitsFor = action;
 					return SessionStepResult.Waiting;
 			}
 		}

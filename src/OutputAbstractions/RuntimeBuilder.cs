@@ -1,3 +1,5 @@
+using SharpSticks.InputSynthesis.Calls;
+
 namespace SharpSticks.OutputAbstractions;
 
 public static partial class RuntimeBuilder
@@ -29,6 +31,12 @@ public static partial class RuntimeBuilder
 		/// Default true; no-op when there is no synthesizer.
 		/// </summary>
 		public bool InitializeInputSynthesizer { get; init; } = true;
+
+		/// <summary>
+		/// Plays sounds, speaks and starts programs for the macro steps that want it. Null: what the platform has
+		/// (<see cref="IOutputDeviceFactory.CreateMacroHost"/>).
+		/// </summary>
+		public IMacroHost? MacroHost { get; init; }
 
 		/// <summary>
 		/// Minimum frame cadence while a continuous (time-integrating) route is active —
@@ -347,6 +355,7 @@ public static partial class RuntimeBuilder
 			using var auxiliaryTargets = new PooledSet<ButtonTarget>();
 			// The highest hat of each output device that something pushes.
 			using var usedHats = new PooledDictionary<uint, int>();
+			using var auxiliaryAxes = new PooledSet<OutputAxisBinding>();
 
 			foreach (var route in buttonToTargetRoutes)
 			{
@@ -416,6 +425,16 @@ public static partial class RuntimeBuilder
 					AddOutputs(action);
 				foreach (var action in layer.OnDeactivated)
 					AddOutputs(action);
+			}
+
+			foreach (var axis in auxiliaryAxes)
+			{
+				if (axis.OutputDeviceId < 1)
+				{
+					throw new InvalidOperationException("Output device ids are 1-based.");
+				}
+
+				referencedOutputDeviceIds.Add(axis.OutputDeviceId);
 			}
 
 			// The device of an output button has to be opened too, whichever way it was reported.
@@ -644,7 +663,9 @@ public static partial class RuntimeBuilder
 						outsideSources,
 						outputs,
 						StartSettings(options, layers, table),
-						options.PauseWhilePressed)
+						options.PauseWhilePressed,
+						options.MacroHost,
+						optionsOutputDeviceFactory)
 					{
 						// In the order in which a trace numbers them.
 						LastLayer = options.LastLayer,
@@ -765,6 +786,7 @@ public static partial class RuntimeBuilder
 			{
 				action.FillOutputs(auxiliaryOutputButtons);
 				action.FillTargets(auxiliaryTargets);
+				action.FillAxes(auxiliaryAxes);
 			}
 
 			void AddCircle(FoundCircle circle)
@@ -854,6 +876,7 @@ public static partial class RuntimeBuilder
 								HighestUsedHat = usedHat,
 								DeclaredAxes = declaredAxes,
 								KeepValues = options.KeepOutputValues,
+								MacroAxes = [..auxiliaryAxes.Where(axis => axis.OutputDeviceId == deviceId).Select(static axis => axis.Axis)],
 							}
 						);
 					}

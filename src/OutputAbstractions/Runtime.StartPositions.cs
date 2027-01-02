@@ -61,10 +61,22 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	{
 		foreach (var start in starts)
 		{
-			if (_OutputDevicesById.TryGetValue(start.Output.OutputDeviceId, out var device) && !device.IsReleased)
+			if (!_OutputDevicesById.TryGetValue(start.Output.OutputDeviceId, out var device) || device.IsReleased)
 			{
-				device.SetAxisValue(start.Output.Axis, start.Position);
+				continue;
 			}
+
+			if (_MacroAxes?.FirstOrDefault(axis => ReferenceEquals(axis.Device, device) && axis.Axis == start.Output.Axis) is { } moved)
+			{
+				if (moved.IsHeld)
+				{
+					continue;
+				}
+
+				moved.Last = start.Position;
+			}
+
+			device.SetAxisValue(start.Output.Axis, start.Position);
 		}
 	}
 
@@ -89,6 +101,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		if (!route.OutputDevice.IsReleased)
 		{
 			route.OutputDevice.SetAxisValue(route.OutputAxis, start.Position);
+		}
+
+		if (route.Moved is { } moved)
+		{
+			// A step of a macro goes on from here, not from where the route would have it.
+			moved.Last = start.Position;
 		}
 
 		if (_Trace is { } trace && active >= 0)

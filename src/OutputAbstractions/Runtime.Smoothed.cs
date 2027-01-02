@@ -91,6 +91,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				if (ReferenceEquals(other.OutputDevice, route.OutputDevice) && other.OutputAxis == route.OutputAxis)
 				{
 					other.Smoothed = one;
+					other.HasDetour = true;
 				}
 			}
 		}
@@ -110,9 +111,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static void Write(OutputAxisRoute route, double position)
 	{
-		if (route.Smoothed is { } smoothed)
+		if (route.HasDetour)
 		{
-			smoothed.Target = position;
+			WriteWithDetour(route, position);
 		}
 		else
 		{
@@ -124,6 +125,13 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private static void WriteAtOnce(OutputAxisRoute route, double position)
 	{
 		route.Smoothed?.Put(position);
+		if (route.Moved is { } moved)
+		{
+			// A step that holds it writes its own position again afterwards.
+			moved.Last = Math.Clamp(position, -1.0, 1.0);
+			moved.IsWritten = false;
+		}
+
 		route.OutputDevice.SetAxisValue(route.OutputAxis, position);
 	}
 

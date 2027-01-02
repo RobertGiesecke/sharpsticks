@@ -148,6 +148,7 @@ public static class FactoryExtensions
 			OutputDeviceFactory = o.OutputDeviceFactory,
 			InputSynthesizer = o.InputSynthesizer,
 			InitializeInputSynthesizer = o.InitializeInputSynthesizer,
+			MacroHost = o.MacroHost,
 			HostInput = o.HostInput ?? TInputDevice.Factory.HostInput,
 			ConnectedDevices = o.ConnectedDevices ?? [.. joystickDevices!],
 			Routes = o.Routes,
