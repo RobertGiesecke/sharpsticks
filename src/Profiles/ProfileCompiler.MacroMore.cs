@@ -15,13 +15,7 @@ public static partial class ProfileCompiler
 
 		private MacroRepeat ToRepeat(MacroRepeatDto repeat) => new()
 		{
-			Kind = repeat.How switch
-			{
-				MacroRepeatKind.Times => InputAbstractions.MacroRepeatKind.Count,
-				MacroRepeatKind.WhileHeld => InputAbstractions.MacroRepeatKind.WhileHeld,
-				MacroRepeatKind.UntilPressedAgain => InputAbstractions.MacroRepeatKind.UntilPressedAgain,
-				_ => throw Unknown(repeat),
-			},
+			Kind = repeat.How,
 			Count = repeat.Times ?? 1,
 			PauseMs = repeat.PauseMs,
 			Follows = Chosen<MacroTimes>(repeat.Settings),

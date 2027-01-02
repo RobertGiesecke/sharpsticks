@@ -1,5 +1,3 @@
-using MacroRepeatKind = SharpSticks.InputAbstractions.MacroRepeatKind;
-
 namespace SharpSticks.Tests;
 
 /// <summary>Macros that do the steps of their press again, and those that keep the others waiting.</summary>
@@ -184,7 +182,7 @@ public sealed class MacroRepeatTests : MacroTestSetup
 	}
 
 	[Theory]
-	[InlineData(MacroRepeatKind.Count)]
+	[InlineData(MacroRepeatKind.Times)]
 	[InlineData(MacroRepeatKind.WhileHeld)]
 	[InlineData(MacroRepeatKind.UntilPressedAgain)]
 	public void AChangeOfTheModeEndsItAndLetsGo(MacroRepeatKind kind)
@@ -211,7 +209,7 @@ public sealed class MacroRepeatTests : MacroTestSetup
 	}
 
 	[Theory]
-	[InlineData(MacroRepeatKind.Count)]
+	[InlineData(MacroRepeatKind.Times)]
 	[InlineData(MacroRepeatKind.WhileHeld)]
 	[InlineData(MacroRepeatKind.UntilPressedAgain)]
 	public void APauseEndsIt(MacroRepeatKind kind)

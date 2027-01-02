@@ -12,20 +12,15 @@ public static partial class ProfileExporter
 		/// <returns>Null for one that runs once.</returns>
 		private MacroRepeatDto? ToRepeat(MacroRepeat? repeat)
 		{
-			if (repeat is null or { Kind: InputAbstractions.MacroRepeatKind.Once } or { Kind: InputAbstractions.MacroRepeatKind.Count, Count: < 2 })
+			if (repeat is null or { Kind: MacroRepeatKind.Times, Count: < 2 })
 			{
 				return null;
 			}
 
 			return new()
 			{
-				How = repeat.Kind switch
-				{
-					InputAbstractions.MacroRepeatKind.Count => MacroRepeatKind.Times,
-					InputAbstractions.MacroRepeatKind.WhileHeld => MacroRepeatKind.WhileHeld,
-					_ => MacroRepeatKind.UntilPressedAgain,
-				},
-				Times = repeat.Kind == InputAbstractions.MacroRepeatKind.Count ? repeat.Count : null,
+				How = repeat.Kind,
+				Times = repeat.Kind == MacroRepeatKind.Times ? repeat.Count : null,
 				Settings = ChosenSettings(repeat.Follows),
 				PauseMs = repeat.PauseMs,
 			};

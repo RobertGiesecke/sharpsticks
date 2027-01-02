@@ -25,7 +25,7 @@ public static class MacroAgain
 	/// take time. A choice the profile already has stays visible. Where the next press ends the repeating, there is none.
 	/// </summary>
 	public static bool CanMatter(MacroRouteDto route) =>
-		route.Repeat?.How != Profiles.MacroRepeatKind.UntilPressedAgain && (route.Reentry is not (null or MacroReentry.QueueUntilDone) || route.Repeat is not null
+		route.Repeat?.How != MacroRepeatKind.UntilPressedAgain && (route.Reentry is not (null or MacroReentry.QueueUntilDone) || route.Repeat is not null
 			|| route.OnPress.OrEmpty().Concat(route.OnRelease.OrEmpty()).Any(TakesTime));
 
 	private static bool TakesTime(MacroActionDto action) =>

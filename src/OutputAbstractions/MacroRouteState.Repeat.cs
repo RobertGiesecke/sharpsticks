@@ -24,7 +24,7 @@ internal sealed partial class MacroRouteState
 	/// <summary>The steps of that press.</summary>
 	private ImmutableArray<IRuntimeMacroAction> _Pressing = [];
 
-	/// <summary>How many times more, only for <see cref="MacroRepeatKind.Count"/>.</summary>
+	/// <summary>How many times more, only for <see cref="MacroRepeatKind.Times"/>.</summary>
 	private int _TimesLeft;
 
 	/// <summary>The pause of this press. It was taken when the press began, so a change in the meantime doesn't reach it.</summary>
@@ -104,7 +104,7 @@ internal sealed partial class MacroRouteState
 			_WaitsForRelease |= step is ReleaseWait;
 		}
 
-		if (_Repeat.Kind != MacroRepeatKind.Once)
+		if (_Repeat.IsMoreThanOnce)
 		{
 			_TimesLeft = _Repeat.Count - 1;
 			// Without a frame in between, steps without a wait would never come to an end.
@@ -133,7 +133,7 @@ internal sealed partial class MacroRouteState
 
 	private bool GoesOn() => _Repeat.Kind switch
 	{
-		MacroRepeatKind.Count => _TimesLeft > 0,
+		MacroRepeatKind.Times => _TimesLeft > 0,
 		// While its steps run, what waits first is always its own release.
 		MacroRepeatKind.WhileHeld => Pending.Count == 0,
 		MacroRepeatKind.UntilPressedAgain => _IsOn,
@@ -187,7 +187,7 @@ internal sealed partial class MacroRouteState
 	{
 		// The release must not take away the press before it while that waits for another macro. And one that repeats a number of times would
 		// never get through them if letting go of the button ended it, nor would one that waits for just that get to the steps after it.
-		if (kind is TriggerKind.OnRelease && (!IsBusy && Pending.Count > 0 || _IsPressing && (_WaitsForRelease || _Repeat.Kind == MacroRepeatKind.Count)))
+		if (kind is TriggerKind.OnRelease && (!IsBusy && Pending.Count > 0 || _IsPressing && (_WaitsForRelease || _Repeat is { Kind: MacroRepeatKind.Times, Count: > 1 })))
 		{
 			Pending.Enqueue(kind);
 			return;

@@ -432,7 +432,7 @@ internal sealed partial class MacroRouteState : IDisposable
 		_Frequency = frequency;
 
 		_Repeat = route?.Repeat ?? MacroRepeat.Once;
-		if (_Repeat is { Kind: MacroRepeatKind.Count, Count: < 1 })
+		if (_Repeat is { Kind: MacroRepeatKind.Times, Count: < 1 })
 		{
 			throw new InvalidOperationException($"A macro can't run {_Repeat.Count} times. Once is the least.");
 		}

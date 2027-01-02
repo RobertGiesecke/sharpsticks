@@ -85,6 +85,10 @@ public static class StateExtensions
 	public static AxisZoneState InZone(this IAxisSource axis, double min, double max, double? margin = null, ZoneEntry entry = ZoneEntry.Any, ZoneSettings? settings = null) =>
 		new() { Axis = axis, Min = min, Max = max, Margin = margin, Entry = entry, Settings = settings };
 
+	/// <summary>The same with only a margin. Extensions that were built before there was more to say call this one.</summary>
+	[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+	public static AxisZoneState InZone(this IAxisSource axis, double min, double max, double margin) => axis.InZone(min, max, (double?)margin);
+
 	/// <summary>Pressed while the value is from <paramref name="min"/> to <paramref name="max"/>, in its own unit. Both belong to the zone.</summary>
 	/// <remarks>It lets go a little outside, see <see cref="ComparedState.ValueMargin"/>. Whole numbers need no such margin.</remarks>
 	/// <param name="value">The value.</param>

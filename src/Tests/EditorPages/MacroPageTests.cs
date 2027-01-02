@@ -61,11 +61,11 @@ public sealed class MacroPageTests
 		Assert.Equal("250", page.One("#macro-pause")["placeholder"]);
 		await page.EnterAsync("#macro-times", "5");
 		await page.EnterAsync("#macro-pause", "40");
-		await page.UntilAsync(() => Macro(page).Repeat == new MacroRepeatDto { How = Profiles.MacroRepeatKind.Times, Times = 5, PauseMs = 40 });
+		await page.UntilAsync(() => Macro(page).Repeat == new MacroRepeatDto { How = MacroRepeatKind.Times, Times = 5, PauseMs = 40 });
 
 		// The pause stays, and the number has no place any more.
 		await page.ChooseAsync("#macro-repeat", "While held");
-		await page.UntilAsync(() => Macro(page).Repeat == new MacroRepeatDto { How = Profiles.MacroRepeatKind.WhileHeld, PauseMs = 40 });
+		await page.UntilAsync(() => Macro(page).Repeat == new MacroRepeatDto { How = MacroRepeatKind.WhileHeld, PauseMs = 40 });
 		Assert.True(page.Has("#macro-again"));
 		await page.ChooseAsync("#macro-repeat", "Until pressed again");
 		Assert.False(page.Has("#macro-again"));

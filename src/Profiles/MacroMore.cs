@@ -3,14 +3,6 @@ namespace SharpSticks.Profiles;
 // More that a macro can do. A profile with one of these has ProfileDocument.GapsFormatVersion.
 
 /// <summary>How often the steps of a macro run. One without this runs them once.</summary>
-public enum MacroRepeatKind
-{
-	/// <summary>As often as <see cref="MacroRepeatDto.Times"/> says.</summary>
-	Times,
-	WhileHeld,
-	UntilPressedAgain,
-}
-
 public sealed record MacroRepeatDto
 {
 	public required MacroRepeatKind How { get; init; }

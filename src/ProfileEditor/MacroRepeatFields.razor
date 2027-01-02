@@ -12,7 +12,7 @@
 	</label>
 	@if (Route.Repeat is { } repeat)
 	{
-		@if (repeat.How == Profiles.MacroRepeatKind.Times)
+		@if (repeat.How == MacroRepeatKind.Times)
 		{
 			<DetailsNumber Id="macro-times" Label="@SettingFields.Times.Label" Tip="How often the steps run in all." Value="repeat.Times" Min="2" Max="100000" Step="1" ReadOnly="ReadOnly"
 			               OnChange="value => Change(repeat with { Times = value is { } times ? (int)Math.Round(times) : repeat.Times }, nameof(repeat.Times))" OnDone="Work.EndStep"/>
@@ -36,7 +36,7 @@
 
 	private void SetHow(string? value)
 	{
-		Profiles.MacroRepeatKind? how = Enum.TryParse<Profiles.MacroRepeatKind>(value, out var chosen) ? chosen : null;
+		MacroRepeatKind? how = Enum.TryParse<MacroRepeatKind>(value, out var chosen) ? chosen : null;
 		OnChange(route => MacroRepeats.With(route, how), null);
 	}
 

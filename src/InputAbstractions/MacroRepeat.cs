@@ -1,13 +1,10 @@
 namespace SharpSticks.InputAbstractions;
 
-/// <summary>How often the steps of a press run.</summary>
+/// <summary>How often the steps of a press run. Scripts and profiles have the same.</summary>
 public enum MacroRepeatKind
 {
-	/// <summary>One time for each press.</summary>
-	Once,
-
-	/// <summary><see cref="MacroRepeat.Count"/> times for each press.</summary>
-	Count,
+	/// <summary>A number of times for each press, which is once if nothing else is said.</summary>
+	Times,
 
 	/// <summary>Again and again until the button is let go. One that has begun is finished.</summary>
 	WhileHeld,
@@ -34,7 +31,7 @@ public sealed record MacroRepeat
 
 	public MacroRepeatKind Kind { get; init; }
 
-	/// <summary>Only for <see cref="MacroRepeatKind.Count"/>: how often in all, so 1 is once.</summary>
+	/// <summary>Only for <see cref="MacroRepeatKind.Times"/>: how often in all, so 1 is once.</summary>
 	public int Count { get; init; } = 1;
 
 	/// <summary>Named times that count here. Null: those of the mode, the profile or this PC.</summary>
@@ -44,10 +41,13 @@ public sealed record MacroRepeat
 	[Duration, InPlaceOf(nameof(Follows), nameof(MacroTimes.PauseMs))]
 	public double? PauseMs { get; init; }
 
+	/// <summary>Whether the steps can run more than once for a press.</summary>
+	internal bool IsMoreThanOnce => Kind != MacroRepeatKind.Times || Count > 1;
+
 	/// <param name="count">How often in all.</param>
 	/// <param name="pause">Null: <see cref="MacroTimes.PauseMs"/>.</param>
 	public static MacroRepeat Times(int count, TimeSpan? pause = null) =>
-		new() { Kind = MacroRepeatKind.Count, Count = count, PauseMs = pause?.TotalMilliseconds };
+		new() { Kind = MacroRepeatKind.Times, Count = count, PauseMs = pause?.TotalMilliseconds };
 
 	/// <inheritdoc cref="MacroRepeatKind.WhileHeld"/>
 	/// <param name="pause">Null: <see cref="MacroTimes.PauseMs"/>.</param>
