@@ -1,4 +1,5 @@
 using SharpSticks.InputAbstractions;
+using SharpSticks.ProfileEditor;
 using SharpSticks.Profiles;
 using static SharpSticks.Tests.EditorPages.EditorProfiles;
 
@@ -118,7 +119,7 @@ public sealed class SplitPageTests
 
 	[Theory]
 	[InlineData("One goes left, the other right", null, AxisMode.Unsigned, -1.0)]
-	[InlineData("The one that is pushed further counts", MergeMode.Max, AxisMode.Unsigned, null)]
+	[InlineData("The one that is pushed further counts", MergeMode.Max, null, null)]
 	[InlineData("Both add up", null, null, null)]
 	public async Task AMerge_AsksWhatShouldComeOut_AndSetsIt(string answer, MergeMode? combine, AxisMode? range, double? scale)
 	{
@@ -136,6 +137,18 @@ public sealed class SplitPageTests
 			[{ Target.Axis: Axis.Rx, First: { Source: DeviceAxisSourceDto { Axis: Axis.Slider1 } } first, Second: { Source: DeviceAxisSourceDto { Axis: Axis.Slider2 } second, Scale: null } } merged]
 			&& merged.Mode == combine && first.Scale == scale && ((DeviceAxisSourceDto)first.Source).Mode == range && second.Mode == range);
 		Assert.Equal(scale is not null, page.Has("#merge-swap"));
+		// Nobody pushes anything. The bars begin where the output rests, so those of two brakes are empty.
+		var bars = page.All("#merge-inputs .live-bar i").Select(static bar => bar["style"]).ToArray();
+		Assert.Equal(3, bars.Length);
+		if (combine is MergeMode.Max)
+		{
+			Assert.All(bars, static bar => Assert.Equal(LiveBar.OfAxis(-1.0, -1.0), bar));
+		}
+		else if (range is not null)
+		{
+			Assert.All(bars, static bar => Assert.Equal(LiveBar.OfAxis(0.0, 0.0), bar));
+		}
+
 		if (scale is not null)
 		{
 			await page.ClickAsync("#merge-swap");
@@ -174,6 +187,20 @@ public sealed class SplitPageTests
 
 		await page.DoAsync(entry);
 		Assert.Equal(question, page.Question());
+	}
+
+	[Fact]
+	public async Task TheSearch_BeginsWithSplittingTheAxis()
+	{
+		await using var page = await EditorPage.OpenAsync(WithSplit());
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device='Left stick']");
+		await page.ClickAsync(page.All("main .row").First(static row => row.Text.Contains("Gimbal X / Gimbal Y", StringComparison.Ordinal)));
+		await page.PressAsync("Ctrl+k");
+		await page.FillAsync("#search-text", "split");
+
+		Assert.StartsWith("Split into two halves…", page.All("#search-list .row")[0].Text, StringComparison.Ordinal);
+		Assert.Contains(page.All("#search-list .row"), static row => row.Text.StartsWith("Take the position now as the split", StringComparison.Ordinal));
 	}
 
 	[Fact]

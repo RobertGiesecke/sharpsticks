@@ -37,7 +37,7 @@
 <div class="four settings" id="split-settings">
 	<DetailsNumber Id="s-split" Label="@SettingFields.SplitAt.Label" Tip="Where one half ends and the other begins, in the range in which the input is read." Value="shape.SplitAt" Usual="middle" Step="0.05" Min="shape.Lowest" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 	               OnChange="value => Tune(Route with { SplitAt = Unless(value, middle) }, nameof(Route.SplitAt))"/>
-	<button class="b wide" id="s-take" data-action="Split the axis where its input is now" title="Hold the input where the halves should meet, then click." disabled="@(ReadOnly || source is null)" data-why="@(ReadOnly ? "the route is set in another mode" : "the input was not imported")" @onclick="() => Take(shape, live)">Take the position now</button>
+	<button class="b wide" id="s-take" data-action="Take the position now as the split" title="Hold the input where the halves should meet, then click." disabled="@(ReadOnly || source is null)" data-why="@(ReadOnly ? "the route is set in another mode" : "the input was not imported")" @onclick="() => Take(shape, live)">Take the position now</button>
 	<label class="wide" title="@TravelTip(travel)"><span class="d small">@SettingFields.HalfMoves.Label</span>
 		<select id="s-travel" class="f" data-action="how far each output moves" disabled="@ReadOnly" @bind:get="travel.ToString()" @bind:set="SetTravel">
 			@foreach (var (choice, words) in SettingFields.HalfMoves.Choices)

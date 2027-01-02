@@ -52,6 +52,51 @@ public sealed class RouteKindTests
 		Assert.Equal(route, RouteKinds.Convert(merged, RouteKind.Axis));
 	}
 
+	/// <summary>Two brakes on one output: nobody pushes, so the game must not see a half-pulled brake.</summary>
+	[Theory]
+	[InlineData(null, -1.0)]
+	[InlineData("min", -1.0)]
+	[InlineData("max", 1.0)]
+	public void TheOnePushedFurther_MovesTheOutputFromEndToEnd(string? restsAt, double rest)
+	{
+		var json = Json(AxisRoute());
+		if (restsAt is not null)
+		{
+			var entry = $$"""{ "neutral": { "kind": "{{restsAt}}" } }""";
+			json = json.Replace("\"identities\"", $$"""
+				"axes": { "x": {{entry}}, "z": {{entry}} }, "identities"
+				""", StringComparison.Ordinal);
+		}
+
+		var document = ProfileJson.Parse(json);
+		var merged = (MergedAxisRouteDto)RouteKinds.Convert(document.Routes!.Value[0], RouteKind.Merged, Other);
+		var route = RouteReading.WithChoice(document, document.Routes.Value[0], RouteKinds.Combined(document, merged, MergeResult.Further, null));
+		AssertValid(document, route);
+
+		using var fakes = new FakeDeviceManager();
+		var stick = fakes.AddInputDevice("Stick", deviceId: 0).AddAxis(InputAbstractions.Axis.X).AddAxis(InputAbstractions.Axis.Z).Build();
+		var output = fakes.AddOutputDevice().AddAxis(InputAbstractions.Axis.X).Build();
+		var compiled = ProfileCompiler.Compile(LoadedProfile.FromDocument(document with { Routes = [route] }), new Dictionary<string, int> { ["stick"] = 0 });
+		using var runtime = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(new()
+		{
+			Name = "test", ConnectedDevices = fakes.InputDevices, OutputDeviceFactory = fakes.OutputDeviceFactory, TimeSource = fakes.TimeSource, HostInput = fakes.HostInput, Routes = compiled.Routes,
+		});
+
+		Assert.Equal(-1.0, With(rest, rest), 1e-3);
+		Assert.Equal(1.0, With(-rest, rest), 1e-3);
+		Assert.Equal(1.0, With(rest, -rest), 1e-3);
+		Assert.Equal(0.0, With(0.0, rest), 1e-3);
+
+		double With(double first, double second)
+		{
+			stick.SetAxisValue(InputAbstractions.Axis.X, first);
+			stick.SetAxisValue(InputAbstractions.Axis.Z, second);
+			fakes.TimeSource.Advance(TimeSpan.FromMilliseconds(4));
+			runtime.ProcessFrame();
+			return output.GetAxisValue(InputAbstractions.Axis.X);
+		}
+	}
+
 	[Fact]
 	public void Fine_AsksForASecondOutput_ThatIsAnotherAxis()
 	{

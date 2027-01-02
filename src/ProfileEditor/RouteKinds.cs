@@ -176,7 +176,7 @@ public static class RouteKinds
 					First = first with { Scale = -(first.Scale ?? 1.0), Offset = first.Offset is { } offset ? -offset : null },
 				};
 			case MergeResult.Further:
-				return merged with { Mode = MergeMode.Max, First = Pushed(document, merged.First, kinds), Second = Pushed(document, merged.Second, kinds) };
+				return merged with { Mode = MergeMode.Max, First = FromEndToEnd(document, merged.First, kinds), Second = FromEndToEnd(document, merged.Second, kinds) };
 			default:
 				return merged with { Mode = null };
 		}
@@ -194,6 +194,17 @@ public static class RouteKinds
 		ComputedAxisSourceDto computed when ComputedInputs.AsDevice(document, computed, kinds) is DeviceAxisSourceDto { Mode: AxisMode.Unsigned } => input with { Scale = null, Offset = null },
 		// Nothing but the range of the route can turn -1 to 1 into 0 to 1 here.
 		_ => input with { Scale = 0.5, Offset = 0.5 },
+	};
+
+	/// <summary>The input with -1 at its lower end, or where it rests if that is an end, and 1 at its other end, so that the output rests at its lower end too.</summary>
+	private static MergedInputDto FromEndToEnd(ProfileDocument document, MergedInputDto input, CustomKinds? kinds) => input.Source switch
+	{
+		// From the whole travel, because one that rests at an end gives 0 to 1 by itself, and that is only the upper half of the output.
+		DeviceAxisSourceDto axis when AxisReading.RestingEnd(document.Devices, axis) is not null =>
+			input with { Scale = null, Offset = null, Source = axis with { Base = AxisBase.Raw, Mode = null, Invert = AxisReading.Of(document.Devices, axis with { Base = AxisBase.Axis }, hasRouteSettings: false).Invert ? true : null } },
+		DeviceAxisSourceDto axis => input with { Scale = null, Offset = null, Source = axis with { Base = null, Mode = null } },
+		ComputedAxisSourceDto computed when ComputedInputs.AsDevice(document, computed, kinds) is DeviceAxisSourceDto { Mode: AxisMode.Unsigned } => input with { Scale = 2.0, Offset = -1.0 },
+		_ => input with { Scale = null, Offset = null },
 	};
 
 	/// <summary>Whether the two inputs work against each other, so that it matters which one is the first.</summary>
