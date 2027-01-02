@@ -307,6 +307,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			ApplyNextTest();
 		}
+
+		if (Volatile.Read(ref _HasNextSend))
+		{
+			ApplyNextSend();
+		}
 	}
 	/// <summary>Takes away the buttons that have been down since the device came back, until each is let go.</summary>
 	[MethodImpl(MethodImplOptions.NoInlining)]

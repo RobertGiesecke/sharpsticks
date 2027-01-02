@@ -7,6 +7,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 	{
 		var old = (Runtime<TInputDevice, TOutputDevice>)previous;
 		((ITraceableRuntime)this).ContinueFrom(old);
+		old.EndSend();
 
 		// What is paused stays paused: the old one has let everything go, and a frame in between would press it all
 		// for a moment. Only where this one's own conditions end the pause again.
@@ -66,6 +67,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 	public void ReleaseHeldInputs()
 	{
 		EndTest(isLast: false);
+		EndSend();
 		_ExtensionOutputs?.ReleaseAll();
 		_HeldInputs?.ReleaseAll();
 	}
@@ -202,6 +204,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 
 	public RuntimeHandover CaptureHandover(HandoverNames? names = null)
 	{
+		// Whoever goes on from here knows nothing of it.
+		InterruptSend();
 		var toggles = ImmutableDictionary.CreateBuilder<string, bool>(StringComparer.Ordinal);
 		var mouseSticks = ImmutableDictionary.CreateBuilder<string, double>(StringComparer.Ordinal);
 		foreach (var (name, toggle) in names?.Toggles ?? ImmutableDictionary<string, ToggleState>.Empty)

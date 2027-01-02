@@ -1170,6 +1170,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				{
 					// First, because one of them may press keys itself.
 					EndTest(isLast: true);
+					EndSend();
 					_ExtensionOutputs?.ReleaseAll();
 				}
 				finally
@@ -1200,6 +1201,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	public int ComputeWaitTimeoutMs()
 	{
+		if (_Send is { IsHolding: true } holding)
+		{
+			// There is no frame until then, so nothing else is due.
+			return MillisecondsUntil(holding.NextTicks);
+		}
+
 		if (_AreLayerStatesOld)
 		{
 			return 0;
@@ -1221,6 +1228,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		    (deadline is null || pressDeadline < deadline))
 		{
 			deadline = pressDeadline;
+		}
+
+		if (_Send is { } send && (deadline is null || send.NextTicks < deadline))
+		{
+			deadline = send.NextTicks;
 		}
 
 		int ms;
@@ -1258,6 +1270,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	public void ProcessFrame(DebugLogger? debugLogger = null)
 	{
 		debugLogger ??= _DebugLogger;
+		if (_Send is { } send && HoldForSend(send))
+		{
+			return;
+		}
+
 		if (_Tuning is { HasPending: true } tuning)
 		{
 			tuning.ApplyPending();

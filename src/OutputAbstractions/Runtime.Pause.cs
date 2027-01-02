@@ -64,8 +64,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			return;
 		}
 
+		var heldSince = InterruptSend();
 		IsPaused = true;
-		_PausedSince = _Time.GetTimestamp();
+		_PausedSince = heldSince ?? _Time.GetTimestamp();
 		_Macros?.CancelAll();
 		foreach (var press in _Presses)
 		{

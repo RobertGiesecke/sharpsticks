@@ -26,6 +26,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 
 - Hats of virtual sticks: `vJoy.BindHat(1, HatDirection.Up)` can be pressed like a button, by routes, zones and macros. Up and right together push the hat to up-right. Say how many hats it has with `Hats` in `[OutputDevice]`, or when you call `Register`. In “Configure vJoy” they have to be continuous.
 - `stick.RouteAllTo(vJoy)` routes all axes, buttons and hats of a device at once that have no route yet.
+- A running setup can use one of its outputs by itself after some seconds, to bind it in a game: `ISendingRuntime`.
 - Your own modifiers, macro steps and calculated inputs, in classes marked with `DeriveConfig`. The editor shows a form for their settings. A calculated axis can go wherever an axis of a device can be a position: into fine axis routes, absolute-to-relative routes, and as the lever of a blend.
 - Your own outputs: a class derived from `ButtonTarget` with `DeriveConfig` can be pressed and let go like a button of a virtual device or a key, by routes, zones and macros. `SharedConnections` opens a device once for all outputs that need it.
 - Your own calculated inputs can also bring in data from outside, such as what a game or another program reports: their runtime object implements `IOutsideRuntimeSource`. The setup closes it at the end, wakes up when it calls `Set` of `IRuntimeContext.OutsideSignal`, and lets go of everything it works while there is no data.
