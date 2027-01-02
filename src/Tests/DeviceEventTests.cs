@@ -63,6 +63,20 @@ public sealed class DeviceEventTests
 	}
 
 	[Fact]
+	public void A_name_that_fits_two_devices_is_a_question_with_both()
+	{
+		var devices = ImmutableSortedDictionary<string, DeviceDto>.Empty.Add("left", new()
+		{
+			Identities = ImmutableSortedDictionary<string, DeviceIdentityDto>.Empty.Add(DeviceMatching.Windows, new() { ProductName = "Stick" }),
+		});
+		var changes = new DeviceChanges();
+		changes.Next("test", DeviceMatch.Find(devices, List()));
+
+		Assert.Equal("NeedsChoice:left?2", Said(changes.Next("test", DeviceMatch.Find(devices, List(First, Second)))));
+		Assert.Equal("Reconnected:left:Product", Said(changes.Next("test", DeviceMatch.Find(devices, List(First)))));
+	}
+
+	[Fact]
 	public void A_device_that_becomes_unclear_while_it_was_found_is_lost_first()
 	{
 		// Without an instance, only the product says which one it is.

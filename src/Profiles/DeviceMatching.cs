@@ -25,7 +25,8 @@ public static class DeviceMatching
 	/// <summary>
 	/// What the enumeration needs to give each device its id. Without an entry for
 	/// <paramref name="platform"/>, the product of another system is used: both encode vendor and
-	/// product the same way. The instance is left out then, because it means something else there.
+	/// product the same way. The instance is left out then, because it means something else there. An entry with only a name
+	/// finds the connected device that is called so, if there is exactly one.
 	/// </summary>
 	public static ImmutableArray<DeclaredInputDevice> Declare(
 		IReadOnlyDictionary<string, DeviceDto> devices,

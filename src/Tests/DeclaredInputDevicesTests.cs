@@ -48,6 +48,37 @@ public sealed class DeclaredInputDevicesTests
 	}
 
 	[Fact]
+	public void ANameAlone_FindsTheOnlyDeviceThatIsCalledSo()
+	{
+		DeclaredInputDevice[] declared = [Declared(3, Device("Stick", Guid.Empty))];
+
+		Assert.Equal([0, 3], Assign(declared, Device("Throttle", ThrottleProduct, InstanceA), Device("Stick", StickProduct, InstanceB)));
+		Assert.Equal([0], Assign(declared, Device("stick", StickProduct, InstanceB)));
+	}
+
+	[Fact]
+	public void ANameAlone_IsNoGuess()
+	{
+		// Two are called so, whatever else one of them is used for.
+		Assert.Equal([0, 1], Assign([Declared(3, Device("Stick", Guid.Empty))], Device("Stick", StickProduct, InstanceA), Device("Stick", ThrottleProduct, InstanceB)));
+		Assert.Equal([5, 0], Assign([Declared(3, Device("Stick", Guid.Empty)), Declared(5, Device("Stick", StickProduct, InstanceA))],
+			Device("Stick", StickProduct, InstanceA), Device("Stick", StickProduct, InstanceB)));
+		// Or two want the same one.
+		Assert.Equal([0], Assign([Declared(3, Device("Stick", Guid.Empty)), Declared(4, Device("Stick", Guid.Empty))], Device("Stick", StickProduct, InstanceA)));
+	}
+
+	[Fact]
+	public void ANameAlone_TakesNothingFromWhoeverSaysMore()
+	{
+		// The lower id would come first among equals.
+		Assert.Equal([4], Assign([Declared(3, Device("Stick", Guid.Empty)), Declared(4, Device("Stick", StickProduct))], Device("Stick", StickProduct, InstanceA)));
+		// A product id still never gives way to a name.
+		Assert.Equal([0], Assign([Declared(3, Device("Stick", ThrottleProduct))], Device("Stick", StickProduct, InstanceA)));
+		// And without product ids on both sides, two of a name are given out in their order, as before.
+		Assert.Equal([3, 4], Assign([Declared(3, Device("Stick", Guid.Empty)), Declared(4, Device("Stick", Guid.Empty))], Device("Stick", Guid.Empty), Device("Stick", Guid.Empty)));
+	}
+
+	[Fact]
 	public void ReorderedEnumeration_KeepsTheDeclaredIds()
 	{
 		DeclaredInputDevice[] declared =

@@ -42,8 +42,8 @@ public sealed class DeviceChanges
 			{
 				now[alias] = match switch
 				{
-					{ Match: null or DeviceMatchKind.Missing } => State.Missing,
 					{ Ambiguous: true } => State.Unclear,
+					{ Match: null or DeviceMatchKind.Missing } => State.Missing,
 					_ => State.Found,
 				};
 			}
@@ -96,7 +96,7 @@ public sealed class DeviceChanges
 				Candidates =
 				[
 					..matches.Where(match => match.Current is { } current && (match.Alias is null || match.Ambiguous)
-						&& (current.ProductGuid, current.ProductGuid is null ? current.ProductName : null) == group.Key).Select(static match => match.Current!),
+						&& (group.Key.Name is { } name ? current.ProductName == name : current.ProductGuid == group.Key.Product)).Select(static match => match.Current!),
 				],
 			});
 		}
@@ -104,10 +104,11 @@ public sealed class DeviceChanges
 		return changes.ToImmutable();
 	}
 
-	private static (Guid?, string?) ProductOf(ImmutableArray<DeviceMatch> matches, string alias) =>
-		matches.First(match => match.Alias == alias).Current is { } current
+	/// <summary>By the name where there is no product id, or where the profile doesn't have it.</summary>
+	private static (Guid? Product, string? Name) ProductOf(ImmutableArray<DeviceMatch> matches, string alias) =>
+		matches.First(match => match.Alias == alias) is { Current: { } current }
 			? (current.ProductGuid, current.ProductGuid is null ? current.ProductName : null)
-			: default;
+			: (null, matches.First(match => match.Alias == alias).SoughtName);
 }
 
 /// <summary>What a profile that runs says about its devices, and the way to tell it which device is which.</summary>

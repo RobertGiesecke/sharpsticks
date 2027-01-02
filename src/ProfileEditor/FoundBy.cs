@@ -22,8 +22,8 @@ public static class FoundBy
 			{ By: DeviceMatchBy.Instance } => $"Instance ID and {product}",
 			{ By: DeviceMatchBy.FormerInstance, Fitting: > 1 } => $"Its former instance ID and {product}, but {Devices(match.Fitting)} have both",
 			{ By: DeviceMatchBy.FormerInstance } => $"Its former instance ID and {product}.{(isStoredAnew ? " The next save stores the new one." : null)}",
-			{ By: DeviceMatchBy.Product, Fitting: > 1 } => $"{Capital(product)} matches {Devices(match.Fitting)}. {WhyNoInstance()}",
-			{ By: DeviceMatchBy.Product, Seeking: > 1 } => $"{Capital(product)} matches one connected device, but {Number(match.Seeking)} devices of the profile look for it. {WhyNoInstance()}",
+			{ Fitting: > 1 } => $"{Capital(product)} matches {Devices(match.Fitting)}. {WhyNoInstance()}",
+			{ Seeking: > 1 } => $"{Capital(product)} matches one connected device, but {Number(match.Seeking)} devices of the profile look for it. {WhyNoInstance()}",
 			{ By: DeviceMatchBy.Product, OfProduct: > 1 } => $"{Capital(product)}, the only one left: the others were found by their instance ID. {WhyNoInstance()}",
 			{ By: DeviceMatchBy.Product } => $"{Capital(product)}, the only one connected. {WhyNoInstance()}",
 			{ Match: DeviceMatchKind.Missing, OfProduct: 0 } => hasInstance

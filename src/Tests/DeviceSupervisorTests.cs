@@ -436,6 +436,78 @@ public sealed class DeviceSupervisorTests : IDisposable
 		Assert.Equal(0.45, _Output.GetAxisValue(Axis.Y), 3);
 	}
 
+	/// <summary>A runtime that waits for devices of which it only knows the names, with the ids from 1.</summary>
+	private DeviceSupervisor<FakeJoystickDevice, FakeOutputDevice> StartWaitingFor(params string[] names)
+	{
+		Axis[] targets = [Axis.X, Axis.Y, Axis.Z];
+		var missing = names.Select(static (name, index) => new FakeJoystickDevice(index + 1, name, [Axis.X, Axis.Slider1], 8)).ToArray();
+		_Runtime = _Fakes.BuildRuntime(new()
+		{
+			Name = "test",
+			ConnectedDevices = [],
+			MissingDevices = MissingDevices.Unavailable,
+			Routes = [..missing.Select((device, index) => (IConfigurableRoute)device.BindAxis(Axis.X).RouteTo(_Output.BindAxis(targets[index])))],
+		});
+		_Owned.Add(_Runtime);
+		var supervisor = new DeviceSupervisor<FakeJoystickDevice, FakeOutputDevice>(_Runtime, _Board, _Board.WatchDevices(), new()
+		{
+			Settle = FromMilliseconds(1),
+			Identities = missing.ToDictionary(static device => device.DeviceId, static device => new InputDeviceIdentity { ProductName = device.Name, ProductGuid = Guid.Empty }),
+		});
+		supervisor.Changed += change =>
+		{
+			lock (_Events)
+			{
+				_Events.Add(change);
+			}
+		};
+		_Owned.Add(supervisor);
+		return supervisor;
+	}
+
+	[Fact]
+	public void A_device_that_only_has_a_name_is_bound_when_the_only_one_with_it_appears()
+	{
+		StartWaitingFor("Stick");
+		_Board.Add("Throttle", Throttle);
+		var stick = _Board.Add("Stick", Stick);
+		stick.Axes[Axis.X] = 0.45;
+		Until(() => Said == "Reconnected:1:Product", "it is there");
+		Assert.Equal(0.45, _Output.GetAxisValue(Axis.X), 3);
+
+		// It stays with it when another one with the name comes.
+		var second = _Board.Add("Stick", Stick);
+		Settle();
+		Assert.Equal(("Reconnected:1:Product", 0), (Said, second.Opens));
+	}
+
+	[Fact]
+	public void Two_devices_with_the_name_are_a_question_until_one_of_them_is_gone()
+	{
+		var supervisor = StartWaitingFor("Stick");
+		var first = _Board.Add("Stick", Stick, announce: false);
+		var second = _Board.Add("Stick", Throttle);
+		Until(() => Said == "NeedsChoice:1", "the question");
+		Assert.Equal([first.InstanceGuid, second.InstanceGuid], Events[0].Candidates.Select(static device => device.InstanceGuid));
+		_Board.Announce();
+		Settle();
+		Assert.Equal(("NeedsChoice:1", 0, 0), (Said, first.Opens, second.Opens));
+		Assert.Equal([1], supervisor.Missing);
+
+		_Board.Unplug(first);
+		Until(() => Said == "NeedsChoice:1 Reconnected:1:Product", "the other one is meant");
+		Assert.Equal(1, second.Opens);
+	}
+
+	[Fact]
+	public void Two_ids_with_the_same_name_do_not_share_one_device()
+	{
+		StartWaitingFor("Stick", "Stick");
+		var stick = _Board.Add("Stick", Stick);
+		Until(() => Said == "NeedsChoice:1+2", "the question");
+		Assert.Equal(0, stick.Opens);
+	}
+
 	[Fact]
 	public void The_input_side_of_a_virtual_output_device_is_left_alone()
 	{

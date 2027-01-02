@@ -123,6 +123,36 @@ public sealed class DeviceListTests
 		Assert.Equal("Product name, the only one connected. The profile has no instance ID of it.", FoundBy(devices, list));
 	}
 
+	private static DeviceDto Named(string name = "Stick") => new()
+	{
+		Identities = ImmutableSortedDictionary<string, DeviceIdentityDto>.Empty.Add(DeviceMatching.Windows, new() { ProductName = name }),
+	};
+
+	[Fact]
+	public void ANameAlone_FindsTheOnlyDeviceThatIsCalledSo()
+	{
+		var match = Of(DeviceMatch.Find(Devices(("a", Named())), Connected((StickProduct, First))), "a");
+		Assert.Equal((DeviceMatchKind.Product, false, First), (match.Match, match.Ambiguous, match.Current!.InstanceGuid));
+		Assert.Equal("Product name, the only one connected. The profile has no instance ID of it.", FoundBy(Devices(("a", Named())), Connected((StickProduct, First))));
+		Assert.Equal("Looked for its product name. No connected device has it.", FoundBy(Devices(("a", Named("Pad"))), Connected((StickProduct, First))));
+	}
+
+	[Fact]
+	public void ANameAlone_ThatFitsMoreThanOne_IsUnclearAndNotGuessed()
+	{
+		var two = Connected((StickProduct, First), (PedalsProduct, Second));
+		var match = Of(DeviceMatch.Find(Devices(("a", Named())), two), "a");
+		Assert.Equal((DeviceMatchKind.Missing, true, null), (match.Match, match.Ambiguous, match.Current));
+		Assert.Equal("Product name matches two connected devices. The profile has no instance ID of it.", FoundBy(Devices(("a", Named())), two));
+		// Both are still there to be chosen.
+		Assert.Equal(2, DeviceMatch.Find(Devices(("a", Named())), two).Count(static other => other.Alias is null));
+
+		Assert.Equal("Product name matches one connected device, but two devices of the profile look for it. The profile has no instance ID of it.",
+			FoundBy(Devices(("a", Named()), ("b", Named())), Connected((StickProduct, First))));
+		Assert.Equal("Product name matches one connected device, but other devices of the profile were found there. The profile has no instance ID of it.",
+			FoundBy(Devices(("a", Named()), ("b", Device(StickProduct, First))), Connected((StickProduct, First))));
+	}
+
 	[Fact]
 	public void NotFound_SaysWhatWasLookedFor()
 	{

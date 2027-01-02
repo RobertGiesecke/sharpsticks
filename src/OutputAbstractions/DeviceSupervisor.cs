@@ -70,7 +70,8 @@ public sealed record DeviceSupervisorOptions
 /// Keeps the devices of a running runtime in step with what is plugged in (library design, section 6b). A device
 /// that is gone is taken away, so that its inputs count as let go. A device that appears is given to the id that
 /// waits for it: by product and instance, or by product alone if exactly one id waits for that product and exactly
-/// one free device of it is there. Otherwise nothing is bound and <see cref="DeviceEventKind.NeedsChoice"/> asks,
+/// one free device of it is there. An id that only knows a name gets the device with that name, if exactly one is
+/// connected. Otherwise nothing is bound and <see cref="DeviceEventKind.NeedsChoice"/> asks,
 /// because while flying a missing stick is better than two swapped ones. A device that is connected is never
 /// moved to another id.
 /// </summary>
@@ -391,7 +392,9 @@ public sealed class DeviceSupervisor<TInputDevice, TOutputDevice> : IDisposable
 				}
 			}
 
-			var waiting = _Slots.Where(slot => slot is { Bound: null, Wanted: not null } && !plans.Exists(plan => plan.Slot == slot)).ToArray();
+			// Those that only know a name come last, so that they take nothing from one that says more.
+			var waiting = _Slots.Where(slot => slot is { Bound: null, Wanted: not null } && !plans.Exists(plan => plan.Slot == slot))
+				.OrderBy(static slot => slot.Wanted!.Value.ProductGuid == Guid.Empty).ToArray();
 			List<DeviceEvent> questions = [];
 			foreach (var slot in waiting)
 			{
@@ -403,6 +406,13 @@ public sealed class DeviceSupervisor<TInputDevice, TOutputDevice> : IDisposable
 				}
 
 				var free = Enumerable.Range(0, present.Length).Where(index => !claimed[index] && IsSameProduct(present[index], wanted)).ToArray();
+				if (free.Length == 0 && DeclaredInputDevices.FindByName(present, wanted).Count > 0)
+				{
+					// All with the name count, also one that another id has: which of them is meant, the name doesn't say.
+					var named = Enumerable.Range(0, present.Length).Where(index => string.Equals(present[index].ProductName, wanted.ProductName, StringComparison.Ordinal)).ToArray();
+					free = named.All(index => claimed[index]) ? [] : named;
+				}
+
 				if (sameProduct.Length == 1 && free.Length == 1)
 				{
 					claimed[free[0]] = true;

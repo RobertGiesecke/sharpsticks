@@ -157,7 +157,9 @@ public static class DeclaredInputDevices
 	/// Tier 1: same product and same (non-empty) instance guid, then the same with the instance guid
 	/// that a device had formerly (<see cref="InputDeviceIdentity.FormerInstanceGuid"/>). Tier 2: the remaining
 	/// declarations of a product, by ascending declared id, take the remaining connected devices
-	/// of that product in enumeration order. A declaration nothing matches keeps its id reserved,
+	/// of that product in enumeration order. Tier 3: a declaration without a product guid takes the device
+	/// of its name, if exactly one is connected and no other declaration wants it by its name too
+	/// (see <see cref="FindByName"/>). A declaration nothing matches keeps its id reserved,
 	/// so the id reads as "not connected" instead of silently naming another device. Connected
 	/// devices without a declaration get the free ids, ascending in enumeration order.
 	/// </summary>
@@ -221,10 +223,26 @@ public static class DeclaredInputDevices
 			}
 		}
 
+		using var byName = new PooledList<DeclaredInputDevice>();
 		foreach (var declaration in pending)
 		{
 			var match = FindUnassigned(connected, deviceIds, declaration.Identity, InstanceMatch.None);
 			if (match != unassigned)
+			{
+				deviceIds[match] = declaration.DeviceId;
+			}
+			else if (declaration.Identity.ProductGuid == Guid.Empty)
+			{
+				byName.Add(declaration);
+			}
+		}
+
+		// Last, so that a name takes nothing from a declaration that says more.
+		foreach (var declaration in byName)
+		{
+			var name = declaration.Identity.ProductName;
+			if (FindByName(connected, declaration.Identity) is (1, var match) && deviceIds[match] == unassigned
+			    && byName.FindAll(other => other.Identity.ProductName == name).Count == 1)
 			{
 				deviceIds[match] = declaration.DeviceId;
 			}
@@ -278,5 +296,29 @@ public static class DeclaredInputDevices
 			a.ProductGuid == b.ProductGuid
 			&& (a.ProductGuid != Guid.Empty
 			    || string.Equals(a.ProductName, b.ProductName, StringComparison.Ordinal));
+	}
+
+	/// <summary>
+	/// The connected devices that a device without a product guid can mean: those with its name. Only a single one is
+	/// no guess, whatever else the others are used for.
+	/// </summary>
+	/// <returns>How many there are, and the first one or -1. None for a device that has a product guid, which says more than a name.</returns>
+	internal static (int Count, int First) FindByName(ReadOnlySpan<InputDeviceIdentity> connected, in InputDeviceIdentity wanted)
+	{
+		var (count, first) = (0, -1);
+		if (wanted.ProductGuid != Guid.Empty)
+		{
+			return (count, first);
+		}
+
+		for (var index = 0; index < connected.Length; index++)
+		{
+			if (string.Equals(connected[index].ProductName, wanted.ProductName, StringComparison.Ordinal))
+			{
+				(count, first) = (count + 1, count == 0 ? index : first);
+			}
+		}
+
+		return (count, first);
 	}
 }

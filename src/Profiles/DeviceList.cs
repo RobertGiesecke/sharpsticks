@@ -181,8 +181,15 @@ public sealed record DeviceMatch
 	/// <summary>How many devices of the profile look for the same product and were not found by an instance id, this one included.</summary>
 	public int? Seeking { get; init; }
 
-	/// <summary>Another connected device fits just as well, or another alias.</summary>
+	/// <summary>
+	/// Another connected device fits just as well, or another alias. Without <see cref="Current"/>, the profile only has the
+	/// name of the device, and a start gives it none of them.
+	/// </summary>
 	public bool Ambiguous { get; init; }
+
+	/// <summary>The name that fits more than one connected device. Only where <see cref="Ambiguous"/> comes without <see cref="Current"/>.</summary>
+	[JsonIgnore]
+	public string? SoughtName { get; init; }
 
 	public ConnectedDevice? Current { get; init; }
 
@@ -268,6 +275,25 @@ public sealed record DeviceMatch
 		foreach (var alias in devices.Keys)
 		{
 			var pair = ids.TryGetValue(alias, out var id) ? taken.First(pair => pair.declared.DeviceId == id) : (default, Index: -1);
+			if (pair.Index < 0 && ids.ContainsKey(alias) && DeclaredInputDevices.FindByName(found, pair.declared.Identity) is (> 0 and var named, _))
+			{
+				// It has only a name. Either that fits more than one, or the only one with it is another device of the profile.
+				var name = pair.declared.Identity;
+				var others = taken.Count(other => other.Index < 0 && IsSameProduct(other.declared.Identity, name));
+				var isUnclear = Enumerable.Range(0, found.Length).Any(index => found[index].ProductName == name.ProductName && taken.All(other => other.Index != index));
+				result.Add(new()
+				{
+					Alias = alias,
+					Match = DeviceMatchKind.Missing,
+					OfProduct = named,
+					Fitting = isUnclear ? named : null,
+					Seeking = isUnclear ? others : null,
+					Ambiguous = isUnclear,
+					SoughtName = isUnclear ? name.ProductName : null,
+				});
+				continue;
+			}
+
 			if (pair.Index < 0)
 			{
 				result.Add(new()
@@ -284,7 +310,7 @@ public sealed record DeviceMatch
 			// Only one device left for only one alias is no guess.
 			var fitting = isExact
 				? found.Count(other => IsSameInstance(other, identity))
-				: found.Where((other, index) => !exact.Contains(index) && IsSameProduct(other, identity)).Count();
+				: found.Where((other, index) => !exact.Contains(index) && Fits(other, identity)).Count();
 			var seeking = taken.Count(other => !exact.Contains(other.Index) && IsSameProduct(other.declared.Identity, identity));
 			result.Add(new()
 			{
@@ -293,12 +319,19 @@ public sealed record DeviceMatch
 				By = !isExact ? DeviceMatchBy.Product
 					: found[pair.Index].InstanceGuid == identity.InstanceGuid ? DeviceMatchBy.Instance
 					: DeviceMatchBy.FormerInstance,
-				OfProduct = found.Count(other => IsSameProduct(other, identity)),
+				OfProduct = found.Count(other => Fits(other, identity)),
 				Fitting = fitting,
 				Seeking = seeking,
 				Current = connected[pair.Index],
 				Ambiguous = fitting > 1 || !isExact && seeking > 1,
 			});
+		}
+
+		// A device that only has a name was found by it, so it was the only one. Otherwise the product says it.
+		bool Fits(in InputDeviceIdentity other, in InputDeviceIdentity wanted)
+		{
+			var product = wanted;
+			return IsSameProduct(other, wanted) || wanted.ProductGuid == Guid.Empty && other.ProductName == wanted.ProductName && !found.Any(any => IsSameProduct(any, product));
 		}
 
 		for (var index = 0; index < found.Length; index++)
