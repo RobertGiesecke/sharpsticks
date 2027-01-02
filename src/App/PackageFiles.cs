@@ -221,7 +221,9 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 	/// <summary>Says it in words for the user. Those of .NET are for the log.</summary>
 	private static ProfileException Unusable(Exception exception, string path, string? name, string done)
 	{
-		var shown = $"“{PackageText.Short(Path.GetFileName(name ?? path), 100)}”";
+		// The browser may be on another system than the app, and name the file as that one does.
+		var whole = name ?? path;
+		var shown = $"“{PackageText.Short(whole[(whole.LastIndexOfAny(['\\', '/']) + 1)..], 100)}”";
 		if (exception is FileNotFoundException or DirectoryNotFoundException)
 		{
 			// Asked while the user types the path, so it is nothing for the log.

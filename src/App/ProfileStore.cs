@@ -325,7 +325,13 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 			{
 				for (var number = 1;; number++)
 				{
-					var path = Path.Combine(catalog.Folder, ProfileFileName.For(name, number));
+					var file = ProfileFileName.For(name, number);
+					var path = Path.Combine(catalog.Folder, file);
+					if (IsTaken(file))
+					{
+						continue;
+					}
+
 					try
 					{
 						lock (_Gate)

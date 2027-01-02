@@ -393,6 +393,9 @@ internal sealed partial class ScriptImporter(IScriptProcessRunner processes, Scr
 	[GeneratedRegex(@"\s*\[[^\[\]]*proj\]\s*$")]
 	private static partial Regex ProjectSuffix();
 
+	/// <summary>Also a .DLL on Linux, where the pattern would look at the case.</summary>
+	private static readonly EnumerationOptions _AllLibraries = new() { RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = 0, IgnoreInaccessible = false };
+
 	/// <summary>Refuses a program that has the library with which it could start its profile, or not the one that writes it.</summary>
 	/// <param name="program">Its .dll. Only read.</param>
 	internal static void CheckProgram(string program)
@@ -402,7 +405,7 @@ internal sealed partial class ScriptImporter(IScriptProcessRunner processes, Scr
 			var folder = Path.GetDirectoryName(program)!;
 			var settings = Path.ChangeExtension(program, ".deps.json");
 			var (_, used) = Read(program);
-			if (Directory.EnumerateFiles(folder, "*.dll", SearchOption.AllDirectories).Any(static file => Is(Path.GetFileNameWithoutExtension(file), Library))
+			if (Directory.EnumerateFiles(folder, "*.dll", _AllLibraries).Any(static file => Is(Path.GetFileNameWithoutExtension(file), Library))
 			    || used.Any(static name => Is(name, Library))
 			    || File.Exists(settings) && File.ReadAllText(settings).Contains($"\"{Library}/", StringComparison.OrdinalIgnoreCase))
 			{

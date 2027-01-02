@@ -38,7 +38,7 @@ public sealed class AddExtensionPageTests : ExtensionsPageTestBase
 		await page.FillAsync("#picker-text", "Other.Pack.1.2.3.nupkg");
 		Assert.Empty(Names(page));
 
-		await page.FillAsync("#picker-text", @"""C:\packs\Other.Pack.1.2.3.nupkg""");
+		await page.FillAsync("#picker-text", $"\"{PcPath.Of(@"C:\packs\Other.Pack.1.2.3.nupkg")}\"");
 		await page.UntilAsync(() => Names(page) is ["Add Other.Pack.1.2.3.nupkg"]);
 		await page.PassAsync(2000);
 		Assert.DoesNotContain(Requests("extensions.search"), static request => request.ToJsonString().Contains("packs", StringComparison.Ordinal));

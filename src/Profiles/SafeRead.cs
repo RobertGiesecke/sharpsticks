@@ -6,6 +6,10 @@ namespace SharpSticks.Profiles;
 public static class SafeRead
 {
 	private const int SharingViolation = unchecked((int)0x80070020);
+
+	/// <summary>EAGAIN of Linux, which .NET passes on as it is. Only programs that lock the file are seen there, such as another SharpSticks.</summary>
+	private const int LockedOnLinux = 11;
+
 	private static readonly TimeSpan _Wait = TimeSpan.FromMilliseconds(5);
 
 	/// <summary>On a busy PC the one that replaces the file can be stopped in the middle of it, until it is its turn again.</summary>
@@ -18,7 +22,7 @@ public static class SafeRead
 	private static readonly TimeSpan _Gap = TimeSpan.FromMilliseconds(100);
 
 	/// <summary>Somebody else has the file open. It is there, and most likely can be read again in a moment.</summary>
-	public static bool IsInUse(IOException exception) => exception.HResult == SharingViolation;
+	public static bool IsInUse(IOException exception) => exception.HResult == (OperatingSystem.IsLinux() ? LockedOnLinux : SharingViolation);
 
 	/// <summary>
 	/// Whoever moves another file over this one has it open for deleting for a moment, and Windows only lets those read it then who

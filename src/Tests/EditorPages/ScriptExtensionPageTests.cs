@@ -7,7 +7,7 @@ public sealed class ScriptExtensionPageTests : ExtensionsPageTestBase
 	public async Task AScript_IsPacked_AfterItsIdAndTheAnswer()
 	{
 		await using var page = await OpenAsync();
-		await ShowAsync(page, @"""C:\Scripts\mouse-assist.cs""");
+		await ShowAsync(page, $"\"{PcPath.Of(@"C:\Scripts\mouse-assist.cs")}\"");
 		await page.UntilAsync(() => Names(page) is ["Make a package from mouse-assist.cs"]);
 		await page.PressAsync("Enter");
 		await page.UntilAsync(() => page.One("#picker-text").Value == "MouseAssist");
@@ -21,8 +21,8 @@ public sealed class ScriptExtensionPageTests : ExtensionsPageTestBase
 		await page.UntilAsync(() => page.Has("#ext-doing") && page.Text("#ext-doing") == "Packing the script…");
 		await page.UntilAsync(() => Row(page, "MouseAssist").Contains("pinned 1.0.1", StringComparison.Ordinal));
 		var request = Assert.Single(Requests("extensions.packScript"));
-		Assert.Equal(("MouseAssist", @"C:\Scripts\mouse-assist.cs", "profile"), (request["package"]!.GetValue<string>(), request["path"]!.GetValue<string>(), request["scope"]!.GetValue<string>()));
-		Assert.Equal(("script mouse-assist.cs", @"C:\Scripts\mouse-assist.cs"), (page.Text("#ext-from"), page.One("#ext-from")["title"]));
+		Assert.Equal(("MouseAssist", PcPath.Of(@"C:\Scripts\mouse-assist.cs"), "profile"), (request["package"]!.GetValue<string>(), request["path"]!.GetValue<string>(), request["scope"]!.GetValue<string>()));
+		Assert.Equal(("script mouse-assist.cs", PcPath.Of(@"C:\Scripts\mouse-assist.cs")), (page.Text("#ext-from"), page.One("#ext-from")["title"]));
 		Assert.False(page.Has("#ext-stale"));
 	}
 

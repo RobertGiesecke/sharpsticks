@@ -132,6 +132,12 @@ internal sealed partial class ProfileStore
 		}
 	}
 
+	/// <summary>
+	/// Whether the folder has a file whose name is the same but for its case. Linux would take both, and they would become one when the
+	/// folder goes to Windows.
+	/// </summary>
+	private bool IsTaken(string file) => Directory.EnumerateFileSystemEntries(catalog.Folder).Any(path => Path.GetFileName(path.AsSpan()).Equals(file, StringComparison.OrdinalIgnoreCase));
+
 	public string CreateDeviceFile(string name, string json)
 	{
 		try
@@ -145,6 +151,11 @@ internal sealed partial class ProfileStore
 				{
 					var file = ProfileFileName.For(name, number, DeviceFileExtension);
 					var path = Path.Combine(catalog.Folder, file);
+					if (IsTaken(file))
+					{
+						continue;
+					}
+
 					try
 					{
 						lock (_Gate)

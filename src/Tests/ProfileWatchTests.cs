@@ -66,7 +66,7 @@ public abstract class ProfileWatchTestBase : IAsyncDisposable
 	private protected ProfileWatchTestBase(IProfileHosts? hosts = null)
 	{
 		Save("test", _Routes);
-		_Supervisor = new(Launch, null, hosts) { WatchLinger = 300.Milliseconds, WatchPausedAfter = 50.Milliseconds };
+		_Supervisor = new(Launch, null, hosts) { CanLendOutputs = true, WatchLinger = 300.Milliseconds, WatchPausedAfter = 50.Milliseconds };
 		_Store = new(new ProfileCatalog(_Folder), () => _Supervisor!.Current);
 		_Hub = new(_Store.Revision);
 		_Supervisor.ReportTo(_Hub, _Store.FindWatched);

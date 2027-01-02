@@ -343,7 +343,7 @@ public sealed class ExtensionPageTests
 
 	private static async Task ChooseFileAsync(EditorPage page, string name)
 	{
-		await page.FillAsync("#picker-text", $"\"C:\\Downloads\\{name}\"");
+		await page.FillAsync("#picker-text", $"\"{PcPath.Of($@"C:\Downloads\{name}")}\"");
 		await page.UntilAsync(() => page.Has("#pick-list .pick-row"));
 		Assert.Equal($"Add {name}", page.One("#pick-list .pick-row").Text);
 		await page.PressAsync("Enter");
@@ -415,7 +415,7 @@ public sealed class ExtensionPageTests
 	{
 		await using var page = await OpenMissingAsync();
 		await page.ClickAsync(FromFile);
-		await page.FillAsync("#picker-text", @"C:\Downloads\Other.Tools.3.0.0.nupkg");
+		await page.FillAsync("#picker-text", PcPath.Of(@"C:\Downloads\Other.Tools.3.0.0.nupkg"));
 		await page.UntilAsync(() => page.Has("#picker-none") && page.Text("#picker-none") == "This is Other.Tools 3.0.0, not My.Extension.");
 		Assert.True(page.Has("#picker-none.bad"));
 		await page.PressAsync("Enter");
@@ -453,7 +453,7 @@ public sealed class ExtensionPageTests
 	{
 		await using var page = await OpenMissingAsync();
 		await page.ClickAsync("#ext-add");
-		await page.FillAsync("#picker-text", "\"C:\\Downloads\\New.Tools.1.0.0.nupkg\"");
+		await page.FillAsync("#picker-text", $"\"{PcPath.Of(@"C:\Downloads\New.Tools.1.0.0.nupkg")}\"");
 		Assert.Contains("Add New.Tools.1.0.0.nupkg", page.All("#pick-list .pick-row").Select(static row => row.Text));
 	}
 
@@ -480,7 +480,7 @@ public sealed class ExtensionPageTests
 		Assert.StartsWith("Type or paste the whole path", page.Text("#picker-none"), StringComparison.Ordinal);
 
 		// The line is only there while nothing is typed.
-		await page.FillAsync("#picker-text", @"C:\Downloads\My.Extension.1.0.2.nupkg");
+		await page.FillAsync("#picker-text", PcPath.Of(@"C:\Downloads\My.Extension.1.0.2.nupkg"));
 		await page.UntilAsync(() => page.Has("#pick-list .pick-row"));
 		Assert.Equal(["Add My.Extension.1.0.2.nupkg"], Lines(page));
 		await page.FillAsync("#picker-text", string.Empty);

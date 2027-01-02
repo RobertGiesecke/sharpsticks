@@ -43,6 +43,7 @@ public sealed class CodeSearchTests
 	[Fact]
 	public void ShortcutsAndOpeners_AreFoundOnce()
 	{
+		Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows has them.");
 		_System.StartMenu = [@"C:\Tools\calc.exe", Zed, Rider];
 		_System.Openers[".sln"] = [OldRider, Studio, @"C:\Common\VSLauncher.exe", @"C:\Gone\gone.exe"];
 		_System.Openers[".cs"] = [Studio, Pad, @"\\server\share\Code.exe", @"\\server\share\pad.exe"];

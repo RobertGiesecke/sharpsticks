@@ -7,13 +7,13 @@ namespace SharpSticks.Tests.EditorPages;
 /// <summary>A profile with extensions, and others that can be added. Nothing is built, and nothing leaves the PC.</summary>
 public abstract class ExtensionsPageTestBase
 {
-	private const string Extensions =
-		"""
+	private static readonly string _Extensions =
+		$$"""
 		"sources": [{ "package": "Mine.Extensions" }],
 		"packages": [
 			{ "package": "Mine.Extensions", "version": "1.0.0-debug.3" }, { "package": "Other.Tools", "version": "3.0.0", "agreed": true },
-			{ "package": "Old.Script", "version": "1.0.3", "agreed": true, "script": "C:\\Scripts\\old.cs", "scriptState": "changed" },
-			{ "package": "Gone.Script", "version": "1.0.1", "agreed": true, "script": "C:\\Scripts\\gone.cs", "scriptState": "missing" }
+			{ "package": "Old.Script", "version": "1.0.3", "agreed": true, "script": "{{PcPath.Of("""C:\\Scripts\\old.cs""")}}", "scriptState": "changed" },
+			{ "package": "Gone.Script", "version": "1.0.1", "agreed": true, "script": "{{PcPath.Of("""C:\\Scripts\\gone.cs""")}}", "scriptState": "missing" }
 		],
 		"online": [
 			{ "package": "Contoso.Levers", "versions": ["3.1.0"], "by": "contoso", "about": "Levers that remember." },
@@ -26,7 +26,7 @@ public abstract class ExtensionsPageTestBase
 	private protected async Task<EditorPage> OpenAsync()
 	{
 		var profile = Change("Adding", """ "packages": [{ "id": "Mine.Extensions", "version": "1.0.0-debug.3", "follow": true }, { "id": "Old.Script", "version": "1.0.3" }, { "id": "Gone.Script", "version": "1.0.1" }] """);
-		var host = new EditorHost(string.Empty, Extensions, [profile]);
+		var host = new EditorHost(string.Empty, _Extensions, [profile]);
 		host.Instead = (request, ask) =>
 		{
 			if (request["type"]!.GetValue<string>().StartsWith("extensions.", StringComparison.Ordinal))
