@@ -10,6 +10,9 @@
 	/// <summary>Where the profile has what the field is for. Everything in it belongs to the field too.</summary>
 	[Parameter, EditorRequired] public string Path { get; set; } = null!;
 
+	/// <summary>Which of them, if the others stand elsewhere.</summary>
+	[Parameter] public Func<ProfileProblem, bool>? Where { get; set; }
+
 	private bool IsHere(ProfileProblem problem) =>
-		problem.Path.StartsWith(Path, StringComparison.Ordinal) && (problem.Path.Length == Path.Length || problem.Path[Path.Length] is '.' or '[');
+		Where?.Invoke(problem) != false && problem.Path.StartsWith(Path, StringComparison.Ordinal) && (problem.Path.Length == Path.Length || problem.Path[Path.Length] is '.' or '[');
 }

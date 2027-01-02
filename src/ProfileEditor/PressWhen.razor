@@ -8,9 +8,9 @@
 	var whole = ExpressionTree.Plain(condition ?? Source) is GroupSourceDto or CompareSourceDto or RangeSourceDto ? condition : null;
 }
 <span class="press-when @Class @(how is { } said ? $"is-{said.ToString().ToLowerInvariant()}" : null)">
-	<select class="f" id="@Id" aria-label="@(HasLabel ? null : $"When {What} counts")" data-action="@($"when {What} counts")" title="@PressWays.Of(how).Tip" disabled="@ReadOnly" aria-invalid="@Fields?.Invalid(Id)"
+	<select class="f" id="@Id" aria-label="@(HasLabel ? null : $"When {What} counts")" data-action="@($"when {What} counts")" title="@PressWays.Of(how, IsEachPress).Tip" disabled="@ReadOnly" aria-invalid="@Fields?.Invalid(Id)"
 	        @bind:get="PressWays.Of(how).Key" @bind:set="Choose">
-		@foreach (var way in PressWays.All)
+		@foreach (var way in PressWays.Ways(IsEachPress))
 		{
 			<option value="@way.Key" title="@way.Tip" data-action="@(way.How is null ? null : $"When {What} counts: {way.Name}")">@way.Name</option>
 		}
@@ -85,6 +85,9 @@
 
 	/// <summary>There is little room: the pulse is only there if it has a time of its own.</summary>
 	[Parameter] public bool IsSmall { get; set; }
+
+	/// <summary>See <see cref="PressWays.Ways"/>.</summary>
+	[Parameter] public bool IsEachPress { get; set; }
 
 	[Parameter] public string? Class { get; set; }
 	[Parameter] public bool ReadOnly { get; set; }

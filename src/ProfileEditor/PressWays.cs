@@ -41,7 +41,14 @@ public static class PressWays
 		new(PressHow.PressedWhile, "pressed while …", "Something else has to be true when the button is pressed, such as Shift. Then it is on until the button is let go, whatever happens to the other one.") { Short = "pressed while" },
 	];
 
-	public static PressWay Of(PressHow? how) => All.FirstOrDefault(way => way.How == how) ?? All[0];
+	/// <summary>The usual way where nothing stays on, such as for what goes to the next mode: there each press counts once.</summary>
+	private static readonly ImmutableArray<PressWay> _OfEachPress = All.SetItem(0, new(null, "pressed", "Each press counts, however long the button is held."));
+
+	/// <summary>The ways as a list has them.</summary>
+	/// <param name="isEachPress">Only the press counts there, and not how long the button is held.</param>
+	public static ImmutableArray<PressWay> Ways(bool isEachPress) => isEachPress ? _OfEachPress : All;
+
+	public static PressWay Of(PressHow? how, bool isEachPress = false) => Ways(isEachPress).FirstOrDefault(way => way.How == how) ?? Ways(isEachPress)[0];
 
 	/// <summary>Behind the name of a button: "Trigger, pressed twice", or "Trigger, pressed while Shift".</summary>
 	public static string Text(ProfileDocument document, PressSourceDto press, int depth = 0) =>

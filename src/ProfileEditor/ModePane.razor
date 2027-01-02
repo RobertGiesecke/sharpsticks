@@ -115,9 +115,12 @@
 					<button class="q mode-control-remove" style="padding: 0" title="@(expression is null ? "The button no longer switches to this mode." : "Remove the expression. The mode is then no longer switched by it.")" aria-label="@(expression is null ? "Remove button" : "Remove expression")" data-action="@(expression is null ? "Remove the button of the mode" : "Remove the expression of the mode")" @onclick="() => RemoveControl(mode.Id, control.Id)">×</button>
 					@if (expression is null)
 					{
-						<PressWhen Work="Work" Id="@ProblemField.ModeWhen(controls.IndexOf(control))" Source="control.Source" What="@($"{source.Name} for the mode")" IsSmall="true" Path="@($"layerControls[{document.LayerControls.OrEmpty().IndexOf(control)}].source")"
+						var when = ProblemField.ModeWhen(controls.IndexOf(control));
+						var path = $"layerControls[{document.LayerControls.OrEmpty().IndexOf(control)}]";
+						<FieldProblems Work="Work" Path="@path" Where="problem => !IsOfWhen(problem, when)"/>
+						<PressWhen Work="Work" Id="@when" Source="control.Source" What="@($"{source.Name} for the mode")" IsSmall="true" IsEachPress="control is CycleLayersDto" Path="@($"{path}.source")"
 						           OnChange="edit => Work.Edit(now => ModeEdits.SetButton(edit.Apply(now), mode.Id, control.Id, edit.Source), edit.Key)"/>
-						<FieldProblems Work="Work" Path="@($"layerControls[{document.LayerControls.OrEmpty().IndexOf(control)}]")"/>
+						<FieldProblems Work="Work" Path="@path" Where="problem => IsOfWhen(problem, when)"/>
 					}
 				</div>
 			}
@@ -138,6 +141,7 @@
 				var whole = names.Source(back.Source);
 				// How it counts is in the line below.
 				var source = whole.Pressed ?? whole;
+				var when = ModeBacks.WhenId(index);
 				var path = $"layerControls[{document.LayerControls.OrEmpty().IndexOf(back)}]";
 				<div class="mode-active plain" data-control="@back.Id" data-about="@($"{source.Name}, back to the mode before")">
 					<span class="d" title="@BackHint">@(index == 0 ? BackLabel : null)</span>
@@ -145,12 +149,13 @@
 					              Page="() => PickerModes.Back(Work, back.Id)">@source.Name</PickerButton>
 					<span><ControlLink End="source" IsIcon="true"/></span>
 					<button class="q mode-control-remove" style="padding: 0" title="The button no longer goes back to the mode before." aria-label="Remove button" data-action="Remove the button that goes back to the mode before" @onclick="() => RemoveControl(mode.Id, back.Id)">×</button>
+					<FieldProblems Work="Work" Path="@path" Where="problem => !IsOfWhen(problem, when)"/>
 					@if (PressWays.IsUsual(back.Source))
 					{
-						<PressWhen Work="Work" Id="@ModeBacks.WhenId(index)" Source="back.Source" What="@($"{source.Name} for going back")" IsSmall="true" Path="@($"{path}.source")"
+						<PressWhen Work="Work" Id="@when" Source="back.Source" What="@($"{source.Name} for going back")" IsSmall="true" IsEachPress="true" Path="@($"{path}.source")"
 						           OnChange="edit => Work.Edit(now => ModeBacks.SetButton(edit.Apply(now), back.Id, edit.Source), edit.Key)"/>
 					}
-					<FieldProblems Work="Work" Path="@path"/>
+					<FieldProblems Work="Work" Path="@path" Where="problem => IsOfWhen(problem, when)"/>
 				</div>
 			}
 		}
@@ -464,6 +469,10 @@
 		HoldLayerDto { Inverted: true } => $"{source.Origin}. Active as long as the button is not held.",
 		_ => source.Origin,
 	};
+
+	/// <summary>About how the button counts, and not about the button: these stand below the list.</summary>
+	/// <param name="list">The id of the list.</param>
+	private bool IsOfWhen(ProfileProblem problem, string list) => ProblemField.Of(Work.Document, problem, Work.LayerId)?.StartsWith(list, StringComparison.Ordinal) == true;
 
 	private const string BackLabel = "Back with";
 	private const string BackHint = "Each press goes back to the mode that was active before. Works in every mode.";

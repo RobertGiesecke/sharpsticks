@@ -110,6 +110,44 @@ public sealed class ModeStartPageTests
 		await page.UntilAsync(() => Source() is DeviceButtonSourceDto { Button: 1 });
 	}
 
+	/// <summary>Only the press counts for what goes to the next mode or back, so nothing is called "held down" there.</summary>
+	[Fact]
+	public async Task WhereEachPressCounts_TheUsualWayIsPressed()
+	{
+		await using var page = await OpenAsync("landing", Change("Flight", """ "pausedWhile": { "kind": "button", "device": "left", "button": 1 } """));
+		string Usual(string list) => page.One($"#{list}").All("option").First().Text;
+		await page.ChooseAsync(".mode-active select", "cycle");
+		await page.UntilAsync(() => Usual("mode-when-0") == "pressed");
+		await page.ChooseAsync(".mode-active select", "while");
+		await page.UntilAsync(() => Usual("mode-when-0") == "held down");
+
+		await page.ClickAsync("[data-mode=main]");
+		await PickAsync(page, "#mode-back-0", "left trigger");
+		Assert.Equal("pressed", Usual("mode-back-when-0"));
+		await page.ClickAsync("#tab-profile");
+		Assert.Equal("held down", Usual("pf-paused-when"));
+	}
+
+	/// <summary>What is wrong with the button is below the button, and what is wrong with its time below the time.</summary>
+	[Theory]
+	[InlineData("main", """{ "kind": "previous", "id": "b", "source": SOURCE }""")]
+	[InlineData("landing", """{ "kind": "hold", "id": "b", "layer": "landing", "source": SOURCE }""")]
+	public async Task WhatIsWrongWithAPress_StandsBelowItsPart(string mode, string control)
+	{
+		foreach (var (source, isAbove) in new[]
+		{
+			("""{ "kind": "press", "how": "pressedTwice", "source": { "kind": "button", "device": "gone", "button": 1 } }""", true),
+			("""{ "kind": "press", "how": "pressedTwice", "ms": -5, "source": { "kind": "button", "device": "left", "button": 1 } }""", false),
+		})
+		{
+			await using var page = await OpenAsync(mode, Change("Flight", $"\"layerControls\": [{control.Replace("SOURCE", source, StringComparison.Ordinal)}]"));
+			var parts = page.One(".mode-active").Children.ToList();
+			var list = parts.FindIndex(static part => part.HasClass("press-when"));
+			var problem = Assert.Single(parts, static part => part.HasClass("field-problem"));
+			Assert.Equal(isAbove, parts.IndexOf(problem) < list);
+		}
+	}
+
 	[Fact]
 	public async Task WhatIsWrong_StandsBelowTheField()
 	{
