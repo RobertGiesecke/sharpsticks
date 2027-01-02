@@ -89,6 +89,8 @@ public sealed record UndoneSpot
 		public UndoneSpot Of(ProfileChange change) => change.Path switch
 		{
 			["name"] => new() { Place = _Blank with { Tab = EditorTab.Profile }, Field = "pf-name" },
+			["startsIn", ..] => new() { Place = _Blank with { Tab = EditorTab.Profile }, Field = StartMode.StartsInId },
+			["pausedWhile", ..] => new() { Place = _Blank with { Tab = EditorTab.Profile }, Field = StartMode.PausedId },
 			["routes", var id, .. var rest] => OfRoute(id, rest),
 			["curves", var id, .. var rest] => OfCurve(id, rest),
 			["layers", var id, .. var rest] => OfMode(id, rest),
@@ -304,6 +306,7 @@ public sealed record UndoneSpot
 				["base"] => new() { Place = place, Field = "mode-parent" },
 				["hideSameSource"] => new() { Place = place, Field = "mode-hide-input" },
 				["hideSameTarget"] => new() { Place = place, Field = "mode-hide" },
+				["takesOverNothing"] => new() { Place = place, Field = "mode-alone" },
 				["onActivated"] => new() { Place = place, Field = "mode-enter" },
 				["onDeactivated"] => new() { Place = place, Field = "mode-leave" },
 				["blocks"] => OfBlocks(place),
@@ -347,7 +350,7 @@ public sealed record UndoneSpot
 			var place = _Blank with { Mode = modes.FirstOrDefault(mode => ProfileIds.Comparer.Equals(mode, here.Mode)) ?? modes.FirstOrDefault() ?? here.Mode };
 
 			// Each button has a line in the setup of its mode, with all there is to say about it.
-			return new() { Place = place, IsGone = control is null, Field = control is null ? null : string.Create(CultureInfo.InvariantCulture, $"mode-button-{ModeTree.Controls(_Now, place.Mode).IndexOf(control)}") };
+			return new() { Place = place, IsGone = control is null, Field = control is null ? null : ModeBacks.FieldOf(_Now, place.Mode, control) };
 
 			LayerControlDto? Find(ProfileDocument document) => document.LayerControls.OrEmpty().FirstOrDefault(other => ProfileIds.Comparer.Equals(other.Id, id));
 		}

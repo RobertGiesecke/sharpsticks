@@ -48,6 +48,7 @@ public sealed class LogPageTests
 	public async Task WithoutEntries_ItSaysSo_AndTheSettingsLeadHere()
 	{
 		await using var page = await OpenAsync();
+		Assert.Equal("log-lines", page.FocusedId);
 		Assert.Contains("Nothing has been said yet", page.Text("#log-none"), StringComparison.Ordinal);
 		Assert.False(page.Has("#log-copy"));
 		await page.ClickAsync("#log-close");

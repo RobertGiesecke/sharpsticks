@@ -58,6 +58,9 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - `BuildOptions.PauseWhen` and `PauseUnless` pause a script, for example while the game isn't in front. `BuildAndRunAsConsole` has them too, and `WhilePaused` says where axes stay meanwhile.
 - `FallbackTo` says where an axis goes when its device is gone.
 - `Name` in the options of `ComplexRoute` says what the route is for, such as "Hold for gimbals". The editor calls it that when the script is imported.
+- `button.BackToPreviousLayer()` goes back to the layer that was chosen before, and so does the macro step `BackToPreviousLayer()`. `TakesOverNothing = true` on a layer makes one that has only its own routes: everything else does nothing while it is active.
+- `StartLayer` says in which layer a setup starts. With `LastLayer = new LastLayerFile("flight.layer")` it starts in the one it was in when it ended. `PauseWhilePressed` pauses it for as long as a button or a state is on.
+- Both triggers of an Xbox controller are axes of their own on Windows: the left one is `Slider1`, the right one `Slider2`. The axis that they share is still there.
 
 ### New: profiles and the tray app
 
@@ -79,6 +82,9 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - The editor has the same address each time the app starts, so a bookmark works, and the browser can install it as an app of its own. The address contains a key, which each installation makes for itself. On the Settings page you can make a new one, or have a new one at every start.
 - If you open the installed editor or a bookmark while SharpSticks isn't running, a page says so. On Windows it has a button that starts SharpSticks, and then goes on to the editor. For this button, SharpSticks registers the link `sharpsticks:` for your user when it serves the editor. `sharpsticks remove-link` removes it again, for example before you delete SharpSticks.
 - `sharpsticks --no-editor` starts the tray app without the editor, so nothing listens on a port. Profiles still start, pause and stop with their programs, and from the menu.
+- One profile can run while no program of any profile does: “When no program fits” on the Settings page.
+- A program can be given with its folder: `bin/game.exe` is only the one in a folder `bin`.
+- “Show the log” has what the app and the running profile said since the app was started. It is only kept in memory. “Copy” leaves out your folders, the key of the editor and passphrases.
 
 ### New: the editor
 
@@ -114,3 +120,6 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - A profile with your own code gets a program of its own for each applied version, so it starts faster. For other profiles you can have one made. The Settings page lists these programs with their size, and you choose there how many programs and versions are kept.
 - Scripts can be imported as profiles, also ones for an older version. The app builds them with its package `SharpSticks.ScriptExport`, which writes the setup instead of running it. Nothing of this is in the programs that you publish yourself.
 - A search for every input, output, route, mode, modifier and action (Ctrl+K).
+- A mode can say its name when it starts and take over nothing of the others, and a button can go back to the mode before. A profile can start in any mode or in the one used last, and a button or a state can pause it.
+- “Print” makes a sheet of a profile: the pictures of the devices with what their controls do, and a list for each mode.
+- “Show virtual sticks” in the Devices tab offers the sticks that other programs made, as inputs. A profile that sends to a vJoy device gets none of vJoy, because nobody can tell there which one is its own.

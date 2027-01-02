@@ -28,6 +28,7 @@
 .ss aside:has(> .problems-head) { scroll-padding-top: 30px; }
 /* A field with a problem, for as long as it has it, see ProblemField.cs. What can be chosen in it instead is not red. */
 .ss .b[aria-invalid=true], .ss .f[aria-invalid=true] { color: var(--bad); border-color: var(--bad); }
+.ss .written-formula[aria-invalid=true] { border-color: var(--bad); }
 .ss .f[aria-invalid=true] option { color: var(--tx); }
 .ss .problems-note { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 /* Problems that one fix takes away: the line that opens them, and they themselves, set in under their cause. */

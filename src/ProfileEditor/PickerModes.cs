@@ -36,4 +36,42 @@ internal static class PickerModes
 			Next = () => isBegun ? ModeCondition.FieldId : null,
 		};
 	}
+
+	/// <summary>Asks for a button that goes back to the mode before.</summary>
+	/// <param name="controlId">The entry that changes. Null adds one.</param>
+	public static PickerPage Back(Workspace work, string? controlId)
+	{
+		var source = ModeBacks.Of(work.Document).FirstOrDefault(back => ProfileIds.Comparer.Equals(back.Id, controlId))?.Source;
+		return PickerControls.InputOfCondition(work, "Which button goes back to the mode before?", PickerControls.IsButton, picked =>
+		{
+			work.Edit(document => ModeBacks.SetButton(picked.Apply(document), controlId, (ButtonSourceDto)picked.Value));
+			return null;
+		}) with
+		{
+			Above = PickerExpressions.Custom(static _ => null, "This needs a button. Make a state of the expression, and choose that."),
+			InUse = PickerExpressions.InUse(work.Document, source),
+		};
+	}
+
+	/// <summary>Asks for what pauses the profile while it is on.</summary>
+	public static PickerPage Pause(Workspace work)
+	{
+		var isBegun = false;
+		return PickerControls.InputOfCondition(work, "What pauses the profile while it is on?", PickerControls.IsButton, picked =>
+		{
+			work.Edit(document => picked.Apply(document) with { PausedWhile = (ButtonSourceDto)picked.Value });
+			PauseCondition.Close(work);
+			return null;
+		}) with
+		{
+			Above = PickerExpressions.Custom(typed =>
+			{
+				isBegun = true;
+				work.SelectCondition(ConditionPlace.Pause with { Typed = typed });
+				return null;
+			}),
+			InUse = PickerExpressions.InUse(work.Document, work.Document.PausedWhile),
+			Next = () => isBegun ? PauseCondition.FieldId : null,
+		};
+	}
 }

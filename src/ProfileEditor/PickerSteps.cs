@@ -23,6 +23,7 @@ public static class PickerSteps
 				Other("Enter a mode", "until a step leaves it", () => Mode(work, true, done)),
 				Other("Leave a mode", "that a step has entered", () => Mode(work, false, done)),
 				Other("Go to the next of several modes", "each time the step runs", () => Cycle(work, [], done)),
+				Other("Go back to the mode before", "the one that was active before this one", () => Finish(done, [new PreviousLayerActionDto()], null)!),
 				Other("Move the mouse", "by a distance", () => MouseBy(null, done)),
 				Other("Move the mouse to a place", "on the screen", () => MouseTo(null, done)),
 				..PickerCustom.Items(work, CustomCategories.MacroAction, offer => Finish(done, [PickerCustom.NewAction(work.Document, offer)], null)),

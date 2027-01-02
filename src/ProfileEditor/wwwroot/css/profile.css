@@ -114,6 +114,7 @@
 .ss .pf-programs, .ss .pf-orders { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .ss .pf-program, .ss .pf-order { display: flex; gap: 6px; align-items: center; min-height: 24px; }
 .ss .pf-add { padding: 0; }
+.ss .pf-line > .pf-formula { flex: 1 1 0; width: auto; min-width: 0; }
 .ss .pf-blur { gap: 4px 12px; }
 .ss .pf-check, .ss .order-remember { display: flex; gap: 6px; align-items: center; }
 .ss .pf-check input, .ss .order-remember input { margin: 0; }

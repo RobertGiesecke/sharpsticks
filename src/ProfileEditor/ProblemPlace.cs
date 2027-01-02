@@ -50,6 +50,8 @@ public static class ProblemPlace
 				{
 					HoldLayerDto hold => hold.Layer,
 					CycleLayersDto cycle => cycle.Layers.OrEmpty().FirstOrDefault(),
+					// It is in the setup of every mode.
+					PreviousLayerDto => place.Mode,
 					_ => null,
 				};
 				return place with { Mode = mode ?? LayerDto.MainId };
@@ -162,6 +164,13 @@ public static class ProblemPlace
 					words.Add("out of focus");
 				}
 
+				break;
+			case "startsIn":
+				words.Add(StartMode.StartsInLabel);
+				break;
+			case "pausedWhile":
+				words.Add(StartMode.PausedLabel);
+				AddRest(words, document, parts, 1);
 				break;
 			case "packages":
 				words.Add(root.Index is { } package && document.Packages.OrEmpty() is var packages && package < packages.Length ? $"Extension {packages[package].Id}" : "Extensions");
@@ -411,6 +420,6 @@ public static class ProblemPlace
 			PreviousLayerDto => "the mode before",
 			_ => string.Empty,
 		};
-		return control.Source is ExpressionSourceDto ? $"When {(modes.Length > 0 ? modes : "a mode")} is active" : modes.Length > 0 ? $"Button that switches to {modes}" : "Button that switches modes";
+		return control.Source is ExpressionSourceDto ? $"When {(modes.Length > 0 ? modes : "a mode")} is active" : modes.Length > 0 ? $"Button that {(control is PreviousLayerDto ? "goes back" : "switches")} to {modes}" : "Button that switches modes";
 	}
 }

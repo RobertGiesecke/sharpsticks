@@ -168,7 +168,7 @@ else
 			}
 		}
 		<div class="body @(_ShowSettings ? "off" : null) @(_Modes.IsHidden ? "no-modes" : null)" id="@DetailsSplit.RowId">
-			<ModePane @ref="_ModePane" Work="work" IsHidden="_Modes.IsHidden" OnHide="HideModes" IsRunning="@(Word == "running" && ShowsRunning)" PausedMode="@(ShowsRunning ? StartText.PausedMode(OpenProfile) : null)"/>
+			<ModePane @ref="_ModePane" Work="work" IsHidden="_Modes.IsHidden" OnHide="HideModes" IsRunning="@(Word == "running" && ShowsRunning)" PausedMode="@(ShowsRunning ? StartText.PausedMode(OpenProfile, StartMode.IdOf(work.Document)) : null)"/>
 			@if (!_Modes.IsHidden)
 			{
 				<ModesSplit/>
@@ -212,7 +212,11 @@ else
 				{
 					<ProblemsList Work="work" Pc="@(LacksSticks ? _Pc : null)" Note="@(IsStartBlocked ? "Start is not possible until these are fixed." : Unsaved)" OnGo="GoToAsync" OnClose="() => { _ShowProblems = false; }"/>
 				}
-				else if (work.Condition is not null)
+				else if (work.Condition is { IsPause: true } && _Tab == Tab.Profile)
+				{
+					<PauseCondition Work="work"/>
+				}
+				else if (work.Condition is { IsPause: false })
 				{
 					<ModeCondition Work="work"/>
 				}

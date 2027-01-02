@@ -479,6 +479,7 @@ public sealed class RouteText(ProfileDocument document)
 		ActivateLayerDto layer => ("Enter mode", Mode(layer.Layer)),
 		DeactivateLayerDto layer => ("Leave mode", Mode(layer.Layer)),
 		CycleLayersActionDto cycle => ("Next mode of", string.Join(", ", cycle.Layers.Select(Mode))),
+		PreviousLayerActionDto => ("Back to", "the mode before"),
 		IUnsupportedDto unsupported => ("Script", unsupported.Description),
 		PressCustomDto press => ("Press", Target(press.Target).Name),
 		ReleaseCustomDto release => ("Release", Target(release.Target).Name),

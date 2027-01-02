@@ -9,6 +9,7 @@
 	<input id="pf-name" data-action="Rename profile…" class="f" title="The name of this profile." value="@Work.Document.Name" @oninput="Rename" @onblur="Work.EndStep"/>
 
 	<StartSettings Work="Work" IsRunning="IsRunning" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" OnToggleRun="OnToggleRun" OnAsk="OnAsk"/>
+	<StartMode Work="Work"/>
 </div>
 <ExtensionsSection Work="Work" OnAsk="OnAsk"/>
 <div class="h">
@@ -267,6 +268,7 @@
 	private async Task PickAsync(string? key, bool toHere = false)
 	{
 		await _List.FocusAsync(preventScroll: true);
+		PauseCondition.Close(Work);
 		if (!toHere || !View.ExtendTo(key))
 		{
 			View.EndRange();
@@ -328,6 +330,7 @@
 				return;
 		}
 
+		PauseCondition.Close(Work);
 		// Both ends lead to the other one, as in the prototype.
 		var lines = Lines();
 		var step = args.Key == "ArrowDown" ? 1 : -1;

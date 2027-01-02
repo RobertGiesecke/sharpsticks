@@ -62,7 +62,7 @@ public static class VersionChanges
 {
 	private static readonly (string Part, string Kind)[] Kinds =
 	[
-		("name", "Profile"), ("activation", "Profile"), ("ui", "Profile"), ("layers", "Modes"), ("layerControls", "Mode switches"), ("routes", "Routes"), ("curves", "Curves"),
+		("name", "Profile"), ("activation", "Profile"), ("startsIn", "Profile"), ("pausedWhile", "Profile"), ("ui", "Profile"), ("layers", "Modes"), ("layerControls", "Mode switches"), ("routes", "Routes"), ("curves", "Curves"),
 		("computed", "Computed inputs"), ("readBack", "Inputs"), ("devices", "Devices"), ("outputs", "Outputs"), (ValueOutputEdits.Part, "Outputs"), ("packages", "Extensions"),
 	];
 
@@ -114,8 +114,8 @@ public static class VersionChanges
 	/// <summary>The item that a change belongs to.</summary>
 	public static (string Part, string Id) KeyOf(ProfileChange change) => (change.Path[0], change.Path.Length > 1 && HasItems(change.Path[0]) ? change.Path[1] : string.Empty);
 
-	/// <summary>How the profile starts is one thing with settings, and no list of things.</summary>
-	private static bool HasItems(string part) => part != "activation";
+	/// <summary>How the profile starts is one thing with settings, and no list of things. So is what pauses it.</summary>
+	private static bool HasItems(string part) => part is not ("activation" or "startsIn" or "pausedWhile");
 
 	/// <summary>The place of a part of the profile in the list.</summary>
 	internal static int Order(string part)
@@ -258,8 +258,8 @@ public static class VersionChanges
 
 	private static ChangedSetting Setting(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change, CustomKinds kinds)
 	{
-		// The library is the item itself, and has nothing but its name.
-		var name = change.Path is ["deviceFile"] ? string.Empty : change.Path.Length == 1 ? "Name" : ChangeText.Of(after, before, change, kinds).Setting;
+		// The library is the item itself, and has nothing but its name. So are these.
+		var name = change.Path is ["deviceFile"] || ChangeText.IsSaidWhole(change.Path) ? string.Empty : change.Path.Length == 1 ? "Name" : ChangeText.Of(after, before, change, kinds).Setting;
 		if (change.IsOrder)
 		{
 			return new("Order", null, "changed");

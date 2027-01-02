@@ -1,0 +1,96 @@
+@* In the Profile tab: the mode that the profile starts in, and what pauses it. Unlike how it starts, these are edits of the profile. *@
+@{
+	var document = Work.Document;
+	var names = new RouteText(document);
+	var paused = document.PausedWhile;
+	var missing = document.StartsIn?.Layer is { } start && ModeTree.Find(Work.Layers, start) is null ? start : null;
+}
+<label for="@StartsInId" class="d">@StartsInLabel</label>
+<div class="pf-line">
+	<select id="@StartsInId" class="f pf-select" data-action="Choose the mode that the profile starts in…" aria-invalid="@Fields?.Invalid(StartsInId)" title="The mode that is active when the profile starts. Which one was used last is kept on this PC only."
+	        value="@Chosen" @onchange="args => Choose((string)args.Value!)">
+		@foreach (var row in ModeTree.Rows(Work.Layers, string.Empty))
+		{
+			<option value="@row.Layer.Id">@row.Name</option>
+		}
+		@if (missing is not null)
+		{
+			<option value="@missing">@ModeTree.Name(Work.Layers, missing)</option>
+		}
+		<option value="@LastUsed">@LastUsedText</option>
+	</select>
+</div>
+<span class="d">@PausedLabel</span>
+<div class="pf-line" id="pf-paused">
+	@if (paused is ExpressionSourceDto expression)
+	{
+		<WrittenFormula Work="Work" Expression="expression" Id="@PausedId" Class="pf-formula" Action="Edit the expression that pauses the profile" Title="Click to edit it in the details." IsOpen="Work.Condition?.IsPause == true"
+		                OnOpen="() => Work.SelectCondition(Work.Condition?.IsPause == true ? null : ConditionPlace.Pause)"/>
+	}
+	else
+	{
+		var source = paused is null ? null : names.Source(paused);
+		<PickerButton Id="@PausedId" Action="Choose what pauses the profile…" Title="@($"{(source is null ? "While this is on, buttons are released, axes go to neutral and macros stop." : $"{source.Origin}. While it is on, buttons are released, axes go to neutral and macros stop.")} Click to choose a button or a state.")"
+		              Of="source" Page="() => PickerModes.Pause(Work)">@(source?.Name ?? "Choose…")</PickerButton>
+		@if (source is not null)
+		{
+			<ControlLink End="source" IsIcon="true"/>
+		}
+	}
+	@if (paused is not null)
+	{
+		<button class="q" id="pf-paused-remove" aria-label="Let nothing pause the profile" data-action="Let nothing pause the profile" title="Nothing here pauses the profile anymore." @onclick="Remove">×</button>
+	}
+</div>
+
+@code {
+	public const string StartsInId = "pf-starts-in";
+	public const string PausedId = "pf-paused-while";
+	public const string StartsInLabel = "Starts in";
+	public const string PausedLabel = "Paused while";
+	public const string LastUsedText = "the mode used last";
+
+	// No mode has an empty id.
+	private const string LastUsed = "";
+
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	private string Chosen => Work.Document.StartsIn switch
+	{
+		{ LastUsed: true } => LastUsed,
+		{ Layer: { } layer } => ModeTree.Find(Work.Layers, layer)?.Id ?? layer,
+		_ => Work.Layers.FirstOrDefault(static layer => ProfileIds.IsMain(layer.Id))?.Id ?? LayerDto.MainId,
+	};
+
+	/// <summary>The mode that a profile starts in, in words.</summary>
+	public static string Text(ProfileDocument document) => document.StartsIn switch
+	{
+		{ LastUsed: true } => LastUsedText,
+		{ Layer: { } layer } => ModeTree.Name(document.Layers.OrEmpty(), layer),
+		_ => ModeTree.Name(document.Layers.OrEmpty(), LayerDto.MainId),
+	};
+
+	/// <summary>The mode that a paused profile comes back in if it has to start again. Null if it is the one used last, which only the app knows.</summary>
+	public static string? IdOf(ProfileDocument document) => document.StartsIn switch
+	{
+		{ LastUsed: true } => null,
+		{ Layer: { } layer } => layer,
+		_ => LayerDto.MainId,
+	};
+
+	/// <summary>What pauses a profile, in words.</summary>
+	public static string PauseText(ProfileDocument document) => document.PausedWhile is { } paused ? new RouteText(document).Source(paused).Full : "never";
+
+	// Main is what counts without the setting, so then it leaves the file.
+	private void Choose(string id) => Work.Edit(document => document with
+	{
+		StartsIn = id == LastUsed ? new() { LastUsed = true } : ProfileIds.IsMain(id) ? null : new() { Layer = id },
+	});
+
+	private void Remove()
+	{
+		PauseCondition.Close(Work);
+		Work.Edit(static document => document with { PausedWhile = null });
+	}
+}

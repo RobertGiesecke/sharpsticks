@@ -146,7 +146,7 @@ public static class StartText
 	/// <summary>What the tooltip adds to that: who has the outputs of a paused profile, what helps a blocked one, and that it goes on somewhere else than where it was. Null if there is nothing to add.</summary>
 	/// <param name="profile">As the app lists it.</param>
 	/// <param name="profiles">All of them.</param>
-	/// <param name="start">The name of the mode that the profile starts in.</param>
+	/// <param name="start">The mode that the profile starts in, in words.</param>
 	public static string? More(StoredProfile profile, ImmutableArray<StoredProfile> profiles, string start)
 	{
 		var lent = profile.Status is { LentTo: { } to, LentOutputs: { } outputs } ? $"“{Find(profiles, to)?.Name ?? to}” uses {outputs} until this one goes on." : null;
@@ -215,10 +215,11 @@ public static class StartText
 	};
 
 	/// <summary>The id of the mode that a paused profile comes back in, or starts in if it never ran. Null if it isn't paused, or if nobody knows.</summary>
-	public static string? PausedMode(StoredProfile? profile) => Word(profile) != "paused" ? null
-		: profile!.Status.StartsOver ? LayerDto.MainId
+	/// <param name="start">The id of the mode that it starts in. Null if nobody knows.</param>
+	public static string? PausedMode(StoredProfile? profile, string? start) => Word(profile) != "paused" ? null
+		: profile!.Status.StartsOver ? start
 		// Without a process and without a mode to go on in, it starts.
-		: profile.Status.Mode ?? (profile.IsRunning ? null : LayerDto.MainId);
+		: profile.Status.Mode ?? (profile.IsRunning ? null : start);
 
 	private static StoredProfile? Find(ImmutableArray<StoredProfile> profiles, string? profileId) =>
 		profileId is null ? null : profiles.FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, profileId));

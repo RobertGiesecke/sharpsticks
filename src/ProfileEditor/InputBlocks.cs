@@ -34,7 +34,7 @@ public static class InputBlocks
 	public static (LayerDto Layer, BlockDto Block)? Inherited(ProfileDocument document, LayerDto layer, object control)
 	{
 		var layers = document.Layers.OrEmpty();
-		var current = ModeTree.Find(layers, ModeTree.ParentId(layer));
+		var current = Above(layer);
 		for (var steps = 0; current is not null && steps <= layers.Length; steps++)
 		{
 			if (Own(current, control) is { } block)
@@ -42,10 +42,12 @@ public static class InputBlocks
 				return (current, block);
 			}
 
-			current = ModeTree.Find(layers, ModeTree.ParentId(current));
+			current = Above(current);
 		}
 
 		return null;
+
+		LayerDto? Above(LayerDto below) => below.TakesOverNothing == true ? null : ModeTree.Find(layers, ModeTree.ParentId(below));
 	}
 
 	/// <summary>The input as a block names it: without the settings a route has for it.</summary>

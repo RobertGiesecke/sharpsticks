@@ -2,12 +2,13 @@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
 <LiveWatch @key="Work"/>
-<button class="formula written-formula @Class" type="button" id="@Id" data-action="@Action" title="@Title" aria-label="@_Formula.Text" aria-expanded="@(IsOpen ? "true" : "false")" @onclick="OnOpen"><FormulaText Work="Work" Formula="_Formula"/></button>
+<button class="formula written-formula @Class" type="button" id="@Id" data-action="@Action" title="@Title" aria-label="@_Formula.Text" aria-invalid="@Fields?.Invalid(Id)" aria-expanded="@(IsOpen ? "true" : "false")" @onclick="OnOpen"><FormulaText Work="Work" Formula="_Formula"/></button>
 
 @code {
 	private Formula _Formula = null!;
 	private (ProfileDocument Document, ExpressionSourceDto Expression, FormulaStyle Style)? _Of;
 
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public ExpressionSourceDto Expression { get; set; } = null!;
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;

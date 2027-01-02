@@ -26,11 +26,10 @@ internal static class NewKinds
 		WaitForPressDto => ("Wait for the next press", string.Empty),
 		PlaySoundDto sound => ("Play", sound.File),
 		SayDto { Text: { } said } => ("Say", said),
-		SayDto => ("Say the name of the mode", string.Empty),
+		SayDto => ("Say", "the name of the mode"),
 		StartProgramDto start => ("Start", start.Program),
 		StartProfileDto start => ("Start the profile", start.Profile),
 		StopProfileDto => ("Stop the profile", string.Empty),
-		PreviousLayerActionDto => ("Back to the mode before", string.Empty),
 		_ => null,
 	};
 }

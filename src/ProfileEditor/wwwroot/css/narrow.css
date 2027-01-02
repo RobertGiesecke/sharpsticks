@@ -32,6 +32,8 @@
 	.ss .mode-step { grid-template-columns: 14px minmax(0, 1fr) 18px 14px; }
 	.ss .mode-active > .mode-text { grid-row: 2; grid-column: 2 / -1; }
 	.ss .mode-step > .mode-text { grid-row: 2; grid-column: 2 / -1; }
+	.ss .mode-active.plain > .mode-text { grid-area: auto; }
+	.ss .mode-active.plain { grid-template-columns: 48px minmax(0, 1fr) 20px 14px; }
 	.ss .mode-field { grid-template-columns: 48px minmax(0, 1fr); }
 	/* An axis of a device: its name beside the axis, and what is set for it below. */
 	.ss .dv-axis { grid-template-columns: 52px minmax(0, 1fr) 88px; }

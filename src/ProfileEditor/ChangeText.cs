@@ -44,17 +44,22 @@ public sealed record ChangeText(string Item, string Setting)
 			"layers" => "Modes",
 			"deviceFile" => "Device library",
 			"activation" => "When it starts",
+			"startsIn" => StartMode.StartsInLabel,
+			"pausedWhile" => StartMode.PausedLabel,
 			"readBack" => ReadBackMarks.Title,
 			"ui" => id == EditorSession.ImportDoneKey ? "Summary of the import" : "Settings of the editor",
 			var other => CustomText.Words(other),
 		};
 
 		// The item's own ids say nothing. What is in a source, target or modifier is named by its last part.
-		var setting = PictureSetting(ours, theirs, change) ?? (IsTabOrder(change) ? TabOrder : null) ?? (change.IsOrder ? "Order" : path.Length > 2 || path[0] == "activation" ? SettingOf(ours, theirs, path, kinds, from) : string.Empty);
+		var setting = PictureSetting(ours, theirs, change) ?? (IsTabOrder(change) ? TabOrder : null) ?? (change.IsOrder ? "Order" : IsSaidWhole(path) ? string.Empty : path.Length > 2 || path[0] == "activation" ? SettingOf(ours, theirs, path, kinds, from) : string.Empty);
 		return new(item, setting) { End = id.Length > 0 ? EndOf(ours, path[0], id) : null };
 
 		string Find(Func<ProfileDocument, string?> name, string otherwise) => name(ours) ?? name(theirs) ?? otherwise;
 	}
+
+	/// <summary>What the profile itself has, and says in one line, however much of it was changed.</summary>
+	internal static bool IsSaidWhole(ImmutableArray<string> path) => path[0] is "startsIn" or "pausedWhile";
 
 	/// <summary>The button of a mode, like a route: "Gimbal button → Gimbals".</summary>
 	private static string Switch(ProfileDocument document, LayerControlDto control)
@@ -409,6 +414,10 @@ public sealed record ChangeText(string Item, string Setting)
 		{
 			case ["deviceFile"]:
 				return json is null ? "none" : Value(JsonNode.Parse(json)) is var file && file.EndsWith(FileEnding, StringComparison.OrdinalIgnoreCase) ? file[..^FileEnding.Length] : file;
+			case ["startsIn", ..]:
+				return StartMode.Text(document);
+			case ["pausedWhile", ..]:
+				return StartMode.PauseText(document);
 			case ["readBack"]:
 				return ChangeWords.ReadBack(document) is { IsEmpty: false } marks ? string.Join(", ", marks) : "none";
 			case ["layers", _, "base"]:
@@ -507,7 +516,7 @@ public sealed record ChangeText(string Item, string Setting)
 	/// <param name="document">The state that has it, for the names in it.</param>
 	public static string Value(ProfileChange change, ProfileDocument document, CustomKinds? kinds = null) =>
 		change.IsOrder ? "another order"
-		: change.After is null && change.Path is [not "activation", _] ? "removed"
+		: change.After is null && change.Path is [not "activation", _] && !IsSaidWhole(change.Path) ? "removed"
 		: Value(document, change.Path, change.After, change.Before, kinds: kinds);
 
 	/// <summary>
@@ -525,6 +534,11 @@ public sealed record ChangeText(string Item, string Setting)
 		if (path is ["layers", _, "blocks" or "onActivated" or "onDeactivated"] or ["routes", _, "onPress" or "onRelease"])
 		{
 			return JsonNode.DeepEquals(Plain(change.Before), Plain(change.After));
+		}
+
+		if (IsSaidWhole(path))
+		{
+			return Value(before, old, change.Before) == Value(after, path, change.After);
 		}
 
 		if (change.IsOrder || (change.Before is null) == (change.After is null) || path is [not "activation", _] or [_] or ["devices", _, "identities" or "ui" or "from", ..])

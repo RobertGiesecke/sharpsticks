@@ -47,6 +47,8 @@ public sealed class ProblemFieldTests
 	[InlineData("routes[0].replaces[0]", null)]
 	[InlineData("routes[0]", null)]
 	[InlineData("layers[2].base", "mode-parent")]
+	[InlineData("startsIn.layer", "pf-starts-in")]
+	[InlineData("pausedWhile.source.button", "pf-paused-while")]
 	[InlineData("layers[1].onActivated[1].durationMs", "mode-enter-0-what")]
 	[InlineData("layers[1].onActivated[3].button", "mode-enter-1-what")]
 	[InlineData("layers[1].onDeactivated[0].button", "mode-leave-0-what")]

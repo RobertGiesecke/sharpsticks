@@ -111,7 +111,7 @@
 
 	private string StateText => StartText.State(Profile, Activation, Commands.Profiles());
 
-	private string? StateMore => StartText.More(Profile, Commands.Profiles(), ModeTree.Name(Work.Layers, LayerDto.MainId));
+	private string? StateMore => StartText.More(Profile, Commands.Profiles(), StartMode.Text(Work.Document));
 
 	private ImmutableArray<ProfileOrder> Orders =>
 		[..(Commands.Automation()?.Orders ?? []).Where(order => (ProfileIds.Comparer.Equals(order.First, Work.ProfileId) || ProfileIds.Comparer.Equals(order.Second, Work.ProfileId))

@@ -113,6 +113,11 @@ public sealed record UndoneText(string Text, ImmutableArray<ChangedSetting> Chan
 			return route;
 		}
 
+		if (item.Key.Part is "startsIn" or "pausedWhile")
+		{
+			return item.Key.Part == "startsIn" ? "the mode it starts in" : "what pauses it";
+		}
+
 		var word = item.Key.Part switch
 		{
 			_ when item.Key.Id.Length == 0 => null,

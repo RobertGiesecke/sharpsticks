@@ -56,7 +56,7 @@
 			var parentId = ModeTree.ParentId(mode)!;
 			var parents = layers.Where(layer => !ModeTree.IsUnder(layers, layer, mode.Id)).ToList();
 			<label class="mode-field"><span class="d">Parent</span>
-				<select class="f" id="mode-parent" data-action="parent of the mode" aria-invalid="@Fields?.Invalid("mode-parent")" title="This mode inherits every route of its parent. You can also drag modes in the tree."
+				<select class="f" id="mode-parent" data-action="parent of the mode" aria-invalid="@Fields?.Invalid("mode-parent")" title="@(mode.TakesOverNothing == true ? "Where this mode is in the tree. It takes over nothing of its parent." : "This mode inherits every route of its parent.") You can also drag modes in the tree."
 				        @attributes="@(Cards?.On("mode-parent", new CardSubject.Mode(parentId), CardOn.Field))" value="@(ModeTree.Find(layers, parentId)?.Id ?? parentId)" @onchange="args => SetParent(mode.Id, (string)args.Value!)">
 					@if (!parents.Any(layer => ProfileIds.Comparer.Equals(layer.Id, parentId)))
 					{
@@ -85,7 +85,7 @@
 				var buttonId = $"mode-button-{controls.IndexOf(control)}";
 				<div class="mode-active @(isInverted ? "wide" : null) @(expression is null ? null : "written")" data-control="@control.Id" data-about="@($"{source.Name}, mode {ModeTree.Name(mode)}")">
 					<span class="d">@(ReferenceEquals(control, controls[0]) ? SettingFields.Active.Label : null)</span>
-					<select class="f" aria-label="@(expression is null ? "How the button switches this mode" : "How the expression switches this mode")" data-action="@(expression is null ? "how the button switches the mode" : "how the expression switches the mode")" title="@(expression is null ? "While: active as long as the button is held. Cycle: each press moves to the next mode on that button." : "While: active as long as the expression is true. Unless: active as long as it is false.")"
+					<select class="f" aria-label="@(expression is null ? "How the button switches this mode" : "How the expression switches this mode")" data-action="@(expression is null ? "how the button switches the mode" : "how the expression switches the mode")" title="@(expression is null ? HowHint : "While: active as long as the expression is true. Unless: active as long as it is false.")"
 					        value="@(isInverted ? "unless" : control is HoldLayerDto ? "hold" : "cycle")" @onchange="args => SetHow(mode.Id, control.Id, (string)args.Value!)">
 						@if (isInverted || expression is not null)
 						{
@@ -95,10 +95,12 @@
 						@if (expression is null)
 						{
 							<option value="cycle">cycle</option>
+							<option value="back">back</option>
 						}
 						else
 						{
 							<option value="cycle" disabled title="Several modes share a button there. Make a state of the expression first.">cycle, needs a button</option>
+							<option value="back" disabled title="Each press goes back to the mode that was active before. Make a state of the expression first.">back, needs a button</option>
 						}
 					</select>
 					@if (expression is not null)
@@ -120,6 +122,35 @@
 					}
 				</div>
 			}
+		}
+		@* What goes back leads to another mode each time, so it is in the setup of all of them. *@
+		@{
+			var backs = ModeBacks.Of(document);
+		}
+		@if (isMain && backs.IsEmpty)
+		{
+			<div class="mode-field"><span class="d">@BackLabel</span>
+				<PickerButton Id="@ModeBacks.FieldId(0)" Action="@string.Empty" Class="b mode-text" Title="Choose a button. Each press goes back to the mode that was active before." Page="() => PickerModes.Back(Work, null)">Choose…</PickerButton></div>
+		}
+		@foreach (var back in backs)
+		{
+			var source = names.Source(back.Source);
+			<div class="mode-active @(isMain ? "plain" : null)" data-control="@back.Id" data-about="@($"{source.Name}, back to the mode before")">
+				@* In a mode the choice beside it says “back” already. *@
+				<span class="d">@(isMain && ReferenceEquals(back, backs[0]) ? BackLabel : null)</span>
+				@if (!isMain)
+				{
+					<select class="f" aria-label="What the button does to the modes" data-action="what the button does to the modes" title="@HowHint" value="back" @onchange="args => SetHow(mode.Id, back.Id, (string)args.Value!)">
+						<option value="hold">@SettingFields.Active.Text(false)</option>
+						<option value="cycle">cycle</option>
+						<option value="back">back</option>
+					</select>
+				}
+				<PickerButton Id="@ModeBacks.FieldId(backs.IndexOf(back))" Action="Change the button that goes back to the mode before…" Class="b mode-text" Title="@($"{source.Origin}. In every mode, each press goes back to the one that was active before. Click to choose something else.")" Of="source"
+				              Page="() => PickerModes.Back(Work, back.Id)">@source.Name</PickerButton>
+				<span><ControlLink End="source" IsIcon="true"/></span>
+				<button class="q mode-control-remove" style="padding: 0" title="The button no longer goes back to the mode before." aria-label="Remove button" data-action="Remove the button that goes back to the mode before" @onclick="() => RemoveControl(mode.Id, back.Id)">×</button>
+			</div>
 		}
 		@foreach (var clash in isMain ? [] : ModeTree.Clashes(document, mode.Id))
 		{
@@ -197,6 +228,17 @@
 		}
 		@if (!isMain)
 		{
+			<label class="mode-hide" title="A voice says the name of the mode each time it starts. It is a step on entering.">
+				<input type="checkbox" id="mode-say" data-action="@(SaysName(mode) ? "Stop saying the name of the mode when it starts" : "Say the name of the mode when it starts")" checked="@SaysName(mode)" @onchange="ToggleSay"/>
+				<span>Say its name when it starts</span>
+			</label>
+			<label class="mode-hide" title="Only the routes of this mode itself work in it. Everything that its parent does stops, as long as this mode is active.">
+				<input type="checkbox" id="mode-alone" data-action="@(mode.TakesOverNothing == true ? "Take over the routes of the parent again" : "Take over nothing from the parent")" checked="@(mode.TakesOverNothing == true)" @onchange="ToggleAlone"/>
+				<span>@SettingFields.TakesOverNothing.Label</span>
+			</label>
+			@* Nothing is inherited that could be hidden. *@
+			@if (mode.TakesOverNothing != true)
+			{
 			<label class="mode-hide" title="When a route in this mode uses an input, inherited routes of that same input stop working here. Off: they work beside it, unless it overrides them.">
 				<input type="checkbox" id="mode-hide-input" data-action="@(mode.HideSameSource == false ? SettingFields.HideSameInput.Label : "Stop hiding inherited routes that use the same input")" checked="@(mode.HideSameSource ?? SettingFields.HideSameInput.Usual)" @onchange="ToggleHideInput"/>
 				<span>@SettingFields.HideSameInput.Label</span>
@@ -205,6 +247,7 @@
 				<input type="checkbox" id="mode-hide" data-action="@(mode.HideSameTarget == true ? "Stop hiding inherited routes that use the same output" : SettingFields.HideSameOutput.Label)" checked="@(mode.HideSameTarget == true)" @onchange="ToggleHide"/>
 				<span>@SettingFields.HideSameOutput.Label</span>
 			</label>
+			}
 			<button class="b" id="mode-delete" data-menu="mode-delete" data-action="Delete mode" style="align-self: flex-start" title="Delete this mode and its own routes. Its child modes move up to its parent." @onclick="Delete">Delete mode</button>
 		}
 	</div>
@@ -402,7 +445,7 @@
 		Work.Edit(document => ModeEdits.SetParent(document, id, parentId), describe: OverrideReferences.Describe);
 
 	private void SetHow(string id, string controlId, string how) =>
-		Work.Edit(document => ModeEdits.SetHow(document, id, controlId, how == "cycle", how == "unless"));
+		Work.Edit(document => how == "back" ? ModeBacks.GoBack(document, id, controlId) : ModeEdits.SetHow(document, id, controlId, how == "cycle", how == "unless"));
 
 	private string ControlHint(LayerControlDto control, Endpoint source) => control switch
 	{
@@ -411,6 +454,30 @@
 		HoldLayerDto { Inverted: true } => $"{source.Origin}. Active as long as the button is not held.",
 		_ => source.Origin,
 	};
+
+	private const string BackLabel = "Back";
+	private const string HowHint = "While: active as long as the button is held. Cycle: each press moves to the next mode on that button. Back: each press goes back to the mode that was active before, whichever that was.";
+
+	private static bool SaysName(LayerDto mode) => mode.OnActivated.OrEmpty().Any(IsName);
+
+	private static bool IsName(MacroActionDto step) => step is SayDto { Text: null };
+
+	private void ToggleSay()
+	{
+		var id = Work.Layer.Id;
+		Work.Edit(document => ModeEdits.Change(document, id, static layer => layer with
+		{
+			OnActivated = !SaysName(layer) ? layer.OnActivated.OrEmpty().Insert(0, new SayDto())
+				: layer.OnActivated.OrEmpty().RemoveAll(IsName) is { IsEmpty: false } rest ? rest
+				: null,
+		}));
+	}
+
+	private void ToggleAlone()
+	{
+		var id = Work.Layer.Id;
+		Work.Edit(document => ModeEdits.Change(document, id, static layer => layer with { TakesOverNothing = layer.TakesOverNothing == true ? null : true }));
+	}
 
 	private void ToggleHideInput()
 	{

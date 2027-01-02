@@ -556,6 +556,16 @@ public sealed class ControlsModel
 			{
 				uses.Add(new(layer.Id, $"Switches to {ModeName(layer)}", place with { Mode = layer.Id }));
 			}
+
+			if (control is PreviousLayerDto)
+			{
+				uses.Add(new(control.Id, "Goes back to the mode before", place with { Mode = work.Layer.Id }));
+			}
+		}
+
+		if (work.Document.PausedWhile is { } paused && Read(paused).Any(source => model.Id(source) == wanted))
+		{
+			uses.Add(new("pausedWhile", "Pauses the profile", place with { Mode = work.Layer.Id, Tab = EditorTab.Profile }));
 		}
 
 		foreach (var output in ValueOutputEdits.All(work.Document))
@@ -666,7 +676,19 @@ public sealed class ControlsModel
 						usage.Say($"mode {ModeName(layer)}");
 					}
 				}
+
+				if (control is PreviousLayerDto)
+				{
+					usage.Say("back to the mode before");
+				}
 			}
+		}
+
+		foreach (var id in _Document.PausedWhile is { } paused ? Read(paused).Select(Id).OfType<ControlId>().Distinct() : [])
+		{
+			var usage = Use(id);
+			usage.InProfile = usage.InMode = true;
+			usage.Say("pauses the profile");
 		}
 
 		foreach (var layer in _Work.Layers)

@@ -120,6 +120,8 @@ Routes =
 
 `ActivateLayer` selects that layer persistently; `DeactivateLayer` returns to `Layer.Main` only when its layer is currently selected. `CycleLayers` advances from the current persistent selection, wrapping to its first entry when needed. These actions can be combined with waits and layer lifecycle hooks; temporary `UseLayer` holds continue to take precedence and restore the persistent selection when released.
 
+`stick.BindButton(4).BackToPreviousLayer()` goes back to the layer that was selected before, so pressing it again and again swaps between two. A layer with `TakesOverNothing = true` has only its own routes. The setup itself starts in `StartLayer`, or with `LastLayer = new LastLayerFile("flight.layer")` in the one it was in when it ended, and `PauseWhilePressed = stick.BindButton(8)` pauses it for as long as the button is held.
+
 ### Tap, hold and press twice
 
 A button can count in other ways than while it is held. That works with everything that is a button, also a direction of a hat, a key, a zone or a state.

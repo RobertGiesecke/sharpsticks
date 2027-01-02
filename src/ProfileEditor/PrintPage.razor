@@ -97,6 +97,10 @@
 			{
 				<p class="d" id="print-no-pictures">No device of this profile has a picture yet. Add one on the tab “Inputs”.</p>
 			}
+			@if (PrintSheet.Always(Work.Document) is { IsEmpty: false } always)
+			{
+				<p id="print-always">@string.Join(" ", always)</p>
+			}
 			@foreach (var mode in _Modes)
 			{
 				<section class="print-mode" data-mode="@mode.Layer.Id" @key="mode.Layer.Id">

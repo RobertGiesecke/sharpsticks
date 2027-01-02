@@ -37,7 +37,10 @@ public static class ProblemField
 			[{ Name: "routes", Index: { } index }, .. var rest] when document.Routes.OrEmpty() is var routes && index < routes.Length => OfRoute(document, routes[index], rest),
 			[{ Name: "layers", Index: { } index }, .. var rest] when document.Layers.OrEmpty() is var layers && index < layers.Length => OfMode(document, layers[index], rest),
 			[{ Name: "layerControls", Index: { } index }, { Name: not ("layer" or "layers") }, ..] when document.LayerControls.OrEmpty() is var controls && index < controls.Length =>
-				ModeTree.Controls(document, modeId).IndexOf(controls[index]) is >= 0 and var at ? PressWays.FieldOf(ModeWhen(at), Names(parts, 2)) ?? $"mode-button-{Text(at)}" : null,
+				(ModeTree.Controls(document, modeId).IndexOf(controls[index]) is >= 0 and var at ? PressWays.FieldOf(ModeWhen(at), Names(parts, 2)) : null)
+				?? ModeBacks.FieldOf(document, modeId, controls[index]),
+			[{ Name: "startsIn" }, ..] => StartMode.StartsInId,
+			[{ Name: "pausedWhile" }, ..] => StartMode.PausedId,
 			[{ Name: "curves" }, { Name: var id }, .. var rest] => OfCurve(document, id, rest, route),
 			[{ Name: ValueOutputEdits.Part }] when problem.Code == ProfileValidator.DuplicateValueOutput => "value-output-other",
 			[{ Name: ValueOutputEdits.Part }, { Name: "rules", Index: { } rule }, { Name: "when" }, { Name: "source" }, _, ..] when problem.Code.StartsWith("press.", StringComparison.Ordinal) && PressWays.FieldOf($"rule-{Text(rule)}-counts", Names(parts, 4)) is { } counts => counts,
@@ -179,6 +182,7 @@ public static class ProblemField
 	private static string? OfMode(ProfileDocument document, LayerDto mode, List<ProblemPlace.Part> rest) => rest switch
 	{
 		[{ Name: "base" }] => "mode-parent",
+		[{ Name: "takesOverNothing" }] => "mode-alone",
 		[{ Name: "onActivated" or "onDeactivated", Index: { } action } list, ..] =>
 			$"{(list.Name == "onActivated" ? "mode-enter" : "mode-leave")}-{Text(ProblemPlace.StepOf(ProblemPlace.StepsOf(document, mode), list.Name, action))}-{PartOfStep(rest)}",
 		_ => null,

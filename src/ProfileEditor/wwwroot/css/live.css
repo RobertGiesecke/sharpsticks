@@ -161,7 +161,7 @@
 .ss .mode-condition { display: flex; flex-direction: column; gap: 8px; }
 .ss .mode-condition > :not(.h) { margin: 0 12px; padding-inline: 0; }
 /* The mode says already what stays. */
-.ss .mode-condition:has(> #mode-condition-open) .formula-problem > .d { display: none; }
+.ss .mode-condition:has(> #mode-condition-open, > #pause-condition-open) .formula-problem > .d { display: none; }
 .ss .mode-condition-foot { display: flex; gap: 8px; }
 .ss .mode-condition-foot > :last-child { margin-left: auto; }
 .ss .formula > textarea { position: absolute; inset: 0; height: 100%; resize: none; background: none; color: transparent; caret-color: var(--tx); outline: none; overflow: hidden; }

@@ -999,6 +999,12 @@ public partial class Editor
 		}
 	}
 
+	private void ShowInProfile(string field)
+	{
+		Show(EditorTab.Profile);
+		_FocusNext = () => ModeDom.ArriveAt(Js, field);
+	}
+
 	private static SearchItem Do(string title, string detail, Delegate action, string? keys = null) => new(SearchGroup.Actions, title, detail)
 	{
 		Also = $"{title} {detail}",
@@ -1097,6 +1103,14 @@ public partial class Editor
 
 		yield return Do("Add route…", $"to {ModeTree.Name(work.Layer)}", AddRoute, "Insert");
 		yield return Do(Shows(OverPage.Settings) ? "Close the settings" : "Settings", "of SharpSticks, for all profiles: which profile goes first", Shows(OverPage.Settings) ? CloseSettings : ShowSettings);
+		yield return Do("Choose a button that goes back to the previous mode…", "with each press", () => _Asker.Open(PickerModes.Back(work, null), "controls"));
+		if (_Tab != EditorTab.Profile)
+		{
+			// On that tab the fields themselves are found.
+			yield return Do("Choose the mode that the profile starts in…", "or let it start in the one used last", () => ShowInProfile(StartMode.StartsInId));
+			yield return Do("Choose what pauses the profile…", "a button or a state, for as long as it is on", () => ShowInProfile(StartMode.PausedId));
+		}
+
 		yield return Do("Print…", "a cheat sheet: the pictures of the devices and a list for each mode, also as a PDF", ShowPrint);
 		yield return Do("Show the log", "what SharpSticks and the running profile have said", ShowLog);
 		if (_Automation is not null)

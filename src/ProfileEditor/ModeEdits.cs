@@ -174,6 +174,8 @@ public static class ModeEdits
 
 		switch (controls[index])
 		{
+			case PreviousLayerDto back:
+				return ModeBacks.GoTo(document, id, back, cycle);
 			case HoldLayerDto hold when cycle:
 				for (var other = 0; other < controls.Length; other++)
 				{
@@ -268,7 +270,6 @@ public static class ModeEdits
 		return document with { LayerControls = controls.Replace(current, changed) };
 	}
 
-	/// <summary>The button no longer switches to this mode. It goes if it switches to nothing else.</summary>
 	/// <summary>
 	/// Lets the other of two held modes win, by the profile's order, where later buttons win: the winner's
 	/// button goes right before the loser's. Only if a mode would then lose to one it inherits from, the
@@ -299,6 +300,7 @@ public static class ModeEdits
 		return document with { LayerControls = controls.Remove(last).Insert(controls.IndexOf(first), last) };
 	}
 
+	/// <summary>The button no longer switches to this mode. It goes if it switches to nothing else.</summary>
 	public static ProfileDocument RemoveButton(ProfileDocument document, string id, string controlId) => document with
 	{
 		LayerControls = Keep(document.LayerControls, control =>

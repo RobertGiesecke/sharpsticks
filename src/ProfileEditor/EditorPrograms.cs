@@ -81,7 +81,7 @@ public partial class Editor
 	private bool WaitsForSetup => !IsLost && ShowsRunning && _Pc.LacksSticks && OpenProfile is { Status: { State: ProfileRunState.Blocked, NeedsSetup: true } };
 
 	/// <summary>What the tooltip of <see cref="RunText"/> says besides.</summary>
-	private string? RunMore => OpenProfile is { } profile && _Work is { } work ? StartText.More(profile, _Profiles ?? [], ModeTree.Name(work.Layers, LayerDto.MainId)) : null;
+	private string? RunMore => OpenProfile is { } profile && _Work is { } work ? StartText.More(profile, _Profiles ?? [], StartMode.Text(work.Document)) : null;
 
 	private void ListenToPrograms(HostConnection host)
 	{

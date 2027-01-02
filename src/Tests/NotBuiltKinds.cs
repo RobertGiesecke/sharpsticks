@@ -15,8 +15,6 @@ internal static class NotBuiltKinds
 		// Macros.
 		"MacroRouteDto.repeat", "MacroRouteDto.othersWait", "MacroActionDto.waitForPress", "MacroActionDto.moveAxis", "MacroActionDto.playSound", "MacroActionDto.say",
 		"MacroActionDto.startProgram", "MacroActionDto.startProfile", "MacroActionDto.stopProfile", "ButtonTargetDto.mouseMove",
-		// Modes and the start.
-		"MacroActionDto.previousLayer", "LayerControlDto.previous", "LayerDto.takesOverNothing",
 	};
 
 	/// <summary>Settings that the comparison of versions shows with the word of the file, until their fields have words in SettingFields.</summary>
@@ -33,7 +31,7 @@ internal static class NotBuiltKinds
 		"MoveAxisDto.output", "MoveAxisDto.overMs", "WaitForPressDto.startOverAfterMs", "PlaySoundDto.volume", "PlaySoundDto.waitForEnd", "SayDto.voice", "SayDto.speed", "SayDto.waitForEnd",
 		"StartProgramDto.arguments", "StartProgramDto.workingFolder", "MouseMoveTargetDto.speed",
 		// Modes and the start, and what was not imported.
-		"LayerDto.takesOverNothing", "ProfileDocument.companions", "CompanionDto.type", "CompanionDto.package", "CompanionDto.settings", "UnsupportedRouteDto.why", "UnsupportedActionDto.why",
+		"ProfileDocument.companions", "CompanionDto.type", "CompanionDto.package", "CompanionDto.settings", "UnsupportedRouteDto.why", "UnsupportedActionDto.why",
 		// Settings that are set once.
 		"ProfileDocument.defaults", "LayerDto.defaults", "DefaultSettingsDto.type", "DefaultSettingsDto.package", "DefaultSettingsDto.values", "DefaultSettingsDto.named",
 		"NamedSettingsDto.name", "NamedSettingsDto.type", "NamedSettingsDto.package", "NamedSettingsDto.values",

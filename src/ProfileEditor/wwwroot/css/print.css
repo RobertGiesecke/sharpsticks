@@ -5,7 +5,7 @@
 .ss .print-paper { --bg: #fff; --pane: #fff; --up: #eef1f3; --line: #b9c2c9; --tx: #14181b; --dim: #4a545d; color-scheme: light; box-sizing: content-box; width: 700px; margin: 0 auto; padding: 24px; background: #fff; color: var(--tx); box-shadow: 0 0 0 1px var(--line); }
 .ss .print-paper h1 { font-size: 20px; line-height: 26px; font-weight: 600; margin: 0 0 8px; }
 .ss .print-paper h2 { font-size: 15px; line-height: 20px; font-weight: 600; margin: 20px 0 4px; }
-.ss .print-paper h2 .d { font-size: 13px; font-weight: 400; }
+.ss .print-paper h2 .d { font-size: 13px; font-weight: 400; margin-left: 6px; }
 .ss .print-paper p { margin: 4px 0; }
 .ss .print-picture { margin: 0 0 16px; break-inside: avoid; }
 .ss .print-picture figcaption { font-weight: 600; }
@@ -36,6 +36,6 @@
 	.ss .print-paper h1, .ss .print-paper h2, .ss .print-picture figcaption { break-after: avoid; }
 	.ss .print-paper tr { break-inside: avoid; }
 	.ss .print-paper thead { display: table-header-group; }
-	.ss .print-picture + .print-mode { break-before: page; }
+	.ss .print-picture + .print-mode, .ss .print-picture + #print-always { break-before: page; }
 	.ss .print-picture + .print-mode h2 { margin-top: 0; }
 }

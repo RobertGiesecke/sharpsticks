@@ -1,4 +1,6 @@
 @* What SharpSticks and the running profile have said. The newest is at the top. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
 @implements IDisposable
 @inject TimeProvider Clock
 <div class="settings-page" id="log">
@@ -13,7 +15,7 @@
 			<button class="q" id="log-close" data-action="Close the log" title="Back to the profile. (Esc)" @onclick="OnClose">Close</button>
 		</span>
 	</div>
-	<div class="settings-body log-body" tabindex="0" aria-label="Log">
+	<div class="settings-body log-body" id="log-lines" tabindex="0" aria-label="Log">
 		@if (_Trouble is { } trouble)
 		{
 			<p class="d" id="log-none">@trouble</p>
@@ -67,6 +69,15 @@
 	{
 		_Listening = Host.On("log.changed", message => { _ = ReadLaterAsync(); });
 		await ReadAsync();
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		// So that the keys scroll it, and Escape closes it.
+		if (firstRender)
+		{
+			ModeDom.Focus(Js, "log-lines");
+		}
 	}
 
 	private async Task ReadLaterAsync()

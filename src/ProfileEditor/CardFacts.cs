@@ -649,6 +649,11 @@ public sealed record CardFacts
 			lines.Add(new("Parent", ModeTree.Name(work.Layers, parent)) { Go = ToMode(work, parent) });
 		}
 
+		if (mode.TakesOverNothing == true)
+		{
+			lines.Add(new("Takes over", "Nothing"));
+		}
+
 		var controls = ModeTree.Controls(document, mode.Id);
 		lines.Add(new("Active", isMain ? "While no other mode is." : controls.IsEmpty ? "Nothing switches to it." : string.Join(", ", controls.Select(How))));
 		var routes = document.Routes.OrEmpty().Count(route => ProfileIds.Comparer.Equals(route.Layer, mode.Id));

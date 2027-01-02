@@ -171,6 +171,7 @@ public static class SettingFields
 
 	public static readonly FlagField HideSameInput = new("Hide inherited routes that use the same input", true);
 	public static readonly FlagField HideSameOutput = new("Hide inherited routes that use the same output", false);
+	public static readonly FlagField TakesOverNothing = new("Takes over nothing", false);
 	public static readonly SwitchField Active = new("Active", false, "unless", "while");
 
 	// ---- Devices, outputs and extensions ---------------------------------------------------------
@@ -368,6 +369,7 @@ public static class SettingFields
 		Add<LayerDto>(nameof(LayerDto.Name), _Name);
 		Add<LayerDto>(nameof(LayerDto.HideSameSource), HideSameInput);
 		Add<LayerDto>(nameof(LayerDto.HideSameTarget), HideSameOutput);
+		Add<LayerDto>(nameof(LayerDto.TakesOverNothing), TakesOverNothing);
 		Add<LayerControlDto>(nameof(LayerControlDto.Source), new ItemField<LayerControlDto>("Button", static (document, control) => Name(document, control.Source)));
 		Add<HoldLayerDto>(nameof(HoldLayerDto.Layer), new ItemField<HoldLayerDto>("Mode", static (document, hold) => new RouteText(document).Mode(hold.Layer)));
 		Add<HoldLayerDto>(nameof(HoldLayerDto.Inverted), Active);

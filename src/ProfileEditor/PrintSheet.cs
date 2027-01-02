@@ -223,7 +223,20 @@ public static class PrintSheet
 	}
 
 	private static string? ElseOf(ImmutableArray<LayerDto> layers, LayerDto layer) =>
-		ModeTree.ParentId(layer) is { } parent ? $"Everything else as in {ModeTree.Name(layers, parent)}." : null;
+		layer.TakesOverNothing == true ? "Nothing else does anything here."
+		: ModeTree.ParentId(layer) is { } parent ? $"Everything else as in {ModeTree.Name(layers, parent)}." : null;
+
+	/// <summary>What belongs to no mode: where the profile starts, what goes back to the mode before, and what pauses it.</summary>
+	public static ImmutableArray<string> Always(ProfileDocument document)
+	{
+		var text = new RouteText(document);
+		return
+		[
+			..document.StartsIn is null ? [] : (string[])[$"Starts in {StartMode.Text(document)}."],
+			..ModeBacks.Of(document).Select(back => $"Each press of {text.Source(back.Source).Full} goes back to the mode before."),
+			..document.PausedWhile is null ? [] : (string[])[$"Paused while {StartMode.PauseText(document)}."],
+		];
+	}
 
 	/// <summary>The border of a zone as it is seen, as the points of a polygon on the drawing.</summary>
 	public static string Outline(PictureZone zone, LabelRect picture)

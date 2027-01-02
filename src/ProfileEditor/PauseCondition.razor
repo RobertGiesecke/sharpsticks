@@ -1,0 +1,49 @@
+@* What pauses the profile, if that is an expression of its own. In the details, as that of a mode is. *@
+@if (Work.Condition is { IsPause: true } place)
+{
+	var now = Work.Document.PausedWhile;
+	<section class="mode-condition" aria-label="When the profile is paused" data-about="when the profile is paused">
+		<div class="h"><span class="nm">When the profile is paused</span>
+			<button class="q" type="button" style="margin-left: auto" id="pause-condition-close" data-action="Close what pauses the profile" title="Hide this. The profile keeps what it has." @onclick="() => Work.SelectCondition(null)">Close</button></div>
+		<ConditionEditor @key="place.Typed is not null" Work="Work" Title="@StartMode.PausedLabel" Source="now" Id="@Id" Path="@place.Path(Work.Document)" Begin="@place.Typed" OnChange="Set"/>
+		@if (now is not ExpressionSourceDto)
+		{
+			<p class="d small note" id="pause-condition-open">@(now is null ? "Nothing is stored until the expression is complete." : $"Until the expression is complete, {new RouteText(Work.Document).Source(now).Full} stays.")</p>
+		}
+		<div class="mode-condition-foot">
+			<PickerButton Id="pause-condition-other" Action="Choose something else that pauses the profile…" Class="b" Title="Use a button or a state instead of this expression." Page="() => PickerModes.Pause(Work)">Choose something else…</PickerButton>
+			<button class="b" id="pause-condition-state" data-action="Make the expression a state" title="It gets a place in the States tab, where others can use it too, and the profile uses it from there." disabled="@(now is not ExpressionSourceDto)" data-why="it isn’t complete" @onclick="() => MakeState(now!)">Make it a state</button>
+		</div>
+	</section>
+}
+
+@code {
+	private const string Id = "pause-condition";
+
+	/// <summary>Where it is written.</summary>
+	public const string FieldId = Id + "-formula";
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>Something else in the Profile tab was selected, which needs the place.</summary>
+	public static void Close(Workspace work)
+	{
+		if (work.Condition is { IsPause: true })
+		{
+			work.SelectCondition(null);
+		}
+	}
+
+	private void Set(ExpressionEdit edit) => Work.Edit(document => (edit.Prepare?.Invoke(document) ?? document) with { PausedWhile = edit.Tree }, edit.Key);
+
+	private void MakeState(ButtonSourceDto source)
+	{
+		Work.EndStep();
+		Work.Edit(document =>
+		{
+			var (next, id) = States.AddExpression(document, source);
+			return next with { PausedWhile = new ComputedButtonSourceDto { Source = id } };
+		});
+		Work.SelectCondition(null);
+	}
+}

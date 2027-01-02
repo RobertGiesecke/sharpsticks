@@ -172,6 +172,7 @@
 	private void Select(Extension row, string? connection = null)
 	{
 		List?.ForgetFailure();
+		PauseCondition.Close(Work);
 		PaneSelection.Of(Work).SelectExtension(row.Id, connection);
 	}
 

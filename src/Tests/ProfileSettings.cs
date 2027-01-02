@@ -220,6 +220,11 @@ internal static class ProfileSettings
 			return Levers;
 		}
 
+		if (name == "startsIn")
+		{
+			return [new JsonObject { ["layer"] = "landing" }, new JsonObject { ["lastUsed"] = true }];
+		}
+
 		if (type.IsEnum)
 		{
 			return [..Enum.GetValuesAsUnderlyingType(type).Cast<object>().Take(12).Select(value => JsonSerializer.SerializeToNode(Enum.ToObject(type, value), Info(type))!)];
