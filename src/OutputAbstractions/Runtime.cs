@@ -2073,14 +2073,16 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			}
 		}
 
-		return new ExtensionParts(_OutsideSources, _ExtensionOutputs, _Connections, failed);
+		return new ExtensionParts(_OutsideSources, _ExtensionOutputs, _Connections, _OwnsDevices ? Companions : null, failed);
 	}
 
 	/// <summary>What is left of a runtime after <see cref="DisposeAllButExtensions"/>.</summary>
-	private sealed class ExtensionParts(List<IOutsideRuntimeSource> sources, ExtensionOutputs? outputs, OpenConnections connections, Exception? failed) : IDisposable
+	private sealed class ExtensionParts(List<IOutsideRuntimeSource> sources, ExtensionOutputs? outputs, OpenConnections connections, RunningCompanions? companions, Exception? failed) : IDisposable
 	{
 		public void Dispose()
 		{
+			// The very last, whatever goes wrong before: what they do is undone by that.
+			using var _ = companions;
 			RuntimeBuilder.CloseAll(sources);
 			using (connections)
 			{

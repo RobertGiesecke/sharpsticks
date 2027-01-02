@@ -546,6 +546,7 @@ This one writes the name of the profile into a file:
 - **Answer within ten seconds.** The profile waits that long for its start, and then goes on without it.
 - **It may end without a word.** If the profile crashes, nothing is disposed. So do only what undoes itself, or what doesn't matter.
 - If something can go wrong later, let what you return implement `IReportsProblem`. The editor shows its `Problem` while the profile runs.
+- **In a script** it is in the options: `Companions = [new NowRunning { FilePath = path }]`.
 
 ## Settings
 

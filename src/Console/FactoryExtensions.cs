@@ -128,15 +128,26 @@ public static class FactoryExtensions
 				ConnectedInputDevices.Source = TInputDevice.Factory;
 			}
 
-			using var connectedDevices = buildOptions.ConnectedDevices is null
-				? TInputDevice.Factory.EnumerateConnectedInputDevices()
-				: null;
+			// Before any device is opened: one of them may have to make that possible.
+			var companions = buildOptions.Companions.IsDefaultOrEmpty ? null : ConsoleCompanions.Start(buildOptions.Name, buildOptions.Companions,
+				SetupInputs.DeviceIdsOf(buildOptions.Routes, buildOptions.Outputs), TInputDevice.Factory.EnumerateAvailableInputs(), System.Console.Error);
+			try
+			{
+				using var connectedDevices = buildOptions.ConnectedDevices is null
+					? TInputDevice.Factory.EnumerateConnectedInputDevices()
+					: null;
 
-			return RuntimeBuilder.Build(
-				ConsoleExtensions.EnsureOutputDeviceFactory(
-					CopyOptions(
-						buildOptions,
-						connectedDevices)));
+				return RuntimeBuilder.Build(
+					ConsoleExtensions.EnsureOutputDeviceFactory(
+						CopyOptions(
+							buildOptions,
+							connectedDevices)) with { Companions = companions });
+			}
+			catch
+			{
+				companions?.Dispose();
+				throw;
+			}
 		}
 
 		internal static RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> CopyOptions(

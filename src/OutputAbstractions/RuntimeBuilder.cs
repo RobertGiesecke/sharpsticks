@@ -171,6 +171,12 @@ public static partial class RuntimeBuilder
 		public bool ReadsUnusedStates { get; init; }
 
 		/// <summary>
+		/// What runs beside the setup, already started. The runtime says what is wrong with them, see <see cref="ITraceableRuntime.ReadProblems"/>,
+		/// and ends them after it has closed the devices, if it owns those. If it can't be built, they go on.
+		/// </summary>
+		public RunningCompanions? Companions { get; init; }
+
+		/// <summary>
 		/// Whether computed sources may open their connections to a game or to anything else outside. Without it,
 		/// <see cref="IRuntimeContext.OutsideSignal"/> is null and they have no data: for a runtime that only shows what a setup would do.
 		/// </summary>
@@ -667,6 +673,7 @@ public static partial class RuntimeBuilder
 						options.MacroHost,
 						optionsOutputDeviceFactory)
 					{
+						Companions = options.Companions,
 						// In the order in which a trace numbers them.
 						LastLayer = options.LastLayer,
 						Routes =

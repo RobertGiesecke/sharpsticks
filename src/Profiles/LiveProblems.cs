@@ -23,6 +23,9 @@ public enum SetupPartKind : byte
 
 	/// <summary>A step that plays, says or starts something, by its <see cref="MacroCallKeys.Of(MacroActionDto,string?)"/>.</summary>
 	Step = 6,
+
+	/// <summary>What runs beside the profile, by the name of its type.</summary>
+	Companion = 7,
 }
 
 /// <summary>Stands for the output that is tested among the parts of a <see cref="PartProblem"/>.</summary>
@@ -58,7 +61,7 @@ internal ref struct LiveProblemsReader
 		var all = reader;
 		for (var left = BinaryPrimitives.ReadUInt16LittleEndian(message[LiveMessage.HeaderSize..]); left > 0; left--)
 		{
-			if (!all.MoveNext() || all.Kind is < SetupPartKind.Source or > SetupPartKind.Step)
+			if (!all.MoveNext() || all.Kind is < SetupPartKind.Source or > SetupPartKind.Companion)
 			{
 				return false;
 			}

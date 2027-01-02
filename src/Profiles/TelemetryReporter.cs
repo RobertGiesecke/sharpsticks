@@ -530,6 +530,11 @@ public sealed class TelemetryReporter : IDisposable
 			yield return (SetupPartKind.Step, step);
 		}
 
+		if (part is CompanionPart companion)
+		{
+			yield return (SetupPartKind.Companion, companion.Key);
+		}
+
 		if (part is TestedPart tested)
 		{
 			yield return (SetupPartKind.Test, tested.Output);

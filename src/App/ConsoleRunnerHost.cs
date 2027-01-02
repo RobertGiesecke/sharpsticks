@@ -27,6 +27,14 @@ internal sealed class ConsoleRunnerHost(TextWriter? output = null) : IRunnerHost
 
 	public void WaitsFor(ImmutableArray<string> names) => Out.WriteLine($"Waiting for {Join(names, "and")}.");
 
+	public void ReportProblems(ImmutableArray<string> texts)
+	{
+		foreach (var text in texts)
+		{
+			Out.WriteLine(text);
+		}
+	}
+
 	/// <summary>Each change once: whoever reports them doesn't repeat itself.</summary>
 	public void ReportDevice(ProfileDeviceEvent change) => Out.WriteLine(TextOf(change));
 

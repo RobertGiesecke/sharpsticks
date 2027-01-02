@@ -31,6 +31,9 @@ public sealed record CompiledProfile
 	/// <summary>What the outputs with values of their own show. One without rules is left out, so nothing opens its device.</summary>
 	public ImmutableArray<OutputRules> Outputs { get; init; } = [];
 
+	/// <summary>What runs beside the profile.</summary>
+	public ImmutableArray<WantedCompanion> Companions { get; init; } = [];
+
 	/// <summary>The ids of <see cref="ProfileDocument.ValueOutputs"/>. For live values.</summary>
 	public ImmutableDictionary<OutputTarget, string> ValueOutputs { get; init; } = ImmutableDictionary<OutputTarget, string>.Empty;
 

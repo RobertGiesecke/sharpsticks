@@ -197,6 +197,28 @@ public sealed class ScriptExportTests
 		Assert.Equal(isCustom, document.Origin?.Notes?.Any(static note => note.Code == "options.pause") == true);
 	}
 
+	/// <summary>A companion in pure code: its sentence is printed, and one that is needed keeps the script from starting.</summary>
+	[Fact]
+	public void AScript_SaysWhatIsWrongWithItsCompanions()
+	{
+		var call = Compiled("Console",
+			"""
+			public static void Call(bool isNeeded, TextWriter messages) => ConsoleCompanions.Start("Mine", [new Broken { IsNeeded = isNeeded }], [], [], messages).Dispose();
+
+			private sealed class Broken : IProfileCompanion
+			{
+				public bool IsNeeded { get; init; }
+				public CompanionAnswer Start(CompanionRequest request) => CompanionAnswer.Failed($"{request.ProfileName} has no driver.");
+			}
+			""");
+		using var messages = new StringWriter();
+
+		call.Invoke(null, [false, messages]);
+
+		Assert.Equal($"Broken: Mine has no driver.{Environment.NewLine}", messages.ToString());
+		Assert.Equal("Broken: Mine has no driver.", Assert.Throws<TargetInvocationException>(() => call.Invoke(null, [true, messages])).InnerException!.Message);
+	}
+
 	[Theory]
 	[InlineData("ConsoleExtensions<Input, Output>.BuildRuntime(Options(false))")]
 	[InlineData("FactoryExtensions.Build<Input, Output>(Options(false))")]

@@ -79,6 +79,11 @@ internal static class RunnerLoop
 					host.WaitsFor([..profile.MissingDevices.Select(profile.NameOf)]);
 				}
 
+				if (!isWatch && profile.FindCompanionProblems() is { IsEmpty: false } problems)
+				{
+					host.ReportProblems(problems);
+				}
+
 				if (!isWatch && keptOutputs is null)
 				{
 					// Two of them at the same time would both want the output devices.

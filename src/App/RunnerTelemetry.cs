@@ -45,6 +45,12 @@ internal interface IRunnerHost
 	{
 	}
 
+	/// <summary>Called once after the profile has started, if something that runs beside it doesn't work. An editor hears of it with the live values.</summary>
+	/// <param name="texts">A sentence for each.</param>
+	void ReportProblems(ImmutableArray<string> texts)
+	{
+	}
+
 	/// <summary>A device of the running profile is lost or back, or the user has to choose. Called on any thread.</summary>
 	void ReportDevice(ProfileDeviceEvent change)
 	{

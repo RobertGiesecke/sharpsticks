@@ -23,6 +23,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	private bool _AreReportersClosed;
 
+	/// <summary>What runs beside the setup. Null for most of them.</summary>
+	internal RunningCompanions? Companions { get; init; }
+
 	/// <summary>Only for what is closed at the end, so nothing but a computed source gets it.</summary>
 	public OutsideSignal? OutsideSignal => _OpensOutsideSources && _ComputedInputs is not null
 		? _OutsideSignal ??= new(_ConditionChanged ??= new(false))
@@ -125,11 +128,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		return reporters.ToImmutable();
 	}
 
-	bool ITraceableRuntime.HasProblemReporters => !_ProblemReporters.IsEmpty;
+	bool ITraceableRuntime.HasProblemReporters => !_ProblemReporters.IsEmpty || Companions is { IsEmpty: false };
 
 	void ITraceableRuntime.ReadProblems(ICollection<PartProblem> problems)
 	{
-		if (_ProblemReporters.IsEmpty)
+		if (_ProblemReporters.IsEmpty && Companions is null)
 		{
 			return;
 		}
@@ -162,6 +165,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					problems.Add(new(part, text ?? string.Empty, isFault));
 				}
 			}
+
+			Companions?.ReadProblems(problems);
 		}
 	}
 

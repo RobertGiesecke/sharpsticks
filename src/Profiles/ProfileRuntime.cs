@@ -227,6 +227,22 @@ public sealed partial class ProfileRuntime<TInputDevice, TOutputDevice> : IDispo
 	/// </summary>
 	public ImmutableArray<string> MissingDevices { get; internal init; } = [];
 
+	/// <summary>What runs beside the profile.</summary>
+	internal RunningCompanions? Companions { get; init; }
+
+	/// <summary>What is wrong with what runs beside the profile, as sentences for a person.</summary>
+	public ImmutableArray<string> FindCompanionProblems()
+	{
+		if (Companions is null)
+		{
+			return [];
+		}
+
+		var problems = new List<PartProblem>();
+		Companions.ReadProblems(problems);
+		return [..problems.Select(static problem => problem.Text)];
+	}
+
 	/// <summary>The names of the devices by their alias.</summary>
 	internal ImmutableDictionary<string, string> Names { get; init; } = ImmutableDictionary<string, string>.Empty;
 
@@ -545,7 +561,24 @@ public static class ProfileRuntime
 		var isTunable = settings?.EnableLiveTuning ?? false;
 		var isWatch = typeof(TOutputDevice) == typeof(WatchOutputDevice);
 		var compiled = ProfileCompiler.Compile(profile, deviceIds, customTypes, isTunable, isWatch);
+		// Whoever only watches must not change anything on this PC.
+		return isWatch || compiled.Companions.IsEmpty && kept?.Companions is null
+			? OpenWith(null)
+			: ProfileCompanions.Build(profile, compiled, deviceIds, inputs.EnumerateAvailableInputs, kept is null ? null : kept.Companions ??= new(), OpenWith);
 
+		ProfileRuntime<TInputDevice, TOutputDevice> OpenWith(RunningCompanions? companions) =>
+			Open(profile, deviceIds, compiled, companions, inputs, outputs, customTypes, kept, settings, options);
+	}
+
+	private static ProfileRuntime<TInputDevice, TOutputDevice> Open<TInputDevice, TOutputDevice>(
+		LoadedProfile profile, ImmutableSortedDictionary<string, int> deviceIds, CompiledProfile compiled, RunningCompanions? companions,
+		IJoystickDeviceFactory<TInputDevice> inputs, IOutputDeviceFactory<TOutputDevice> outputs, CustomKinds? customTypes,
+		ProfileOutputs<TOutputDevice>? kept, ProfileBuildSettings? settings, ProfileRunOptions? options)
+		where TInputDevice : JoystickDevice
+		where TOutputDevice : OutputDevice
+	{
+		var isTunable = settings?.EnableLiveTuning ?? false;
+		var isWatch = typeof(TOutputDevice) == typeof(WatchOutputDevice);
 		using var connected = inputs.EnumerateConnectedInputDevices();
 		var connectedIds = connected.Select(static device => device.DeviceId).ToHashSet();
 		// A device that isn't there is no reason not to start: the others work, and it is bound when it appears.
@@ -616,6 +649,7 @@ public static class ProfileRuntime
 			Settings = isTunable ? profile : null,
 			KnownTypes = customTypes ?? CustomKinds.Empty,
 			CompileTuned = isTunable ? (id, modifier) => ProfileCompiler.CompileTuned(profile, deviceIds, customTypes, id, modifier) : null,
+			Companions = companions,
 			OwnedInputs = kept is not null ? [..used] : [],
 			Inputs = inputs,
 			Identities = identities,
@@ -663,6 +697,7 @@ public static class ProfileRuntime
 			// Whoever only watches says nothing about where the profile ended, and goes on showing what the inputs do.
 			LastLayer = compiled.StartsInLastLayer && !isWatch ? options?.LastMode : null,
 			PauseWhilePressed = isWatch ? null : compiled.PausedWhile,
+			Companions = companions,
 		};
 
 		// The levels of a profile without any are only made if they can change while it runs.

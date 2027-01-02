@@ -123,6 +123,12 @@ public static class ConsoleExtensions<TInputDevice, TOutputDevice>
 		internal RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> WithSettings(RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> options) =>
 			_TakeSettings?.Invoke(Defaults, DefaultsOfThisPc, options) ?? options;
 
+		/// <summary>
+		/// What runs for as long as the setup does, such as an extension that hides the real sticks from the game. They start before the input
+		/// devices are opened and end after they are closed. What is wrong with one is written to the console.
+		/// </summary>
+		public ImmutableArray<IProfileCompanion> Companions { get; init; } = [];
+
 		/// <summary>Only for its actions, such as those that run at the start. Its name stays the one of <see cref="Layer.Main"/>.</summary>
 		public Layer? MainLayer { get; init; }
 
