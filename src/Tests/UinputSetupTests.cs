@@ -1,3 +1,4 @@
+using System.Globalization;
 using SharpSticks.App;
 using SharpSticks.LinuxNative;
 using SharpSticks.LinuxOutput;
@@ -144,14 +145,131 @@ public sealed class UinputSetupTests
 		Assert.EndsWith("The rule is removed. SharpSticks may still make virtual sticks until you restart the PC.", lines[^1]);
 	}
 
-	[Fact]
-	public void StartedWithSudo_ItCantSeeWhatTheUserMayDo()
+	[Theory]
+	[InlineData]
+	[InlineData("uinput")]
+	[InlineData("uinput", "--yes")]
+	public void StartedWithSudo_ItNeitherAsksNorNeedsSudoAgain(params string[] arguments)
 	{
-		(_System.IsRoot, _System.IsElevated, _System.IsWritable) = (true, true, true);
-		var (exitCode, lines) = Run("y", "--yes");
+		(_System.IsRoot, _System.IsElevated) = (true, true);
+		var (exitCode, lines) = Run("n", arguments);
+		Assert.Equal(0, exitCode);
+		Assert.Equal(
+		[
+			$"tee /etc/udev/rules.d/70-sharpsticks-uinput.rules < {Rule}",
+			"modprobe uinput",
+			"udevadm control --reload-rules",
+			"udevadm trigger --sysname-match=uinput",
+			"udevadm settle",
+		], _System.Ran);
+		Assert.Equal("SharpSticks can make virtual sticks now.", lines[^1]);
+		Assert.DoesNotContain(lines, static line => line.Contains("sudo", StringComparison.Ordinal) || line.Contains("[Y/n]", StringComparison.Ordinal));
+
+		// Now the user may.
+		Assert.Equal((0, "SharpSticks can make virtual sticks on this PC. There is nothing to do."), (Run("", arguments).ExitCode, Run("", arguments).Lines[0]));
+		Assert.Equal(5, _System.Ran.Count);
+	}
+
+	/// <summary>Root may always write, so that says nothing.</summary>
+	[Fact]
+	public void StartedWithSudo_ItSaysWhetherTheUserMay()
+	{
+		(_System.IsRoot, _System.IsElevated, _System.WorksAtOnce) = (true, true, false);
+		Assert.Equal((1, "SharpSticks can't make virtual sticks yet. Your profiles can't run until it may."), (Run("", "--check").ExitCode, Run("", "--check").Lines[0]));
+		Assert.Empty(_System.Ran);
+
+		var (exitCode, lines) = Run("");
+		Assert.Equal(1, exitCode);
+		Assert.StartsWith("The rule is there, but SharpSticks still can't make virtual sticks. Restart the PC", lines[^1]);
+
+		_System.IsWritable = true;
+		Assert.Equal((0, "SharpSticks can make virtual sticks on this PC. There is nothing to do."), (Run("", "--check").ExitCode, Run("", "--check").Lines[0]));
+	}
+
+	[Fact]
+	public void IfNobodyKnowsForWhom_TheRuleIsWritten_AndNoMoreIsSaid()
+	{
+		(_System.IsRoot, _System.KnowsUser) = (true, false);
+		var (exitCode, lines) = Run("", "--check");
+		Assert.Equal(1, exitCode);
+		Assert.Equal(["Root can't see whether you may make virtual sticks. Look again without root:", "\"/home/me/my apps/sharpsticks\" setup uinput --check"], lines);
+
+		Assert.Equal((0, "The rule is there."), (Run("").ExitCode, Run("").Lines[^1]));
+		Assert.Contains(UinputSetup.RuleFile, _System.Files);
+		Assert.Equal((0, "The rule is there."), (Run("", "--check").ExitCode, Run("", "--check").Lines[0]));
+	}
+
+	[Fact]
+	public void Remove_StillRefusesSudo()
+	{
+		(_System.IsRoot, _System.IsElevated) = (true, true);
+		_System.Files.Add(UinputSetup.RuleFile);
+		var (exitCode, lines) = Run("y", "--remove", "--yes");
 		Assert.Equal(1, exitCode);
 		Assert.Equal(["Start this without sudo. It asks for your password when it needs it."], lines);
 		Assert.Empty(_System.Ran);
+	}
+
+	[Theory]
+	[InlineData("SUDO_UID=1000", "1000")]
+	[InlineData("PKEXEC_UID=1000", "1000")]
+	[InlineData("DOAS_USER=me", "me")]
+	[InlineData("", null)]
+	// Root itself, and what no system gives.
+	[InlineData("SUDO_UID=0", null)]
+	[InlineData("DOAS_USER=root", null)]
+	[InlineData("SUDO_UID=-1", null)]
+	[InlineData("SUDO_UID=+1000", null)]
+	[InlineData("SUDO_UID= 1000", null)]
+	[InlineData("SUDO_UID=4294967295", null)]
+	[InlineData("SUDO_UID=4294968296", null)]
+	[InlineData("SUDO_UID=1000;reboot", null)]
+	[InlineData("DOAS_USER=me\nroot", null)]
+	// One inside the other: it isn't clear who it is.
+	[InlineData("SUDO_UID=1000|DOAS_USER=me", null)]
+	public void TheUserBehindRoot_IsOnlyTakenIfItIsClear(string variables, string? expected)
+	{
+		var known = variables.Split('|', StringSplitOptions.RemoveEmptyEntries).Select(static text => text.Split('=', 2)).ToDictionary(static pair => pair[0], static pair => pair[1]);
+		var user = UserBehindRoot.Find(known.GetValueOrDefault);
+		Assert.Equal(expected, user is null ? null : user.Value.Name ?? user.Value.Id!.Value.ToString(CultureInfo.InvariantCulture));
+	}
+
+	/// <summary>An entry of an ACL, as the kernel keeps it.</summary>
+	private static byte[] Entry(ushort kind, ushort rights, uint id = uint.MaxValue) => [..BitConverter.GetBytes(kind), ..BitConverter.GetBytes(rights), ..BitConverter.GetBytes(id)];
+
+	[Fact]
+	public void TheRightsOfAUser_AreThoseThatTheKernelGives()
+	{
+		const uint me = 1000;
+		const uint input = 104;
+		// As on a new Mint: crw------- root root.
+		var bare = new DeviceRights { Owner = 0, Group = 0, Mode = 0x180 };
+		Assert.False(bare.MayWrite(me, [me]));
+		Assert.True((bare with { Owner = me }).MayWrite(me, [me]));
+
+		// A group, and all others.
+		var ofGroup = bare with { Group = input, Mode = 0x1B0 };
+		Assert.True(ofGroup.MayWrite(me, [me, input]));
+		Assert.False(ofGroup.MayWrite(me, [me]));
+		Assert.True((bare with { Mode = 0x1B6 }).MayWrite(me, [me]));
+		// Whoever is in the group doesn't get what the others have.
+		Assert.False((ofGroup with { Mode = 0x186 }).MayWrite(me, [input]));
+
+		// What "uaccess" makes of it: user::rw-, user:1000:rw-, group::---, mask::rw-, other::---
+		byte[] acl = [2, 0, 0, 0, ..Entry(1, 6), ..Entry(2, 6, me), ..Entry(4, 0), ..Entry(0x10, 6), ..Entry(0x20, 0)];
+		var withUser = bare with { Mode = 0x1B0, Acl = acl };
+		Assert.True(withUser.MayWrite(me, [me]));
+		Assert.False(withUser.MayWrite(1001, [1001]));
+		// With a list, the digit of the group is only the mask, not what the group may.
+		Assert.False(withUser.MayWrite(1001, [0]));
+		Assert.False((withUser with { Mode = 0x1A0 }).MayWrite(me, [me]));
+
+		byte[] groups = [2, 0, 0, 0, ..Entry(1, 6), ..Entry(4, 0), ..Entry(8, 6, input), ..Entry(0x10, 6), ..Entry(0x20, 0)];
+		Assert.True((withUser with { Acl = groups }).MayWrite(me, [me, input]));
+
+		// Another version, or cut off.
+		Assert.Null((withUser with { Acl = [3, 0, 0, 0] }).MayWrite(me, [me]));
+		Assert.Null((withUser with { Acl = acl[..^3] }).MayWrite(me, [me]));
 	}
 
 	[Fact]
@@ -160,11 +278,20 @@ public sealed class UinputSetupTests
 		(_System.IsRoot, _System.IsElevated, _System.IsWritable) = (true, true, true);
 		_System.Programs.Clear();
 		using var output = new StringWriter();
-		Assert.Equal(0, _System.Setup.ApplyAsRoot(output));
+		Assert.Equal(SetupOutcome.Done, _System.Setup.ApplyAsRoot(output));
 		Assert.Equal($"tee /etc/udev/rules.d/70-sharpsticks-uinput.rules < {Rule}", _System.Ran[0]);
 		Assert.DoesNotContain("sudo", output.ToString());
 	}
 
+	[Theory]
+	[InlineData("There is no command “setpu”.", "setpu")]
+	[InlineData("There is no command “setpu”.", "setpu", "--yes")]
+	[InlineData(null)]
+	// Only what follows is wrong, or it isn't a command.
+	[InlineData(null, "setup", "--maybe")]
+	[InlineData(null, "run")]
+	[InlineData(null, "--no-editor", "x")]
+	public void AnUnknownCommand_IsNamed(string? expected, params string[] arguments) => Assert.Equal(expected, CommandNames.SayUnknown(arguments));
 	[Fact]
 	public void WithAWindow_ItIsOneShortScript()
 	{

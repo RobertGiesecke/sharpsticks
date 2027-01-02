@@ -22,12 +22,16 @@ internal sealed class FakeSetupSystem : ISetupSystem
 	public bool HasTerminal { get; set; } = true;
 	public bool IsWritable { get; set; }
 
+	/// <summary>Whether root can see who has started it, such as with sudo.</summary>
+	public bool KnowsUser { get; set; } = true;
+
 	/// <summary>Whether the rule works without a restart.</summary>
 	public bool WorksAtOnce { get; set; } = true;
 
 	public UinputSetup Setup => new(this, Program);
 
-	public bool CanWrite(string path) => path == UinputAccess.DevicePath && IsWritable;
+	public bool CanWrite(string path) => path == UinputAccess.DevicePath && (IsWritable || IsRoot);
+	public bool? CanUserWrite(string path) => KnowsUser ? path == UinputAccess.DevicePath && IsWritable : null;
 	public bool Exists(string path) => Files.Contains(path);
 	public string? Find(string program) => Programs.Contains(program) ? $"/usr/bin/{program}" : null;
 

@@ -77,6 +77,11 @@ internal static class Program
 				Console.WriteLine(Usage);
 				return Success;
 			default:
+				if (CommandNames.SayUnknown(args) is { } unknown)
+				{
+					Console.Error.WriteLine(unknown);
+				}
+
 				Console.Error.WriteLine(Usage);
 				return WrongUsage;
 		}
@@ -100,7 +105,7 @@ internal static class Program
 		                            The kinds are button, axis, key, mouseButton and mouseAxis, with commas
 		sharpsticks setup           Linux: allow virtual sticks on this PC. Shows what it runs as root and asks before
 		                            With --check, it only looks. It ends with 1 if something is missing
-		                            With --yes, it doesn't ask. With --remove, it takes the rule away again
+		                            With --yes, it doesn't ask, and with sudo neither. With --remove, it takes the rule away again
 		sharpsticks custom --id <id>
 		                            Create the code of an extension with this package id, such as
 		                            YourName.Extensions, and print its folder

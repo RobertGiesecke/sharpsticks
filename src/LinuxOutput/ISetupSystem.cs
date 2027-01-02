@@ -18,6 +18,9 @@ internal interface ISetupSystem
 	/// <summary>Whether this user may write to a device.</summary>
 	bool CanWrite(string path);
 
+	/// <summary>For root: whether the user who has started this, such as with sudo, may write to a device. Null if that can't be told.</summary>
+	bool? CanUserWrite(string path);
+
 	bool Exists(string path);
 
 	/// <summary>The path of a program, or null if it isn't there.</summary>
@@ -41,6 +44,8 @@ internal sealed class LinuxSetupSystem : ISetupSystem
 	public bool HasTerminal => !Console.IsInputRedirected;
 
 	public bool CanWrite(string path) => UinputAccess.CanWrite(path);
+
+	public bool? CanUserWrite(string path) => UserBehindRoot.CanWrite(path);
 
 	public bool Exists(string path) => Path.Exists(path);
 

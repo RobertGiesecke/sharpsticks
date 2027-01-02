@@ -35,11 +35,11 @@ public static class LinuxOutputSetup
 
 		var system = new LinuxSetupSystem();
 		var setup = new UinputSetup(system, Environment.ProcessPath ?? "sharpsticks");
-		// Scripts were always started as root for this, and can be.
-		var exitCode = system.IsRoot && options is { IsCheck: false, IsRemove: false }
-			? setup.ApplyAsRoot(Console.Out)
-			: setup.Run(options, Console.In, Console.Out);
-		if (exitCode != 0)
+		// Scripts were always started as root for this, and can be. They go on then, also if the user has to restart the PC first.
+		var isDone = system.IsRoot && options is { IsCheck: false, IsRemove: false }
+			? setup.ApplyAsRoot(Console.Out) != SetupOutcome.Failed
+			: setup.Run(options, Console.In, Console.Out) == 0;
+		if (!isDone)
 		{
 			Environment.Exit(3);
 		}

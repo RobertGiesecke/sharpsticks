@@ -82,6 +82,11 @@ internal sealed class UinputSetup(ISetupSystem system, string program)
 
 	public const string Done = "SharpSticks can make virtual sticks now.";
 
+	private const string NothingToDo = "SharpSticks can make virtual sticks on this PC. There is nothing to do.";
+
+	/// <summary>For root, if nobody knows for whom.</summary>
+	private const string RuleIsThere = "The rule is there.";
+
 	private const int Success = 0;
 	private const int Failure = 1;
 
@@ -128,21 +133,25 @@ internal sealed class UinputSetup(ISetupSystem system, string program)
 	/// <returns>The exit code: 0 if everything is there or was done, 1 if something is still missing.</returns>
 	public int Run(SetupOptions options, TextReader input, TextWriter output)
 	{
-		if (system.IsElevated)
-		{
-			// Root may always write, so it can't be seen from here whether the user may.
-			output.WriteLine("Start this without sudo. It asks for your password when it needs it.");
-			return Failure;
-		}
-
 		if (options.IsRemove)
 		{
+			if (system.IsElevated)
+			{
+				output.WriteLine("Start this without sudo. It asks for your password when it needs it.");
+				return Failure;
+			}
+
 			return Remove(options.IsYes, input, output);
+		}
+
+		if (system.IsRoot)
+		{
+			return RunAsRoot(options.IsCheck, output);
 		}
 
 		if (IsReady)
 		{
-			output.WriteLine("SharpSticks can make virtual sticks on this PC. There is nothing to do.");
+			output.WriteLine(NothingToDo);
 			return Success;
 		}
 
@@ -156,6 +165,33 @@ internal sealed class UinputSetup(ISetupSystem system, string program)
 		return Offer(options.IsYes, input, output);
 	}
 
+	/// <summary>Root may always write, so all that is said here is about the user who has started this with sudo. That was the yes, too.</summary>
+	private int RunAsRoot(bool isCheck, TextWriter output)
+	{
+		var userCan = system.CanUserWrite(UinputAccess.DevicePath);
+		if (userCan == true)
+		{
+			output.WriteLine(NothingToDo);
+			return Success;
+		}
+
+		if (!isCheck)
+		{
+			return ApplyAsRoot(output) == SetupOutcome.Done ? Success : Failure;
+		}
+
+		if (userCan is null && system.Exists(RuleFile))
+		{
+			output.WriteLine(RuleIsThere);
+			return Success;
+		}
+
+		// Another rule can be there, such as the one of Steam.
+		output.WriteLine(userCan is null ? "Root can't see whether you may make virtual sticks. Look again without root:" : UinputAccess.Missing);
+		output.WriteLine(userCan is null ? $"\"{program}\" {UinputAccess.Arguments} --check" : $"Set it up: {Command}");
+		return Failure;
+	}
+
 	/// <summary>Shows what it would do, and does it after a yes.</summary>
 	/// <param name="isYes">Nobody is asked.</param>
 	/// <returns>As <see cref="Run"/>.</returns>
@@ -167,12 +203,11 @@ internal sealed class UinputSetup(ISetupSystem system, string program)
 			return Failure;
 		}
 
-		return Apply(steps, output);
+		return Apply(steps, output) == SetupOutcome.Done ? Success : Failure;
 	}
 
-	/// <summary>Without a question, for a script that root has started: whoever did that wants it.</summary>
-	/// <returns>As <see cref="Run"/>.</returns>
-	public int ApplyAsRoot(TextWriter output)
+	/// <summary>Without a question: whoever has started this as root wants it.</summary>
+	public SetupOutcome ApplyAsRoot(TextWriter output)
 	{
 		var steps = Install;
 		Show(steps, string.Empty, output);
@@ -220,21 +255,22 @@ internal sealed class UinputSetup(ISetupSystem system, string program)
 	/// <summary>It is there while the kernel has the module, loaded or built in.</summary>
 	private const string LoadedModule = "/sys/class/misc/uinput";
 
-	private int Apply(ImmutableArray<Step> steps, TextWriter output)
+	private SetupOutcome Apply(ImmutableArray<Step> steps, TextWriter output)
 	{
 		if (!Do(steps, output))
 		{
-			return Failure;
+			return SetupOutcome.Failed;
 		}
 
-		if (IsReady)
+		var can = system.IsRoot ? system.CanUserWrite(UinputAccess.DevicePath) : IsReady;
+		if (can != false)
 		{
-			output.WriteLine(Done);
-			return Success;
+			output.WriteLine(can is null ? RuleIsThere : Done);
+			return SetupOutcome.Done;
 		}
 
 		output.WriteLine($"The rule is there, but SharpSticks still can't make virtual sticks. Restart the PC and look again: \"{program}\" {UinputAccess.Arguments} --check");
-		return Failure;
+		return SetupOutcome.NeedsRestart;
 	}
 
 	private int Remove(bool isYes, TextReader input, TextWriter output)

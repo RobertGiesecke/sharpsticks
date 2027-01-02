@@ -29,7 +29,7 @@ Windows comes first. Most of this page hasn't run on a Linux machine: the Linux 
 ## To try on a real machine
 
 - A profile made on Windows, opened unchanged: which devices are found and by what.
-- `sharpsticks setup` itself: its rule works, but the command, and the button `Set up` in the editor (`pkexec`), were only tested with a made-up system. `uaccess` needs systemd-logind or elogind; without one of them, the rule allows nothing.
+- `sharpsticks setup` itself: its rule works, but the command, and the button `Set up` in the editor (`pkexec`), were only tested with a made-up system. So was `sudo sharpsticks setup`, which reads the rights of the user from the ACL and the groups of `/dev/uinput`. `uaccess` needs systemd-logind or elogind; without one of them, the rule allows nothing.
 - The output device (`uinput`) as a game sees it: axis ranges, button numbers, hats.
 - Apply while a profile runs: the handover between the old and the new process.
 - The editor in the default browser, started from the terminal menu.
