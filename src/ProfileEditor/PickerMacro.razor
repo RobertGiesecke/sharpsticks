@@ -13,7 +13,7 @@
 	<label class="macro-again" title="What happens when the input is pressed again before the steps are through.">
 		<span class="d">@SettingFields.PressedAgain.Label</span>
 		<select class="f" id="macro-again" disabled="@ReadOnly" @bind:get="(Route.Reentry ?? SettingFields.PressedAgain.Usual).ToString()" @bind:set="SetAgain">
-			@foreach (var choice in MacroAgain.Choices)
+			@foreach (var choice in MacroAgain.ChoicesOf(Route))
 			{
 				<option value="@choice.Value.ToString()" title="@choice.Tip" data-action="@($"{SettingFields.PressedAgain.Label}: {choice.Text.ToLowerInvariant()}")">@choice.Text</option>
 			}
@@ -193,7 +193,7 @@
 		}, isRelease ? StepsPlace.MacroRelease : StepsPlace.MacroPress);
 
 	/// <summary>The recorded steps come after those that are there, as one change.</summary>
-	private void TakeRecorded(bool isRelease, ImmutableArray<MacroActionDto> steps, ImmutableArray<string> leftOut)
+	private void TakeRecorded(bool isRelease, ImmutableArray<MacroActionDto> steps, ImmutableArray<LeftOutControl> leftOut)
 	{
 		(_Records, _FocusNext) = (null, ListId(isRelease) + "-record");
 		if (!steps.IsEmpty)
@@ -205,9 +205,10 @@
 				: macro with { OnPress = [..macro.OnPress.OrEmpty(), ..steps] }));
 		}
 
-		if (!leftOut.IsEmpty)
+		// Nothing went wrong, and the dialog has said it already.
+		if (LeftOutControl.Afterwards(leftOut) is { } notRecorded)
 		{
-			Work.Say($"Not recorded, because {(leftOut.Length == 1 ? "it does" : "they do")} nothing in this mode that a step can do: {string.Join(", ", leftOut)}.", NoticeKind.Bad);
+			Work.Say(notRecorded);
 		}
 
 		StateHasChanged();

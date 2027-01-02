@@ -15,8 +15,9 @@ public static class ProgramPages
 	{
 		return new()
 		{
-			// The command is at the end, so that nothing in its arguments can look like a part of the question.
-			Title = $"May this profile start this on this PC{(command.WorkingFolder is { } folder ? $", in the folder {folder}" : null)}? {command.Command}",
+			Title = "May this profile start this program?",
+			Quote = command.Command,
+			QuoteFolder = command.WorkingFolder,
 			Note = WhatProgramsCan,
 			IsFixed = true,
 			StartsOnCancel = true,

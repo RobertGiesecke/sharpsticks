@@ -17,7 +17,7 @@ public static partial class PickerSteps
 		yield return Now("Wait as long as a key is held", "the time that is set once for all macros", [], new WaitHeldDto(), done);
 		if (place == StepsPlace.MacroPress)
 		{
-			yield return Now(NextPress, "the steps after it run with that one", ["chain", "sequence", "one after the other"], new WaitForPressDto(), done);
+			yield return Now(NextPress, "the steps after it run with the next press", ["chain", "sequence", "one after the other"], new WaitForPressDto(), done);
 			yield return Now("Wait until it is let go", "the steps after it run then", ["release", "while held", "hold"], new WaitForReleaseDto(), done);
 		}
 	}

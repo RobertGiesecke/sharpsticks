@@ -8,12 +8,20 @@
 {
 	@* The menu of the right button would cover the list in which that button then shows. *@
 	<div class="pick-back" id="picker-back" @onpointerdown="CloseByPointer" @onpointerdown:stopPropagation="true" @onpointerup="KeepFocus" @onclick:stopPropagation="true" @oncontextmenu:preventDefault="HearsMouse">
-		<div class="pick" id="picker" role="dialog" aria-modal="true" aria-label="@question.Title" @onpointerdown:stopPropagation="true"
+		<div class="pick" id="picker" role="dialog" aria-modal="true" aria-label="@question.Title" aria-describedby="@(question.Quote is null ? null : "picker-quote")" @onpointerdown:stopPropagation="true"
 		     @onkeydown="OnKey" @onkeydown:stopPropagation="true">
 			<div class="pick-field" @onmousedown:preventDefault="question.IsFixed">
 				@if (question.IsFixed)
 				{
-					<p class="pick-asks" id="picker-asks">@question.Title</p>
+					<p class="pick-asks @(question.Quote is null ? null : "pick-heads")" id="picker-asks">@question.Title</p>
+					if (question.Quote is { } quote)
+					{
+						<p class="m pick-quote" id="picker-quote">@quote</p>
+						if (question.QuoteFolder is { } folder)
+						{
+							<p class="d small pick-listen" id="picker-quote-folder">in the folder <span class="m">@folder</span></p>
+						}
+					}
 				}
 				else
 				{
@@ -146,7 +154,7 @@
 	private int _Filter;
 	private int[] _Counts = [];
 	private PickerFilter? Filter => _Page is { Filters.IsEmpty: false } page ? page.Filters[_Filter] : null;
-	private string? NoneOfKind => Filter is { Kind: not null } filter && _Rows.TrueForAll(static row => row.Item.IsNew) ? filter.Nothing : null;
+	private string? NoneOfKind => Filter is { Kind: not null, Nothing.Length: > 0 } filter && _Rows.TrueForAll(static row => row.Item.IsNew) ? filter.Nothing : null;
 
 	// The highlight was moved since the last letter.
 	private bool _HasMoved;

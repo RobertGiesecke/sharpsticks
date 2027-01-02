@@ -74,6 +74,9 @@ public sealed record RouteRowView
 	/// <summary>The right column: where the route comes from, or what is wrong with it.</summary>
 	public string Note { get; init; } = string.Empty;
 
+	/// <summary>More about <see cref="Note"/>, if that is only a hint: something is missing that the route works without. Null if not.</summary>
+	public string? Hint { get; init; }
+
 	/// <summary>The mode that <see cref="Note"/> names. Null if it names none.</summary>
 	public string? NoteMode { get; init; }
 
@@ -102,7 +105,7 @@ public sealed record RouteRowView
 		ReferenceEquals(Route, other.Route) && IsOwn == other.IsOwn && IsBlocked == other.IsBlocked && LacksInput == other.LacksInput && Input == other.Input && Device == other.Device
 		&& Output == other.Output && OutputAlso == other.OutputAlso && Spark == other.Spark && Shape == other.Shape && Modifier == other.Modifier && Note == other.Note && NoteMode == other.NoteMode && Outside == other.Outside && IsSame(NoteEnd, other.NoteEnd)
 		&& IsSame(InputEnd, other.InputEnd) && IsSame(OutputEnd, other.OutputEnd)
-		&& Errors == other.Errors && Replaced.SequenceEqual(other.Replaced, static (one, two) => one.RouteId == two.RouteId && one.Text == two.Text && one.Why == two.Why && one.From == two.From && IsSame(one.End, two.End));
+		&& Errors == other.Errors && Hint == other.Hint && Replaced.SequenceEqual(other.Replaced, static (one, two) => one.RouteId == two.RouteId && one.Text == two.Text && one.Why == two.Why && one.From == two.From && IsSame(one.End, two.End));
 
 	// Not the records themselves: how to rename a control is made anew for each of them. The names count too,
 	// because the card takes them from here, also where the row has only the first of them.
@@ -151,6 +154,7 @@ public sealed class RouteRowsBuilder
 		ProfileProblem[] problems = [..errors[route.Id], ..SharedCurves(Modifier(route)).Concat(ComputedInputs.Of(route)).SelectMany(id => errors[id])];
 		// A lever that is gone doesn't stop the route, so only the device of its input counts here.
 		var wait = DeviceWaits.OfInput(work, row.Line);
+		var hint = row.Block is null && wait is null && problems.Length == 0 && route is MacroRouteDto macro ? work.Calls?.Missing(macro) : null;
 		return new()
 		{
 			Route = route,
@@ -175,11 +179,13 @@ public sealed class RouteRowsBuilder
 			NoteEnd = problems.Length == 0 && row.Block is { Route: null } ? row.Line.Input : null,
 			Note = row.Block is null && wait is not null ? wait.Note
 				: problems.Length > 0 ? Trouble(problems[0])
+				: hint is not null ? "sound missing"
 				: row.Block is { Route: null } ? $"in {ModeName(row.From ?? work.Layer)}"
 				: row.From is { } from ? $"from {ModeName(from)}"
 				: row.Hides.Count > 0 ? "overrides"
 				: string.Empty,
-			NoteMode = problems.Length == 0 && wait is null ? row.From?.Id : null,
+			NoteMode = problems.Length == 0 && wait is null && hint is null ? row.From?.Id : null,
+			Hint = hint,
 			// As with a device that is gone, a lever doesn't count: the route works without it.
 			Outside = row.Block is null && wait is null && problems.Length == 0 ? row.Line.Input.Links.Select(end => OutsideInputs.Of(work, end.Control)).FirstOrDefault(static id => id is not null) : null,
 			Errors = string.Join('\n', problems.Select(problem => ProblemText.Message(work, problem)).Prepend(row.Block is null ? wait?.Text : null).OfType<string>()) is { Length: > 0 } trouble ? trouble : null,

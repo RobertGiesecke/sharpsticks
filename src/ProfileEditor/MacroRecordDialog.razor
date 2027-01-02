@@ -4,27 +4,42 @@
 @inject TimeProvider Clock
 @implements IDisposable
 @{ var isDeaf = _Recorder?.State is ListenState.Unavailable or ListenState.Failed; }
-<div class="pp-back" id="macro-recorder" @onclick="EndByClick" @onclick:stopPropagation="true" @onpointerdown:stopPropagation="true" @onmousedown:preventDefault="true" @oncontextmenu:preventDefault="true">
+<div class="pp-back" id="macro-recorder" @onclick:stopPropagation="true" @onpointerdown:stopPropagation="true" @onmousedown:preventDefault="true" @oncontextmenu:preventDefault="true">
 	<div class="pp-dialog macro-recorder" id="macro-recorder-dialog" role="dialog" aria-modal="true" aria-labelledby="macro-recorder-title" tabindex="-1" @onkeydown="OnKey" @onkeydown:preventDefault="true" @onkeydown:stopPropagation="true" @onkeyup:preventDefault="true">
 		<p class="pp-note ex-title" id="macro-recorder-title" role="status"><span class="@(isDeaf ? "bad" : "pick-live")">@Title</span></p>
 		<div class="ex-parts">
 			@if (isDeaf)
 			{
-				<p id="macro-recorder-deaf">@(_Recorder!.Failure ?? "This copy of SharpSticks doesn’t listen to keys and devices.") Click anywhere to close this.</p>
+				<p id="macro-recorder-deaf">@(_Recorder!.Failure ?? "This copy of SharpSticks doesn’t listen to keys and devices.")</p>
 			}
 			else
 			{
-				<p>Press keys, mouse buttons and the buttons of your devices. To end it, click anywhere here or hold Escape for a second.</p>
-				<p class="macro-recorded" id="macro-recorded">@Pressed</p>
-				<label class="ex-check" @onclick:stopPropagation="true"><input type="checkbox" id="macro-recorder-times" tabindex="-1" checked="@WithTimes" @onchange="args => OnTimes.InvokeAsync(args.Value is true)"/>With the times between them</label>
-				<p class="d small">A device button is recorded as what it does in this mode. Shortcuts of Windows and of the browser, such as Ctrl+W, still do what they always do.</p>
+				<p>Press keys, mouse buttons and the buttons of your devices. “Stop” or Escape held for a second ends it.</p>
+				@if (Pressed is { } pressed)
+				{
+					<p class="macro-recorded" id="macro-recorded">@pressed</p>
+				}
+				@if (_Recorder is not null)
+				{
+					@foreach (var control in Targets.LeftOut(_Recorder.Recording))
+					{
+						<p class="d macro-left-out" @key="control">@control.Now</p>
+					}
+				}
+				<label class="ex-check"><input type="checkbox" id="macro-recorder-times" tabindex="-1" checked="@WithTimes" @onchange="args => OnTimes.InvokeAsync(args.Value is true)"/>With the times between them</label>
+				<p class="d small">A device button is recorded as what it does in this mode. Clicks are only recorded in other windows. Shortcuts of Windows and of the browser, such as Ctrl+W, still do what they always do.</p>
 			}
+		</div>
+		<div class="ex-buttons">
+			@* Not with the keyboard: every key is recorded. *@
+			<button class="b on" id="macro-recorder-stop" tabindex="-1" title="@(isDeaf ? "Or press Escape." : "The steps are added to the list. Or hold Escape for a second.")" @onclick="EndByClick">@(isDeaf ? "Close" : "Stop")</button>
 		</div>
 	</div>
 </div>
 
 @code {
-	private const int ShownPresses = 8;
+	// About ten lines. Who records more looks at the steps afterwards.
+	private const int ShownPresses = 100;
 
 	private MacroRecorder? _Recorder;
 	private RecordedTargets? _Targets;
@@ -38,8 +53,8 @@
 
 	[Parameter, EditorRequired] public EventCallback<bool> OnTimes { get; set; }
 
-	/// <summary>It is over. Gets the steps, and the names of what was pressed and no step does.</summary>
-	[Parameter, EditorRequired] public Action<ImmutableArray<MacroActionDto>, ImmutableArray<string>> OnDone { get; set; } = null!;
+	/// <summary>It is over. Gets the steps, and what was pressed and is no step.</summary>
+	[Parameter, EditorRequired] public Action<ImmutableArray<MacroActionDto>, ImmutableArray<LeftOutControl>> OnDone { get; set; } = null!;
 
 	private string Title => _Recorder switch
 	{
@@ -48,17 +63,19 @@
 		_ => "Can’t record",
 	};
 
-	private string Pressed
+	/// <summary>Null if nothing was pressed yet that becomes a step.</summary>
+	private string? Pressed
 	{
 		get
 		{
-			if (_Recorder is not { Recording: { Presses: > 0 and var count } recording })
+			if (_Recorder is null || _Recorder.Recording.Pressed(Targets.Of) is not { IsEmpty: false } all)
 			{
-				return "Nothing yet.";
+				return null;
 			}
 
-			var names = string.Join(", ", recording.Last(ShownPresses).Select(pressed => Targets.NameOf(pressed.Control, pressed.Device)));
-			return count > ShownPresses ? $"{count} presses: … {names}" : names;
+			var text = new RouteText(Work.Document);
+			var names = string.Join(", ", all.TakeLast(ShownPresses).Select(target => text.Target(target).Name));
+			return all.Length > ShownPresses ? $"{all.Length} presses: … {names}" : names;
 		}
 	}
 
@@ -119,7 +136,7 @@
 		Dispose();
 		_Recorder = null;
 		var steps = recorder.Recording.Steps(targets.Of, WithTimes);
-		OnDone(steps, [..targets.LeftOut]);
+		OnDone(steps, targets.LeftOut(recorder.Recording));
 	}
 
 	public void Dispose()

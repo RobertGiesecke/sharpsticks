@@ -24,13 +24,15 @@ public sealed class MacroRecordingTests
 	private void Take(RuntimeControl control, Func<ListenCandidate, ListenCandidate> change, double at, bool isInPage = true)
 	{
 		var found = _Found[control] = change(_Found.GetValueOrDefault(control, new(1, _Found.Count + 1, control)));
-		_Recording.Take(found, null, isInPage, Ms(at));
+		_Recording.Take(found, control.Kind == RuntimeControlKind.Button ? EditorPages.EditorProfiles.Connected.Devices!.Value[0] : null, isInPage, Ms(at));
 	}
 
 	private string Steps(bool withTimes) => string.Join(" ", _Recording.Steps(static (control, _) => control.Kind switch
 	{
 		RuntimeControlKind.Key => new KeyTargetDto { Key = Key.FromKeyboard(control.Number) },
 		RuntimeControlKind.MouseButton => new MouseButtonTargetDto { Button = (OutputMouseButton)control.Number },
+		// Button 30 of the stick sends A.
+		RuntimeControlKind.Button when control.Number == 30 => new KeyTargetDto { Key = A },
 		_ => null,
 	}, withTimes).Select(static step => step switch
 	{
@@ -67,6 +69,37 @@ public sealed class MacroRecordingTests
 		Assert.Equal("+a held -a held +a held -a +b held +a held -a -b", Steps(withTimes: false));
 	}
 
+	/// <summary>The two that are pressed together stay together: press Shift, tap A, release Shift.</summary>
+	[Fact]
+	public void AKeyWhileShiftIsHeld_IsATap_WithShiftAroundIt()
+	{
+		Down(OfKey(NamedKey.LeftShift), 1000);
+		Down(OfKey(A), 1100);
+		Up(OfKey(A), 1180);
+		Up(OfKey(NamedKey.LeftShift), 1300);
+		Assert.Equal("+? +a held -a -?", Steps(withTimes: false));
+		Assert.Equal("+? 100 +a 80 -a 120 -?", Steps(withTimes: true));
+	}
+
+	/// <summary>While the profile runs, the app hears the button and the key that it sends, in any order.</summary>
+	[Theory]
+	[InlineData(1000, 1200, 1006, 1206)]
+	[InlineData(1000, 1200, 998, 1197)]
+	[InlineData(1000, 1010, 1014, 1030)]
+	[InlineData(1020, 1030, 1000, 1015)]
+	public void AButtonAndTheKeyThatItSends_AreOnePress(double down, double up, double keyDown, double keyUp)
+	{
+		var button = new RuntimeControl(RuntimeControlKind.Button, 0, 30);
+		Down(button, down);
+		Down(OfKey(A), keyDown);
+		Up(button, up);
+		Up(OfKey(A), keyUp);
+		// Somebody presses the key too, soon after that.
+		Down(OfKey(A), 1290);
+		Up(OfKey(A), 1310);
+		Assert.Equal("+a held -a held +a held -a", Steps(withTimes: false));
+	}
+
 	[Fact]
 	public void WhatIsStillHeldAtTheEnd_IsLetGo()
 	{
@@ -91,12 +124,14 @@ public sealed class MacroRecordingTests
 	}
 
 	[Fact]
-	public void TheLeftButton_BelongsToThePage_WhileThatHasTheFocus()
+	public void AClick_BelongsToThePage_WhileThatHasTheFocus()
 	{
 		Down(OfMouse(NamedMouseButton.Left), 1000);
 		Up(OfMouse(NamedMouseButton.Left), 1050);
 		Down(OfMouse(NamedMouseButton.Right), 1100);
 		Up(OfMouse(NamedMouseButton.Right), 1150);
+		Down(OfMouse(NamedMouseButton.Right), 1900, isInPage: false);
+		Up(OfMouse(NamedMouseButton.Right), 1950, isInPage: false);
 		Down(OfMouse(NamedMouseButton.Left), 2000, isInPage: false);
 		Up(OfMouse(NamedMouseButton.Left), 2050, isInPage: false);
 		Assert.Equal("+Right held -Right +Left held -Left", Steps(withTimes: false));

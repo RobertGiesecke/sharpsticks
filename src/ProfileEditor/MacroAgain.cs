@@ -14,6 +14,12 @@ public static class MacroAgain
 		(MacroReentry.CancelAndRestart, "Start over", "The steps stop, what they hold is released, and they start again at once."),
 	];
 
+	/// <summary>In a chain, a press runs one part of the steps and not all of them.</summary>
+	public static ImmutableArray<(MacroReentry Value, string Text, string Tip)> ChoicesOf(MacroRouteDto route) =>
+		route.OnPress.OrEmpty().Any(static step => step is WaitForPressDto)
+			? Choices.SetItem(0, (MacroReentry.QueueUntilDone, "Run the next part afterwards", $"Each further press runs one more part when this one is through. Up to {ButtonMacroRoute.MaxWaitingPresses} presses wait."))
+			: Choices;
+
 	/// <summary>
 	/// Steps without a wait are through at once, so there is nothing to choose. A step from the user's code can
 	/// take time. A choice the profile already has stays visible. Where the next press ends the repeating, there is none.

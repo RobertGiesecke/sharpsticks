@@ -203,6 +203,15 @@ public sealed record PickerPage
 	public bool IsFixed { get; init; }
 
 	/// <summary>
+	/// What a question with <see cref="IsFixed"/> is about, such as a command, word for word on a line of its own. So nothing in it can look like
+	/// a part of the question.
+	/// </summary>
+	public string? Quote { get; init; }
+
+	/// <summary>In which folder that is done. Null for none.</summary>
+	public string? QuoteFolder { get; init; }
+
+	/// <summary>
 	/// The last answer, <see cref="PickerItem.Cancel"/>, has the focus instead: the first one does something that nobody can bring
 	/// back, and Enter is pressed before anybody has read that.
 	/// </summary>
@@ -266,7 +275,7 @@ public sealed record PickerPage
 /// <summary>One of <see cref="PickerPage.Filters"/>.</summary>
 /// <param name="Name">What the button says.</param>
 /// <param name="Kind">One of <see cref="PickerItem.Kinds"/>. Null: everything.</param>
-/// <param name="Nothing">What is said if there is none.</param>
+/// <param name="Nothing">What is said if there is none. Empty: that is said as without a filter.</param>
 /// <param name="Tip">What the button does.</param>
 public sealed record PickerFilter(string Name, string? Kind, string Nothing, string Tip)
 {

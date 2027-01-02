@@ -47,8 +47,7 @@ internal sealed class VersionPrograms(CustomBuilds builds, ProfileStore store, A
 			throw Refused("version.unknown", "This version is gone.");
 		}
 
-		var profile = LoadedProfile.FromDocument(ProfileJson.Parse(json), store.ReadDeviceFile);
-		return Of(profileId, await builds.MakeProgramAsync(profile, version, isAsked: true, cancellation).ConfigureAwait(false));
+		return Of(profileId, await builds.MakeProgramAsync(store.ReadState(json), version, isAsked: true, cancellation).ConfigureAwait(false));
 	}
 
 	public void Remove(string profileId, string key)

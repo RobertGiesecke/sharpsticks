@@ -39,7 +39,7 @@ public static partial class ProfileCompiler
 			WaitForPressDto wait => Macros.WaitForNextPress(Duration(wait.StartOverAfterMs)),
 			WaitForReleaseDto => Macros.WaitForRelease(),
 			MoveAxisDto move => Target(new AxisTargetDto { Output = move.Output, Axis = move.Axis }).MoveTo(move.To, Duration(move.OverMs) ?? TimeSpan.Zero),
-			//TODO: a program that was made for one version of a profile has no sounds beside it yet, because nothing copies them there.
+			// A program that was made for one version of a profile has its own copies beside it.
 			PlaySoundDto sound => Macros.PlaySound(Path.Combine(profile.SoundFolder ?? Path.Combine(AppContext.BaseDirectory, ProfileSounds.Folder), sound.File), sound.Volume ?? 1.0, sound.WaitForEnd == true),
 			SayDto say => Macros.Say(say.Text ?? (mode is null ? string.Empty : MacroStepEdits.NameOf(mode)), say.Voice, say.Speed ?? 1.0, say.WaitForEnd == true),
 			StartProgramDto start => Macros.StartProgram(start.Program, start.Arguments ?? string.Empty, start.WorkingFolder),

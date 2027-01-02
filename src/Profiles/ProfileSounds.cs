@@ -26,6 +26,10 @@ public static class ProfileSounds
 	public static ImmutableArray<string> Of(ProfileDocument document) =>
 		[..DocumentParts.Of(document).OfType<PlaySoundDto>().Select(static step => step.File).Where(IsFileName).Distinct(StringComparer.OrdinalIgnoreCase)];
 
+	/// <summary>The files of <see cref="Of"/> that there are. None for a profile that doesn't come from a folder.</summary>
+	public static IEnumerable<string> FilesOf(LoadedProfile profile) =>
+		profile.SoundFolder is { } folder ? Of(profile.Document).Select(name => Path.Combine(folder, name)).Where(File.Exists) : [];
+
 	/// <summary>The same for the text of a profile. Only changed if a name is another one here.</summary>
 	public static string Rename(string text, IReadOnlyDictionary<string, string> names) =>
 		names.All(static name => name.Key == name.Value) ? text : ProfileJson.Write(Rename(ProfileJson.Parse(text), names));

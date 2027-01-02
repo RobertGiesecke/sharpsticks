@@ -25,6 +25,9 @@
 .ss .with-marks > .row.pick-row > :first-child, .ss .search-list .row > :first-child { grid-column: 2; }
 .ss .pick-title { display: block; margin-bottom: 6px; }
 .ss .pick-asks { margin: 0; padding: 4px 2px; font-size: 14px; overflow-wrap: anywhere; }
+.ss .pick-heads { font-weight: 600; }
+.ss .pick-quote { margin: 2px 2px 0; overflow-wrap: anywhere; user-select: text; }
+.ss .pick-quote ~ .pick-listen { margin-inline: 2px; overflow-wrap: anywhere; }
 .ss .pick-listen { margin: 6px 0 0; }
 .ss .pick-new { color: var(--ac); }
 
@@ -55,11 +58,16 @@
 .ss .mode-step > .step-fields { grid-column: 2 / -1; }
 .ss .step-fields > label:not(.check) { flex: 1 1 90px; min-width: 0; display: flex; flex-direction: column; }
 .ss .step-fields > label:not(.check) > .f { width: 100%; box-sizing: border-box; }
+.ss .step-fields > label.step-wide { flex: 1 1 100%; }
+.ss .step-fields > .step-line { flex: 1 1 100%; display: flex; align-items: center; gap: 6px; }
+.ss .step-fields > .step-line > .f { flex: none; width: 76px; }
+.ss .step-path { overflow-wrap: anywhere; user-select: text; }
 .ss .step-fields > .check { flex: none; min-height: 24px; }
 .ss .step-fields > p { flex: 1 1 100%; margin: 0; }
 .ss .step-allowed { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
 .ss .macro-recorder { outline: none; }
-.ss .macro-recorded { min-height: 40px; overflow-wrap: anywhere; }
+.ss .macro-recorder .ex-parts > p { margin: 0; }
+.ss .macro-recorded, .ss .macro-left-out { overflow-wrap: anywhere; }
 .ss aside .pick-zone { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 146px; gap: 6px; }
 .ss .pick-zone-out { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
 .ss .pick-zone-out > .b { flex: 1; min-width: 0; }

@@ -148,6 +148,21 @@ public sealed class MacroProfileTests : IDisposable
 		Assert.Empty(_Host.Started);
 	}
 
+	/// <summary>"Say its name when it starts" is a step without a text, so the name has to come from the mode, also when that has none of its own.</summary>
+	[Theory]
+	[InlineData(""" "name": "Landing", """, "Landing")]
+	[InlineData("", "gear")]
+	public void AMode_SaysItsName_WhenItStarts(string name, string said)
+	{
+		var json = Json(Macro("""{ "kind": "waitHeld" }"""), $$"""{ "id": "gear", {{name}} "onActivated": [{ "kind": "say" }] }""",
+			"""{ "kind": "cycle", "id": "to-gear", "source": { "kind": "button", "device": "stick", "button": 1 }, "layers": ["gear"] }""");
+		using var runtime = ProfileRuntime.Build(Load(json), _Fakes.InputDeviceFactory, _Fakes.OutputDeviceFactory);
+		runtime.ProcessFrame();
+		Assert.Empty(_Host.Started);
+		Press(runtime);
+		Assert.Equal(said, Assert.Single(_Host.Started.OfType<SpeakCall>()).Text);
+	}
+
 	[Fact]
 	public void ATerminal_ShowsTheWholeCommand_AndTakesOnlyAYes()
 	{

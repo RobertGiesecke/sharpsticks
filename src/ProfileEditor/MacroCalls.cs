@@ -62,6 +62,16 @@ public sealed class MacroCalls
 
 	public bool HasSound(string file) => Sounds.Contains(file, StringComparer.OrdinalIgnoreCase);
 
+	/// <summary>The step names a sound that isn't on this PC. False as long as nobody knows.</summary>
+	public bool Lacks(PlaySoundDto step) => IsKnown && step.File.Length > 0 && !HasSound(step.File);
+
+	/// <summary>What the route plays that isn't on this PC, as a sentence. Null if nothing is missing.</summary>
+	public string? Missing(MacroRouteDto route)
+	{
+		string[] files = [..route.OnPress.OrEmpty().Concat(route.OnRelease.OrEmpty()).OfType<PlaySoundDto>().Where(Lacks).Select(static step => step.File).Distinct(StringComparer.OrdinalIgnoreCase)];
+		return files.Length == 0 ? null : $"{string.Join(", ", files)} {(files.Length == 1 ? "isn’t" : "aren’t")} on this PC. All else works.";
+	}
+
 	public void AddSound(string file)
 	{
 		if (!HasSound(file))

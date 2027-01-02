@@ -65,6 +65,7 @@ public sealed class MacroPageTests
 		await using var page = await OpenAsync("");
 		await AddAsync(page, "chain");
 		await AddAsync(page, "until it is let go");
+		Assert.Contains("Run the next part afterwards", page.Text("#macro-again"), StringComparison.Ordinal);
 		await page.UntilAsync(() => Macro(page).OnPress is [WaitForPressDto, WaitForReleaseDto]);
 		await page.EnterAsync("#macro-press-0-startover", "600");
 		await page.UntilAsync(() => Macro(page).OnPress is [WaitForPressDto { StartOverAfterMs: 600 }, _]);
@@ -97,10 +98,50 @@ public sealed class MacroPageTests
 		await using var page = await OpenAsync("");
 		await AddAsync(page, "text to speech", "Gear down");
 		await page.UntilAsync(() => page.All("#macro-press-0-voice option").Count() == 3);
+		Assert.False(page.Has("#macro-press-0-other-voice"));
 		await page.ChooseAsync("#macro-press-0-voice", "George");
 		await page.EnterAsync("#macro-press-0-speed", "1.5");
 		await page.ClickAsync("#macro-press-0-end");
 		await page.UntilAsync(() => Macro(page).OnPress is [SayDto { Text: "Gear down", Voice: "George", Speed: 1.5, WaitForEnd: true }]);
+	}
+
+	/// <summary>None of it keeps the profile from running, so nothing of it is to fix.</summary>
+	[Fact]
+	public async Task WhatThisPcDoesNotHave_IsAHint()
+	{
+		await using var page = await OpenAsync("""{ "kind": "playSound", "file": "lost.wav" }, { "kind": "say", "text": "Gear", "voice": "Somebody" }""");
+		await page.UntilAsync(() => page.Has("#macro-press-0-missing") && page.Has("#macro-press-1-other-voice"));
+		Assert.Contains("usual one speaks", page.Text("#macro-press-1-other-voice"), StringComparison.Ordinal);
+		var note = page.One("main [data-route=mine] .rt-note");
+		Assert.Equal("sound missing", note.Text.Trim());
+		Assert.Contains("live", note["class"], StringComparison.Ordinal);
+		Assert.Contains("lost.wav", note["title"], StringComparison.Ordinal);
+		Assert.False(page.Has("#to-fix"));
+	}
+
+	[Fact]
+	public async Task AProfileThatStartsItself_IsToldWhy()
+	{
+		await using var page = await OpenAsync("""{ "kind": "startProfile", "profile": "macros" }""");
+		Assert.Contains("runs already", page.Text("#macro-press-0-itself"), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task TheListOfSteps_CanBeOnlyOutputs_OrOnlyTheOthers()
+	{
+		await using var page = await OpenAsync("");
+		await page.ClickAsync("#macro-press-add");
+		Assert.Contains("Wait", page.Text("#pick-list"), StringComparison.Ordinal);
+		Assert.Contains("Fire", page.Text("#pick-list"), StringComparison.Ordinal);
+		await page.PressAsync("Tab");
+		Assert.StartsWith("Outputs", page.Text("#picker-filter-1"), StringComparison.Ordinal);
+		Assert.DoesNotContain("Play a sound", page.Text("#pick-list"), StringComparison.Ordinal);
+		await page.ClickAsync("#picker-filter-2");
+		Assert.Contains("Play a sound", page.Text("#pick-list"), StringComparison.Ordinal);
+		Assert.DoesNotContain("Fire", page.Text("#pick-list"), StringComparison.Ordinal);
+		await page.FillAsync("#picker-text", "nothing like that");
+		Assert.Single(page.All("#picker-none"));
+		Assert.False(page.Has("#picker-search"));
 	}
 
 	[Fact]
@@ -164,7 +205,8 @@ public sealed class MacroPageTests
 		Assert.Contains("whole path", page.Text("#picker"), StringComparison.Ordinal);
 		await page.FillAsync("#picker-text", "\"C:\\My tools\\tool.exe\" -x");
 		await page.PressAsync("Enter");
-		Assert.Contains("\"C:\\My tools\\tool.exe\" -x", page.Text("#picker-asks"), StringComparison.Ordinal);
+		Assert.Equal("May this profile start this program?", page.Text("#picker-asks"));
+		Assert.Equal("\"C:\\My tools\\tool.exe\" -x", page.Text("#picker-quote"));
 		// Nobody allows it with a second Enter.
 		await page.PressAsync("Enter");
 		await page.UntilAsync(() => page.Has("#programs-state") && Macro(page).OnPress is [StartProgramDto]);
@@ -176,6 +218,7 @@ public sealed class MacroPageTests
 		await page.UntilAsync(() => page.Host.Permissions.Find(command) == true);
 		Assert.False(page.Has("#programs-state"));
 		Assert.Contains("It may start", page.Text("#macro-press-0-allowed"), StringComparison.Ordinal);
+		Assert.Equal("C:\\My tools\\tool.exe", page.Text("#macro-press-0-path"));
 
 		// Another command is another question.
 		await page.EnterAsync("#macro-press-0-arguments", "-y");
@@ -190,6 +233,8 @@ public sealed class MacroPageTests
 		await page.UntilAsync(() => page.Has("#programs-state"));
 		await page.ClickAsync("#programs-state");
 		Assert.Contains("\"C:\\My tools\\tool.exe\" -x", page.Text("#programs"), StringComparison.Ordinal);
+		// Without problems there is no heading for them.
+		Assert.StartsWith("Programs to allow", Assert.Single(page.All(".problems-head")).Text, StringComparison.Ordinal);
 		await page.ClickAsync("#program-refuse-0");
 		await page.UntilAsync(() => !page.Has("#programs-state") && !page.Has("#programs"));
 		Assert.False(page.Host.Permissions.Find(ProgramPermission.In(page.Host.Stored("macros"))[0]));
@@ -224,7 +269,7 @@ public sealed class MacroPageTests
 	}
 
 	[Fact]
-	public async Task WhatIsPressed_BecomesSteps_AfterAClick()
+	public async Task WhatIsPressed_BecomesSteps_AfterStop()
 	{
 		var (page, listener) = await RecordAsync("""{ "kind": "wait", "durationMs": 30 }""");
 		await using var _ = page;
@@ -232,8 +277,10 @@ public sealed class MacroPageTests
 		Assert.True(page.Has("#macro-recorder"));
 		listener.Key(NamedKey.A, true, 1000);
 		listener.Key(NamedKey.A, false, 1080);
-		await page.UntilAsync(() => page.Text("#macro-recorded").StartsWith('A'));
+		await page.UntilAsync(() => page.Has("#macro-recorded") && page.Text("#macro-recorded").StartsWith('A'));
 		await page.ClickAsync("#macro-recorder");
+		Assert.True(page.Has("#macro-recorder"));
+		await page.ClickAsync("#macro-recorder-stop");
 		Assert.False(page.Has("#macro-recorder"));
 		await page.UntilAsync(() => Macro(page).OnPress is [WaitDto, PressKeyDto, WaitDto { DurationMs: 80 }, ReleaseKeyDto]);
 		Assert.False(listener.IsListening);
@@ -254,10 +301,13 @@ public sealed class MacroPageTests
 		listener.Press(2, 1, isHeld: false);
 		listener.Press(2, 9);
 		listener.Press(2, 9, isHeld: false);
-		await page.UntilAsync(() => page.Text("#macro-recorded").Contains(',', StringComparison.Ordinal));
-		await page.ClickAsync("#macro-recorder");
+		await page.UntilAsync(() => page.Has(".macro-left-out"));
+		Assert.EndsWith("Button 9 does nothing in this mode", page.Text(".macro-left-out"), StringComparison.Ordinal);
+		Assert.DoesNotContain(",", page.Text("#macro-recorded"), StringComparison.Ordinal);
+		await page.ClickAsync("#macro-recorder-stop");
 		await page.UntilAsync(() => Macro(page).OnPress is [PressDto { Button: 1 }, WaitHeldDto, ReleaseDto { Button: 1 }]);
-		Assert.Contains("Button 9", page.Text(".toasts"), StringComparison.Ordinal);
+		Assert.Contains("Button 9 wasn’t recorded. It does nothing in this mode.", page.Text(".toasts"), StringComparison.Ordinal);
+		Assert.False(page.Has(".toast.bad"));
 	}
 
 	[Fact]

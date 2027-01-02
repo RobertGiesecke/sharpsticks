@@ -70,6 +70,7 @@
 	private List<FoundRoute> _Found = [];
 	private ProfileDocument? _Document;
 	private DevicesReport? _Devices;
+	private ImmutableArray<string> _Sounds;
 	private ImmutableArray<ProfileProblem> _Problems;
 	private string? _LayerId;
 	private string _Filter = string.Empty;
@@ -102,12 +103,14 @@
 		// The problems can change without the document, when a build of custom types ends.
 		// And a row says when its device is gone, which changes with what the app says about the devices.
 		var devices = DevicesView.Of(Work).Report;
-		if (ReferenceEquals(_Document, Work.Document) && _Problems == Work.Problems && _LayerId == layerId && ReferenceEquals(_Devices, devices))
+		// Or that a sound of a macro is missing.
+		var sounds = Work.Calls is { IsKnown: true } calls ? calls.Sounds : default;
+		if (ReferenceEquals(_Document, Work.Document) && _Problems == Work.Problems && _LayerId == layerId && ReferenceEquals(_Devices, devices) && _Sounds == sounds)
 		{
 			return;
 		}
 
-		_Devices = devices;
+		(_Devices, _Sounds) = (devices, sounds);
 
 		if (_LayerId != layerId)
 		{

@@ -74,7 +74,7 @@ internal sealed partial class CustomBuilds
 				{
 					try
 					{
-						Applied(LoadedProfile.FromDocument(ProfileJson.Parse(json), store.ReadDeviceFile), version);
+						Applied(store.ReadState(json), version);
 					}
 					catch (ProfileException exception)
 					{
@@ -156,6 +156,7 @@ internal sealed partial class CustomBuilds
 			{
 				if (_Shelf.Find(profileId, key) is { About.IsBroken: false } known)
 				{
+					ProgramShelf.TakeSounds(known, ProfileSounds.FilesOf(profile));
 					_Shelf.Change(profileId, key, about => about with { Versions = [..about.Versions.Union([version])], IsAsked = about.IsAsked || isAsked });
 					return _Shelf.Find(profileId, key) ?? known;
 				}
@@ -208,7 +209,7 @@ internal sealed partial class CustomBuilds
 					program = _Shelf.Add(profileId, key, new()
 					{
 						Versions = [version], BuiltAt = DateTimeOffset.UtcNow, IsNative = isNative, IsAsked = isAsked, Packages = packages,
-					}, folder, packages.Select(SourceFile).Where(File.Exists));
+					}, folder, packages.Select(SourceFile).Where(File.Exists), ProfileSounds.FilesOf(profile));
 				}, cancellation)).ConfigureAwait(false);
 				cancellation.ThrowIfCancellationRequested();
 				return (program, result.Errors);
@@ -239,10 +240,17 @@ internal sealed partial class CustomBuilds
 	});
 
 	/// <summary>The program with exactly this profile in it, if it was made.</summary>
-	private ShelvedProgram? ProgramFor(LoadedProfile profile, ImmutableArray<PackageDto> packages) =>
-		_Shelf.Find(profile.Document.Id, project.VersionKey(packages, WholeText(profile, packages))) is { About.IsBroken: false } program && File.Exists(program.Path)
-			? program
-			: null;
+	private ShelvedProgram? ProgramFor(LoadedProfile profile, ImmutableArray<PackageDto> packages)
+	{
+		if (_Shelf.Find(profile.Document.Id, project.VersionKey(packages, WholeText(profile, packages))) is not { About.IsBroken: false } program || !File.Exists(program.Path))
+		{
+			return null;
+		}
+
+		// A sound that was missing when it was made can be there now, and that is no change of the profile.
+		ProgramShelf.TakeSounds(program, ProfileSounds.FilesOf(profile));
+		return program;
+	}
 
 	void IProfileHosts.NoteRun(string profileId, ProfileHost host, ProgramRun what)
 	{

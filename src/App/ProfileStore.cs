@@ -129,6 +129,11 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		}
 	}
 
+	/// <summary>A state of a profile, with what it has beside its file.</summary>
+	/// <exception cref="ProfileException">It can't be read.</exception>
+	public LoadedProfile ReadState(string json) =>
+		LoadedProfile.FromDocument(ProfileJson.Parse(json), ReadDeviceFile) with { SoundFolder = Path.Combine(catalog.Folder, ProfileSounds.Folder) };
+
 	private readonly Lock _Gate = new();
 	private readonly Dictionary<string, int> _Revisions = new(StringComparer.OrdinalIgnoreCase);
 

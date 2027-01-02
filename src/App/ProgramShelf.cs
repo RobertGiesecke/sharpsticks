@@ -76,7 +76,8 @@ internal sealed class ProgramShelf(string folder)
 	/// <param name="about">What is known of it.</param>
 	/// <param name="program">The folder with its files. They are copied.</param>
 	/// <param name="sources">Files with the user's source.</param>
-	public ShelvedProgram Add(string profileId, string key, VersionProgramRecord about, string program, IEnumerable<string> sources)
+	/// <param name="sounds">Files that the macros of the profile play.</param>
+	public ShelvedProgram Add(string profileId, string key, VersionProgramRecord about, string program, IEnumerable<string> sources, IEnumerable<string>? sounds = null)
 	{
 		var target = Path.Combine(FolderOf(profileId), key);
 		var temporary = $"{target}.new-{Guid.NewGuid():N}";
@@ -91,6 +92,8 @@ internal sealed class ProgramShelf(string folder)
 			{
 				Copy(file, Path.Combine(temporary, SourceFolder, Path.GetFileName(file)));
 			}
+
+			CopySounds(temporary, sounds ?? []);
 
 			lock (_Gate)
 			{
@@ -117,6 +120,34 @@ internal sealed class ProgramShelf(string folder)
 		{
 			Directory.CreateDirectory(Path.GetDirectoryName(to)!);
 			File.Copy(from, to);
+		}
+	}
+
+	/// <summary>Copies the sounds that a program doesn't have yet. Those that it has stay as they were when it was made.</summary>
+	public static void TakeSounds(ShelvedProgram program, IEnumerable<string> sounds) => CopySounds(program.Folder, sounds);
+
+	/// <summary>Beside the program, where it looks for them.</summary>
+	private static void CopySounds(string folder, IEnumerable<string> sounds)
+	{
+		var target = Path.Combine(folder, ProgramFolder, ProfileSounds.Folder);
+		foreach (var sound in sounds)
+		{
+			var copy = Path.Combine(target, Path.GetFileName(sound));
+			if (File.Exists(copy))
+			{
+				continue;
+			}
+
+			try
+			{
+				Directory.CreateDirectory(target);
+				File.Copy(sound, copy);
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+			{
+				// The step says then that its sound is missing, and all else works.
+				Console.Error.WriteLine($"A sound for the program of a version can't be copied: {exception.Message}");
+			}
 		}
 	}
 

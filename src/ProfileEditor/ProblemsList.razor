@@ -1,6 +1,17 @@
 @* The list of problems in the details pane. Each line names its place in the words of the page, and the place is the link. *@
 @* Problems with one cause are one line, with the others behind "12 more follow from this". *@
-<div class="h problems-head">Problems<button class="q" data-action="" title="Hide the list." style="margin-left: auto" @onclick="OnClose">Close</button></div>
+@{ var hasPrograms = Work.Calls?.Waiting.IsEmpty == false; }
+@if (hasPrograms)
+{
+	@Head("Programs to allow", true)
+	<ProgramsToAllow Work="Work" IsList="true"/>
+	@if (!HasProblems)
+	{
+		<CustomOutput Work="Work"/>
+		return;
+	}
+}
+@Head("Problems", !hasPrograms)
 @if (Note is not null)
 {
 	<p class="small d problems-note" id="problems-note" role="status">@Note</p>
@@ -10,7 +21,6 @@
 	<PcProblem Pc="Pc"/>
 }
 <CustomState Work="Work" IsList="true"/>
-<ProgramsToAllow Work="Work" IsList="true"/>
 @{ var (waiting, others) = ProblemGroups.Waiting(NotImportedEdits.OthersOf(Work), (Work.Custom?.PackagesToAgree).OrEmpty()); }
 @if (!waiting.IsEmpty)
 {
@@ -66,6 +76,16 @@
 
 	[Parameter] public EventCallback<ProfileProblem> OnGo { get; set; }
 	[Parameter] public EventCallback OnClose { get; set; }
+
+	// Everything between the heading and the messages of extensions.
+	private bool HasProblems => Pc is not null || !NotImportedEdits.OthersOf(Work).IsEmpty || (Work.Custom?.Newer ?? Work.Custom?.Status) == CustomBuildStatus.Failed || CustomText.ApplyNote(Work) is not null
+		|| Work.Code?.Stopped.Any(static stopped => stopped.File is not null) == true;
+
+	private RenderFragment Head(string text, bool closes) =>
+		@<div class="h problems-head">@text@if (closes)
+			{
+				<button class="q" data-action="" title="Hide the list." style="margin-left: auto" @onclick="OnClose">Close</button>
+			}</div>;
 
 	private static string KeyOf(ProfileProblem problem) => $"{problem.Code} {problem.Path}";
 

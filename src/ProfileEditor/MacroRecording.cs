@@ -19,6 +19,9 @@ public sealed class MacroRecording
 	/// </summary>
 	private static readonly TimeSpan FocusPause = ListenClient.FocusPause;
 
+	/// <summary>While the profile runs, a button is heard together with the key that it sends. This soon after each other, both are one press.</summary>
+	private static readonly TimeSpan EchoTime = TimeSpan.FromMilliseconds(100);
+
 	/// <summary>Holding Escape for this long ends it.</summary>
 	public static readonly TimeSpan EscapeTime = TimeSpan.FromSeconds(1);
 
@@ -36,9 +39,13 @@ public sealed class MacroRecording
 	public int Presses => _Edges.Count(static edge => edge.IsPress);
 	public bool IsFull => Presses >= MaxPresses;
 
-	/// <summary>The last ones that were pressed, the newest at the end.</summary>
-	public IEnumerable<(RuntimeControl Control, ConnectedDevice? Device)> Last(int count) =>
-		_Edges.Where(static edge => edge.IsPress).TakeLast(count).Select(static edge => (edge.Control, edge.Device));
+	/// <summary>Everything that was pressed, each once.</summary>
+	public IEnumerable<(RuntimeControl Control, ConnectedDevice? Device)> Used => _Edges.Where(static edge => edge.IsPress).Select(static edge => (edge.Control, edge.Device)).Distinct();
+
+	/// <summary>What the steps press, in order.</summary>
+	/// <inheritdoc cref="Steps"/>
+	public ImmutableArray<ButtonTargetDto> Pressed(Func<RuntimeControl, ConnectedDevice?, ButtonTargetDto?> target) =>
+		[..Changes(target).Where(static change => change.IsPress).Select(static change => change.Target)];
 
 	/// <summary>Forgets everything, for a new round of the app.</summary>
 	public void Clear()
@@ -108,8 +115,8 @@ public sealed class MacroRecording
 
 		void Add(bool isPress, TimeSpan at)
 		{
-			// The left button presses what is under it in the page. What is let go without having been pressed here is left out later.
-			if (isPress && (IsFull || isInPage && IsLeft(control) || ChangesWindow(control) && now - _FocusChanged < FocusPause))
+			// A click in the page is for what is under it. What is let go without having been pressed here is left out later.
+			if (isPress && (IsFull || isInPage && IsMouse(control) || ChangesWindow(control) && now - _FocusChanged < FocusPause))
 			{
 				return;
 			}
@@ -142,18 +149,19 @@ public sealed class MacroRecording
 	}
 
 	/// <summary>A click in the page has ended it. That is no step either, also if the page only got the focus with it.</summary>
-	public void OnClick(TimeSpan now) => _Edges.RemoveAll(edge => IsLeft(edge.Control) && now - edge.Heard < FocusPause);
+	public void OnClick(TimeSpan now) => _Edges.RemoveAll(edge => IsMouse(edge.Control) && now - edge.Heard < FocusPause);
 
-	/// <param name="target">What a control presses. Null if it is nothing that a step can do.</param>
-	/// <param name="withTimes">With the time between two of them. Otherwise only in their order, and each is held as long as a key usually is.</param>
-	public ImmutableArray<MacroActionDto> Steps(Func<RuntimeControl, ConnectedDevice?, ButtonTargetDto?> target, bool withTimes)
+	/// <summary>
+	/// When an output goes down and up. Two controls can press the same one, and then it is down from the first to the last of them. That is also
+	/// so for a button of a running profile and the key that it sends, but a short press can be over before that key comes.
+	/// </summary>
+	private IEnumerable<(ButtonTargetDto Target, TimeSpan At, bool IsPress)> Changes(Func<RuntimeControl, ConnectedDevice?, ButtonTargetDto?> target)
 	{
-		var steps = ImmutableArray.CreateBuilder<MacroActionDto>();
 		var held = new List<(ButtonTargetDto Target, int Count)>();
 
-		// By output: how many steps there were when it was pressed or let go last.
-		var changed = new Dictionary<ButtonTargetDto, int>();
-		var (waited, last) = (-1, (TimeSpan?)null);
+		// By output: who pressed it last, as long as nothing else was heard that belongs to it.
+		var last = new Dictionary<ButtonTargetDto, Edge>();
+		var echoes = new HashSet<(RuntimeControl, ConnectedDevice?)>();
 		foreach (var edge in _Edges.OrderBy(static edge => edge.At))
 		{
 			if (target(edge.Control, edge.Device) is not { } pressed)
@@ -161,45 +169,78 @@ public sealed class MacroRecording
 				continue;
 			}
 
-			// Two buttons can press the same output. It is down from the first to the last of them.
 			var at = held.FindIndex(one => one.Target.Equals(pressed));
-			if (edge.IsPress && at >= 0)
+			if (edge.IsPress)
 			{
-				held[at] = held[at] with { Count = held[at].Count + 1 };
-				continue;
-			}
+				var isEcho = last.TryGetValue(pressed, out var before) && edge.Device is null != before.Device is null && edge.At - before.At < EchoTime;
+				if (isEcho)
+				{
+					last.Remove(pressed);
+				}
 
-			if (!edge.IsPress && (at < 0 || held[at].Count > 1))
-			{
 				if (at >= 0)
+				{
+					held[at] = held[at] with { Count = held[at].Count + 1 };
+				}
+				else if (isEcho)
+				{
+					echoes.Add((edge.Control, edge.Device));
+				}
+				else
+				{
+					last[pressed] = edge;
+					held.Add((pressed, 1));
+					yield return (pressed, edge.At, true);
+				}
+			}
+			else if (!echoes.Remove((edge.Control, edge.Device)) && at >= 0)
+			{
+				if (held[at].Count > 1)
 				{
 					held[at] = held[at] with { Count = held[at].Count - 1 };
 				}
-
-				continue;
+				else
+				{
+					held.RemoveAt(at);
+					yield return (pressed, edge.At, false);
+				}
 			}
+		}
+	}
 
-			if (withTimes && last is { } before && Math.Round((edge.At - before).TotalMilliseconds) is >= 1.0 and var milliseconds)
+	/// <param name="target">What a control presses. Null if it is nothing that a step can do.</param>
+	/// <param name="withTimes">With the time between two of them. Otherwise only in their order, and each is held as long as a key usually is.</param>
+	public ImmutableArray<MacroActionDto> Steps(Func<RuntimeControl, ConnectedDevice?, ButtonTargetDto?> target, bool withTimes)
+	{
+		var steps = ImmutableArray.CreateBuilder<MacroActionDto>();
+		var held = new List<ButtonTargetDto>();
+
+		// By output: how many steps there were when it was pressed or let go last.
+		var changed = new Dictionary<ButtonTargetDto, int>();
+		var (waited, last) = (-1, (TimeSpan?)null);
+		foreach (var (pressed, at, isPress) in Changes(target))
+		{
+			if (withTimes && last is { } before && Math.Round((at - before).TotalMilliseconds) is >= 1.0 and var milliseconds)
 			{
 				waited = steps.Count;
 				steps.Add(new WaitDto { DurationMs = milliseconds });
 			}
 
-			last = edge.At;
-			if (edge.IsPress)
+			last = at;
+			if (isPress)
 			{
-				held.Add((pressed, 1));
+				held.Add(pressed);
 				Press(pressed);
 			}
 			else
 			{
-				held.RemoveAt(at);
+				held.Remove(pressed);
 				Release(pressed);
 			}
 		}
 
 		// Nothing stays down.
-		foreach (var (pressed, _) in held)
+		foreach (var pressed in held)
 		{
 			Release(pressed);
 		}
@@ -230,8 +271,8 @@ public sealed class MacroRecording
 		}
 	}
 
-	private static bool IsLeft(RuntimeControl control) => control is { Kind: RuntimeControlKind.MouseButton, Number: (int)NamedMouseButton.Left };
-	private static bool ChangesWindow(RuntimeControl control) => IsLeft(control) || ListenRule.IsAlt(control) || ListenRule.IsSystem(control) || control is { Kind: RuntimeControlKind.Key, Number: Tab };
+	private static bool IsMouse(RuntimeControl control) => control.Kind == RuntimeControlKind.MouseButton;
+	private static bool ChangesWindow(RuntimeControl control) => IsMouse(control) || ListenRule.IsAlt(control) || ListenRule.IsSystem(control) || control is { Kind: RuntimeControlKind.Key, Number: Tab };
 }
 
 /// <summary>Listens for a <see cref="MacroRecording"/> until somebody ends it.</summary>
@@ -284,7 +325,7 @@ public sealed class MacroRecorder : IDisposable
 		_ = WatchAsync();
 	}
 
-	/// <summary>Somebody has clicked in the page.</summary>
+	/// <summary>Somebody has clicked on Stop.</summary>
 	public void End()
 	{
 		Recording.OnClick(Now);
@@ -456,13 +497,26 @@ public sealed class RecordedTargets(Workspace work, DeviceList? devices)
 		return target;
 	}
 
-	/// <summary>The names of those that no step does, each once.</summary>
-	public IEnumerable<string> LeftOut => _Found.Where(static found => found.Value is null).Select(found => NameOf(found.Key.Item1, found.Key.Item2)).Distinct();
+	/// <summary>What was pressed and becomes no step, each once.</summary>
+	public ImmutableArray<LeftOutControl> LeftOut(MacroRecording recording) =>
+		[..recording.Used.Where(used => Of(used.Control, used.Device) is null).Select(used => new LeftOutControl(NameOf(used.Control, used.Device), WhyNot(used.Control, used.Device))).Distinct()];
 
-	/// <summary>What the dialog says of a control.</summary>
-	public string NameOf(RuntimeControl control, ConnectedDevice? device) => Of(control, device) is { } target ? new RouteText(work.Document).Target(target).Name
-		: SourceOf(control, device) is { } source ? new RouteText(work.Document).SourceOf(source).Full
+	private string NameOf(RuntimeControl control, ConnectedDevice? device) => SourceOf(control, device) is { } source
+		? new RouteText(work.Document).SourceOf(source).Full
 		: $"{device?.ProductName ?? "Mouse"}, button {control.Number}";
+
+	private LeftOutReason WhyNot(RuntimeControl control, ConnectedDevice? device)
+	{
+		if (device is null)
+		{
+			return LeftOutReason.NoStep;
+		}
+
+		// A macro, a mode that it switches, or a second function: none of them is one output that is down for as long as the button.
+		return SourceOf(control, device) is { } source && DocumentParts.Of(work.Document with { Routes = [..ModeRoutes.For(work).Where(static row => row.Block is null).Select(static row => row.Line.Route)] }).Contains(source)
+			? LeftOutReason.DoesMore
+			: LeftOutReason.DoesNothing;
+	}
 
 	private ButtonSourceDto? SourceOf(RuntimeControl control, ConnectedDevice? device)
 	{
@@ -475,4 +529,35 @@ public sealed class RecordedTargets(Workspace work, DeviceList? devices)
 			? new HatSourceDto { Device = alias, Hat = hat, Direction = direction }
 			: new DeviceButtonSourceDto { Device = alias, Button = control.Number };
 	}
+}
+
+/// <summary>Why a control that was pressed while a macro was recorded is no step.</summary>
+public enum LeftOutReason
+{
+	DoesNothing,
+	DoesMore,
+
+	/// <summary>No step can press it.</summary>
+	NoStep,
+}
+
+/// <param name="Name">As everywhere on the page.</param>
+/// <param name="Reason">Why it is no step.</param>
+public readonly record struct LeftOutControl(string Name, LeftOutReason Reason)
+{
+	/// <summary>While it is recorded.</summary>
+	public string Now => $"{Name} {Why(Reason, true)}";
+
+	/// <summary>Once the recording is over. Null if nothing was left out.</summary>
+	public static string? Afterwards(IEnumerable<LeftOutControl> controls) =>
+		string.Join(' ', controls.GroupBy(static control => control.Reason).Select(static group => group.Count() == 1
+			? $"{group.First().Name} wasn’t recorded. It {Why(group.Key, true)}."
+			: $"{string.Join(", ", group.Select(static control => control.Name))} weren’t recorded. They {Why(group.Key, false)}.")) is { Length: > 0 } text ? text : null;
+
+	private static string Why(LeftOutReason reason, bool isOne) => reason switch
+	{
+		LeftOutReason.DoesNothing => isOne ? "does nothing in this mode" : "do nothing in this mode",
+		LeftOutReason.DoesMore => isOne ? "does more in this mode than a step can do" : "do more in this mode than a step can do",
+		_ => "can’t be pressed by a step",
+	};
 }

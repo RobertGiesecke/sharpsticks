@@ -12,7 +12,7 @@ Windows comes first. Most of this page hasn't run on a Linux machine: the Linux 
 ## Built, never run
 
 - **Sounds of macros** (`LinuxSoundCall`): through `libpulse-simple`, which PipeWire has as well. WAV files are read by SharpSticks, all others by `libsndfile`, which reads MP3 from version 1.1 on. Without the libraries the profile runs, with a problem that names what is missing.
-- **Speech of macros** (`LinuxSpeechCall`): starts `spd-say` from speech-dispatcher for each text. To look at: whether `--wait` also ends when the text is cut short, and which names of voices `--synthesis-voice` takes. The voices aren't listed yet.
+- **Speech of macros** (`LinuxSpeechCall`): starts `spd-say` from speech-dispatcher for each text. To look at: whether `--wait` also ends when the text is cut short, and which names of voices `--synthesis-voice` takes. The voices aren't listed yet. And whether a voice that isn't there leaves the usual one, as on Windows, because the editor says so.
 - **Programs that macros start**: the same code as on Windows. A program that forks stays a child of the profile until it ends.
 - **Recording a macro**: only the buttons of devices, as long as there is no keyboard and no mouse as an input.
 - **Programs that start and stop** (`LinuxProcessWatcher`, `LinuxProcesses`): reads `/proc`. Untested against games started through Proton or Flatpak, where the process name differs from the exe's.

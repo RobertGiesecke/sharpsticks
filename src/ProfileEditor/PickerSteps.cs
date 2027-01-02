@@ -19,6 +19,15 @@ public static partial class PickerSteps
 {
 	private const string Others = "Other steps";
 	private const double UsualWaitMs = 50;
+	private const string OfOutputs = "outputs", OfSteps = "steps";
+
+	// Without a text for none: the list itself says that.
+	private static readonly ImmutableArray<PickerFilter> _Filters =
+	[
+		new("All", null, string.Empty, "List all outputs and steps."),
+		new("Outputs", OfOutputs, string.Empty, "List only what can be pressed."),
+		new(Others, OfSteps, string.Empty, "List only steps that do something else than press an output."),
+	];
 
 	/// <param name="work">The profile.</param>
 	/// <param name="title">The question.</param>
@@ -27,20 +36,23 @@ public static partial class PickerSteps
 	/// <param name="place">Where the step will be.</param>
 	public static PickerPage Ask(Workspace work, string title, ModeStep? current, Action<Picked<ModeStep>> done, StepsPlace place = StepsPlace.InSettings)
 	{
-		return PickerControls.Output(work, title, PickerControls.IsButton,
+		ImmutableArray<PickerItem> steps =
+		[
+			Other("Wait", "a pause before the next step", () => Wait(UsualWaitMs, done)),
+			..Waits(place, done),
+			Other("Enter a mode", "until a step leaves it", () => Mode(work, true, done)),
+			Other("Leave a mode", "that a step has entered", () => Mode(work, false, done)),
+			Other("Go to the next of several modes", "each time the step runs", () => Cycle(work, [], done)),
+			Other("Go back to the mode before", "the one that was active before this one", () => Finish(done, [new PreviousLayerActionDto()], null)!),
+			Other("Move the mouse", "by a distance", () => MouseBy(null, done)),
+			Other("Move the mouse to a place", "on the screen", () => MouseTo(null, done)),
+			..More(work, place, done),
+			..PickerCustom.Items(work, CustomCategories.MacroAction, offer => Finish(done, [PickerCustom.NewAction(work.Document, offer)], null)),
+		];
+		var page = PickerControls.Output(work, title, PickerControls.IsButton,
 			picked => Finish(done, ModeSteps.Actions((ButtonTargetDto)picked.Value, current), picked.Prepare),
-			[
-				Other("Wait", "a pause before the next step", () => Wait(UsualWaitMs, done)),
-				..Waits(place, done),
-				Other("Enter a mode", "until a step leaves it", () => Mode(work, true, done)),
-				Other("Leave a mode", "that a step has entered", () => Mode(work, false, done)),
-				Other("Go to the next of several modes", "each time the step runs", () => Cycle(work, [], done)),
-				Other("Go back to the mode before", "the one that was active before this one", () => Finish(done, [new PreviousLayerActionDto()], null)!),
-				Other("Move the mouse", "by a distance", () => MouseBy(null, done)),
-				Other("Move the mouse to a place", "on the screen", () => MouseTo(null, done)),
-				..More(work, place, done),
-				..PickerCustom.Items(work, CustomCategories.MacroAction, offer => Finish(done, [PickerCustom.NewAction(work.Document, offer)], null)),
-			]);
+			[..steps.Select(static step => step with { Kinds = [OfSteps] })]);
+		return page with { Filters = _Filters, Items = [..page.Items.Select(static item => item.Kinds.IsEmpty ? item with { Kinds = [OfOutputs] } : item)] };
 	}
 
 	/// <summary>Another value for a step: a duration for a wait, a mode for a switch, otherwise any step.</summary>

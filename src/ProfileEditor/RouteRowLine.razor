@@ -22,7 +22,7 @@
 		}
 		<CardLink Class="nm" Of="View.Modifier" Title="@View.Shape" IsTabStop="Selected" IsInRow="true">@View.Shape</CardLink>
 	</span>
-	<span class="nm rt-note @(View.Errors is null ? null : "bad")" role="gridcell" title="@(View.Errors ?? (View.NoteEnd is null ? View.Note : BlockedInput))">@if (View.NoteEnd is null)
+	<span class="nm rt-note @(View.Errors is not null ? "bad" : View.Hint is null ? null : "live")" role="gridcell" title="@(View.Errors ?? View.Hint ?? (View.NoteEnd is null ? View.Note : BlockedInput))">@if (View.NoteEnd is null)
 		{
 			<LiveNoData Id="@View.Outside" RouteId="@View.Route.Id"><CardText Of="@Mode(View.NoteMode)">@View.Note</CardText></LiveNoData>
 		}

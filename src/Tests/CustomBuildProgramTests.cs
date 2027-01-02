@@ -70,6 +70,30 @@ public sealed class CustomBuildProgramTests : CustomBuildTestBase
 		Assert.Equal((2, 2), (_Builds.Programs("test").Length, Published));
 	}
 
+	/// <summary>The program of a version looks beside itself, also when nobody has the folder of the profiles there.</summary>
+	[Fact]
+	public async Task TheSoundsOfItsMacros_AreBesideAProgram()
+	{
+		var store = StoreWithPrograms();
+		var sounds = Directory.CreateDirectory(Path.Combine(ProfileFolder, ProfileSounds.Folder)).FullName;
+		File.WriteAllText(Path.Combine(sounds, "gear.wav"), "gear");
+		File.WriteAllText(Path.Combine(sounds, "other.wav"), "other");
+		var text = Json(CustomRoute() + """
+			, { "kind": "macro", "id": "m", "layer": "main", "source": { "kind": "button", "device": "stick", "button": 1 }, "onPress": [{ "kind": "playSound", "file": "gear.wav" }, { "kind": "playSound", "file": "late.wav" }] }
+			""");
+		store.Write("test", text);
+		var copies = Path.Combine(Assert.Single(Programs(1)).Folder, ProgramShelf.ProgramFolder, ProfileSounds.Folder);
+		Assert.Equal(["gear.wav"], Directory.GetFiles(copies).Select(static path => Path.GetFileName(path)));
+		Assert.Equal("gear", File.ReadAllText(Path.Combine(copies, "gear.wav")));
+
+		// What was missing comes when it is there, and what the version has stays.
+		File.WriteAllText(Path.Combine(sounds, "late.wav"), "late");
+		File.WriteAllText(Path.Combine(sounds, "gear.wav"), "another one");
+		Assert.NotNull((await ((IProfileHosts)_Builds).GetAsync(store.ReadState(text))).VersionKey);
+		Assert.Equal("late", File.ReadAllText(Path.Combine(copies, "late.wav")));
+		Assert.Equal("gear", File.ReadAllText(Path.Combine(copies, "gear.wav")));
+	}
+
 	/// <summary>Somebody tries something out. Only what stays is worth the work, unless the user asks for it.</summary>
 	[Fact]
 	public async Task OfSeveralAppliesInARow_OnlyTheLastGetsAProgram()

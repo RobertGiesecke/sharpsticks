@@ -8,8 +8,12 @@
 	@switch (Step)
 	{
 		case WaitForPressDto wait:
-			<DetailsNumber Id="@($"{Id}-startover")" Label="@SettingFields.StartOverAfter.Label" Tip="If the next press takes longer than this, it runs the first steps again. Leave it empty to wait for as long as it takes." Value="wait.StartOverAfterMs" Min="1" Max="LongestMs" Step="100" Empty="never" CanBeEmpty="true" ReadOnly="ReadOnly"
-			               OnChange="value => Change(wait with { StartOverAfterMs = value }, nameof(wait.StartOverAfterMs))" OnDone="OnDone"/>
+			<div class="step-line">
+				<label class="d small" for="@($"{Id}-startover")">start over after</label>
+				<DetailsNumber Id="@($"{Id}-startover")" IsBare="true" Label="@SettingFields.StartOverAfter.Label" Tip="If the next press takes longer than this, it runs the first steps again. Leave it empty to wait for as long as it takes." Value="wait.StartOverAfterMs" Min="1" Max="LongestMs" Step="100" Empty="@SettingFields.StartOverAfter.Empty" CanBeEmpty="true" ReadOnly="ReadOnly"
+				               OnChange="value => Change(wait with { StartOverAfterMs = value }, nameof(wait.StartOverAfterMs))" OnDone="OnDone"/>
+				<span class="d small">ms</span>
+			</div>
 			break;
 		case MoveAxisDto move:
 			<DetailsNumber Id="@($"{Id}-position")" Label="@SettingFields.MoveTo.Label" Tip="Where the axis goes, from -1 to 1. 0 is the middle." Value="move.To" Min="-1" Max="1" Step="0.1" ReadOnly="ReadOnly"
@@ -21,9 +25,9 @@
 			<DetailsNumber Id="@($"{Id}-volume")" Label="@SettingFields.Volume.Label" Tip="How loud the sound is, compared with the file." Value="sound.Volume * 100.0" Usual="100" Min="0" Max="100" Step="5" ReadOnly="ReadOnly"
 			               OnChange="value => Change(sound with { Volume = value is null or 100.0 ? null : value / 100.0 }, nameof(sound.Volume))" OnDone="OnDone"/>
 			@Ends(sound.WaitForEnd, waits => sound with { WaitForEnd = waits })
-			@if (Work.Calls is { IsKnown: true } calls && sound.File.Length > 0 && !calls.HasSound(sound.File))
+			@if (LacksSound)
 			{
-				<p class="small bad" id="@($"{Id}-missing")">This sound isn’t on this PC, so the step plays nothing.</p>
+				<p class="small live" id="@($"{Id}-missing")">This sound isn’t on this PC, so the step plays nothing.</p>
 			}
 			else if (Work.Calls is not null)
 			{
@@ -41,7 +45,7 @@
 					}
 					@if (say.Voice is { } missing && !(Work.Calls?.Voices).OrEmpty().Contains(missing))
 					{
-						<option value="@missing">@missing@(Work.Calls is { IsKnown: true } ? " (not on this PC)" : null)</option>
+						<option value="@missing">@missing</option>
 					}
 				</select>
 			</label>
@@ -50,30 +54,44 @@
 			@Ends(say.WaitForEnd, waits => say with { WaitForEnd = waits })
 			@if (Work.Calls is { IsKnown: true, Voices.IsEmpty: true })
 			{
-				<p class="small bad" id="@($"{Id}-mute")">This PC has no voices, so the step says nothing.</p>
+				<p class="small live" id="@($"{Id}-mute")">This PC has no voices, so the step says nothing.</p>
+			}
+			else if (Work.Calls is { IsKnown: true } known && say.Voice is { } wanted && !known.Voices.Contains(wanted))
+			{
+				<p class="small live" id="@($"{Id}-other-voice")">The voice @wanted isn’t on this PC, so the usual one speaks.</p>
 			}
 			break;
 		case StartProgramDto start:
-			<label title="What the program gets, as you would type it after its name.">
+			@* Its line has only the name, and this is what one allows. *@
+			@if (MacroStepNames.FileOf(start.Program) != start.Program)
+			{
+				<p class="d small m step-path" id="@($"{Id}-path")">@start.Program</p>
+			}
+			<label class="step-wide" title="What the program gets, as you would type it after its name.">
 				<span class="d small">@SettingFields.Arguments.Label</span>
 				<input class="f m" id="@($"{Id}-arguments")" autocomplete="off" spellcheck="false" disabled="@ReadOnly" placeholder="@SettingFields.Arguments.Empty" @bind:get="start.Arguments" @bind:set="@(text => Change(start with { Arguments = Given(text) }, null))"/>
 			</label>
-			<label title="Where the program looks for files without a folder in their name.">
+			<label class="step-wide" title="Where the program looks for files without a folder in their name.">
 				<span class="d small">@SettingFields.WorkingFolder.Label</span>
 				<input class="f m" id="@($"{Id}-folder")" autocomplete="off" spellcheck="false" disabled="@ReadOnly" placeholder="@SettingFields.WorkingFolder.Empty" @bind:get="start.WorkingFolder" @bind:set="@(text => Change(start with { WorkingFolder = Given(text) }, null))"/>
 			</label>
-			@if (start.Program.Length > 0 && ProgramPermission.Of(Work.Document.Id, start) is var command && Work.Calls?.AnswerTo(command) is { } answer and not ProgramAnswer.Unknown)
+			@if (ProgramPermission.Of(Work.Document.Id, start) is var command && Answer is var answer and not ProgramAnswer.Unknown)
 			{
-				<p class="small @(answer == ProgramAnswer.Allowed ? "d" : "bad") step-allowed" id="@($"{Id}-allowed")">
+				@* Only what nobody has decided yet is left to do. *@
+				<p class="small @(answer == ProgramAnswer.Open ? "bad" : "d") step-allowed" id="@($"{Id}-allowed")">
 					<span>@(answer switch { ProgramAnswer.Allowed => "It may start on this PC.", ProgramAnswer.Refused => "You don’t allow it on this PC.", _ => "It may not start on this PC yet." })</span>
 					<PickerButton Id="@($"{Id}-allow")" Class="q" Action="@(answer == ProgramAnswer.Allowed ? "Take back that the program may start…" : "Allow the program of the step…")" Title="See the whole command and decide." Page="() => ProgramPages.Ask(Work, command)">@(answer == ProgramAnswer.Allowed ? "Change…" : "Allow…")</PickerButton>
 				</p>
 			}
 			break;
 		case StartProfileDto other:
-			@if (ProfileNames.Current is { All.IsEmpty: false } profiles && !profiles.Has(other.Profile))
+			@if (ProfileIds.Comparer.Equals(other.Profile, Work.Document.Id))
 			{
-				<p class="small bad" id="@($"{Id}-missing")">This profile isn’t on this PC, so the step starts nothing.</p>
+				<p class="small bad" id="@($"{Id}-itself")">This profile runs already. Choose another one.</p>
+			}
+			else if (ProfileNames.Current is { All.IsEmpty: false } profiles && !profiles.Has(other.Profile))
+			{
+				<p class="small live" id="@($"{Id}-missing")">This profile isn’t on this PC, so the step starts nothing.</p>
 			}
 			break;
 	}
@@ -81,7 +99,8 @@
 	{
 		<p class="small bad" role="alert" id="@($"{Id}-failure")">@_Failure</p>
 	}
-	@if (MacroCallKeys.Of(Step, ModeName) is { } part)
+	@* The running profile would say again what stands here already. *@
+	@if (!LacksSound && Answer is not (ProgramAnswer.Open or ProgramAnswer.Refused) && MacroCallKeys.Of(Step, ModeName) is { } part)
 	{
 		<LiveProblem @key="part" Kind="SetupPartKind.Step" Part="@part"/>
 	}
@@ -108,6 +127,10 @@
 	[Parameter, EditorRequired] public Action<MacroActionDto, string?> OnChange { get; set; } = null!;
 
 	[Parameter] public EventCallback OnDone { get; set; }
+
+	private bool LacksSound => Step is PlaySoundDto sound && Work.Calls?.Lacks(sound) == true;
+
+	private ProgramAnswer Answer => Step is StartProgramDto { Program.Length: > 0 } start ? Work.Calls?.AnswerTo(ProgramPermission.Of(Work.Document.Id, start)) ?? ProgramAnswer.Unknown : ProgramAnswer.Unknown;
 
 	private void Change(MacroActionDto changed, string? setting)
 	{
