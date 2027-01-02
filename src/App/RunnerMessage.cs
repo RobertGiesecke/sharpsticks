@@ -279,6 +279,12 @@ internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 	/// </summary>
 	public const string TestCommand = "test ";
 
+	/// <summary>
+	/// Starts a line that uses an output of the running profile in three seconds as if somebody pressed it: the rest of it is the JSON of
+	/// <see cref="OutputSend"/>, or nothing to end that.
+	/// </summary>
+	public const string PressCommand = "press ";
+
 	/// <summary>How long a test goes on without anybody saying that the button is still held.</summary>
 	public static readonly TimeSpan TestLasts = TimeSpan.FromSeconds(1);
 

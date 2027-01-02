@@ -149,6 +149,7 @@ internal sealed class EditorHost : IDisposable
 		public string? Id { get; set; }
 		public bool RestartIfRunning(string profileId) => ProfileIds.Comparer.Equals(profileId, Id);
 		public bool Test(string profileId, OutputTest? test) => ProfileIds.Comparer.Equals(profileId, Id);
+		public bool Send(string profileId, OutputSend? send) => ProfileIds.Comparer.Equals(profileId, Id);
 		public void Run(string profileId) => Set(profileId);
 		public void Stop() => Set(null);
 

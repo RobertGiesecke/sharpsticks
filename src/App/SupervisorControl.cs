@@ -31,6 +31,7 @@ internal sealed class SupervisorControl(ProfileStore store, ProfileSupervisor su
 		store.Find(profileId) is { } entry && supervisor.Tune(entry, new(curve, new(values)));
 
 	public bool Test(string profileId, OutputTest? test) => store.Find(profileId) is { } entry && supervisor.Test(entry, test?.ToJson());
+	public bool Send(string profileId, OutputSend? send) => store.Find(profileId) is { } entry && supervisor.Send(entry, send?.ToJson());
 
 	public void Run(string profileId)
 	{

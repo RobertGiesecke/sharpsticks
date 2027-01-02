@@ -880,6 +880,20 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		return true;
 	}
 
+	/// <summary>Uses an output of the profile in three seconds as if somebody pressed it, see <see cref="RunnerMessage.PressCommand"/>.</summary>
+	/// <param name="send">The JSON of <see cref="OutputSend"/>. Null ends it.</param>
+	/// <returns>Whether it has a process.</returns>
+	public bool Send(ProfileEntry entry, string? send)
+	{
+		if (ProcessOf(entry) is not { } process)
+		{
+			return false;
+		}
+
+		process.Send(send);
+		return true;
+	}
+
 	/// <summary>Null if the profile neither runs nor is paused, or is just being stopped.</summary>
 	private RunningProfile? ProcessOf(ProfileEntry entry) =>
 		(_Current is { } current && current.Entry.IsSameAs(entry) ? current : FindKept(entry)?.Process) is { StopRequested: false } process ? process : null;
@@ -1284,7 +1298,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 
 	/// <summary>The output devices as the profile declares them. With the same ones, another process can take them as they are.</summary>
 	private static string OutputsPart(LoadedProfile profile) => string.Join('\n',
-		(profile.Document.Outputs?.Values ?? []).Select(static output => $"output {output.DeviceId} {output.ButtonCount} {string.Join(' ', output.Axes ?? [])}"));
+		(profile.Document.Outputs?.Values ?? []).Select(static output => $"output {output.DeviceId} {output.ButtonCount} {output.HatCount ?? 0} {string.Join(' ', output.Axes ?? [])}"));
 
 	/// <summary>Null while it is being built: a start for real waits for the watcher, so this can't wait. See <see cref="WatchBuilt"/>.</summary>
 	private ProfileHost? HostForWatcher(string key, LoadedProfile profile)
@@ -1766,6 +1780,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 
 		public void Tune(CurveTune tune) => _Input.Tune(tune);
 		public void Test(string? test) => _Input.Test(test);
+		public void Send(string? send) => _Input.Send(send);
 
 		/// <summary>Tells the process that its file has changed.</summary>
 		public void Reload()

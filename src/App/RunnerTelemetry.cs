@@ -71,6 +71,11 @@ internal interface IRunnerHost
 	{
 	}
 
+	/// <summary>Called with each state that runs, after it has taken over: how to send one of its outputs in a while, see <see cref="RunnerMessage.PressCommand"/>.</summary>
+	void OfferSend(Func<OutputSend?, bool>? send)
+	{
+	}
+
 	/// <summary>
 	/// What the profile's process before this one has handed over. Then the output devices are opened as they are, and
 	/// the first state goes on from it.
@@ -366,6 +371,10 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 			_ShowTest = test;
 		}
 	}
+
+	private volatile Func<OutputSend?, bool>? _Send;
+
+	public void OfferSend(Func<OutputSend?, bool>? send) => _Send = send;
 
 	/// <param name="test">Null ends the one that is shown.</param>
 	private void Test(OutputTest? test)
@@ -672,6 +681,11 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 				{
 					Test(OutputTest.FromJson(line[RunnerMessage.TestCommand.Length..]));
 				}
+				else if (line.StartsWith(RunnerMessage.PressCommand, StringComparison.Ordinal))
+				{
+					// The next frame does it, so nobody waits for anything here.
+					_Send?.Invoke(OutputSend.FromJson(line[RunnerMessage.PressCommand.Length..]));
+				}
 				else if (TelemetryWatch.FromLine(line) is { } watch)
 				{
 					Watch(watch);
@@ -717,6 +731,7 @@ internal sealed class RunnerInput(TextWriter input)
 	/// <summary>The newest numbers of each curve that still wait.</summary>
 	private readonly Dictionary<string, Dictionary<string, double>> _Tunes = new(StringComparer.Ordinal);
 	private string? _Test;
+	private string? _Send;
 	private bool _ReloadWanted;
 	private bool _StopWanted;
 	private bool? _PauseWanted;
@@ -778,6 +793,17 @@ internal sealed class RunnerInput(TextWriter input)
 		lock (_Gate)
 		{
 			_Test = RunnerMessage.TestCommand + test;
+			StartWriting();
+		}
+	}
+
+	/// <summary>Only the newest one matters: it takes the place of the one before anyway.</summary>
+	/// <param name="send">The JSON of <see cref="OutputSend"/>. Null ends it.</param>
+	public void Send(string? send)
+	{
+		lock (_Gate)
+		{
+			_Send = RunnerMessage.PressCommand + send;
 			StartWriting();
 		}
 	}
@@ -949,6 +975,12 @@ internal sealed class RunnerInput(TextWriter input)
 			{
 				_Test = null;
 				return test;
+			}
+
+			if (!_IsClosed && _Send is { } send)
+			{
+				_Send = null;
+				return send;
 			}
 
 			var line = _IsClosed ? null : _Watch;

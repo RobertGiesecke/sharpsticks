@@ -89,6 +89,10 @@ else
 		{
 			<SmoothedOutput @key="@($"smoothed {smoothed.Output} {smoothed.Axis}")" Work="Work" Target="smoothed"/>
 		}
+		@if (IsOutputs && line.Control is AxisTargetDto or OutputButtonTargetDto or OutputHatTargetDto)
+		{
+			<SendOutput @key="@($"send {line.Origin} {_Place.Group}")" Work="Work" Target="line.Control"/>
+		}
 		@if (!IsOutputs)
 		{
 			<InputGroup @key="line.Origin" Work="Work" Line="line" OnGo="OnGo"/>

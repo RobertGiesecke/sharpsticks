@@ -107,6 +107,7 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 		string.Equals(_Current?.Id, profileId, StringComparison.OrdinalIgnoreCase);
 
 	public bool Test(string profileId, OutputTest? test) => string.Equals(_Current?.Id, profileId, StringComparison.OrdinalIgnoreCase);
+	public bool Send(string profileId, OutputSend? send) => string.Equals(_Current?.Id, profileId, StringComparison.OrdinalIgnoreCase);
 
 	public void Run(string profileId) => Set(catalog.Read().FirstOrDefault(entry => string.Equals(entry.Id, profileId, StringComparison.OrdinalIgnoreCase)));
 

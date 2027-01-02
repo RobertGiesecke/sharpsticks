@@ -344,6 +344,12 @@ public interface IProfileControl
 	/// <returns>Whether the profile runs and was told.</returns>
 	bool Test(string profileId, OutputTest? test) => false;
 
+	/// <summary>Uses an output of the running profile in three seconds as if somebody pressed it, so that a game can be told what it is for.</summary>
+	/// <param name="profileId">The profile.</param>
+	/// <param name="send">Null ends it at once.</param>
+	/// <returns>Whether the profile runs and was told.</returns>
+	bool Send(string profileId, OutputSend? send) => false;
+
 	void Run(string profileId);
 	void Stop();
 

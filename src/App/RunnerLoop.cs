@@ -55,6 +55,7 @@ internal static class RunnerLoop
 				host.OfferTelemetry(profile.ReportTo);
 				host.OfferTuning(profile.IsTunable ? profile.TryTune : null);
 				host.OfferOutputTest(isWatch ? null : profile.TestOutput);
+				host.OfferSend(isWatch ? null : profile.Send);
 				FollowDevices(profile, host);
 				host.Report(new(RunnerStatus.Running));
 				if (!isWatch && !profile.MissingDevices.IsEmpty)
@@ -122,6 +123,7 @@ internal static class RunnerLoop
 						host.OfferTelemetry(next.ReportTo);
 						host.OfferTuning(next.IsTunable ? next.TryTune : null);
 						host.OfferOutputTest(isWatch ? null : next.TestOutput);
+						host.OfferSend(isWatch ? null : next.Send);
 						FollowDevices(next, host);
 						var old = profile;
 						profile = next;

@@ -1,0 +1,221 @@
+@* "Send it in 3 s": the running profile uses the output by itself, so that a game that asks for a button hears only this one. *@
+@* It counts down here as well, but the profile has its own clock. So this only says what should happen now. *@
+@inherits LivePart
+@implements IDisposable
+@{
+	var refusal = Refusal();
+}
+<div class="send-output" id="send-output">
+	<button class="b @(_Step == Step.Idle ? null : "on")" id="output-send" data-action="@(_Step == Step.Idle ? "Send this output in 3 s" : "Stop sending")" aria-describedby="output-send-state" disabled="@(refusal is not null)" data-why="@(refusal?.TrimEnd('.'))"
+	        title="@(_Step == Step.Idle ? "For binding it in a game: press this, go to the game, and it gets this output for a second as if you had pressed it. Everything else stands still meanwhile." : "Let it go at once.")"
+	        @onclick="ClickAsync">@(_Step == Step.Idle ? "Send it in 3 s" : "Stop")</button>
+	<button class="b @(_IsThrice ? "on" : null)" id="output-send-thrice" data-action="@(_IsThrice ? "Send it once" : "Send it three times")" aria-pressed="@(_IsThrice ? "true" : "false")" disabled="@(_Step != Step.Idle)" data-why="@(_Step == Step.Idle ? null : "it is being sent")"
+	        title="Three times, with a second in between. Some games want to see it more than once." @onclick="() => { _IsThrice = !_IsThrice; }">3 times</button>
+	<span id="output-send-state" class="small @(_Failure is not null && refusal is null ? "bad" : _Step == Step.Sends ? "live" : "d")" role="status">@(refusal ?? _Failure ?? Says())</span>
+</div>
+
+@code {
+	private enum Step
+	{
+		Idle,
+		CountsDown,
+
+		/// <summary>The profile is paused, so it waits.</summary>
+		Waits,
+
+		Sends,
+	}
+
+	private static readonly TimeSpan _Second = TimeSpan.FromSeconds(1);
+
+	/// <summary>How long the profile keeps it while it is paused.</summary>
+	private const int Patience = 10;
+
+	private Step _Step;
+	private int _Left;
+	private bool _IsThrice;
+	private bool _IsSent;
+	private bool _IsRunning;
+	private bool _IsPaused;
+	private string? _Failure;
+
+	/// <summary>Another one after each start, so that an older countdown knows that it is over.</summary>
+	private int _Turn;
+
+	private ProfileDocument? _Applied;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>An axis, a button or a direction of a hat of a virtual stick.</summary>
+	[Parameter, EditorRequired] public object Target { get; set; } = null!;
+
+	protected override string Key => LiveValues.ModeKey;
+
+	protected override bool Update()
+	{
+		var before = (_IsRunning, _IsPaused);
+		(_IsRunning, _IsPaused) = (Values is { IsRunning: true }, Values is { IsRunning: true, IsPaused: true });
+		if (_Step != Step.Idle && (!_IsRunning || !ReferenceEquals(_Applied, Work.Applied)))
+		{
+			// The profile lets go by itself in both cases.
+			End();
+			_Failure = _IsRunning ? "Not sent: the profile got a new state." : null;
+			return true;
+		}
+
+		return before != (_IsRunning, _IsPaused);
+	}
+
+	private string Says() => _Step switch
+	{
+		Step.CountsDown => $"In {_Left} s. Go to the game now.",
+		Step.Waits => "The profile is paused. It is sent as soon as it goes on.",
+		Step.Sends => "The game gets it now.",
+		_ when _IsSent => "Sent.",
+		_ when _IsPaused => "The profile is paused now. It has to go on for this, as it does when its game is in front.",
+		_ => "To bind it in a game.",
+	};
+
+	/// <summary>Why it can't be sent now: only the profile that runs has the virtual stick.</summary>
+	private string? Refusal()
+	{
+		if (!_IsRunning)
+		{
+			return "Start the profile to send it.";
+		}
+
+		var (id, isThere) = Target switch
+		{
+			AxisTargetDto axis => (axis.Output, Of(axis.Output) is { } output && (output.Axes is null || output.Axes.Value.Contains(axis.Axis))),
+			OutputButtonTargetDto button => (button.Output, Of(button.Output) is { } output && (output.ButtonCount is null || button.Button <= output.ButtonCount)),
+			OutputHatTargetDto hat => (hat.Output, Of(hat.Output) is { } output && (output.HatCount is null || hat.Hat <= output.HatCount)),
+			_ => (string.Empty, false),
+		};
+		return isThere && Of(id)!.DeviceId == Work.Document.Outputs?.GetValueOrDefault(id)?.DeviceId ? null : "Apply first.";
+
+		OutputDto? Of(string output) => Work.Applied.Outputs?.GetValueOrDefault(output);
+	}
+
+	private async Task ClickAsync()
+	{
+		_Failure = null;
+		_IsSent = false;
+		if (_Step != Step.Idle)
+		{
+			End();
+			await AskAsync(null);
+			return;
+		}
+
+		var turn = ++_Turn;
+		_Applied = Work.Applied;
+		(_Step, _Left) = (Step.CountsDown, 3);
+		if (await AskAsync(Order()))
+		{
+			_ = CountAsync(turn, _IsThrice ? 3 : 1);
+		}
+		else
+		{
+			End();
+		}
+	}
+
+	private OutputSend Order()
+	{
+		var times = _IsThrice ? 3 : 1;
+		return Target switch
+		{
+			AxisTargetDto axis => new() { Output = axis.Output, Axis = axis.Axis, Times = times },
+			OutputHatTargetDto hat => new() { Output = hat.Output, Hat = hat.Hat, Direction = hat.Direction, Times = times },
+			_ => new() { Output = ((OutputButtonTargetDto)Target).Output, Button = ((OutputButtonTargetDto)Target).Button, Times = times },
+		};
+	}
+
+	private async Task CountAsync(int turn, int times)
+	{
+		while (_Left > 0)
+		{
+			if (!await PassAsync(turn))
+			{
+				return;
+			}
+
+			_Left--;
+			StateHasChanged();
+		}
+
+		for (var waited = 0; _IsPaused; waited++)
+		{
+			if (waited >= Patience)
+			{
+				End();
+				_Failure = "Not sent: the profile was still paused.";
+				StateHasChanged();
+				return;
+			}
+
+			_Step = Step.Waits;
+			StateHasChanged();
+			if (!await PassAsync(turn))
+			{
+				return;
+			}
+		}
+
+		_Step = Step.Sends;
+		StateHasChanged();
+		for (var left = times * 2 - 1; left > 0; left--)
+		{
+			if (!await PassAsync(turn))
+			{
+				return;
+			}
+		}
+
+		End();
+		_IsSent = true;
+		StateHasChanged();
+	}
+
+	/// <returns>False if it has been stopped.</returns>
+	private async Task<bool> PassAsync(int turn)
+	{
+		await Task.Delay(_Second, Clock);
+		return turn == _Turn;
+	}
+
+	private void End()
+	{
+		_Turn++;
+		_Step = Step.Idle;
+	}
+
+	private async Task<bool> AskAsync(OutputSend? send)
+	{
+		try
+		{
+			await (Values?.Host ?? throw new InvalidOperationException()).AskAsync("output.send", json =>
+			{
+				json.WriteString("profile", Work.ProfileId);
+				if (send is not null)
+				{
+					json.WritePropertyName("send");
+					json.WriteRawValue(send.ToJson());
+				}
+			});
+			return true;
+		}
+		catch (HostException exception)
+		{
+			_Failure = exception.Message;
+			return false;
+		}
+	}
+
+	public new void Dispose()
+	{
+		// What is on its way still arrives: whoever goes to another output has already gone to the game once.
+		_Turn++;
+		base.Dispose();
+	}
+}

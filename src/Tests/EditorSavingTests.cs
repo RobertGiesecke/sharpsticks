@@ -61,6 +61,13 @@ public sealed class EditorSavingTests : IDisposable
 		}
 
 		public List<OutputTest?> Tested { get; } = [];
+		public List<OutputSend?> Sent { get; } = [];
+
+		public bool Send(string profileId, OutputSend? send)
+		{
+			Sent.Add(send);
+			return Running == profileId;
+		}
 
 		public bool Test(string profileId, OutputTest? test)
 		{
@@ -308,6 +315,30 @@ public sealed class EditorSavingTests : IDisposable
 		"c-blend": { "kind": "blended", "normal": { "kind": "curve" }, "precision": { "kind": "ref", "curve": "c-fine" },
 		             "factors": [ { "kind": "axisValue", "source": { "kind": "axis", "device": "stick", "axis": "z" } } ] }
 		""";
+
+	[Fact]
+	public void OutputSend_ReachesTheRunningProfile_WithWhatToPress_OrTheEndOfIt()
+	{
+		const string hat = """{ "type": "output.send", "id": 5, "profile": "test", "send": { "output": "vjoy", "hat": 1, "direction": "upRight", "times": 3 } }""";
+		var page = NewPage();
+		Assert.Contains("profile.stopped", page.Refuse(hat));
+		Assert.Empty(_Runner.Sent);
+
+		_Runner.Run("test");
+		Assert.Null(page.Refuse(hat));
+		Assert.Null(page.Refuse("""{ "type": "output.send", "id": 6, "profile": "test", "send": { "output": "vjoy", "axis": "x" } }"""));
+		Assert.Null(page.Refuse("""{ "type": "output.send", "id": 7, "profile": "test" }"""));
+		Assert.Equal([new() { Output = "vjoy", Hat = 1, Direction = HatDirection.UpRight, Times = 3 }, new() { Output = "vjoy", Axis = Axis.X }, null], _Runner.Sent);
+
+		// Nothing, two things at once, a hat without a direction, and far too often.
+		foreach (var wrong in (string[])["""{ "output": "vjoy" }""", """{ "output": "vjoy", "axis": "x", "button": 1 }""", """{ "output": "vjoy", "hat": 1 }""", """{ "output": "vjoy", "button": 1, "times": 100 }"""])
+		{
+			Assert.Contains("request.invalid", page.Refuse($$"""{ "type": "output.send", "id": 8, "profile": "test", "send": {{wrong}} }"""));
+		}
+
+		Assert.Equal(3, _Runner.Sent.Count);
+		Assert.False(HasDraft);
+	}
 
 	/// <summary>A page on a profile with curves that runs.</summary>
 	private (Page Page, int Revision) Tuning()
