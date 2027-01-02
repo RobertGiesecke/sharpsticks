@@ -1,4 +1,5 @@
 using SharpSticks.App;
+using SharpSticks.InputSynthesis;
 using SharpSticks.LinuxNative;
 using SharpSticks.Profiles;
 
@@ -88,6 +89,16 @@ public sealed class ProfileAutomationTests : IDisposable
 		}
 
 		public void Fail(ProfileEntry entry, string text) => Failed?.Invoke(entry, text);
+
+		private readonly Dictionary<string, RunObstacle> _Obstacles = [];
+
+		public void Fail(ProfileEntry entry, RunObstacle obstacle)
+		{
+			_Obstacles[entry.Path] = obstacle;
+			Fail(entry, obstacle.ToText());
+		}
+
+		public RunObstacle? ObstacleOf(ProfileEntry entry) => _Obstacles.GetValueOrDefault(entry.Path);
 
 		/// <summary>The id of a profile whose output another program has.</summary>
 		public string? RefusedFor { get; set; }
@@ -224,7 +235,7 @@ public sealed class ProfileAutomationTests : IDisposable
 		automation.LookAsync().GetAwaiter().GetResult();
 		var status = automation.StatusOf(id);
 		Assert.Equal((ProfileRunState.Blocked, true), (status.State, status.NeedsSetup));
-		Assert.DoesNotContain("errno", status.Reason);
+		Assert.Equal(("SharpSticks can’t make virtual sticks yet.", "Your profiles can’t run until it may.", "\"/opt/sharpsticks\" setup uinput --yes"), (status.Reason, status.Explanation, status.Command));
 
 		canMakeSticks = true;
 		automation.LookAsync().GetAwaiter().GetResult();

@@ -79,6 +79,7 @@ internal sealed record ProfileMenu
 			{ State: ProfileRunState.Queued, Behind: null } when !automation!.Asking.Contains(profile.Id!, StringComparer.OrdinalIgnoreCase) => $"{profile.Name} (not running yet)",
 			{ State: ProfileRunState.Queued } => $"{profile.Name} (not running, another profile goes first)",
 			{ State: ProfileRunState.Blocked, TakenOutputs: { } outputs } => $"{profile.Name} (can’t run, another program uses {outputs})",
+			{ State: ProfileRunState.Blocked, NeedsSetup: true, Reason: { } reason } => $"{profile.Name} (can’t run, {reason.TrimEnd('.')})",
 			{ State: ProfileRunState.Blocked, WayOut: not null } => $"{profile.Name} (can’t run, {status.ShortReason ?? status.Reason})",
 			// Any other reason is too long for a menu.
 			{ State: ProfileRunState.Blocked } => $"{profile.Name} (can’t run)",

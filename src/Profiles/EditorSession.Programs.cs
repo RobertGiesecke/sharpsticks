@@ -65,6 +65,16 @@ public sealed partial class EditorSession
 			json.WriteString("reason", reason);
 		}
 
+		if (status.Explanation is { } explanation)
+		{
+			json.WriteString("explanation", explanation);
+		}
+
+		if (status.Command is { } command)
+		{
+			json.WriteString("command", command);
+		}
+
 		if (status.ShortReason is { } shortReason)
 		{
 			json.WriteString("shortReason", shortReason);

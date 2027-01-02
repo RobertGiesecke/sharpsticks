@@ -42,6 +42,8 @@ public sealed record AutomationInfo(bool IsAutomatic, bool FocusKnown, Immutable
 		TakenOutputs = Text(profile, "takenOutputs"),
 		TriesAgain = IsSet(profile, "triesAgain"),
 		Reason = Text(profile, "reason"),
+		Explanation = Text(profile, "explanation"),
+		Command = Text(profile, "command"),
 		ShortReason = Text(profile, "shortReason"),
 		WayOut = Text(profile, "wayOut"),
 		NeedsSetup = IsSet(profile, "needsSetup"),
@@ -144,11 +146,39 @@ public static class StartText
 		var lent = profile.Status is { LentTo: { } to, LentOutputs: { } outputs } ? $"“{Find(profiles, to)?.Name ?? to}” uses {outputs} until this one goes on." : null;
 		var wayOut = profile.Status is { State: ProfileRunState.Blocked } ? profile.Status.WayOut : null;
 		// Behind a sentence about something else, "it" would be that.
+		var explanation = profile.Status is { State: ProfileRunState.Blocked } ? profile.Status.Explanation : null;
 		var again = profile.Status is { State: ProfileRunState.Blocked, TriesAgain: true } blocked
-			? $"{(wayOut is null ? "It" : "This profile")} tries again by itself while {blocked.Program ?? "its program"} is in focus." : null;
+			? $"{(wayOut is null && explanation is null ? "It" : "This profile")} tries again by itself while {blocked.Program ?? "its program"} is in focus." : null;
 		var over = profile.Status.StartsOver ? $"This profile goes on in {start}, because its process had to be ended." : null;
-		var all = string.Join(' ', new[] { lent, wayOut, again, over }.Where(static sentence => sentence is not null));
+		var all = string.Join(' ', new[] { explanation, lent, wayOut, again, over }.Where(static sentence => sentence is not null));
 		return all.Length > 0 ? all : null;
+	}
+
+	/// <summary>How much of a reason the header says. A text from a device or an extension can be of any length.</summary>
+	private const int LongestInHeader = 70;
+
+	/// <summary>What the header says of a profile that can't run.</summary>
+	/// <param name="Line">The sentence, or as much of a text as can be read there.</param>
+	/// <param name="Short">For where <paramref name="Line"/> doesn't fit. Null if there is no shorter one.</param>
+	/// <param name="HasMore">A panel below it has the rest.</param>
+	public sealed record Bar(string Line, string? Short, bool HasMore);
+
+	/// <param name="whole">As <see cref="State"/> says it.</param>
+	/// <param name="shorter">The same where there is little room. Null if it is no other.</param>
+	/// <param name="more">As <see cref="More"/> says it.</param>
+	/// <param name="status">What the app says of the profile.</param>
+	public static Bar InHeader(string whole, string? shorter, string? more, ProfileRunStatus status)
+	{
+		var line = string.Join(' ', whole.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+		var isCut = line.Length > LongestInHeader;
+		if (isCut)
+		{
+			// At the end of a word, unless there is none for too long.
+			var end = line.LastIndexOf(' ', LongestInHeader);
+			line = $"{line[..(end > LongestInHeader / 2 ? end : LongestInHeader)].TrimEnd(',', '.', ':', ';')}…";
+		}
+
+		return new(line, shorter, isCut || more is not null || status.Command is not null);
 	}
 
 	/// <summary>Adds sentences to a text. It can have a full stop already, if it ends with a reason that another program gave.</summary>

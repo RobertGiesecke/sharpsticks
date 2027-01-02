@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using SharpSticks.InputSynthesis;
 
 namespace SharpSticks.App;
 
@@ -17,8 +18,12 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 	public RunSteering Steering { get; private set; }
 	public ImmutableArray<ProfileEntry> Paused { get; private set; } = [];
 
-	/// <summary>Why no profile starts, in the words of its process. Null if they do.</summary>
-	public Func<string?>? WhyNot { get; init; }
+	/// <summary>Why no profile starts, as its process says it. Null if they do.</summary>
+	public Func<RunObstacle?>? WhyNot { get; init; }
+
+	private RunObstacle? _Obstacle;
+
+	public RunObstacle? ObstacleOf(ProfileEntry entry) => _Obstacle;
 
 	public event Action<ProfileEntry, string>? Failed;
 
@@ -55,8 +60,9 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 	{
 		if (WhyNot?.Invoke() is { } why)
 		{
+			_Obstacle = why;
 			Set(null);
-			Failed?.Invoke(entry, why);
+			Failed?.Invoke(entry, why.ToText());
 			return Task.FromResult<string?>(null);
 		}
 

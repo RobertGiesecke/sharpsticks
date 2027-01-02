@@ -1,5 +1,3 @@
-using SharpSticks.LinuxNative;
-
 namespace SharpSticks.App;
 
 /// <summary>
@@ -437,7 +435,10 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 				{
 					if (statuses.GetValueOrDefault(profile.Id!) is { State: ProfileRunState.Blocked } blocked)
 					{
-						statuses = statuses.SetItem(profile.Id!, ProfileSupervisor.ForHeader(blocked with { TakenOutputs = runs.TakenOutputsOf(profile) }));
+						// The reason can be another one since, such as a file that can't be built.
+						statuses = statuses.SetItem(profile.Id!, runs.ObstacleOf(profile) is { } parts && parts.ToText() == blocked.Reason
+							? ProfileSupervisor.InParts(blocked, parts)
+							: ProfileSupervisor.ForHeader(blocked with { TakenOutputs = runs.TakenOutputsOf(profile) }));
 					}
 					else if (statuses.GetValueOrDefault(profile.Id!) is { State: ProfileRunState.Paused } paused)
 					{
@@ -611,7 +612,7 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 			{
 				_Blocked[id] = message;
 				// If they are allowed, it failed for another reason, and would fail again at once.
-				if (message.StartsWith(UinputAccess.Missing, StringComparison.Ordinal) && !CanMakeSticks())
+				if (runs.ObstacleOf(entry) is { NeedsSetup: true } && !CanMakeSticks())
 				{
 					_NeedSticks.Add(id);
 				}

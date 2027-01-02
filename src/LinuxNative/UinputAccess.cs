@@ -1,4 +1,5 @@
 using System.Globalization;
+using SharpSticks.InputSynthesis;
 
 namespace SharpSticks.LinuxNative;
 
@@ -8,7 +9,10 @@ public static class UinputAccess
 	/// <summary>Whoever may write to it can make virtual devices.</summary>
 	public const string DevicePath = "/dev/uinput";
 
-	public const string Missing = "SharpSticks can't make virtual sticks yet. Your profiles can't run until it may.";
+	private const string Sentence = "SharpSticks can't make virtual sticks yet.";
+	private const string Explanation = "Your profiles can't run until it may.";
+
+	public const string Missing = $"{Sentence} {Explanation}";
 
 	/// <summary>The same in the app and in a script.</summary>
 	public const string Arguments = "setup uinput";
@@ -39,16 +43,24 @@ public static class UinputAccess
 	/// <summary>Why a virtual device could not be made, for the user.</summary>
 	/// <param name="error">What the system said when <see cref="DevicePath"/> was opened.</param>
 	/// <param name="program">The program that runs.</param>
-	public static string Explain(int error, string? program)
+	public static RunObstacle Explain(int error, string? program)
 	{
 		if (error is not (NoPermission or NoFile or NoDevice))
 		{
-			return string.Create(CultureInfo.InvariantCulture, $"{DevicePath} can't be opened (errno {error}), so there are no virtual sticks.");
+			return new()
+			{
+				Sentence = "SharpSticks can't make virtual sticks.", Explanation = string.Create(CultureInfo.InvariantCulture, $"{DevicePath} can't be opened (errno {error})."),
+			};
 		}
 
 		// A script, and a program that the app has built for a profile, have names of their own.
-		return program is not null && Path.GetFileName(program) == "sharpsticks"
-			? $"{Missing} Set it up once: {CommandOf(program)}"
-			: $"{Missing} Set it up once: start SharpSticks or your script with \"{Arguments}\".";
+		var isApp = program is not null && Path.GetFileName(program) == "sharpsticks";
+		return new()
+		{
+			Sentence = Sentence,
+			Explanation = isApp ? Explanation : $"{Explanation} Start SharpSticks or your script once with \"{Arguments}\".",
+			Command = isApp ? CommandOf(program!) : null,
+			NeedsSetup = true,
+		};
 	}
 }

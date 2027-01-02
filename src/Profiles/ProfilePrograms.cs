@@ -56,8 +56,14 @@ public sealed record ProfileRunStatus
 	/// </summary>
 	public bool StartsOver { get; init; }
 
-	/// <summary>For <see cref="ProfileRunState.Blocked"/>: why.</summary>
+	/// <summary>For <see cref="ProfileRunState.Blocked"/>: why, as one sentence, or as whatever text a device or an extension gave.</summary>
 	public string? Reason { get; init; }
+
+	/// <summary>What <see cref="Reason"/> means, and what to do about it. Null if there is no more to say.</summary>
+	public string? Explanation { get; init; }
+
+	/// <summary>Helps if it is run once in a terminal.</summary>
+	public string? Command { get; init; }
 
 	/// <summary><see cref="Reason"/> for where there is little room. Null if there is no shorter one.</summary>
 	public string? ShortReason { get; init; }

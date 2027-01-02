@@ -103,7 +103,7 @@ public sealed class LinuxOutputDeviceFactory : IOutputDeviceFactory<LinuxOutputD
 			OpenFlags.WriteOnly | OpenFlags.NonBlock | OpenFlags.CloseOnExec);
 		if (fd < 0)
 		{
-			throw new InvalidOperationException(UinputAccess.Explain(LinuxLibc.LastError, Environment.ProcessPath));
+			throw new RunObstacleException(UinputAccess.Explain(LinuxLibc.LastError, Environment.ProcessPath));
 		}
 
 		try

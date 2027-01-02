@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SharpSticks.InputSynthesis;
 using SharpSticks.OutputAbstractions;
 // Also a global using of the app, but the test project compiles this file too.
 using SharpSticks.OutputAbstractions;
@@ -136,6 +137,9 @@ internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 {
 	/// <summary>The output device that another program has. Null if it is something else that keeps the profile from running.</summary>
 	public uint? TakenDevice { get; init; }
+
+	/// <summary>The parts of <see cref="Text"/>, if it has any. An older process with the user's own code only has the text.</summary>
+	public RunObstacle? Obstacle { get; init; }
 
 	/// <summary>Ends the profile. The other lines in this direction are <see cref="TelemetryWatch"/>.</summary>
 	public const string StopCommand = "stop";

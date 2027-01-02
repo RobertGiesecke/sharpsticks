@@ -1,0 +1,52 @@
+@* Below the header: all that there is to say about a profile that can't run, and what helps. *@
+@using System.Globalization
+<div class="run-back" id="run-back" @onmousedown="OnClose">
+	<span tabindex="0" @onfocus="FocusAsync"></span>
+	<div class="run-panel" id="run-panel" role="dialog" aria-label="Why the profile can’t run" tabindex="-1" style="--left: @Left.ToString("0", CultureInfo.InvariantCulture)px" @ref="_Panel"
+	     @onmousedown:stopPropagation="true" @onkeydown="OnKeyAsync" @onkeydown:stopPropagation="true">
+		<p class="run-message bad" id="run-message">@Text</p>
+		@if (More is not null)
+		{
+			<p class="run-message" id="run-more">@More</p>
+		}
+		@if (Pc is { Now.CanSetUp: true })
+		{
+			<div class="pc-line">
+				<PcSetUp Pc="Pc" Id="run-panel-set-up"/>
+				<span class="d">A window of your system asks for your password.</span>
+			</div>
+		}
+		@if (Command is not null)
+		{
+			<PcCommand Command="@Command" Id="run"/>
+		}
+	</div>
+	<span tabindex="0" @onfocus="FocusAsync"></span>
+</div>
+
+@code {
+	private ElementReference _Panel;
+
+	/// <summary>The whole message, as it came.</summary>
+	[Parameter, EditorRequired] public string Text { get; set; } = null!;
+
+	/// <summary>What it means and what to do. Null if there is no more to say.</summary>
+	[Parameter] public string? More { get; set; }
+
+	/// <summary>Helps if it is run in a terminal.</summary>
+	[Parameter] public string? Command { get; set; }
+
+	/// <summary>Set if the setup of this PC helps.</summary>
+	[Parameter] public ThisPc? Pc { get; set; }
+
+	/// <summary>Where the message in the header begins, in pixels.</summary>
+	[Parameter] public double Left { get; set; }
+
+	[Parameter] public EventCallback OnClose { get; set; }
+
+	protected override Task OnAfterRenderAsync(bool firstRender) => firstRender ? FocusAsync() : Task.CompletedTask;
+
+	private async Task FocusAsync() => await _Panel.FocusAsync();
+
+	private Task OnKeyAsync(KeyboardEventArgs args) => args.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
+}

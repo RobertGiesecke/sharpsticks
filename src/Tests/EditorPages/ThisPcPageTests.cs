@@ -235,7 +235,7 @@ public sealed class ThisPcPageTests
 		await page.UntilAsync(() => page.Has("#pc-refused"));
 	}
 
-	private static readonly ProfileRunStatus _CantRun = ProfileSupervisor.ForHeader(new() { State = ProfileRunState.Blocked, Reason = UinputAccess.Explain(13, FakeSetupSystem.Program) });
+	private static readonly ProfileRunStatus _CantRun = ProfileSupervisor.InParts(new() { State = ProfileRunState.Blocked }, UinputAccess.Explain(13, FakeSetupSystem.Program));
 
 	/// <summary>Without a start, and it is no problem of the profile: that can be edited and is saved.</summary>
 	[Fact]
@@ -266,6 +266,44 @@ public sealed class ThisPcPageTests
 		Assert.False(page.Has("#problem-pc"));
 	}
 
+	/// <summary>Where the system has no window for the password, the command is all there is.</summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ThePanelOfTheMessage_HasAllThatHelps(bool hasWindow)
+	{
+		if (!hasWindow)
+		{
+			_System.Programs.Remove("pkexec");
+		}
+
+		var runs = new MadeUpRuns();
+		var host = Host(runs.Host(Flight));
+		runs.Set(Flight.Id, _CantRun, hasProcess: false);
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.UntilAsync(() => page.Has("#pc-sticks"));
+		Assert.Equal(hasWindow, page.Has("#run-set-up"));
+		await page.ClickAsync("#run-text");
+		Assert.Equal(("Can’t run: SharpSticks can’t make virtual sticks yet.", "Your profiles can’t run until it may.", Command), (page.Text("#run-message"), page.Text("#run-more"), page.Text("#run-command")));
+		await page.ClickAsync("#run-copy");
+		Assert.Equal(Command, page.Clipboard);
+		Assert.Equal(hasWindow, page.Has("#run-panel-set-up"));
+
+		if (hasWindow)
+		{
+			await page.ClickAsync("#run-panel-set-up");
+		}
+		else
+		{
+			_System.IsWritable = true;
+			await page.PassAsync(2500);
+		}
+
+		await page.UntilAsync(() => !page.Has("#run-panel"));
+		Assert.StartsWith("Not running", page.Text("#run-state"));
+		Assert.Equal("run", page.FocusedId);
+	}
+
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
@@ -276,7 +314,7 @@ public sealed class ThisPcPageTests
 		runs.Set(Flight.Id, _CantRun, hasProcess: false);
 		await using var page = await EditorPage.OpenAsync(host);
 		await page.UntilAsync(() => page.Has("#run-set-up"));
-		Assert.Equal(("Can’t run: SharpSticks can’t make virtual sticks yet", "Start"), (page.Text("#run-state"), page.Text("#run")));
+		Assert.Equal(("Can’t run: SharpSticks can’t make virtual sticks yet.", "Start"), (page.Text("#run-state"), page.Text("#run")));
 
 		if (inATerminal)
 		{

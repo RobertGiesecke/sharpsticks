@@ -18,6 +18,21 @@
 .ss header .run-short { flex: 1 1 0; min-width: 0; contain: inline-size; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss header .run-short::before { content: attr(data-text); }
 .ss header .run-whole { flex: none; white-space: nowrap; }
+/* Why the profile can't run. Its sign stays whole, however little is left of the words, and so does "Set up" beside it. */
+.ss header #run-state:has(.run-why) { min-width: 104px; }
+.ss header .run-why { display: flex; align-items: center; max-width: 100%; min-width: 0; height: 22px; padding: 0; background: none; border: 0; text-align: left; cursor: pointer; }
+.ss header .run-why::after { content: "▾"; flex: none; margin-left: 4px; font-weight: 400; }
+.ss header .run-line, .ss header .run-why[data-text]::before { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss header .run-line:has(> .run-short) { display: flex; flex-wrap: wrap; height: 1lh; }
+/* A sentence that fits has no button. As above, one that doesn't goes to a second line, and the button gets the first one. */
+.ss header .run-fits { display: flex; flex-wrap: wrap; height: 1lh; overflow: hidden; }
+.ss header .run-cut { flex: 1 1 0; min-width: 0; height: 1lh; overflow: hidden; container-type: inline-size; }
+.ss header .run-cut > .run-why { height: 1lh; }
+.ss header .run-why[data-text]::before { content: attr(data-text); }
+@container (max-width: 32px) { .ss header .run-cut > .run-why { visibility: hidden; } }
+.ss .run-back { position: fixed; inset: 0; z-index: 7; }
+.ss .run-panel { position: absolute; top: 36px; left: max(8px, min(var(--left), 100vw - 488px)); width: 480px; max-width: calc(100vw - 16px); max-height: calc(100vh - 60px); overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--pane); border: 1px solid var(--dim); border-radius: 0 0 4px 4px; box-shadow: 0 12px 40px rgba(0, 0, 0, .4); outline: none; }
+.ss .run-message { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .ss header #others, .ss header #unsaved, .ss header #custom-state.nm { flex: 0 1000000000 auto; min-width: 0; }
 .ss header .search-open { flex: 0 100000000000000 340px; min-width: 172px; margin: 0 auto; text-align: left; color: var(--dim); container-type: inline-size; overflow: hidden; }
 /* The keys are in its tooltip too. Without room for them they would go below the words. */

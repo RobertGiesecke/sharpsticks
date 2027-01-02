@@ -72,7 +72,7 @@ else
 				}
 				else if (ShowsRunning)
 				{
-					<LiveModeName Work="work" Layers="work.Layers" RunText="@RunText" RunShort="@RunShort" RunColor="@StartText.Color(OpenProfile)" RunMore="@RunMore" IsRunning="IsRunning" OnTrouble="() => Show(EditorTab.Inputs)">@(IsRunning ? "Running" : "Not running")</LiveModeName>
+					<LiveModeName Work="work" Layers="work.Layers" RunText="@RunText" RunShort="@RunShort" RunColor="@StartText.Color(OpenProfile)" RunMore="@RunMore" RunBar="@RunBar" IsOpen="@(_RunPanelAt is not null)" OnWhy="ShowWhy" IsRunning="IsRunning" OnTrouble="() => Show(EditorTab.Inputs)">@(IsRunning ? "Running" : "Not running")</LiveModeName>
 				}
 				else if (Word is not null)
 				{
@@ -84,16 +84,10 @@ else
 					<span class="nm">@NotRunning</span><span>@StartRuns</span>
 				}
 			</span>
-			@if (WaitsForSetup)
+			@* Where the system has no window for the password, the panel of the message has the command. *@
+			@if (WaitsForSetup && _Pc.Now is { CanSetUp: true })
 			{
-				if (_Pc.Now!.CanSetUp)
-				{
-					<PcSetUp Pc="_Pc" Id="run-set-up"/>
-				}
-				else
-				{
-					<button class="b" id="run-how" data-action="" title="Show the command for a terminal." @onclick="() => { _ShowProblems = true; }">How to set it up</button>
-				}
+				<PcSetUp Pc="_Pc" Id="run-set-up"/>
 			}
 			<button class="b" id="run" data-action="@(Word is null ? "Start profile" : "Stop profile")" data-about="@work.Document.Name" data-why="@WhyNotStart" disabled="@CannotStart" @onclick="ToggleRun"
 			        title="@RunTip">@(Word is null ? "Start" : "Stop")</button>
@@ -152,6 +146,10 @@ else
 				        @onclick="ApplyAsync">@(_Applying && work.Custom?.Status == CustomBuildStatus.Building ? "Waiting for your code…" : !ShowsRunning ? "Run this branch" : Waiting > 0 ? $"Apply {Waiting}" : "Applied")</button>
 			}
 		</header>
+		@if (_RunPanelAt is { } runPanelAt && RunBar is not null)
+		{
+			<RunPanel Left="runPanelAt" Text="@(RunText!)" More="@RunMore" Command="@(OpenProfile!.Status.Command ?? (WaitsForSetup ? _Pc.Now!.Command : null))" Pc="@(WaitsForSetup ? _Pc : null)" OnClose="CloseWhy"/>
+		}
 		<ConflictBar @key="work" Work="work" SharedName="@BranchName(OpenProfile, work.Conflict?.Shared ?? string.Empty)" OnUse="change => Take([change.Theirs])"/>
 		<ThisPcBlock Pc="_Pc" Page="(_Tab, _ShowSettings, work.ProfileId)" OnGone="StateHasChanged"/>
 		@if (_ShowSettings)

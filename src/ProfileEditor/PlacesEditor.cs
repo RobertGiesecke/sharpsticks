@@ -217,6 +217,7 @@ public partial class Editor
 	{
 		// Whatever has changed, the page was drawn after it.
 		_Notices.DropOutdated();
+		DropOldWhy();
 
 		// The profile that is shown can be another one, or the app has just said that it wants to know.
 		_ = TellFocusAsync();

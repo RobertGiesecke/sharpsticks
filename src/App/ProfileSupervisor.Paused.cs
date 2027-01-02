@@ -161,6 +161,11 @@ internal sealed partial class ProfileSupervisor
 
 	public string? TakenOutputsOf(ProfileEntry entry) => _Taken.GetValueOrDefault(entry.Path);
 
+	/// <summary>What <see cref="ObstacleOf"/> says, by the path of the profile.</summary>
+	private readonly ConcurrentDictionary<string, RunObstacle> _Obstacles = new(StringComparer.OrdinalIgnoreCase);
+
+	public RunObstacle? ObstacleOf(ProfileEntry entry) => _Obstacles.GetValueOrDefault(entry.Path);
+
 	private void NoteTaken(ProfileEntry entry, ProfileDocument document, RunnerMessage message)
 	{
 		if (message.TakenDevice is { } id)

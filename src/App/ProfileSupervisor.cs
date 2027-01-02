@@ -193,8 +193,18 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	/// <param name="entry">Which one.</param>
 	/// <param name="why">What the user is told.</param>
 	/// <param name="isAboutOutputs">Whether what <see cref="TakenOutputsOf"/> says is the reason. Otherwise that is over.</param>
-	private void Fail(ProfileEntry entry, string why, bool isAboutOutputs = false)
+	/// <param name="obstacle">The parts of it, if it has any.</param>
+	private void Fail(ProfileEntry entry, string why, bool isAboutOutputs = false, RunObstacle? obstacle = null)
 	{
+		if (obstacle is null)
+		{
+			_Obstacles.TryRemove(entry.Path, out _);
+		}
+		else
+		{
+			_Obstacles[entry.Path] = obstacle;
+		}
+
 		if (!isAboutOutputs)
 		{
 			_Taken.TryRemove(entry.Path, out _);
@@ -1177,7 +1187,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			// Otherwise the automation starts it once more.
 			var text = running.FailureText ?? "The profile ended unexpectedly.";
 			var taken = running.WasRefused ? TakenOutputsOf(running.Entry) : null;
-			Fail(running.Entry, taken is null ? text : $"Another program uses {taken}.", isAboutOutputs: taken is not null);
+			Fail(running.Entry, taken is null ? text : $"Another program uses {taken}.", isAboutOutputs: taken is not null, taken is null ? running.Obstacle : null);
 		}
 
 		// In this order, see GoOnAsync.
@@ -1354,6 +1364,9 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		/// <summary>Whether nobody has been told yet that it has failed. It can end just when it is given up.</summary>
 		public bool TellsFailure() => Interlocked.Exchange(ref _HasToldFailure, 1) == 0;
 		public string? FailureText { get; set; }
+
+		/// <summary>The parts of <see cref="FailureText"/>, if it has any.</summary>
+		public RunObstacle? Obstacle { get; private set; }
 
 		/// <summary>What it was told last.</summary>
 		public RunSteering Steering { get; set; }
@@ -1669,7 +1682,11 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 					_WasRefused = message.Status == RunnerStatus.OutputsTaken;
 					NoteTaken?.Invoke(message);
 					HasClosedEverything();
-					FailureText ??= text;
+					if (FailureText is null)
+					{
+						(FailureText, Obstacle) = (text, message.Obstacle);
+					}
+
 					break;
 				case { Status: RunnerStatus.Stopped }:
 					HasClosedEverything();

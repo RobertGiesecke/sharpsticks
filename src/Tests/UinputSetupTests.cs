@@ -1,3 +1,4 @@
+using SharpSticks.App;
 using SharpSticks.LinuxNative;
 using SharpSticks.LinuxOutput;
 
@@ -213,12 +214,29 @@ public sealed class UinputSetupTests
 	public void OtherArguments_MakeNoSense(params string[] arguments) => Assert.Null(SetupOptions.Parse(arguments));
 
 	[Fact]
-	public void ThatItIsntAllowed_IsSaidWithTheWayOut_AndNotInTheWordsOfTheSystem()
+	public void ThatItIsntAllowed_IsSaidInParts_AndNotInTheWordsOfTheSystem()
 	{
-		Assert.Equal("SharpSticks can't make virtual sticks yet. Your profiles can't run until it may. Set it up once: \"/opt/sharpsticks\" setup uinput --yes", UinputAccess.Explain(13, "/opt/sharpsticks"));
-		Assert.Equal("SharpSticks can't make virtual sticks yet. Your profiles can't run until it may. Set it up once: start SharpSticks or your script with \"setup uinput\".",
-			UinputAccess.Explain(2, "/opt/my-game"));
+		Assert.Equal(new()
+		{
+			Sentence = "SharpSticks can't make virtual sticks yet.", Explanation = "Your profiles can't run until it may.", Command = "\"/opt/sharpsticks\" setup uinput --yes", NeedsSetup = true,
+		}, UinputAccess.Explain(13, "/opt/sharpsticks"));
+		// A terminal gets all of it.
+		Assert.Equal("SharpSticks can't make virtual sticks yet. Your profiles can't run until it may. Run this once: \"/opt/sharpsticks\" setup uinput --yes", UinputAccess.Explain(13, "/opt/sharpsticks").ToText());
+		Assert.Equal("SharpSticks can't make virtual sticks yet. Your profiles can't run until it may. Start SharpSticks or your script once with \"setup uinput\".", UinputAccess.Explain(2, "/opt/my-game").ToText());
+
 		// The setup wouldn't help there, such as with too many open files.
-		Assert.Equal("/dev/uinput can't be opened (errno 24), so there are no virtual sticks.", UinputAccess.Explain(24, "/opt/sharpsticks"));
+		var other = UinputAccess.Explain(24, "/opt/sharpsticks");
+		Assert.Equal(("SharpSticks can't make virtual sticks.", "/dev/uinput can't be opened (errno 24).", false), (other.Sentence, other.Explanation, other.NeedsSetup));
+	}
+
+	/// <summary>The program of a profile with own code can be older than the app.</summary>
+	[Fact]
+	public void TheParts_ReachTheApp_AndAnOlderProcessHasOnlyTheText()
+	{
+		var obstacle = UinputAccess.Explain(13, "/opt/sharpsticks");
+		var message = new RunnerMessage(RunnerStatus.Failed, obstacle.ToText()) { Obstacle = obstacle };
+		Assert.Equal(message, RunnerMessage.FromContent(message.ToContent()));
+		var older = RunnerMessage.FromContent("""{"status":"Failed","text":"Failed to open /dev/uinput (errno 13)."}"""u8)!;
+		Assert.Equal(("Failed to open /dev/uinput (errno 13).", null), (older.Text, older.Obstacle));
 	}
 }

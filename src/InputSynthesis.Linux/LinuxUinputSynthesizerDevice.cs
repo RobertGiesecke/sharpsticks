@@ -50,7 +50,7 @@ internal sealed partial class LinuxUinputSynthesizerDevice : ILinuxInputEventSen
 		var fd = LinuxLibc.Open(DevicePath, OpenFlags.WriteOnly | OpenFlags.NonBlock);
 		if (fd < 0)
 		{
-			throw new InvalidOperationException(UinputAccess.Explain(LinuxLibc.LastError, Environment.ProcessPath));
+			throw new RunObstacleException(UinputAccess.Explain(LinuxLibc.LastError, Environment.ProcessPath));
 		}
 
 		try

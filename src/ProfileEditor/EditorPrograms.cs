@@ -50,6 +50,32 @@ public partial class Editor
 	/// <summary>A shorter text for where <see cref="RunText"/> doesn't fit. Null if there is none.</summary>
 	private string? RunShort => RunText is { } text && StartText.State(OpenProfile!, _Work!.Activation, _Profiles ?? [], isShort: true) is var shorter && shorter != text ? shorter : null;
 
+	/// <summary>What the header says of a profile that can't run. Null for every other one.</summary>
+	private StartText.Bar? RunBar => !IsLost && ShowsRunning && RunText is { } text && OpenProfile is { Status: { State: ProfileRunState.Blocked } status } ? StartText.InHeader(text, RunShort, RunMore, status) : null;
+
+	/// <summary>The panel with the whole message is open, and the message begins there.</summary>
+	private double? _RunPanelAt;
+
+	private void ShowWhy() => _RunPanelAt = ModeDom.Box(Js, "run-state")?.Left ?? 0;
+
+	private void CloseWhy()
+	{
+		_RunPanelAt = null;
+		// The one that is there. The other one is only for a sentence that doesn't fit.
+		ModeDom.Focus(Js, "run-cut");
+		ModeDom.Focus(Js, "run-text");
+	}
+
+	/// <summary>The profile can run by now, so nothing is left to say. What comes next is to start it.</summary>
+	private void DropOldWhy()
+	{
+		if (_RunPanelAt is not null && RunBar is null)
+		{
+			_RunPanelAt = null;
+			ModeDom.Focus(Js, "run");
+		}
+	}
+
 	/// <summary>The header says that the profile can't run without the setup of this PC.</summary>
 	private bool WaitsForSetup => !IsLost && ShowsRunning && _Pc.LacksSticks && OpenProfile is { Status: { State: ProfileRunState.Blocked, NeedsSetup: true } };
 

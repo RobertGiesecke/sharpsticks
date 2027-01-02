@@ -1,4 +1,5 @@
 using SharpSticks.InputAbstractions;
+using SharpSticks.InputSynthesis;
 using SharpSticks.OutputAbstractions;
 // Also a global using of the app, but the test project compiles this file too.
 using SharpSticks.Profiles;
@@ -150,7 +151,7 @@ internal static class RunnerLoop
 		// Everything ends up here on purpose: the message is all that the user gets to see.
 		catch (Exception exception)
 		{
-			host.Report(new(RunnerStatus.Failed, exception.Message));
+			host.Report(new(RunnerStatus.Failed, exception.Message) { Obstacle = (exception as RunObstacleException)?.Obstacle });
 			return 1;
 		}
 

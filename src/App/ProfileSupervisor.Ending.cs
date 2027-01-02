@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using SharpSticks.InputSynthesis;
 using SharpSticks.LinuxNative;
 // Also a global using of the app, but the test project compiles this file too.
 using SharpSticks.Profiles;
@@ -136,15 +137,24 @@ internal sealed partial class ProfileSupervisor
 
 	private const string OnlyWayOut = "Restarting the PC ends it.";
 
+	/// <summary>For an editor: the parts of the reason in place of the whole text.</summary>
+	internal static ProfileRunStatus InParts(ProfileRunStatus blocked, RunObstacle obstacle)
+	{
+		// A program with the user's own code knows neither this one nor its editor.
+		var known = obstacle is { NeedsSetup: true, Command: null } ? UinputAccess.Explain(UinputAccess.NoPermission, Environment.ProcessPath) : obstacle;
+		return blocked with { Reason = Typeset(known.Sentence), Explanation = known.Explanation is { } text ? Typeset(text) : null, Command = known.Command, NeedsSetup = known.NeedsSetup };
+
+		// The page has the apostrophes of print, and a terminal may not.
+		static string Typeset(string text) => text.Replace('\'', '’');
+	}
+
 	/// <summary>
 	/// For the header of an editor, if the reason is one that <see cref="WhoBlocks"/> gives: without a full stop, with a shorter one,
 	/// and with what helps. The notice says that too, but an editor that is opened later doesn't show it.
 	/// </summary>
 	internal static ProfileRunStatus ForHeader(ProfileRunStatus blocked) =>
 		blocked.Reason is not { } reason ? blocked
-		// What to run for it is in the list of problems, which has the room.
-		: reason.StartsWith(UinputAccess.Missing, StringComparison.Ordinal)
-			? blocked with { Reason = "SharpSticks can’t make virtual sticks yet", WayOut = "Set it up once. This needs your password.", NeedsSetup = true }
+
 		: reason.Contains(StillHas, StringComparison.Ordinal)
 			? blocked with { Reason = reason.TrimEnd('.'), ShortReason = reason.Replace(StillHas, " still has ", StringComparison.Ordinal).TrimEnd('.'), WayOut = OnlyWayOut }
 		: reason.EndsWith(StillPresses, StringComparison.Ordinal)

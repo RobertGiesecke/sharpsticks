@@ -1,3 +1,5 @@
+using SharpSticks.InputSynthesis;
+
 namespace SharpSticks.App;
 
 /// <summary>
@@ -48,6 +50,9 @@ internal interface IProfileRuns
 	/// asked to last.
 	/// </summary>
 	string? TakenOutputsOf(ProfileEntry entry) => null;
+
+	/// <summary>The parts of what <see cref="Failed"/> said of the profile last, if it has any.</summary>
+	RunObstacle? ObstacleOf(ProfileEntry entry) => null;
 
 	/// <summary>Stops the running profile and lets another one start, or go on if it is paused.</summary>
 	/// <returns>See <see cref="PauseAndSwitchToAsync"/>.</returns>

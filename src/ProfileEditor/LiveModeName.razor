@@ -1,7 +1,29 @@
 @* In the header: the mode the running profile is in, or that only its inputs are read. Its content is what stands there otherwise. *@
 @* Only what runs is in a mode. Values can come without that: made-up ones, or the last ones of a profile that has just stopped. *@
 @inherits LivePart
-@if (RunText is { } runText)
+@if (RunText is { } why && RunBar is { } bar)
+{
+	var tip = StartText.WithMore(why, RunMore, LiveTrouble.Of(Values, Work)?.Text);
+	if (bar.HasMore)
+	{
+		<button class="run-why @RunColor" id="run-text" data-action="Show why the profile can’t run" aria-haspopup="dialog" aria-expanded="@(IsOpen ? "true" : "false")" title="@tip" @onclick="OnWhy">
+			<span class="run-line">@if (bar.Short is null)
+				{
+					@bar.Line
+				}
+				else
+				{
+					<span class="run-short" data-text="@bar.Short" aria-hidden="true"></span><span class="run-whole">@bar.Line</span>
+				}</span>
+		</button>
+	}
+	else
+	{
+		@* The button is only there where the sentence doesn't fit: then that goes to a second line, which nobody sees. *@
+		<span class="run-fits @RunColor" id="run-text" title="@tip"><span class="run-cut"><button class="run-why @RunColor" id="run-cut" data-action="" data-text="@bar.Line" aria-label="Show the whole message" aria-haspopup="dialog" @onclick="OnWhy"></button></span><span class="run-whole">@bar.Line</span></span>
+	}
+}
+else if (RunText is { } runText)
 {
 	@* Waiting, paused, behind another profile: what a profile that starts with a program does instead of running. *@
 	<span id="run-text" class="@RunColor" title="@StartText.WithMore(runText, RunMore, LiveTrouble.Of(Values, Work)?.Text)">@if (RunShort is null)
@@ -41,6 +63,15 @@ else
 
 	/// <summary>What stands there if <see cref="RunText"/> doesn't fit. Null: its end is cut off.</summary>
 	[Parameter] public string? RunShort { get; set; }
+
+	/// <summary>For a profile that can't run: what stands there in place of <see cref="RunText"/>. Null otherwise.</summary>
+	[Parameter] public StartText.Bar? RunBar { get; set; }
+
+	/// <summary>Opens the panel with all that there is to say about it.</summary>
+	[Parameter] public EventCallback OnWhy { get; set; }
+
+	/// <summary>The panel is open.</summary>
+	[Parameter] public bool IsOpen { get; set; }
 
 	/// <summary>The class with the color of <see cref="RunText"/>.</summary>
 	[Parameter] public string? RunColor { get; set; }

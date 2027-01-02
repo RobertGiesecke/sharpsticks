@@ -4,6 +4,10 @@
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
 
+    <ItemGroup>
+        <ProjectReference Include="..\InputSynthesis\InputSynthesis.csproj" />
+    </ItemGroup>
+
     <Import Project="..\CoverageExclude.Undeterministic.props" />
 
 </Project>
