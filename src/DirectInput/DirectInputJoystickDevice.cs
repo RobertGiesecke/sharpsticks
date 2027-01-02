@@ -129,9 +129,7 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 			binding.Axis,
 			rawValue,
 			range,
-			binding.Mode,
-			binding.Invert,
-			binding.Deadzone,
+			binding,
 			out var decoderKind
 		);
 		// Many sticks keep reporting 0..65535 after the range was set to a centered one, and the value is
@@ -421,14 +419,12 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 		Axis axis,
 		int rawValue,
 		AxisRange range,
-		AxisMode mode,
-		bool invert,
-		double deadzone,
+		AxisBinding binding,
 		out AxisDecoderKind decoderKind)
 	{
-		var normalized = NormalizeBase(axis, rawValue, range, mode, out decoderKind);
+		var normalized = NormalizeBase(axis, rawValue, range, binding.Mode, out decoderKind);
 
-		return AxisArithmetic.Read(normalized, mode, invert, deadzone);
+		return AxisArithmetic.Read(normalized, binding);
 	}
 
 	private double NormalizeBase(

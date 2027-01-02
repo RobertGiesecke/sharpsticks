@@ -44,17 +44,24 @@ public sealed record AxisBinding(
 	/// </remarks>
 	public double? Neutral { get; init; }
 
-	public bool Equals(AxisBinding? other) =>
-		other is not null && base.Equals(other) && Axis == other.Axis && Mode == other.Mode && Invert == other.Invert && Deadzone.Equals(other.Deadzone);
+	/// <summary>
+	/// Where the axis really ends and rests, if it no longer gets all the way. Its travel is stretched to that before everything else here, so
+	/// <see cref="Neutral"/> counts in the stretched travel too. Null: it gets from one end to the other.
+	/// </summary>
+	public AxisEnds? Ends { get; init; }
 
-	public override int GetHashCode() => HashCode.Combine(base.GetHashCode(), Axis, Mode, Invert, Deadzone);
+	public bool Equals(AxisBinding? other) =>
+		other is not null && base.Equals(other) && Axis == other.Axis && Mode == other.Mode && Invert == other.Invert && Deadzone.Equals(other.Deadzone)
+		&& Ends == other.Ends;
+
+	public override int GetHashCode() => HashCode.Combine(base.GetHashCode(), Axis, Mode, Invert, Deadzone, Ends);
 
 	/// <summary>What the binding reads while its device is not connected: <see cref="Neutral"/> as it would be read.</summary>
 	public double NeutralValue
 	{
 		get
 		{
-			var position = Math.Clamp(Neutral ?? (Axis is Axis.Slider1 or Axis.Slider2 ? -1.0 : 0.0), -1.0, 1.0);
+			var position = Math.Clamp(Neutral ?? Ends?.Stretch(Ends.Rest) ?? (Axis is Axis.Slider1 or Axis.Slider2 ? -1.0 : 0.0), -1.0, 1.0);
 			var deadzone = Math.Clamp(Deadzone, 0.0, 0.99);
 			if (Mode == AxisMode.Unsigned)
 			{

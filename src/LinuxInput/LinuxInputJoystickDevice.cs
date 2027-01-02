@@ -101,7 +101,7 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 			range = new(-1, 1);
 		}
 
-		var normalized = Normalize(rawValue, range, binding.Mode, binding.Invert, binding.Deadzone, out var decoder);
+		var normalized = Normalize(rawValue, range, binding, out var decoder);
 		return new(rawValue, range.Min, range.Max, normalized, decoder);
 	}
 
@@ -250,9 +250,7 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 	private static double Normalize(
 		int rawValue,
 		AxisRange range,
-		AxisMode mode,
-		bool invert,
-		double deadzone,
+		AxisBinding binding,
 		out AxisDecoderKind decoder)
 	{
 		if (range.Max <= range.Min)
@@ -262,7 +260,7 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 		}
 
 		double normalized;
-		if (mode == AxisMode.Unsigned)
+		if (binding.Mode == AxisMode.Unsigned)
 		{
 			decoder = AxisDecoderKind.Unsigned;
 			normalized = (rawValue - range.Min) / (double)(range.Max - range.Min);
@@ -275,7 +273,7 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 			normalized = Math.Clamp(normalized, -1.0, 1.0);
 		}
 
-		return AxisArithmetic.Read(normalized, mode, invert, deadzone);
+		return AxisArithmetic.Read(normalized, binding);
 	}
 
 	public static PooledList<LinuxInputJoystickDevice> EnumerateConnected() =>

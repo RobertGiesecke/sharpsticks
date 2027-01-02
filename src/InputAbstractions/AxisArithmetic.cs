@@ -36,10 +36,15 @@ public static class AxisArithmetic
 		return deadzone > 0.0 ? Deadzone(value, mode, deadzone) : value;
 	}
 
-	/// <inheritdoc cref="Read(double,AxisMode,bool,double)"/>
+	/// <summary>All that a binding does with a value that is already in the range of its mode: its ends, invert and deadzone.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static double Read(double value, AxisBinding binding) =>
-		Read(value, binding.Mode, binding.Invert, binding.Deadzone);
+		Read(binding.Ends is { } ends ? Stretch(value, binding.Mode, ends) : value, binding.Mode, binding.Invert, binding.Deadzone);
+
+	/// <summary>A value as if the axis got from one end of its travel to the other.</summary>
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static double Stretch(double value, AxisMode mode, AxisEnds ends) =>
+		mode == AxisMode.Unsigned ? (ends.Stretch(value * 2.0 - 1.0) + 1.0) / 2.0 : ends.Stretch(value);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static double Invert(double value, AxisMode mode) => mode == AxisMode.Signed ? -value : 1.0 - value;
