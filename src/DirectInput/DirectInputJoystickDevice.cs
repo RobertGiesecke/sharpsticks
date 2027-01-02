@@ -20,6 +20,12 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 	private readonly ReadFailureText _Failure;
 	private bool _Disposed;
 
+	/// <summary>Null for everything that isn't an Xbox controller.</summary>
+	private readonly XboxTriggers? _Triggers;
+
+	/// <summary>Both triggers of an Xbox controller, as DirectInput has them.</summary>
+	private readonly AxisBinding _SharedTriggers;
+
 	public static DirectInputJoystickDeviceFactory Factory => DirectInputJoystickDeviceFactory.Instance;
 
 	static IJoystickDeviceFactory<DirectInputJoystickDevice> IJoystickDeviceWithFactory<DirectInputJoystickDevice>.
@@ -35,8 +41,11 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 		FrozenDictionary<Axis, AxisRange> axisRanges,
 		int hats,
 		UInt128 buttons,
-		WaitHandle dataAvailable)
+		WaitHandle dataAvailable,
+		XboxTriggers? triggers)
 	{
+		_Triggers = triggers;
+		_SharedTriggers = new(deviceId, Axis.Z);
 		_Hats = hats;
 		_Buttons = buttons;
 		DeviceId = deviceId;
@@ -45,7 +54,7 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 		ProductGuid = info.ProductGuid;
 		Name = info.ProductName;
 		InstanceName = info.InstanceName;
-		Capabilities = new(caps.Axes, caps.Buttons, (uint)hats);
+		Capabilities = new(caps.Axes + (triggers is null ? 0u : 2u), caps.Buttons, (uint)hats);
 		PhysicalAxes = physicalAxes;
 		_DevicePointer = devicePointer;
 		_AxisRanges = axisRanges;
@@ -108,9 +117,15 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 		}
 
 		state = JoystickState.FromNative(rawState, _Hats);
+		if (_Triggers is not null)
+		{
+			_Triggers.AddTo(ref state, ReadNormalizedAxisValue(in state, _SharedTriggers));
+		}
+
 		error = null;
 		return true;
 	}
+
 
 	public override double ReadNormalizedAxisValue(in JoystickState state, AxisBinding binding)
 	{
@@ -219,6 +234,17 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 			using var axisRanges = new PooledDictionary<Axis, AxisRange>(axisEntries.Count);
 			ConfigureAxisRanges(devicePointer, axisEntries, axisRanges);
 
+			XboxTriggers? triggers = null;
+			if (XboxTriggers.IsXbox(DirectInputNative.GetPath(devicePointer)) && HasPlaceForTriggers(physicalAxes))
+			{
+				triggers = new(XInputSlots.Shared, info.InstanceGuid, StopwatchTimeSource.Instance);
+				foreach (var trigger in (ReadOnlySpan<Axis>)[XboxTriggers.Left, XboxTriggers.Right])
+				{
+					physicalAxes.Add(trigger);
+					axisRanges[trigger] = new(0, XboxTriggers.Full);
+				}
+			}
+
 			var capsResult = DirectInputNative.GetCapabilities(devicePointer, out var caps);
 			if (!DirectInputNative.Succeeded(capsResult))
 			{
@@ -243,7 +269,8 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 				axisRanges.ToFrozenDictionary(),
 				Hats(objectInfos).Count(),
 				Buttons(objectInfos),
-				dataAvailable
+				dataAvailable,
+				triggers
 			);
 		}
 		finally
@@ -257,6 +284,8 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 			}
 		}
 	}
+
+	internal static bool HasPlaceForTriggers(IReadOnlyCollection<Axis> axes) => !axes.Contains(XboxTriggers.Left) && !axes.Contains(XboxTriggers.Right);
 
 	private static void FillObjectInfos(nint devicePointer, ICollection<DirectInputDeviceObjectInfo> objectInfos)
 	{

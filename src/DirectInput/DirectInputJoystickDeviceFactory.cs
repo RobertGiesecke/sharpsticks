@@ -55,6 +55,11 @@ public sealed class DirectInputJoystickDeviceFactory : IJoystickDeviceFactory<Di
 			{
 				DirectInputCapabilityReader.TryGetCapabilities(
 					directInput, info.InstanceGuid, out var axes, out var buttonCount, out var hatCount, out var path);
+				if (XboxTriggers.IsXbox(path) && DirectInputJoystickDevice.HasPlaceForTriggers(axes))
+				{
+					axes = [..axes, XboxTriggers.Left, XboxTriggers.Right];
+				}
+
 				builder.Add(new(info.DeviceId, info.ProductName, info.ProductGuid, axes, buttonCount)
 				{
 					InstanceGuid = info.InstanceGuid,

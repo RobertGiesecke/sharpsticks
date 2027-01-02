@@ -525,6 +525,17 @@ public sealed class DeviceSupervisorTests : IDisposable
 	}
 
 	[Fact]
+	public void The_virtual_stick_of_another_program_comes_back_to_who_reads_it()
+	{
+		var other = _Board.Add("vJoy Device", VirtualOutputProducts.VJoyProductGuid);
+		using var supervisor = Start();
+		_Board.Unplug(other);
+		Until(() => Said == "Lost:0", "lost");
+		_Board.Add("vJoy Device", VirtualOutputProducts.VJoyProductGuid, other.InstanceGuid);
+		Until(() => Said.Contains("Reconnected:0", StringComparison.Ordinal), "back");
+	}
+
+	[Fact]
 	public void It_stops_listening_when_it_is_disposed()
 	{
 		var stick = _Board.Add("Stick", Stick);

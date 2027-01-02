@@ -45,6 +45,17 @@ public static class VirtualOutputProducts
 		return vendor == UinputVendorId && (product & 0xFF00) == UinputProductBase && outputs.Contains(output);
 	}
 
+	/// <summary>
+	/// Whether an input can be the mirror of one of these output devices. With vJoy it can be as soon as there is one,
+	/// because all of them look the same as an input.
+	/// </summary>
+	/// <param name="productGuid">The input's identity.</param>
+	/// <param name="outputs">The ids of all output devices of a setup.</param>
+	public static bool CanMirror(Guid productGuid, IEnumerable<uint> outputs) =>
+		ProductGuidEncoder.TryDecode(productGuid, out var vendor, out var product)
+		&& ((vendor, product) == (VJoyVendorId, VJoyProductId) ? outputs.Any()
+			: vendor == UinputVendorId && (product & 0xFF00) == UinputProductBase && outputs.Contains((uint)(product & 0xFF)));
+
 	public static bool IsVirtualOutput(Guid productGuid) =>
 		ProductGuidEncoder.TryDecode(productGuid, out var vendor, out var product)
 		&& ((vendor, product) == (VJoyVendorId, VJoyProductId)

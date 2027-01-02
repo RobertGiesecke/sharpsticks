@@ -36,6 +36,17 @@ public sealed class VirtualOutputProductsTests
 	}
 
 	[Fact]
+	public void AnInput_CanBeTheMirror_OfAnyVJoyDevice_ButOnlyOfItsOwnUinputOne()
+	{
+		var uinput = ProductGuidEncoder.Encode(VirtualOutputProducts.UinputVendorId, VirtualOutputProducts.UinputProductBase | 3);
+		Assert.False(VirtualOutputProducts.CanMirror(VirtualOutputProducts.VJoyProductGuid, []));
+		Assert.True(VirtualOutputProducts.CanMirror(VirtualOutputProducts.VJoyProductGuid, [4]));
+		Assert.True(VirtualOutputProducts.CanMirror(uinput, [1, 3]));
+		Assert.False(VirtualOutputProducts.CanMirror(uinput, [1, 2]));
+		Assert.False(VirtualOutputProducts.CanMirror(Guid.Empty, [1]));
+	}
+
+	[Fact]
 	public void NonPidVidGuids_AreNotVirtualOutputs()
 	{
 		Assert.False(VirtualOutputProducts.IsVirtualOutput(Guid.Empty));

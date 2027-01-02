@@ -132,7 +132,8 @@ public sealed class DeviceSupervisor<TInputDevice, TOutputDevice> : IDisposable
 		_Factory = factory;
 		_Watcher = watcher;
 		_Options = options ?? new();
-		_IsIgnored = _Options.IsIgnored ?? (static device => VirtualOutputProducts.IsVirtualOutput(device.ProductGuid));
+		// Whoever reads the virtual stick of another program has asked for just that.
+		_IsIgnored = _Options.IsIgnored ?? (device => VirtualOutputProducts.IsVirtualOutput(device.ProductGuid) && !_Slots!.Any(slot => slot.Wanted?.ProductGuid == device.ProductGuid));
 		_Slots =
 		[
 			..runtime.DeviceSlotIds.Select(id =>

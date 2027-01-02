@@ -1,6 +1,8 @@
 /* Styles of this pane only. Shared classes are in app.css, those of the lists of controls in controls.css. */
 .ss .dv-bar { gap: 8px; font-weight: 400; background: var(--pane); }
 .ss .dv-state { margin-left: auto; }
+.ss .dv-virtual { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.ss .dv-virtual input { margin: 0; }
 /* What is wrong with the device library, and what to do about it. Not cut, unlike the state. */
 .ss .dv-missing { padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; flex: none; background: var(--pane); border-bottom: 1px solid var(--line); }
 .ss .dv-section { padding: 5px 10px 3px; background: var(--bg); border-bottom: 1px solid var(--line); }

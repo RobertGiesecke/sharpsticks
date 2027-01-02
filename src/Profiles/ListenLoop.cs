@@ -342,6 +342,7 @@ public sealed class ListenLoop
 			Number = number,
 			VirtualOutput = IsVirtualOutput(device),
 		});
+		//TODO: Listen to the virtual sticks of other programs that the profile has as inputs, as soon as the loop is told which ones those are.
 		if (!IsVirtualOutput(device))
 		{
 			_Sticks.Add(new()

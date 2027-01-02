@@ -273,7 +273,8 @@ public sealed partial class ProfileRuntime<TInputDevice, TOutputDevice> : IDispo
 		_Supervisor = new(_Runtime, inputs, watcher, new()
 		{
 			Identities = Identities,
-			IsIgnored = device => VirtualOutputProducts.IsVirtualOutput(device.ProductGuid)
+			// A virtual stick of another program is a device like any other. What this profile sends is none.
+			IsIgnored = device => VirtualOutputProducts.CanMirror(device.ProductGuid, OutputIds.Keys)
 				|| (device.InstanceGuid != Guid.Empty
 				    && reserved.Any(other => other.ProductGuid == device.ProductGuid && other.InstanceGuid == device.InstanceGuid)),
 		});

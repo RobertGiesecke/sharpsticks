@@ -206,9 +206,20 @@ public sealed class DevicesView
 			device.ButtonCount ?? stored?.ButtonCount, device.HatCount ?? stored?.HatCount) is { } name ? name
 		: null;
 
-	public DevicesModel Model => _Model is { } model && model.IsFor(_Work.Document, Report)
+	public DevicesModel Model => _Model is { } model && model.IsFor(_Work.Document, Report) && model.ShowsVirtual == ShowsVirtual
 		? model
-		: _Model = new(_Work, Report);
+		: _Model = new(_Work, Report, ShowsVirtual);
+
+	/// <summary>The list also has the virtual sticks that other programs write. They are left out at first, because nobody wants to take one by accident.</summary>
+	public bool ShowsVirtual
+	{
+		get;
+		set
+		{
+			field = value;
+			Changed?.Invoke();
+		}
+	}
 
 	/// <summary>The selected line. The first one if it is gone or none was selected.</summary>
 	public DevicesRow? Selected =>
@@ -351,8 +362,9 @@ public sealed class DevicesModel
 	private readonly ProfileDocument _Document;
 	private readonly DevicesReport _Report;
 
-	public DevicesModel(Workspace work, DevicesReport report)
+	public DevicesModel(Workspace work, DevicesReport report, bool showsVirtual = false)
 	{
+		ShowsVirtual = showsVirtual;
 		_Document = work.Document;
 		_Report = report;
 		Devices = _Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
@@ -366,7 +378,7 @@ public sealed class DevicesModel
 		[
 			..Matches.Where(static match => match.Alias is not null).Select(match => Input(match, Lines(inputs, match.Alias!))),
 			..followed is { Library: { } library } ? DeviceLibrary.Missing(library, followed.Own).Select(static device => LostInput(device.Key, device.Value)) : [],
-			..Matches.Where(static match => match is { Alias: null, Current: { VirtualOutput: false } }).Select(OtherInput),
+			..Matches.Where(match => match is { Alias: null, Current: { } device } && (!device.VirtualOutput || ShowsVirtual && !IsOwn(device))).Select(OtherInput),
 			..Outputs.Select(output => Output(output.Key, output.Value, Lines(outputs, output.Key))),
 			..FreeSlots().Select(OtherOutput),
 			Synthesized(MouseKey, "Mouse"),
@@ -381,6 +393,15 @@ public sealed class DevicesModel
 	public ImmutableSortedDictionary<string, DeviceDto> Devices { get; }
 	public ImmutableSortedDictionary<string, OutputDto> Outputs { get; }
 	public ImmutableArray<DeviceMatch> Matches { get; }
+
+	/// <summary>See <see cref="DevicesView.ShowsVirtual"/>.</summary>
+	public bool ShowsVirtual { get; }
+
+	/// <summary>The connected virtual sticks that the profile doesn't have as inputs, each with whether it can be one that the profile sends to itself.</summary>
+	public IEnumerable<bool> Virtual => Matches.Where(static match => match is { Alias: null, Current.VirtualOutput: true }).Select(match => IsOwn(match.Current!));
+
+	/// <summary>Whether the profile sends to it, or may do so as far as the system tells. Such a stick is never offered as an input.</summary>
+	private bool IsOwn(ConnectedDevice device) => VirtualOutputProducts.CanMirror(device.ProductGuid ?? VirtualOutputProducts.VJoyProductGuid, Outputs.Values.Select(static output => output.DeviceId));
 	public ImmutableArray<DevicesRow> Rows { get; }
 
 	/// <summary>The devices are in a file for several profiles. What is changed here changes that file.</summary>
@@ -509,7 +530,7 @@ public sealed class DevicesModel
 		var device = match.Current!;
 		var known = match.Library ?? (match.Ignored is { } ignored && _Document.Followed?.Library?.ContainsKey(ignored) == true ? ignored : null);
 		return new(DevicesSection.OtherInputs, DevicesChoices.HardwareKey(device), (known is null ? null : match.Name) ?? device.ProductName,
-			known is null ? VendorProduct(device.ProductGuid) ?? string.Empty : $"{device.ProductName}, in the library")
+			known is null ? device.VirtualOutput ? $"Virtual stick, {VendorProduct(device.ProductGuid)}" : VendorProduct(device.ProductGuid) ?? string.Empty : $"{device.ProductName}, in the library")
 		{
 			Status = match.Ignored is null ? "Connected" : "Ignored",
 			Tone = match.Ignored is null ? "live" : "d",

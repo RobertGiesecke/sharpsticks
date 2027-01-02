@@ -85,6 +85,33 @@ public sealed class DevicesPageTests
 	}
 
 	[Fact]
+	public async Task VirtualSticks_AreShownWhenAskedFor_ButNotToAProfileThatMaySendToThem()
+	{
+		await using var page = await OpenAsync();
+		await page.ClickAsync("#devices-virtual");
+		Assert.Contains("which vJoy device is which", page.Text("#devices-virtual-none"), StringComparison.Ordinal);
+		Assert.DoesNotContain("vJoy Device", page.Text("#devices-list"), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task AVirtualStick_OfAnotherProgram_BecomesAnInput()
+	{
+		var host = new EditorHost(Change("Reads", """ "outputs": {}, "layers": [{ "id": "main" }], "layerControls": [], "routes": [] """));
+		host.Services = host.Services with { Devices = new Source() };
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("#tab-devices");
+		await page.UntilAsync(() => page.Has("#devices-virtual"));
+		Assert.DoesNotContain("vJoy Device", page.Text("#devices-list"), StringComparison.Ordinal);
+		await page.ClickAsync("#devices-virtual");
+		Assert.False(page.Has("#devices-virtual-none"));
+		await page.ClickAsync(page.All("#devices-list .row").Single(static row => row.Text.Contains("Virtual stick, 1234 : BEAD", StringComparison.Ordinal)));
+		await page.ClickAsync("#device-add");
+		await page.FillAsync("#devices-picker-text", "Other program");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => page.Host.Stored("reads").Devices!.Values.Any(static device => device.Name == "Other program"));
+	}
+
+	[Fact]
 	public async Task F2_RenamesADevice_InOneStep_AndTheRoutesFollow()
 	{
 		await using var page = await OpenAsync();
