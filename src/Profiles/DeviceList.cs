@@ -14,6 +14,9 @@ public sealed record ConnectedDevice
 	/// <summary>The instance id it had before the system's backend made them as it does now. A profile saved back then has it.</summary>
 	public Guid? FormerInstanceGuid { get; init; }
 	public ImmutableArray<Axis>? Axes { get; init; }
+
+	/// <summary>What they are, by the key of <see cref="DeviceDto.Axes"/>, where the system knows it: "Left trigger". Null for none.</summary>
+	public ImmutableSortedDictionary<string, string>? AxisNames { get; init; }
 	public int? ButtonCount { get; init; }
 
 	/// <summary>Null when whoever made the list didn't look.</summary>
@@ -104,6 +107,8 @@ public sealed record DeviceList
 				InstanceGuid = NullIfEmpty(device.InstanceGuid),
 				FormerInstanceGuid = NullIfEmpty(device.FormerInstanceGuid),
 				Axes = device.Axes.OrEmpty(),
+				AxisNames = device.AxisNames?.Where(named => device.Axes.OrEmpty().Contains(named.Key))
+					.ToImmutableSortedDictionary(static named => JsonNamingPolicy.CamelCase.ConvertName(named.Key.ToString()), static named => named.Value),
 				ButtonCount = (int)device.ButtonCount,
 				HatCount = (int)device.HatCount,
 				Number = index,

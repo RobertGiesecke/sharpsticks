@@ -194,7 +194,7 @@ public static class SettingFields
 
 	public static readonly FlagField HideSameInput = new("Hide inherited routes that use the same input", true);
 	public static readonly FlagField HideSameOutput = new("Hide inherited routes that use the same output", false);
-	public static readonly FlagField TakesOverNothing = new("Takes over nothing", false);
+	public static readonly FlagField TakesOverNothing = new("Use no routes of the parent", false);
 	public static readonly SwitchField Active = new("Active", false, "unless", "while");
 
 	// ---- Devices, outputs and extensions ---------------------------------------------------------

@@ -33,9 +33,9 @@
 			@if (Commands.Automation() is { } starting)
 			{
 				<div class="settings-line">
-					<label for="settings-fallback">When no program fits</label>
-					<select class="f" id="settings-fallback" data-action="Choose the profile for when no program fits…" title="The profile that runs while no program of any profile does. It stops as soon as one of them starts." value="@Fallback(starting)" @onchange="args => Commands.WhenNoProgramFits((string?)args.Value is { Length: > 0 } chosen ? chosen : null)">
-						<option value="">Run nothing</option>
+					<label for="settings-fallback">While no profile’s program runs, run</label>
+					<select class="f" id="settings-fallback" data-action="Choose the profile for while no profile’s program runs…" title="The profile that runs while no program of any profile does. It stops as soon as one of them starts." value="@Fallback(starting)" @onchange="args => Commands.WhenNoProgramFits((string?)args.Value is { Length: > 0 } chosen ? chosen : null)">
+						<option value="">nothing</option>
 						@foreach (var profile in Commands.Profiles())
 						{
 							<option value="@profile.Id">@profile.Name</option>

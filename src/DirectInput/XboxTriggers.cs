@@ -17,6 +17,10 @@ internal sealed class XboxTriggers : IThreadPoolWorkItem
 
 	public static Axis Right => Axis.Slider2;
 
+	/// <summary>What these axes are, and the one that both share.</summary>
+	public static ImmutableDictionary<Axis, string> Names { get; } = ImmutableDictionary.CreateRange(
+		[KeyValuePair.Create(Left, "Left trigger"), KeyValuePair.Create(Right, "Right trigger"), KeyValuePair.Create(Axis.Z, "Both triggers")]);
+
 	/// <summary>What XInput gives for a trigger that is pulled all the way.</summary>
 	public const int Full = 255;
 

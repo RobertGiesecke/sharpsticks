@@ -74,7 +74,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - `Name` in the options of `ComplexRoute` says what the route is for, such as "Hold for gimbals". The editor calls it that when the script is imported.
 - `button.BackToPreviousLayer()` goes back to the layer that was chosen before, and so does the macro step `BackToPreviousLayer()`. `TakesOverNothing = true` on a layer makes one that has only its own routes: everything else does nothing while it is active.
 - `StartLayer` says in which layer a setup starts. With `LastLayer = new LastLayerFile("flight.layer")` it starts in the one it was in when it ended. `PauseWhilePressed` pauses it for as long as a button or a state is on.
-- Both triggers of an Xbox controller are axes of their own on Windows: the left one is `Slider1`, the right one `Slider2`. The axis that they share is still there.
+- Both triggers of an Xbox controller are axes of their own on Windows: the left one is `Slider1`, the right one `Slider2`. The axis that they share is still there. A profile calls them “Left trigger”, “Right trigger” and “Both triggers” when the controller is added.
 
 ### New: profiles and the tray app
 
@@ -96,8 +96,8 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - The editor has the same address each time the app starts, so a bookmark works, and the browser can install it as an app of its own. The address contains a key, which each installation makes for itself. On the Settings page you can make a new one, or have a new one at every start.
 - If you open the installed editor or a bookmark while SharpSticks isn't running, a page says so. On Windows it has a button that starts SharpSticks, and then goes on to the editor. For this button, SharpSticks registers the link `sharpsticks:` for your user when it serves the editor. `sharpsticks remove-link` removes it again, for example before you delete SharpSticks.
 - `sharpsticks --no-editor` starts the tray app without the editor, so nothing listens on a port. Profiles still start, pause and stop with their programs, and from the menu.
-- One profile can run while no program of any profile does: “When no program fits” on the Settings page.
-- A program can be given with its folder: `bin/game.exe` is only the one in a folder `bin`.
+- One profile can run while no other profile’s program does: “While no profile’s program runs, run” on the Settings page.
+- A program can be given with its folder: `bin\game.exe` is only the one in a folder `bin`.
 - “Show the log” has what the app and the running profile said since the app was started. It is only kept in memory. “Copy” leaves out your folders, the key of the editor and passphrases.
 
 ### New: the editor
@@ -151,6 +151,6 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - “Import…” also takes files of other programs, if an extension reads them: choose one, drop it on the page, or pick one from its usual folder. The editor finds such extensions on nuget.org too. It asks which of your devices is meant, and remembers it for the next file. The file becomes a new profile or a branch of the open one. What a profile can't do is listed under “7 not imported” at the top, and each goes away with “Done”.
 - Extensions can add switches to a profile, below “While it runs” on its Profile tab, for something that runs along with it. What is wrong with it is said there. Some are needed: if they fail, the profile doesn't start. One that is switched off keeps its settings, and a profile from somebody else also runs without the extension.
 - A search for every input, output, route, mode, modifier and action (Ctrl+K).
-- A mode can say its name when it starts and take over nothing of the others, and a button can go back to the mode before. A profile can start in any mode or in the one used last, and a button or a state can pause it.
+- A mode can say its name when it starts and take over nothing of the others, and a button can go back to the mode before. A profile can start in any mode or in the one used last, and a button or a state can pause it. Both buttons can count in other ways too, such as one that pauses with one press and goes on with the next.
 - “Print” makes a sheet of a profile: the pictures of the devices with what their controls do, and a list for each mode.
 - “Show virtual sticks” in the Devices tab offers the sticks that other programs made, as inputs. A profile that sends to a vJoy device gets none of vJoy, because nobody can tell there which one is its own.

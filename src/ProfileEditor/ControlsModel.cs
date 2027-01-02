@@ -567,7 +567,7 @@ public sealed class ControlsModel
 
 			if (control is PreviousLayerDto)
 			{
-				uses.Add(new(control.Id, "Goes back to the mode before", place with { Mode = work.Layer.Id }));
+				uses.Add(new(control.Id, "Goes back to the mode before", place with { Mode = LayerDto.MainId }));
 			}
 		}
 

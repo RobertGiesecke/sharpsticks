@@ -74,6 +74,15 @@ public sealed class ProfileAutomationTests : IDisposable
 		public RunSteering Steering { get; private set; }
 		public List<string> Log { get; } = [];
 		public string? FailsFor { get; set; }
+		public bool IsPausedByButton { get; private set; }
+
+		/// <summary>The button that pauses the running profile is pressed, or let go.</summary>
+		public void PauseButton(bool isOn)
+		{
+			IsPausedByButton = isOn;
+			Changed?.Invoke();
+		}
+
 		public event Action? Changed;
 		public event Action<ProfileEntry, string>? Failed;
 		public event Action<ProfileEntry, string>? StateLost;
@@ -220,6 +229,32 @@ public sealed class ProfileAutomationTests : IDisposable
 	}
 
 	private ProfileRunState State(string id) => _Automation.StatusOf(id).State;
+
+	/// <summary>It still runs, and its program is in front. If that is why it is paused, its button says nothing more.</summary>
+	[Fact]
+	public void AProfileThatItsButtonPauses_SaysSo()
+	{
+		_Programs.Start("InTheBlack.exe");
+		_Programs.Focus("InTheBlack.exe");
+		Begin();
+		Assert.False(_Automation.StatusOf("black").IsPausedByButton);
+		_Runs.PauseButton(true);
+		Settle();
+		var status = _Automation.StatusOf("black");
+		Assert.Equal((ProfileRunState.Running, true), (status.State, status.IsPausedByButton));
+
+		_Programs.Focus("notepad.exe");
+		Settle();
+		_Clock.Advance(TimeSpan.FromSeconds(5));
+		Settle();
+		status = _Automation.StatusOf("black");
+		Assert.Equal((ProfileRunState.Paused, false), (status.State, status.IsPausedByButton));
+
+		_Programs.Focus("InTheBlack.exe");
+		_Runs.PauseButton(false);
+		Settle();
+		Assert.False(_Automation.StatusOf("black").IsPausedByButton);
+	}
 
 	/// <summary>A profile isn't tried again before its file changes. But here the PC was the reason, and that can be set up while the app runs.</summary>
 	[Theory]

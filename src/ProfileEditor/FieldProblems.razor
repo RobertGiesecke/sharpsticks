@@ -1,0 +1,15 @@
+@* What is wrong with a field, below it. The field itself is red. *@
+@foreach (var (text, isError) in Work.Problems.Where(IsHere).Select(problem => (ProblemText.Message(Work, problem), problem.Severity == ProblemSeverity.Error)).Distinct())
+{
+	<p class="small @(isError ? "bad" : "d") field-problem at-field" data-path="@Path" role="status">@text</p>
+}
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>Where the profile has what the field is for. Everything in it belongs to the field too.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	private bool IsHere(ProfileProblem problem) =>
+		problem.Path.StartsWith(Path, StringComparison.Ordinal) && (problem.Path.Length == Path.Length || problem.Path[Path.Length] is '.' or '[');
+}

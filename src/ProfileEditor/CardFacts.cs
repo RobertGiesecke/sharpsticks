@@ -693,7 +693,7 @@ public sealed record CardFacts
 
 		if (mode.TakesOverNothing == true)
 		{
-			lines.Add(new("Takes over", "Nothing"));
+			lines.Add(new("Routes of its parent", "Uses none"));
 		}
 
 		var controls = ModeTree.Controls(document, mode.Id);

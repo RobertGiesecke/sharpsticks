@@ -38,10 +38,9 @@ public static class ProblemField
 			[{ Name: "routes", Index: { } index }, .. var rest] when document.Routes.OrEmpty() is var routes && index < routes.Length => OfRoute(document, routes[index], rest),
 			[{ Name: "layers", Index: { } index }, .. var rest] when document.Layers.OrEmpty() is var layers && index < layers.Length => OfMode(document, layers[index], rest),
 			[{ Name: "layerControls", Index: { } index }, { Name: not ("layer" or "layers") }, ..] when document.LayerControls.OrEmpty() is var controls && index < controls.Length =>
-				(ModeTree.Controls(document, modeId).IndexOf(controls[index]) is >= 0 and var at ? PressWays.FieldOf(ModeWhen(at), Names(parts, 2)) : null)
-				?? ModeBacks.FieldOf(document, modeId, controls[index]),
+				OfSwitch(document, modeId, controls[index], Names(parts, 2)),
 			[{ Name: "startsIn" }, ..] => StartMode.StartsInId,
-			[{ Name: "pausedWhile" }, ..] => StartMode.PausedId,
+			[{ Name: "pausedWhile" }, ..] => (document.PausedWhile is PressSourceDto ? PressWays.FieldOf(StartMode.PausedWhenId, Names(parts, 1)) : null) ?? StartMode.PausedId,
 			[{ Name: "curves" }, { Name: var id }, .. var rest] => OfCurve(document, id, rest, route),
 			[{ Name: ValueOutputEdits.Part }] when problem.Code == ProfileValidator.DuplicateValueOutput => "value-output-other",
 			[{ Name: ValueOutputEdits.Part }, { Name: "rules", Index: { } rule }, { Name: "when" }, { Name: "source" }, _, ..] when problem.Code.StartsWith("press.", StringComparison.Ordinal) && PressWays.FieldOf($"rule-{Text(rule)}-counts", Names(parts, 4)) is { } counts => counts,
@@ -61,6 +60,19 @@ public static class ProblemField
 			[{ Name: CompanionEdits.Part, Index: { } companion }, ..] when document.Companions.OrEmpty() is var companions && companion < companions.Length => CustomText.FieldId($"{CompanionEdits.Part} {companions[companion].Key}"),
 			_ => null,
 		};
+	}
+
+	/// <summary>A button that switches modes, or goes back. An expression has its parts in the details.</summary>
+	/// <param name="path">What the path has behind the button.</param>
+	private static string? OfSwitch(ProfileDocument document, string modeId, LayerControlDto control, IEnumerable<string> path)
+	{
+		if (ModeBacks.FieldOf(document, modeId, control) is not { } button)
+		{
+			return null;
+		}
+
+		var list = control is PreviousLayerDto back ? ModeBacks.WhenId(ModeBacks.Of(document).IndexOf(back)) : ModeWhen(ModeTree.Controls(document, modeId).IndexOf(control));
+		return (control.Source is not ExpressionSourceDto ? PressWays.FieldOf(list, path) : null) ?? button;
 	}
 
 	/// <summary>The range of an axis of a device.</summary>

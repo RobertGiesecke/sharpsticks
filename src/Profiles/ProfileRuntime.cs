@@ -368,6 +368,13 @@ public sealed partial class ProfileRuntime<TInputDevice, TOutputDevice> : IDispo
 
 	public bool IsPaused => _Runtime.IsPaused;
 
+	/// <inheritdoc cref="IOutputRuntimeContext{TInputDevice,TOutputDevice}.PauseButtonChanged"/>
+	public event Action<bool>? PauseButtonChanged
+	{
+		add => _Runtime.PauseButtonChanged += value;
+		remove => _Runtime.PauseButtonChanged -= value;
+	}
+
 	/// <inheritdoc cref="IHandoverRuntime.CaptureHandover"/>
 	public RuntimeHandover CaptureHandover() => ((IHandoverRuntime)_Runtime).CaptureHandover(HandoverNames);
 

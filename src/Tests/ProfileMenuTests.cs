@@ -58,6 +58,17 @@ public sealed class ProfileMenuTests : IDisposable
 	private ProfileMenu Menu() => ProfileMenu.Of(_Catalog.Read(), _Runs, _Automation, _Area.Ran);
 	private string Lines() => string.Join(" | ", Menu().Lines.Select(static line => (line.IsMarked ? "* " : string.Empty) + line.Text));
 
+	[Fact]
+	public void AProfileThatItsButtonPauses_IsPaused()
+	{
+		_Runs.PauseButton(true);
+		Settle();
+		Assert.Equal("* Black (paused) | Landing (waiting for Landing.exe)", Lines());
+		_Runs.PauseButton(false);
+		Settle();
+		Assert.Equal(Runs, Lines());
+	}
+
 	/// <summary>As in the editor: those that can’t be read come last. One that only can’t start right now keeps its place.</summary>
 	[Fact]
 	public void ThoseThatCannotBeRead_AreAfterTheOthers()

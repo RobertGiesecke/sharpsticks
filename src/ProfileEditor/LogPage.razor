@@ -6,7 +6,7 @@
 <div class="settings-page" id="log">
 	<div class="h">
 		Log
-		<span class="d nm settings-note">since SharpSticks was started, it is in no file</span>
+		<span class="d nm settings-note">Since SharpSticks was started. It isn’t saved in a file.</span>
 		<span class="pf-actions">
 			@if (!_Entries.IsEmpty)
 			{
@@ -22,7 +22,7 @@
 		}
 		else if (_Entries.IsEmpty)
 		{
-			<p class="d" id="log-none">@(_IsRead ? "Nothing has been said yet. What a running profile writes, and what goes wrong, is shown here." : "Loading…")</p>
+			<p class="d" id="log-none">@(_IsRead ? "Nothing yet. What running profiles write, and what goes wrong, is shown here." : "Loading…")</p>
 		}
 		else
 		{

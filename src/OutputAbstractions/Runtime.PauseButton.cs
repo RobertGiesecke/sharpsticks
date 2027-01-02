@@ -36,6 +36,21 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			|| computed.Any(static slot => slot.Kind is not (ComputedKind.Zone or ComputedKind.Toggle or ComputedKind.Inverted or ComputedKind.Combined or ComputedKind.Compared)));
 	}
 
+	/// <inheritdoc/>
+	public event Action<bool>? PauseButtonChanged;
+
+	private bool? _ToldPauseButton;
+
+	private void TellPauseButton()
+	{
+		var isPressed = IsPauseButtonPressed;
+		if (isPressed != _ToldPauseButton)
+		{
+			_ToldPauseButton = isPressed;
+			PauseButtonChanged?.Invoke(isPressed);
+		}
+	}
+
 	private bool IsPauseButtonPressed => _PauseButton is { } button && _ButtonsPressed[button.Source.Index];
 
 	/// <summary>How many of <see cref="_ComputedSlots"/> also go on during a pause.</summary>

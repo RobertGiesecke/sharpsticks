@@ -74,4 +74,10 @@ public interface IOutputRuntimeContext<TInputDevice, TOutputDevice> : IRuntimeCo
 	/// may call <see cref="SetDevice"/>.
 	/// </summary>
 	event Action<int, InputDeviceStatus>? DeviceStatusChanged;
+
+	/// <summary>
+	/// The button that pauses has begun to do that, or no longer does. Raised on the thread of the loop, which goes on afterwards: once when
+	/// the loop begins, and then with each change. Never raised by a runtime that nothing pauses.
+	/// </summary>
+	event Action<bool>? PauseButtonChanged;
 }

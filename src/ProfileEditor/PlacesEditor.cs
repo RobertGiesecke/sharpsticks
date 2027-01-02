@@ -977,7 +977,7 @@ public partial class Editor
 		foreach (var profile in _Profiles!.Value)
 		{
 			var shown = profile.Id == _Work?.ProfileId ? _Work : null;
-			yield return new(SearchGroup.Profiles, profile.Name, shown is not null ? "open" : StartText.Word(profile) ?? string.Empty)
+			yield return new(SearchGroup.Profiles, profile.Name, shown is not null ? "open" : StartText.Shown(profile) ?? string.Empty)
 			{
 				Place = shown is not null ? PlaceOf(shown, _Tab) : new() { Profile = profile.Id, Tab = _Tab },
 			};
@@ -1128,7 +1128,7 @@ public partial class Editor
 		yield return Do("Show the log", "what SharpSticks and the running profile have said", ShowLog);
 		if (_Automation is not null)
 		{
-			yield return Do("Settings: when no program fits", "the profile that runs while no program of any profile does", () =>
+			yield return Do("Settings: while no profile’s program runs", "the profile that runs then", () =>
 			{
 				ShowSettings();
 				_FocusNext = () => ModeDom.ArriveAt(Js, "settings-fallback");

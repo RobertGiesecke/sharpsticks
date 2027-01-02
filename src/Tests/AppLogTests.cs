@@ -61,7 +61,13 @@ public sealed class AppLogTests : IDisposable
 				Console.Error.WriteLine("a line");
 				var entry = new ProfileEntry(Path.Combine(_Folder, "black.json"), "In the Black", true, "black");
 				_ = runs.SwitchToAsync(entry, default);
+				runs.PauseButton(true);
+				runs.PauseButton(true);
+				runs.PauseButton(false);
 				runs.Fail(entry, "It has problems.");
+				_ = runs.PauseAndSwitchToAsync(new(Path.Combine(_Folder, "other.json"), "Other", true, "other"), default);
+				_ = runs.StopAsync(entry);
+				_ = runs.StopAsync();
 			}
 
 			Console.Error.WriteLine("afterwards");
@@ -71,7 +77,12 @@ public sealed class AppLogTests : IDisposable
 			Console.SetError(real);
 		}
 
-		Assert.Equal(["-: half a line", "In the Black: Runs.", "In the Black: It has problems."], log.Read().Select(static entry => $"{entry.Source ?? "-"}: {entry.Text}"));
+		Assert.Equal(
+			[
+				"-: half a line", "In the Black: Started.", "In the Black: Paused.", "In the Black: Goes on.", "In the Black: It has problems.",
+				"In the Black: Paused.", "Other: Started.", "In the Black: Stopped.", "Other: Stopped.",
+			],
+			log.Read().Select(static entry => $"{entry.Source ?? "-"}: {entry.Text}"));
 		Assert.Equal(["half a line", "afterwards"], before.ToString().ReplaceLineEndings("\n").Trim().Split('\n'));
 	}
 

@@ -424,7 +424,9 @@ public sealed class DevicesModel
 	public static string OtherSystem(string system) => system == DeviceMatching.Linux ? DeviceMatching.Windows : DeviceMatching.Linux;
 
 	// A line doesn't end within "Slider 2".
-	public static string AxisNames(ImmutableArray<Axis> axes) => axes.IsDefaultOrEmpty ? "None" : string.Join(", ", axes.Select(static axis => RouteText.AxisName(axis).Replace(' ', '\u00a0')));
+	/// <param name="names">See <see cref="ConnectedDevice.AxisNames"/>.</param>
+	public static string AxisNames(ImmutableArray<Axis> axes, ImmutableSortedDictionary<string, string>? names = null) => axes.IsDefaultOrEmpty ? "None"
+		: string.Join(", ", axes.Select(axis => (names?.GetValueOrDefault(DevicesEdits.AxisKey(axis)) ?? RouteText.AxisName(axis)).Replace(' ', '\u00a0')));
 
 	public string SlotName(uint slot) => SlotName(System, slot);
 

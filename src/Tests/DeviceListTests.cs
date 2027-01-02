@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using SharpSticks.ProfileEditor;
 using SharpSticks.Profiles;
 using SharpSticks.Testing;
 
@@ -164,6 +165,27 @@ public sealed class DeviceListTests
 		// Nothing assigned, and nobody knows what is connected.
 		Assert.Null(FoundBy(Devices(("a", new DeviceDto())), pedals));
 		Assert.Null(FoundBy(Devices(("a", Device(StickProduct, First))), null));
+	}
+
+	/// <summary>Such as the triggers of an Xbox controller. Only the axes that the device has.</summary>
+	[Fact]
+	public void NamesOfAxes_GoWithTheDevice_IntoTheProfile()
+	{
+		var list = DeviceList.Parse(DeviceList.From(DeviceMatching.Windows,
+			[
+				new(0, "Controller", StickProduct, [Axis.X, Axis.Slider1, Axis.Slider2], 10)
+				{
+					InstanceGuid = First,
+					AxisNames = ImmutableDictionary.CreateRange([KeyValuePair.Create(Axis.Slider1, "Left trigger"), KeyValuePair.Create(Axis.Z, "Both triggers")]),
+				},
+			], [], statusOf: null).ToJson());
+		var device = Assert.Single(list.Devices!.Value);
+		Assert.Equal(["slider1: Left trigger"], device.AxisNames!.Select(static axis => $"{axis.Key}: {axis.Value}"));
+		Assert.Equal("X, Left\u00a0trigger, Slider\u00a02", DevicesModel.AxisNames(device.Axes!.Value, device.AxisNames));
+
+		var added = DevicesEdits.AddInput(new() { FormatVersion = ProfileDocument.CurrentFormatVersion, Id = "test", Name = "Test" }, DeviceMatching.Windows, "pad", "Pad", device);
+		Assert.Equal(["slider1: Left trigger"], added.Devices!["pad"].Axes!.Select(static axis => $"{axis.Key}: {axis.Value.Name}"));
+		Assert.Null(DevicesEdits.AddInput(new() { FormatVersion = ProfileDocument.CurrentFormatVersion, Id = "test", Name = "Test" }, DeviceMatching.Windows, "stick", "Stick", Connected((StickProduct, First)).Devices!.Value[0]).Devices!["stick"].Axes);
 	}
 
 	[Fact]

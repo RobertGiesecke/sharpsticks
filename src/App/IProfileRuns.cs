@@ -17,6 +17,9 @@ internal interface IProfileRuns
 	/// <summary>How the running profile was told to run last.</summary>
 	RunSteering Steering { get; }
 
+	/// <summary>The button of its own that pauses the running profile is on, whatever <see cref="Steering"/> says.</summary>
+	bool IsPausedByButton => false;
+
 	/// <summary><see cref="Running"/> has changed. Raised on any thread.</summary>
 	event Action? Changed;
 

@@ -130,12 +130,17 @@ public static class DevicesEdits
 	public static ProfileDocument Forget(ProfileDocument document, string system, string alias) =>
 		ChangeInput(document, alias, device => WithIdentity(device, system, null));
 
+	/// <summary>A connected device comes into the profile. Where the system knows what its axes are, they get these names.</summary>
 	public static ProfileDocument AddInput(ProfileDocument document, string system, string alias, string name, ConnectedDevice hardware)
 	{
 		var devices = document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
 		return document with
 		{
-			Devices = devices.Add(alias, WithIdentity(new() { Name = name }, system, hardware.ToIdentity(DateTimeOffset.UtcNow))),
+			Devices = devices.Add(alias, WithIdentity(new()
+			{
+				Name = name,
+				Axes = hardware.AxisNames?.ToImmutableSortedDictionary(static axis => axis.Key, static axis => new DeviceAxisDto { Name = axis.Value }),
+			}, system, hardware.ToIdentity(DateTimeOffset.UtcNow))),
 		};
 	}
 
@@ -301,5 +306,5 @@ public static class DevicesEdits
 		return document with { Outputs = document.Outputs.SetItem(id, changed) };
 	}
 
-	private static string AxisKey(Axis axis) => axis.ToString() is var name ? char.ToLowerInvariant(name[0]) + name[1..] : string.Empty;
+	internal static string AxisKey(Axis axis) => axis.ToString() is var name ? char.ToLowerInvariant(name[0]) + name[1..] : string.Empty;
 }

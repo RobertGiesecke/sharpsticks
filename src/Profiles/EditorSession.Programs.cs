@@ -27,7 +27,12 @@ public sealed partial class EditorSession
 		json.WriteBoolean("runs", profile.IsRunning);
 		if (status.Program is { } program)
 		{
-			json.WriteString("program", program);
+			json.WriteString("program", ProgramNames.Shown(program, OperatingSystem.IsLinux()));
+		}
+
+		if (status.IsPausedByButton)
+		{
+			json.WriteBoolean("pausedByButton", true);
 		}
 
 		if (status.IsEditorOnly)

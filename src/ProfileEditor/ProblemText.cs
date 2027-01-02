@@ -64,6 +64,12 @@ public static partial class ProblemText
 			return never;
 		}
 
+		if (problem.Code == "layer.unknown")
+		{
+			// The id of a mode that is gone says nothing. The lists call it the same.
+			return $"This profile has no mode “{ModeTree.Name(work.Layers, Quoted().Match(problem.Message).Groups[1].Value)}”.";
+		}
+
 		if (!problem.Message.Contains('\''))
 		{
 			return problem.Message;

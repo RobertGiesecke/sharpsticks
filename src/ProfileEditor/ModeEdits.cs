@@ -174,8 +174,6 @@ public static class ModeEdits
 
 		switch (controls[index])
 		{
-			case PreviousLayerDto back:
-				return ModeBacks.GoTo(document, id, back, cycle);
 			case HoldLayerDto hold when cycle:
 				for (var other = 0; other < controls.Length; other++)
 				{

@@ -13,7 +13,7 @@ internal static partial class Program
 		using var programs = SimulatedPrograms.FromEnvironment();
 		var madeUpPc = SimulatedPcSetup.FromEnvironment();
 		var run = SimulatedTelemetry.SimulatesRun || programs is not null
-			? new SimulatedRun(catalog, startsFirst: programs is null) { WhyNot = entry => madeUpPc?.WhyNot ?? SimulatedBuilds.WhyNotFromEnvironment(entry) }
+			? new SimulatedRun(catalog, startsFirst: programs is null) { WhyNot = entry => madeUpPc?.WhyNot ?? SimulatedBuilds.WhyNotFromEnvironment(entry), HasPauseButtonOn = () => programs?.IsPausedByButton == true }
 			: null;
 		var log = new AppLog();
 		var errors = Console.Error;

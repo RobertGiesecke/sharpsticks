@@ -20,6 +20,7 @@
 		<option value="@LastUsed">@LastUsedText</option>
 	</select>
 </div>
+<FieldProblems Work="Work" Path="startsIn"/>
 <span class="d">@PausedLabel</span>
 <div class="pf-line" id="pf-paused">
 	@if (paused is ExpressionSourceDto expression)
@@ -29,7 +30,9 @@
 	}
 	else
 	{
-		var source = paused is null ? null : names.Source(paused);
+		var whole = paused is null ? null : names.Source(paused);
+		// How it counts is beside it.
+		var source = whole?.Pressed ?? whole;
 		<PickerButton Id="@PausedId" Action="Choose what pauses the profile…" Title="@($"{(source is null ? "While this is on, buttons are released, axes go to neutral and macros stop." : $"{source.Origin}. While it is on, buttons are released, axes go to neutral and macros stop.")} Click to choose a button or a state.")"
 		              Of="source" Page="() => PickerModes.Pause(Work)">@(source?.Name ?? "Choose…")</PickerButton>
 		@if (source is not null)
@@ -41,11 +44,21 @@
 	{
 		<button class="q" id="pf-paused-remove" aria-label="Let nothing pause the profile" data-action="Let nothing pause the profile" title="Nothing here pauses the profile anymore." @onclick="Remove">×</button>
 	}
+	@if (paused is not null && PressWays.IsUsual(paused))
+	{
+		<PressWhen Work="Work" Id="@PausedWhenId" Source="paused" What="the button that pauses the profile" IsSmall="true" Path="pausedWhile" OnChange="edit => Work.Edit(now => edit.Apply(now) with { PausedWhile = edit.Source }, edit.Key)"/>
+	}
 </div>
+@* An open expression has them in the details. *@
+@if (Work.Condition?.IsPause != true)
+{
+	<FieldProblems Work="Work" Path="pausedWhile"/>
+}
 
 @code {
 	public const string StartsInId = "pf-starts-in";
 	public const string PausedId = "pf-paused-while";
+	public const string PausedWhenId = "pf-paused-when";
 	public const string StartsInLabel = "Starts in";
 	public const string PausedLabel = "Paused while";
 	public const string LastUsedText = "the mode used last";
@@ -81,6 +94,25 @@
 
 	/// <summary>What pauses a profile, in words.</summary>
 	public static string PauseText(ProfileDocument document) => document.PausedWhile is { } paused ? new RouteText(document).Source(paused).Full : "never";
+
+	/// <summary>Why it is paused, while it is: "Paused while Second stage is on".</summary>
+	/// <param name="isFull">With the device of the button.</param>
+	public static string PausedNow(ProfileDocument document, bool isFull = false)
+	{
+		if (document.PausedWhile is not { } paused)
+		{
+			return "Paused";
+		}
+
+		var source = new RouteText(document).Source(paused);
+		var name = isFull ? source.Full : source.Name;
+		return paused switch
+		{
+			ExpressionSourceDto => $"Paused while {source.Full}",
+			PressSourceDto => $"Paused by {name}",
+			_ => $"Paused while {name} is on",
+		};
+	}
 
 	// Main is what counts without the setting, so then it leaves the file.
 	private void Choose(string id) => Work.Edit(document => document with

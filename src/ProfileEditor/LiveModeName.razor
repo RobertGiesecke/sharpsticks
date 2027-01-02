@@ -26,7 +26,7 @@
 else if (RunText is { } runText)
 {
 	@* Waiting, paused, behind another profile: what a profile that starts with a program does instead of running. *@
-	<span id="run-text" class="@RunColor" title="@StartText.WithMore(runText, RunMore, LiveTrouble.Of(Values, Work)?.Text)">@if (RunShort is null)
+	<span id="run-text" class="@RunColor" title="@StartText.WithMore(RunWhy ?? runText, RunMore, LiveTrouble.Of(Values, Work)?.Text)">@if (RunShort is null)
 		{
 			@runText
 		}
@@ -60,6 +60,9 @@ else
 
 	/// <summary>What there is to say about a profile that programs start. Null if it just runs, or doesn't.</summary>
 	[Parameter] public string? RunText { get; set; }
+
+	/// <summary>What its tooltip begins with. Null: with the same.</summary>
+	[Parameter] public string? RunWhy { get; set; }
 
 	/// <summary>What stands there if <see cref="RunText"/> doesn't fit. Null: its end is cut off.</summary>
 	[Parameter] public string? RunShort { get; set; }

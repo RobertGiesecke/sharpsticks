@@ -32,6 +32,9 @@ public sealed record ProfileRunStatus
 	/// <summary>It runs only because its editor is in front: keys and mouse actions are worked out and not sent.</summary>
 	public bool IsEditorOnly { get; init; }
 
+	/// <summary>For <see cref="ProfileRunState.Running"/>: the button that pauses it is on, see <see cref="ProfileDocument.PausedWhile"/>.</summary>
+	public bool IsPausedByButton { get; init; }
+
 	/// <summary>
 	/// For <see cref="ProfileRunState.Queued"/> and <see cref="ProfileRunState.Paused"/>: the id of the profile that runs in its place. Null
 	/// while nobody has chosen, and for one that is paused only because its program isn't in front.

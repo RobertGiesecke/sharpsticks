@@ -57,6 +57,12 @@ internal enum RunnerStatus
 
 	/// <summary>A step says that another profile is to run in place of this one. The text is its id.</summary>
 	WantsOther,
+
+	/// <summary>The button that pauses the profile does so now, and everything is let go.</summary>
+	PausedByButton,
+
+	/// <summary>That button no longer pauses it.</summary>
+	PauseButtonOff,
 }
 
 /// <summary>What a profile's process is to do with some of its output devices, for another profile.</summary>

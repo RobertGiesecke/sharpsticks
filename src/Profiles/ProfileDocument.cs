@@ -300,6 +300,9 @@ public static class ProgramNames
 	/// <summary>Whether it says in which folder the program is, as <c>bin/Game.exe</c> does. Then it is another one than <c>Game.exe</c>.</summary>
 	public static bool HasFolder(string name) => name.AsSpan().ContainsAny('/', '\\');
 
+	/// <summary>As a person on this system writes it: <c>bin\Game.exe</c> on Windows. A profile has the other sign everywhere.</summary>
+	public static string Shown(string name, bool isLinux) => isLinux ? name : name.Replace('/', '\\');
+
 	/// <summary>Whether a program that runs, by its file name or its whole path, is the one that is named.</summary>
 	public static bool IsMeant(string name, string running) =>
 		new ProcessCondition { ProcessName = Key(name), Kind = ProcessConditionKind.Running }.Matches(running);

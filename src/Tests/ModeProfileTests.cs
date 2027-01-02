@@ -15,6 +15,7 @@ public sealed class ModeProfileTests
 	private const string HoldFine = """{ "kind": "hold", "id": "to-fine", "source": { "kind": "button", "device": "stick", "button": 6 }, "layer": "fine" }""";
 	private const string StartsInGear = """ "startsIn": { "layer": "gear" } """;
 	private const string StartsInLast = """ "startsIn": { "lastUsed": true } """;
+	private const string Switched = """ "pausedWhile": { "kind": "press", "how": "toggled", "source": { "kind": "button", "device": "stick", "button": 5 } } """;
 	private const string Paused = """ "pausedWhile": { "kind": "button", "device": "stick", "button": 5 } """;
 
 	private static string Route(string id, string layer, int button, int output) =>
@@ -218,6 +219,24 @@ public sealed class ModeProfileTests
 		});
 	}
 
+	[Fact]
+	public void SwitchedByEachPress_ItStaysPaused()
+	{
+		using var setup = new Setup(Profile(Switched));
+		setup.Run(() =>
+		{
+			setup.Stick.PressButton(1);
+			Until(() => setup.Output.GetButtonState(1));
+			setup.Stick.PressButton(5);
+			Until(() => !setup.Output.GetButtonState(1));
+			setup.Stick.ReleaseButton(5);
+			Thread.Sleep(50);
+			Assert.False(setup.Output.GetButtonState(1));
+			setup.Stick.PressButton(5);
+			Until(() => setup.Output.GetButtonState(1));
+		});
+	}
+
 	// ---- Where the mode is kept ---------------------------------------------------------------------
 
 	[Theory]
@@ -247,6 +266,7 @@ public sealed class ModeProfileTests
 	[InlineData(StartsInGear)]
 	[InlineData(StartsInLast)]
 	[InlineData(Paused)]
+	[InlineData(Switched)]
 	[InlineData("", Alone)]
 	[InlineData("", Gear, $"{ToGear}, {Back}")]
 	[InlineData("", """{ "id": "gear", "name": "Gear", "onActivated": [{ "kind": "previousLayer" }] }""")]
@@ -280,6 +300,7 @@ public sealed class ModeProfileTests
 	[InlineData(""" "pausedWhile": { "kind": "button", "device": "gone", "button": 5 } """, Gear, "pausedWhile")]
 	[InlineData(""" "pausedWhile": { "kind": "mode", "layer": "gear" } """, Gear, "pausedWhile")]
 	[InlineData(""" "pausedWhile": { "kind": "not", "source": { "kind": "mode", "layer": "gear" } } """, Gear, "pausedWhile")]
+	[InlineData(""" "pausedWhile": { "kind": "press", "how": "pressedWhile", "source": { "kind": "button", "device": "stick", "button": 5 }, "while": { "kind": "mode", "layer": "gear" } } """, Gear, "pausedWhile")]
 	[InlineData("", """{ "id": "gear", "name": "Gear", "takesOverNothing": true, "blocks": [{ "axis": { "kind": "axis", "device": "stick", "axis": "x" } }] }""", "layers[1].blocks")]
 	public void WhatMakesNoSense_IsSaid(string root, string layers, string path)
 	{
@@ -299,16 +320,5 @@ public sealed class ModeProfileTests
 		Assert.Same(two, ModeBacks.SetButton(two, null, five));
 		Assert.Same(two, ModeBacks.SetButton(two, ModeBacks.Of(two)[1].Id, five));
 		Assert.Equal(five, Assert.Single(ModeBacks.Of(ModeBacks.SetButton(two, "back", five))).Source);
-	}
-
-	[Fact]
-	public void AButtonOfAMode_GoesBackInstead_AndAgainToAMode()
-	{
-		var document = Load(Profile()).Document;
-		var back = ModeBacks.GoBack(document, "gear", "to-gear");
-		var only = Assert.IsType<PreviousLayerDto>(Assert.Single(back.LayerControls!.Value));
-		Assert.Equal(document.LayerControls!.Value[0].Source, only.Source);
-		Assert.IsType<CycleLayersDto>(Assert.Single(ModeBacks.GoTo(back, "gear", only, cycle: true).LayerControls!.Value));
-		Assert.Equal("gear", Assert.IsType<HoldLayerDto>(Assert.Single(ModeBacks.GoTo(back, "gear", only, cycle: false).LayerControls!.Value)).Layer);
 	}
 }

@@ -70,6 +70,26 @@ public sealed class PauseButtonTests : IDisposable
 		});
 	}
 
+	/// <summary>Whoever shows the setup hears of it: once at the start, and then of each change. By then everything is let go.</summary>
+	[Fact]
+	public void ItTells_WhenItPauses()
+	{
+		using var runtime = FakesRuntime.Build(Options(_Stick.BindButton(8), _Stick.BindButton(1).RouteTo(_Output.BindButton(1))));
+		var told = new System.Collections.Concurrent.ConcurrentQueue<(bool IsPaused, bool IsSent)>();
+		runtime.PauseButtonChanged += isPaused => told.Enqueue((isPaused, _Output.GetButtonState(1)));
+		_Stick.PressButton(1);
+		Running(runtime, () =>
+		{
+			Until(() => _Output.GetButtonState(1));
+			_Stick.PressButton(8);
+			Until(() => told.Count == 2);
+			_Stick.ReleaseButton(8);
+			Until(() => told.Count == 3 && _Output.GetButtonState(1));
+		});
+		Assert.Equal([false, true, false], told.Select(static news => news.IsPaused));
+		Assert.False(told.ElementAt(1).IsSent);
+	}
+
 	[Fact]
 	public void PressedAtTheStart_NothingIsEverSent()
 	{

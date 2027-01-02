@@ -62,6 +62,25 @@ public sealed class PausedProfilesPageTests
 		Assert.True(page.One("#pf-state").HasClass("d"));
 	}
 
+	/// <summary>Its own button pauses it: it still runs for the app, but it does nothing, so the page doesn't say "Running".</summary>
+	[Fact]
+	public async Task AProfileThatItsButtonPauses_SaysPaused_AndByWhat()
+	{
+		var host = _All.Host(Change("Flight", """ "pausedWhile": { "kind": "button", "device": "left", "button": 1 } """));
+		_All.Set("flight", new() { State = ProfileRunState.Running });
+		await using var page = await EditorPage.OpenAsync(host);
+		Assert.Equal(("Running", "Stop"), (page.Text("#run-state"), page.Text("#run")));
+
+		_All.Set("flight", new() { State = ProfileRunState.Running, IsPausedByButton = true });
+		await page.UntilAsync(() => page.Text("#run-state") == "Paused");
+		Assert.Equal(("Paused", "Paused while Left trigger is on", "Stop"), Header(page));
+		await page.ClickAsync("#tab-profile");
+		Assert.Equal(("Paused", "Paused while Left trigger is on"), (page.Text("#pf-state"), page.One("#pf-state")["title"]));
+
+		_All.Set("flight", new() { State = ProfileRunState.Running });
+		await page.UntilAsync(() => page.Text("#run-state") == "Running" && page.Text("#pf-state") != "Paused");
+	}
+
 	/// <summary>Apply works while a profile is paused. Without a process there is nothing to apply, and it says that.</summary>
 	[Theory]
 	[MemberData(nameof(States))]

@@ -87,7 +87,8 @@ public abstract class ProfileWatchTestBase : IAsyncDisposable
 		Assert.False(isLeft, "A process was left running.");
 	}
 
-	private protected void Save(string id, string routes)
+	/// <param name="root">What the profile has besides.</param>
+	private protected void Save(string id, string routes, string root = "")
 	{
 		const string Throttle =
 			"""
@@ -100,7 +101,7 @@ public abstract class ProfileWatchTestBase : IAsyncDisposable
 			        "windows": { "productName": "Pedals", "productGuid": "00000003-0000-0000-0000-504944564944" },
 			        "linux": { "productName": "Pedals", "productGuid": "00000003-0000-0000-0000-504944564944" } } },
 			""";
-		var json = Json(routes, Layers, LayerControls).Replace("\"devices\": {", Throttle).Replace("\"id\": \"test\"", $"\"id\": \"{id}\"");
+		var json = Json(routes, Layers, LayerControls).Replace("\"devices\": {", Throttle).Replace("\"id\": \"test\"", $"{root}\"id\": \"{id}\"");
 		// As the app does it, because a watcher may be reading the file.
 		SafeWrite.Replace(Path.Combine(_Folder, id + ".sharpsticks.json"), json);
 	}
@@ -1027,6 +1028,26 @@ public sealed class PausedProfileWatchTests : ProfileWatchTestBase
 		talk.Say(RunnerMessage.ResumeCommand);
 		Until(() => child.Output.GetButtonState(1) && Math.Abs(child.Output.GetAxisValue(Axis.X) - 0.8) < 1e-9, "The profile does not go on.");
 		Assert.Equal(1, child.Builds);
+		talk.Say(RunnerMessage.StopCommand);
+		talk.Next(RunnerStatus.Stopped);
+		Until(() => child.HasEnded, "The process does not end.");
+	}
+
+	/// <summary>The button that pauses the profile. What the next state has instead counts at once.</summary>
+	[Fact]
+	public void TheProcess_SaysWhenItsButtonPausesIt()
+	{
+		static string PausedBy(int button) => $$""" "pausedWhile": { "kind": "button", "device": "stick", "button": {{button}} }, """;
+		Save("test", _Routes, PausedBy(7));
+		var child = (Child)Launch(new(Entry().Path, IsWatch: false));
+		var talk = new Talk(child);
+		talk.Next(RunnerStatus.Running);
+		child.Stick.PressButton(7);
+		talk.Next(RunnerStatus.PausedByButton);
+		child.Stick.ReleaseButton(7);
+		talk.Next(RunnerStatus.PauseButtonOff);
+		child.Stick.PressButton(7);
+		talk.Next(RunnerStatus.PausedByButton);
 		talk.Say(RunnerMessage.StopCommand);
 		talk.Next(RunnerStatus.Stopped);
 		Until(() => child.HasEnded, "The process does not end.");

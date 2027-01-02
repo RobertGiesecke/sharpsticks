@@ -44,7 +44,7 @@ internal sealed record ProfileMenu
 		var hasProcess = tries is not null && (IsSame(tries, current) || paused.Any(profile => IsSame(tries, profile)));
 		return new()
 		{
-			Lines = [..profiles.Select(profile => new Line(profile, Text(profile, profiles, automation, running), IsSame(profile, running)))],
+			Lines = [..profiles.Select(profile => new Line(profile, Text(profile, profiles, automation, running, runs.IsPausedByButton && IsSame(profile, current)), IsSame(profile, running)))],
 			Stops = running ?? tries ?? current ?? paused.FirstOrDefault(),
 			HasStopAll = paused.Length + (current is null ? 0 : 1) + (tries is null || hasProcess ? 0 : 1) > 1,
 		};
@@ -53,7 +53,7 @@ internal sealed record ProfileMenu
 	private static bool IsSame(ProfileEntry profile, ProfileEntry? other) => string.Equals(profile.Path, other?.Path, StringComparison.OrdinalIgnoreCase);
 	private static ProfileRunStatus? StatusOf(ProfileEntry profile, ProfileAutomation? automation) => profile.Id is { } id ? automation?.StatusOf(id) : null;
 
-	private static string Text(ProfileEntry profile, ImmutableArray<ProfileEntry> profiles, ProfileAutomation? automation, ProfileEntry? running)
+	private static string Text(ProfileEntry profile, ImmutableArray<ProfileEntry> profiles, ProfileAutomation? automation, ProfileEntry? running, bool isPausedByButton)
 	{
 		if (profile.Obstacle is { } obstacle)
 		{
@@ -62,7 +62,7 @@ internal sealed record ProfileMenu
 
 		if (IsSame(profile, running))
 		{
-			return profile.Name;
+			return isPausedByButton ? $"{profile.Name} (paused)" : profile.Name;
 		}
 
 		// The way to the menu takes the focus from its program. That it isn't in focus is not what the user wants to know then.
@@ -72,9 +72,9 @@ internal sealed record ProfileMenu
 			{ State: ProfileRunState.Running } when running is not null => $"{profile.Name} (paused, “{running.Name}” runs instead)",
 			{ State: ProfileRunState.Paused, Behind: { } behind } when NameOf(behind) is { } other =>
 				$"{profile.Name} (paused, “{other}” {(status.IsBehindManual || !automation!.IsAutomatic ? "was started by hand" : "runs instead")})",
-			{ State: ProfileRunState.Paused, Program: { } program } => $"{profile.Name} (paused, {program} is not in focus)",
+			{ State: ProfileRunState.Paused, Program: { } program } => $"{profile.Name} (paused, {Shown(program)} is not in focus)",
 			{ State: ProfileRunState.Paused } => $"{profile.Name} (paused)",
-			{ State: ProfileRunState.Waiting, Program: { } program } => $"{profile.Name} (waiting for {program})",
+			{ State: ProfileRunState.Waiting, Program: { } program } => $"{profile.Name} (waiting for {Shown(program)})",
 			// Its program is still being built.
 			{ State: ProfileRunState.Queued, Behind: null } when !automation!.Asking.Contains(profile.Id!, StringComparer.OrdinalIgnoreCase) => $"{profile.Name} (not running yet)",
 			{ State: ProfileRunState.Queued } => $"{profile.Name} (not running, another profile goes first)",
@@ -86,6 +86,7 @@ internal sealed record ProfileMenu
 			_ => profile.Name,
 		};
 
+		static string Shown(string program) => ProgramNames.Shown(program, OperatingSystem.IsLinux());
 		string? NameOf(string otherId) => profiles.FirstOrDefault(other => StringComparer.OrdinalIgnoreCase.Equals(other.Id, otherId))?.Name;
 	}
 

@@ -18,6 +18,11 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 	public RunSteering Steering { get; private set; }
 	public ImmutableArray<ProfileEntry> Paused { get; private set; } = [];
 
+	/// <summary>Whether the button that pauses the running profile is on. Null: never.</summary>
+	public Func<bool>? HasPauseButtonOn { get; init; }
+
+	public bool IsPausedByButton => _Current is not null && HasPauseButtonOn?.Invoke() == true;
+
 	/// <summary>Why no profile starts, as its process says it. Null if they do.</summary>
 	public Func<ProfileEntry, RunObstacle?>? WhyNot { get; init; }
 

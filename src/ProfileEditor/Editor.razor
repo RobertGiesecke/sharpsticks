@@ -72,9 +72,9 @@ else
 				}
 				else if (ShowsRunning)
 				{
-					<LiveModeName Work="work" Layers="work.Layers" RunText="@RunText" RunShort="@RunShort" RunColor="@StartText.Color(OpenProfile)" RunMore="@RunMore" RunBar="@RunBar" IsOpen="@(_RunPanelAt is not null)" OnWhy="ShowWhy" IsRunning="IsRunning" OnTrouble="() => Show(EditorTab.Inputs)">@(IsRunning ? "Running" : "Not running")</LiveModeName>
+					<LiveModeName Work="work" Layers="work.Layers" RunText="@RunText" RunWhy="@RunWhy" RunShort="@RunShort" RunColor="@StartText.Color(OpenProfile)" RunMore="@RunMore" RunBar="@RunBar" IsOpen="@(_RunPanelAt is not null)" OnWhy="ShowWhy" IsRunning="IsRunning" OnTrouble="() => Show(EditorTab.Inputs)">@(IsRunning ? "Running" : "Not running")</LiveModeName>
 				}
-				else if (Word is not null)
+				else if (ShownWord is not null)
 				{
 					@BranchState
 				}
@@ -196,7 +196,7 @@ else
 						<DevicesPane Work="work" Tabs="Tabs" Host="_Host" OnShowInputs="() => Show(Tab.Inputs)" OnShowOutputs="() => Show(Tab.Outputs)" OnLibraryMade="() => FollowDevicesAsync()" OnJoined="ShowJoinedAsync" SaveAll="SaveAllAsync"/>
 						break;
 					case Tab.Profile:
-						<ProfilePane Work="work" Tabs="Tabs" Host="_Host" IsRunning="IsRunning" IsPaused="@(Word == "paused")" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" OnToggleRun="ToggleRun"
+						<ProfilePane Work="work" Tabs="Tabs" Host="_Host" IsRunning="IsRunning" IsPaused="@(ShownWord == "paused")" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" OnToggleRun="ToggleRun"
 						             ShowsRunning="ShowsRunning" Stamp="_VersionStamp" Flush="SaveDraftAsync" Branches="OpenProfile?.Branches ?? []" RunningBranch="@(OpenProfile?.Open ?? BranchList.MainId)" OnAsk="page => _Asker.Open(page)"/>
 						break;
 					default:
@@ -504,10 +504,10 @@ else
 		_ => "Theme: follows the system. Click for light.",
 	};
 	/// <summary>While another branch is shown than the one that runs.</summary>
-	private string BranchState => Word is { } word ? $"“{BranchName(OpenProfile, OpenProfile!.Open)}” is {word}" : NotRunning + StartRuns;
+	private string BranchState => ShownWord is { } word ? $"“{BranchName(OpenProfile, OpenProfile!.Open)}” is {word}" : NotRunning + StartRuns;
 
 	/// <summary>The branch that is shown isn't the one that is paused, but why it is paused is the same for all of them.</summary>
-	private string BranchTip => Word == "paused" && RunText is { } text
+	private string BranchTip => ShownWord == "paused" && RunText is { } text
 		? StartText.WithMore(text.StartsWith("Paused", StringComparison.Ordinal) ? $"“{BranchName(OpenProfile, OpenProfile!.Open)}” is p{text[1..]}" : $"{BranchState}. {text}", RunMore)
 		: BranchState;
 
@@ -522,6 +522,7 @@ else
 	/// before it ever had a process, and nobody can tell the difference.
 	/// </summary>
 	private string? Word => StartText.Word(OpenProfile);
+	private string? ShownWord => StartText.Shown(OpenProfile);
 
 	private RenderFragment StepButtons => @<text>
 		<button class="b" id="back" aria-label="Back" data-action="Go back" data-about="@(BackEntry is { } former ? $"to {TextOf(former)?.Title}" : null)" data-why="there is nothing to go back to" title="@BackTip" disabled="@(BackEntry is null)" @onclick="() => Step(back: true)"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2L4 7L9 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>

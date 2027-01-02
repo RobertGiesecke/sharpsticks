@@ -350,7 +350,7 @@ public sealed record UndoneSpot
 				CycleLayersDto cycle => cycle.Layers.OrEmpty(),
 				_ => ImmutableArray<string>.Empty,
 			};
-			var place = _Blank with { Mode = modes.FirstOrDefault(mode => ProfileIds.Comparer.Equals(mode, here.Mode)) ?? modes.FirstOrDefault() ?? here.Mode };
+			var place = _Blank with { Mode = modes.FirstOrDefault(mode => ProfileIds.Comparer.Equals(mode, here.Mode)) ?? modes.FirstOrDefault() ?? LayerDto.MainId };
 
 			// Each button has a line in the setup of its mode, with all there is to say about it.
 			return new() { Place = place, IsGone = control is null, Field = control is null ? null : ModeBacks.FieldOf(_Now, place.Mode, control) };

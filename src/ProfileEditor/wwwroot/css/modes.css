@@ -6,8 +6,13 @@
 .ss .mode-active .go { margin-left: 4px; }
 /* "unless" is longer than "while" and "cycle". */
 .ss .mode-active.wide { grid-template-columns: 64px 76px 1fr 20px 14px; }
-/* In Main a button can only go back, so there is nothing to choose. */
-.ss .mode-active.plain { grid-template-columns: 60px 1fr 20px 14px; }
+/* Such a button can only go back, so there is nothing to choose. */
+.ss .mode-active.plain { grid-template-columns: 64px 1fr 20px 14px; }
+.ss .mode-active.plain > .b.mode-text { margin-left: 0; }
+/* What is wrong with a field, below it. */
+.ss .field-problem.at-field { margin: 0; }
+.ss .mode-active > .at-field { grid-column: 2 / -1; margin-top: 4px; }
+.ss .pf-settings > .at-field { grid-column: 2; margin-top: -4px; }
 /* The pane is narrow and a formula is long, so it has the whole width below. */
 .ss .mode-active.written { row-gap: 4px; }
 .ss .mode-active.written > .mode-formula { grid-row: 2; grid-column: 1 / -1; }

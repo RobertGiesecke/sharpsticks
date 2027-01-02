@@ -30,6 +30,7 @@ public partial class Editor
 		Automatic = AutomaticAsync,
 		ShowSettings = () => ShowSettingsAt("settings-order"),
 		WhenNoProgramFits = WhenNoProgramFitsAsync,
+		IsLinux = () => _App.Settings.IsLinux,
 	};
 
 	/// <summary>What the header says in place of "Running" and "Not running". Null if one of those is right.</summary>
@@ -43,10 +44,13 @@ public partial class Editor
 			}
 
 			// It was set up, and the app says in a moment that the profile can start.
-			var isPlain = profile.Status.NeedsSetup && _Pc.Now is { CanMakeSticks: true } || profile.Status is { State: ProfileRunState.Stopped, Program: null } or { State: ProfileRunState.Running, IsEditorOnly: false };
+			var isPlain = profile.Status.NeedsSetup && _Pc.Now is { CanMakeSticks: true } || profile.Status is { State: ProfileRunState.Stopped, Program: null } or { State: ProfileRunState.Running, IsEditorOnly: false, IsPausedByButton: false };
 			return isPlain ? null : StartText.State(profile, work.Activation, _Profiles ?? []);
 		}
 	}
+
+	/// <summary>What its tooltip begins with.</summary>
+	private string? RunWhy => StartText.OrPaused(OpenProfile, _Work?.Document, RunText);
 
 	/// <summary>A shorter text for where <see cref="RunText"/> doesn't fit. Null if there is none.</summary>
 	private string? RunShort => RunText is { } text && StartText.State(OpenProfile!, _Work!.Activation, _Profiles ?? [], isShort: true) is var shorter && shorter != text ? shorter : null;

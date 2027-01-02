@@ -456,7 +456,7 @@
 				List<Row> rows =
 				[
 					..Matches(Profiles, NameIn, typed).Select(found => new Row(NameIn(found.Item), Sub(found.Item.Id, found.Item.Name, found.Item.File), () => OpenAsync(found.Item.Id),
-						Mark: found.Item.Id == Work?.ProfileId ? "open" : string.Empty, Hits: found.Hits) { Word = StartText.Word(found.Item) }),
+						Mark: found.Item.Id == Work?.ProfileId ? "open" : string.Empty, Hits: found.Hits) { Word = StartText.Shown(found.Item) }),
 					..Matches(Unreadable, static file => file.Name, typed).Select(found => new Row(found.Item.Name, Sub(found.Item.Id, found.Item.Name, found.Item.File), () => OpenAsync(found.Item.Id),
 						Mark: UnreadableText.Word(found.Item), Hits: found.Hits) { IsBad = true, Tip = found.Item.Path }),
 				];

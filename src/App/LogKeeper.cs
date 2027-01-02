@@ -22,7 +22,7 @@ internal sealed class LogKeeper(AppLog log) : IDisposable
 	public LogKeeper With(IProfileRuns runs)
 	{
 		var gate = new Lock();
-		(string? Path, bool IsPaused) known = default;
+		var known = new Dictionary<string, (string Name, bool IsPaused)>();
 		runs.Changed += Look;
 		runs.Failed += Say;
 		runs.ApplyFailed += Say;
@@ -40,27 +40,36 @@ internal sealed class LogKeeper(AppLog log) : IDisposable
 
 		void Look()
 		{
-			ProfileEntry? running;
-			bool isPaused;
+			var now = new Dictionary<string, (string Name, bool IsPaused)>(StringComparer.OrdinalIgnoreCase);
+			var said = new List<(string Name, string Text)>();
 			lock (gate)
 			{
-				running = runs.Running;
-				isPaused = running is not null && runs.Steering.IsPaused;
-				if (known == (running?.Path, isPaused))
+				foreach (var paused in runs.Paused)
 				{
-					return;
+					now[paused.Path] = (paused.Name, true);
 				}
 
-				known = (running?.Path, isPaused);
+				if (runs.Running is { } running)
+				{
+					now[running.Path] = (running.Name, runs.Steering.IsPaused || runs.IsPausedByButton);
+				}
+
+				said.AddRange(known.Where(before => !now.ContainsKey(before.Key)).Select(static before => (before.Value.Name, "Stopped.")));
+				foreach (var (path, (name, isPaused)) in now)
+				{
+					var wasThere = known.TryGetValue(path, out var before);
+					if (!wasThere || before.IsPaused != isPaused)
+					{
+						said.Add((name, isPaused ? "Paused." : wasThere ? "Goes on." : "Started."));
+					}
+				}
+
+				known = now;
 			}
 
-			if (running is null)
+			foreach (var (name, text) in said)
 			{
-				log.Add(null, "No profile runs.");
-			}
-			else
-			{
-				log.Add(running.Name, isPaused ? "Paused." : "Runs.");
+				log.Add(name, text);
 			}
 		}
 	}

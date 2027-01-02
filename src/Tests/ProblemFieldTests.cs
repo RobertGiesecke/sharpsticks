@@ -71,6 +71,27 @@ public sealed class ProblemFieldTests
 		Assert.Equal(field, ProblemField.Of(Work().Document, At(path), "landing"));
 	}
 
+	/// <summary>Of what goes back and what pauses the profile. The lists of their ways to press are fields of their own.</summary>
+	[Theory]
+	[InlineData("layerControls[1].source.button", LayerDto.MainId, "mode-back-0")]
+	[InlineData("layerControls[1].source.button", "landing", null)]
+	[InlineData("layerControls[2].source.how", LayerDto.MainId, "mode-back-when-1")]
+	[InlineData("layerControls[2].source.source.button", LayerDto.MainId, "mode-back-1")]
+	[InlineData("layerControls[3].source.parts[0].how", LayerDto.MainId, "mode-back-2")]
+	[InlineData("pausedWhile.how", "landing", "pf-paused-when")]
+	[InlineData("pausedWhile.source.button", "landing", "pf-paused-while")]
+	public void WhatCountsInEveryMode_HasItsField(string path, string mode, string? field)
+	{
+		static string Press(int button) => $$"""{ "kind": "press", "how": "pressedTwice", "source": { "kind": "button", "device": "stick", "button": {{button}} } }""";
+		static string Back(string id, string source) => $$"""{ "kind": "previous", "id": "{{id}}", "source": {{source}} }""";
+		var document = ProfileJson.Parse(Json(string.Empty, Landing, string.Join(", ",
+			"""{ "kind": "hold", "id": "hold", "layer": "landing", "source": { "kind": "button", "device": "stick", "button": 5 } }""",
+			Back("a", """{ "kind": "button", "device": "stick", "button": 1 }"""), Back("b", Press(2)),
+			Back("c", $$"""{ "kind": "group", "of": "all", "parts": [{{Press(3)}}, { "kind": "button", "device": "stick", "button": 4 }] }""")))
+			.Replace("\"curves\": {", $"\"pausedWhile\": {Press(6)}, \"curves\": {{", StringComparison.Ordinal));
+		Assert.Equal(field, ProblemField.Of(document, At(path), mode));
+	}
+
 	[Fact]
 	public void OnlyTheModeThatIsShownHasRedFields()
 	{

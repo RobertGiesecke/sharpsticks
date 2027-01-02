@@ -260,6 +260,8 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 			End();
 		}
 
+		public void PauseButton(bool isOn) => Say(new(isOn ? RunnerStatus.PausedByButton : RunnerStatus.PauseButtonOff));
+
 		private void Say(RunnerMessage message)
 		{
 			lock (_Gate)
@@ -478,6 +480,25 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 		Assert.Empty(_Failures);
 		Assert.Empty(_Lost);
 		Assert.Empty(KeyEvents());
+	}
+
+	/// <summary>A button of its own pauses a profile: it stays the one that runs. The next one doesn't have that from it.</summary>
+	[Fact]
+	public async Task AButtonThatPauses_IsKnown_AndBelongsToItsProfile()
+	{
+		await RunAsync(Save("Combat", 1));
+		var changes = 0;
+		Supervisor.Changed += () => Interlocked.Increment(ref changes);
+		Of("Combat")[0].PauseButton(true);
+		Until(() => Supervisor.IsPausedByButton && Volatile.Read(ref changes) > 0, "Nobody heard of it.");
+		Assert.Equal("Combat, paused: ", State());
+
+		await RunAsync(Save("Landing", 1));
+		Assert.False(Supervisor.IsPausedByButton);
+		Of("Landing")[0].PauseButton(true);
+		Until(() => Supervisor.IsPausedByButton, "Nobody heard of the second one.");
+		Of("Landing")[0].PauseButton(false);
+		Until(() => !Supervisor.IsPausedByButton, "Nobody heard of its end.");
 	}
 
 	/// <summary>Also without a device in common, the one that pauses has to say so before the other one sends.</summary>

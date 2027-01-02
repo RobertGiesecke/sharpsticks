@@ -4,7 +4,7 @@ using static SharpSticks.Tests.EditorPages.EditorProfiles;
 
 namespace SharpSticks.Tests.EditorPages;
 
-/// <summary>What goes back to the mode before, what a mode says and takes over, and the mode a profile starts in and what pauses it.</summary>
+/// <summary>What goes back to the mode before, what a mode says, one without the routes of its parent, and the mode a profile starts in and what pauses it.</summary>
 public sealed class ModeStartPageTests
 {
 	private const string Undone = ".toast[data-about=undone]";
@@ -53,10 +53,11 @@ public sealed class ModeStartPageTests
 	// ---- Back to the mode before --------------------------------------------------------------------
 
 	[Fact]
-	public async Task InMain_AButtonIsChosen_AndEveryModeShowsIt()
+	public async Task InMain_AButtonIsChosen_AndOnlyThere()
 	{
 		await using var page = await OpenAsync("landing");
 		Assert.False(page.Has("#mode-back-0"));
+		Assert.Equal(["hold", "cycle"], page.One(".mode-active select").All("option").Select(static option => option["value"]).Where(static way => way is "hold" or "unless" or "cycle" or "back"));
 		await page.ClickAsync("[data-mode=main]");
 		Assert.Equal("Choose…", page.Text("#mode-back-0"));
 
@@ -65,15 +66,13 @@ public sealed class ModeStartPageTests
 		Assert.Equal("Left trigger", page.Text("#mode-back-0"));
 		AssertNoProblems(page);
 
-		foreach (var mode in new[] { "landing", "gimbals-fine" })
-		{
-			await page.ClickAsync($"[data-mode={mode}]");
-			Assert.Equal("Left trigger", page.Text("#mode-back-0"));
-		}
-
+		// It works in every mode, and has one place.
+		await page.ClickAsync("[data-mode=landing]");
+		Assert.False(page.Has("#mode-back-0"));
+		await page.ClickAsync("[data-mode=main]");
 		await page.ClickAsync(page.All(".mode-active").Last().One("[aria-label='Remove button']"));
 		await BackAsync(page);
-		Assert.False(page.Has("#mode-back-0"));
+		Assert.Equal("Choose…", page.Text("#mode-back-0"));
 		await page.ClickAsync("#undo");
 		await BackAsync(page, "Left trigger");
 		await page.ClickAsync("#undo");
@@ -81,19 +80,45 @@ public sealed class ModeStartPageTests
 		Assert.True(page.One("#undo").IsDisabled);
 	}
 
-	[Fact]
-	public async Task TheButtonOfAMode_GoesBack_AndAgainToTheMode()
+	/// <summary>Also for what pauses the profile. Another button keeps the way, and one undo takes the way back.</summary>
+	[Theory]
+	[InlineData("mode-back-when-0", "#mode-back-0")]
+	[InlineData("pf-paused-when", "#pf-paused-while")]
+	public async Task WhenItCounts_IsChosenBelow(string list, string button)
 	{
-		await using var page = await OpenAsync("landing");
-		await page.ChooseAsync(".mode-active select", "back");
-		await BackAsync(page, "Pinky");
-		Assert.Equal(("Choose…", "Pinky"), (page.Text("#mode-button-0"), page.Text("#mode-back-0")));
+		await using var page = await OpenAsync("main", Change("Flight",
+			"""
+			"pausedWhile": { "kind": "button", "device": "left", "button": 1 },
+			"layerControls": [{ "kind": "previous", "id": "b", "source": { "kind": "button", "device": "left", "button": 1 } }]
+			"""));
+		var isPause = list == "pf-paused-when";
+		ButtonSourceDto? Source() => isPause ? Edited(page).PausedWhile : Edited(page).LayerControls!.Value.OfType<PreviousLayerDto>().Single().Source;
+		if (isPause)
+		{
+			await page.ClickAsync("#tab-profile");
+		}
+
+		await page.ChooseAsync($"#{list}", "pressed twice");
+		await page.UntilAsync(() => Source() is PressSourceDto { How: PressHow.PressedTwice, Source: DeviceButtonSourceDto { Button: 1 } });
+		Assert.Equal("Left trigger", page.Text(button));
 		AssertNoProblems(page);
 
-		await page.ChooseAsync(".mode-active select", "while");
-		await BackAsync(page);
-		Assert.Equal("Pinky", page.Text("#mode-button-0"));
-		await ThatAsync(page, static profile => profile.LayerControls!.Value.OfType<HoldLayerDto>().Any(static hold => hold is { Source: DeviceButtonSourceDto { Button: 11 }, Layer: "landing" }));
+		await PickAsync(page, button, "pinky");
+		await page.UntilAsync(() => Source() is PressSourceDto { How: PressHow.PressedTwice, Source: DeviceButtonSourceDto { Button: 11 } });
+		await page.ClickAsync("#undo");
+		await page.ClickAsync("#undo");
+		await page.UntilAsync(() => Source() is DeviceButtonSourceDto { Button: 1 });
+	}
+
+	[Fact]
+	public async Task WhatIsWrong_StandsBelowTheField()
+	{
+		await using var page = await ProfileTabAsync(Change("Flight", """ "startsIn": { "layer": "gone" }, "pausedWhile": { "kind": "mode", "layer": "landing" } """));
+		Assert.Equal("This profile has no mode “Missing mode”.", page.Text(".field-problem[data-path=startsIn]"));
+		Assert.Equal("A mode can’t pause the profile.", page.Text(".field-problem[data-path=pausedWhile]"));
+		await page.ChooseAsync("#pf-starts-in", "Landing");
+		await page.ClickAsync("#pf-paused-remove");
+		Assert.False(page.Has(".field-problem"));
 	}
 
 	[Fact]
@@ -135,6 +160,7 @@ public sealed class ModeStartPageTests
 		await using var page = await OpenAsync("landing");
 		Assert.True(page.Has("main [data-route=seesaw]"));
 		Assert.True(page.Has("#mode-hide"));
+		Assert.Contains("Use no routes of Main", page.Text(".mode-setup"), StringComparison.Ordinal);
 
 		await page.ClickAsync("#mode-alone");
 		await page.UntilAsync(() => Landing(page).TakesOverNothing == true);

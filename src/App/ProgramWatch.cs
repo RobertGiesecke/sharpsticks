@@ -204,7 +204,7 @@ internal sealed class HostProgramWatch(IHostInputFactory? host) : IProgramWatch
 /// <summary>
 /// Programs that only a file says are running, to look at the page and to check it: SHARPSTICKS_PROGRAMS_FILE names a
 /// JSON file such as <c>{ "running": ["bin/Game.exe"], "focused": "Game.exe", "focusKnown": true }</c>, which is read
-/// again whenever it changes.
+/// again whenever it changes. With <c>"pausedByButton": true</c>, the button that pauses the running profile is on.
 /// </summary>
 internal sealed class SimulatedPrograms : IProgramWatch
 {
@@ -217,6 +217,9 @@ internal sealed class SimulatedPrograms : IProgramWatch
 	private ImmutableArray<string> _Running = [];
 	private string? _Focused;
 	private bool _FocusKnown = true;
+	private volatile bool _IsPausedByButton;
+
+	public bool IsPausedByButton => _IsPausedByButton;
 
 	public static SimulatedPrograms? FromEnvironment() =>
 		Environment.GetEnvironmentVariable("SHARPSTICKS_PROGRAMS_FILE") is { Length: > 0 } path ? new(path) : null;
@@ -299,6 +302,7 @@ internal sealed class SimulatedPrograms : IProgramWatch
 					: [];
 				_Focused = root.TryGetProperty("focused", out var focused) ? focused.GetString() : null;
 				_FocusKnown = !root.TryGetProperty("focusKnown", out var known) || known.GetBoolean();
+				_IsPausedByButton = root.TryGetProperty("pausedByButton", out var paused) && paused.GetBoolean();
 				_Text = text;
 			}
 			catch (Exception exception) when (exception is JsonException or InvalidOperationException)

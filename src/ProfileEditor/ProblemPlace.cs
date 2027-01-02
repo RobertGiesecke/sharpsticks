@@ -50,8 +50,6 @@ public static class ProblemPlace
 				{
 					HoldLayerDto hold => hold.Layer,
 					CycleLayersDto cycle => cycle.Layers.OrEmpty().FirstOrDefault(),
-					// It is in the setup of every mode.
-					PreviousLayerDto => place.Mode,
 					_ => null,
 				};
 				return place with { Mode = mode ?? LayerDto.MainId };

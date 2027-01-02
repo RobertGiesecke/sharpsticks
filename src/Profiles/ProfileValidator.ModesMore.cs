@@ -24,7 +24,10 @@ public static partial class ProfileValidator
 				CheckCondition(paused, "pausedWhile");
 				if (DependsOnMode(paused, new(ProfileIds.Comparer)))
 				{
-					Error("paused.mode", "pausedWhile", "This depends on a mode. No mode changes while the profile is paused, so the pause might never end.");
+					// No mode changes while the profile is paused, so the pause might never end.
+					Error("paused.mode", "pausedWhile", paused is ComputedButtonSourceDto { Source: var state }
+						? $"'{state}' depends on a mode. A mode can’t pause the profile."
+						: "A mode can’t pause the profile.");
 				}
 			}
 
@@ -49,7 +52,7 @@ public static partial class ProfileValidator
 		{
 			LayerSourceDto => true,
 			NotSourceDto not => DependsOnMode(not.Source, seen),
-			PressSourceDto press => DependsOnMode(press.Source, seen),
+			PressSourceDto press => DependsOnMode(press.Source, seen) || press.While is { } condition && DependsOnMode(condition, seen),
 			GroupSourceDto group => group.Parts.OrEmpty().Any(part => DependsOnMode(part, seen)),
 			ComputedButtonSourceDto computed when _Computed.TryGetValue(computed.Source, out var state) && seen.Add(computed.Source) =>
 				(state is { Type: BuiltInSources.Expression, Package: null } ? BuiltInSources.ConditionIn(state) : BuiltInSources.Underlying(state)) is { } inner && DependsOnMode(inner, seen),
@@ -70,7 +73,7 @@ public static partial class ProfileValidator
 			}
 			else if (layer.Blocks.OrEmpty().Any(static block => block.Route is null))
 			{
-				Warning("takes-nothing.blocks", $"{path}.blocks", $"'{NameOf(layer)}' takes over nothing, so it doesn't have to block anything.");
+				Warning("takes-nothing.blocks", $"{path}.blocks", $"'{NameOf(layer)}' uses no routes of its parent, so it doesn't have to block anything.");
 			}
 		}
 	}

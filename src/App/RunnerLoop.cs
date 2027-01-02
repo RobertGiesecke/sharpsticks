@@ -47,6 +47,7 @@ internal static class RunnerLoop
 		using var stop = new CancellationTokenSource();
 		using var hostStop = host.StopWhenAsked(stop);
 		var closing = Task.CompletedTask;
+		var pauses = new PauseNews(host);
 		try
 		{
 			// Before reading the file, which then has everything that was asked for until now.
@@ -73,6 +74,11 @@ internal static class RunnerLoop
 				host.OfferOutputTest(isWatch ? null : profile.TestOutput);
 				host.OfferSend(isWatch ? null : profile.Send);
 				FollowDevices(profile, host);
+				if (!isWatch)
+				{
+					profile.PauseButtonChanged += pauses.Set;
+				}
+
 				host.Report(new(RunnerStatus.Running));
 				if (!isWatch && !profile.MissingDevices.IsEmpty)
 				{
@@ -146,6 +152,11 @@ internal static class RunnerLoop
 						host.OfferOutputTest(isWatch ? null : next.TestOutput);
 						host.OfferSend(isWatch ? null : next.Send);
 						FollowDevices(next, host);
+						if (!isWatch)
+						{
+							next.PauseButtonChanged += pauses.Set;
+						}
+
 						var old = profile;
 						profile = next;
 						// What an extension has open can take long to close. Here, the new state would stand still for that.
@@ -344,6 +355,42 @@ internal static class RunnerLoop
 			catch (Exception exception) when (keepsRunning)
 			{
 				host.Report(new(RunnerStatus.ReloadFailed, exception.Message));
+			}
+		}
+	}
+
+	/// <summary>
+	/// Tells the host when the button that pauses the profile does so. The loop of the profile only leaves the news here: writing them can
+	/// take a moment.
+	/// </summary>
+	private sealed class PauseNews(IRunnerHost host) : IThreadPoolWorkItem
+	{
+		private readonly Lock _Gate = new();
+		private volatile bool _IsPaused;
+		private bool _Told;
+		private int _IsQueued;
+
+		/// <summary>From the thread of the loop.</summary>
+		public void Set(bool isPaused)
+		{
+			_IsPaused = isPaused;
+			if (Interlocked.Exchange(ref _IsQueued, 1) == 0)
+			{
+				ThreadPool.UnsafeQueueUserWorkItem(this, preferLocal: false);
+			}
+		}
+
+		void IThreadPoolWorkItem.Execute()
+		{
+			Interlocked.Exchange(ref _IsQueued, 0);
+			lock (_Gate)
+			{
+				var isPaused = _IsPaused;
+				if (isPaused != _Told)
+				{
+					_Told = isPaused;
+					host.Report(new(isPaused ? RunnerStatus.PausedByButton : RunnerStatus.PauseButtonOff));
+				}
 			}
 		}
 	}

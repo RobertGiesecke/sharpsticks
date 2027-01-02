@@ -25,7 +25,7 @@
 			var isUp = IsUp(program);
 			var programId = ProblemField.ProgramId(index);
 			<div class="pf-program" data-program="@program">
-				<button class="b m" id="@programId" aria-invalid="@Fields?.Invalid(programId)" title="Choose a different program." @onclick="() => PickAsync(program)"><CardText Of="Commands.CardOf(program, isUp)">@program</CardText></button>
+				<button class="b m" id="@programId" aria-invalid="@Fields?.Invalid(programId)" title="Choose a different program." @onclick="() => PickAsync(program)"><CardText Of="Commands.CardOf(program, isUp)">@Commands.Shown(program)</CardText></button>
 				<span class="small @(isUp ? "live" : "d")">@(isUp ? "running" : "not running")</span>
 				<button class="q" aria-label="Remove program" title="Remove this program." @onclick="() => SetAsync(Activation! with { Programs = Programs.Remove(program) })">×</button>
 			</div>
@@ -60,13 +60,13 @@
 	@foreach (var (other, program) in Unordered)
 	{
 		<span></span>
-		<OrderQuestion Id="@($"pf-ask-{other.Id}")" Profiles="[Profile.Id, other.Id]" Text="@($"{Profile.Name} and {other.Name} both start with {program}. Which one goes first?")"/>
+		<OrderQuestion Id="@($"pf-ask-{other.Id}")" Profiles="[Profile.Id, other.Id]" Text="@($"{Profile.Name} and {other.Name} both start with {Commands.Shown(program)}. Which one goes first?")"/>
 	}
 }
 @if (Commands.Automation()?.WhenNoProgramFits is { } fallback && ProfileIds.Comparer.Equals(fallback, Work.ProfileId))
 {
 	<span></span>
-	<div id="pf-fallback">Also runs while no program of any profile does. <button class="q" id="pf-fallback-settings" title="Choose another profile for that, or none, in the settings of SharpSticks." @onclick="Commands.ShowSettings">Change</button></div>
+	<div id="pf-fallback">Also runs while no other profile’s program does. <button class="q" id="pf-fallback-settings" title="Choose another profile for that, or none, in the settings of SharpSticks." @onclick="Commands.ShowSettings">Change</button></div>
 }
 @if (!Orders.IsEmpty)
 {
@@ -116,7 +116,7 @@
 
 	private string StateText => StartText.State(Profile, Activation, Commands.Profiles());
 
-	private string? StateMore => StartText.More(Profile, Commands.Profiles(), StartMode.Text(Work.Document));
+	private string? StateMore => StartText.OrPaused(Profile, Work.Document, StartText.More(Profile, Commands.Profiles(), StartMode.Text(Work.Document)));
 
 	private ImmutableArray<ProfileOrder> Orders =>
 		[..(Commands.Automation()?.Orders ?? []).Where(order => (ProfileIds.Comparer.Equals(order.First, Work.ProfileId) || ProfileIds.Comparer.Equals(order.Second, Work.ProfileId))
@@ -210,7 +210,7 @@
 		{
 			var programs = old is null ? Programs.Add(name) : Programs.Replace(old, name);
 			_ = SetAsync((Activation ?? new()) with { Programs = programs });
-		}));
+		}, Commands.IsLinux()));
 	}
 
 	private async Task ToggleRun()

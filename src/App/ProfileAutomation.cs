@@ -477,6 +477,11 @@ internal sealed partial class ProfileAutomation(Func<ImmutableArray<ProfileEntry
 					}
 				}
 
+				if (decision is { Run: { Id: { } pausing } run, Steering.IsPaused: false } && runs.IsPausedByButton && run.IsSameAs(runs.Running) && statuses[pausing] is { State: ProfileRunState.Running } runsNow)
+				{
+					statuses = statuses.SetItem(pausing, runsNow with { IsPausedByButton = true });
+				}
+
 				if (decision.Run?.Id is { } tried && statuses[tried] is { TriesAgain: true } why)
 				{
 					TriedInVain = new(tried, why);
@@ -691,12 +696,13 @@ internal sealed partial class ProfileAutomation(Func<ImmutableArray<ProfileEntry
 	{
 		var statuses = ImmutableDictionary.CreateBuilder<string, ProfileRunStatus>(StringComparer.OrdinalIgnoreCase);
 		var current = runs.Running;
-		var candidates = Candidates(statuses);
+		var chosen = settings.Read();
+		var candidates = Candidates(statuses, chosen.WhenNoProgramFits);
 		if (candidates.Count > 0)
 		{
 			_IsFallbackStopped = false;
 		}
-		else if (Fallback() is { } fallback)
+		else if (Fallback(chosen.WhenNoProgramFits) is { } fallback)
 		{
 			if (_IsFallbackStopped)
 			{
@@ -736,7 +742,7 @@ internal sealed partial class ProfileAutomation(Func<ImmutableArray<ProfileEntry
 			_OnceFor = string.Empty;
 		}
 
-		var orders = (settings.Read().Order ?? []).AddRange(_Once);
+		var orders = (chosen.Order ?? []).AddRange(_Once);
 		var winner = Winner(inFront, orders);
 		ImmutableArray<string> asking = winner is null && inFront.Count > 1 ? [..inFront.Select(static candidate => candidate.Id)] : [];
 
@@ -812,13 +818,14 @@ internal sealed partial class ProfileAutomation(Func<ImmutableArray<ProfileEntry
 	}
 
 	/// <summary>The profile for when no program fits. Null if there is none, if it is gone, or if it can't run as it is. Under the gate.</summary>
-	private ProfileEntry? Fallback() => WhenNoProgramFits is { } wanted && !_Blocked.ContainsKey(wanted)
+	private ProfileEntry? Fallback(string? id) => id is { } wanted && !_Blocked.ContainsKey(wanted)
 		? _Profiles.FirstOrDefault(profile => StringComparer.OrdinalIgnoreCase.Equals(profile.Id, wanted))
 		: null;
 
 	/// <summary>The profiles that may run or be paused, because a program of theirs is running. Under the gate.</summary>
 	/// <param name="statuses">Gets those of all others.</param>
-	private List<Candidate> Candidates(ImmutableDictionary<string, ProfileRunStatus>.Builder statuses)
+	/// <param name="fallbackId">The one that runs while there are none.</param>
+	private List<Candidate> Candidates(ImmutableDictionary<string, ProfileRunStatus>.Builder statuses, string? fallbackId)
 	{
 		var candidates = new List<Candidate>();
 		var focusKnown = programs.FocusKnown;
@@ -835,7 +842,7 @@ internal sealed partial class ProfileAutomation(Func<ImmutableArray<ProfileEntry
 			if (names.FirstOrDefault(programs.IsRunning) is not { } up)
 			{
 				_Stopped.Remove(id);
-				if (!IsFallback(id))
+				if (!StringComparer.OrdinalIgnoreCase.Equals(fallbackId, id))
 				{
 					_Obstacles.Remove(id);
 				}

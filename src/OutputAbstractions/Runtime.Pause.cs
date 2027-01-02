@@ -340,6 +340,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			}
 
 			var isWanted = IsPauseWanted;
+			if (IsPaused || !IsPauseButtonPressed)
+			{
+				// Everything is let go before anybody hears of a pause.
+				TellPauseButton();
+			}
+
 			if (IsPaused)
 			{
 				if (!isWanted && !IsPauseButtonPressed)

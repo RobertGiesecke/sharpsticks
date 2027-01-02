@@ -167,6 +167,8 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	/// <summary>How the running profile was told to run last. Nothing special if none runs.</summary>
 	public RunSteering Steering => _Current?.Steering ?? default;
 
+	public bool IsPausedByButton => _Current?.IsPausedByButton == true;
+
 	/// <summary>Pauses the running profile or lets it go on, and holds its keys back or not. It keeps its process either way.</summary>
 	public void Steer(RunSteering steering)
 	{
@@ -1393,6 +1395,11 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		/// <summary>What it was told last.</summary>
 		public RunSteering Steering { get; set; }
 
+		/// <summary>See <see cref="IProfileRuns.IsPausedByButton"/>.</summary>
+		public bool IsPausedByButton => _IsPausedByButton;
+
+		private volatile bool _IsPausedByButton;
+
 		public void Steer(RunSteering steering)
 		{
 			lock (_TelemetryGate)
@@ -1699,6 +1706,10 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 					break;
 				case { Status: RunnerStatus.WantsToStop or RunnerStatus.WantsOther }:
 					EndWanted?.Invoke(message.Status == RunnerStatus.WantsOther ? message.Text : null);
+					break;
+				case { Status: RunnerStatus.PausedByButton or RunnerStatus.PauseButtonOff }:
+					_IsPausedByButton = message.Status == RunnerStatus.PausedByButton;
+					Moved?.Invoke();
 					break;
 				case { Status: RunnerStatus.ReloadFailed, Text: var text }:
 					ReloadFailed?.Invoke(text ?? "The profile could not take its new state.");

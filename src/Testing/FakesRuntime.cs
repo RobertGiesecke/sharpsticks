@@ -108,6 +108,12 @@ public static class FakesRuntime
 		void IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.SetDevice(int slotId, FakeJoystickDevice? device) =>
 			_Implementation.SetDevice(slotId, device);
 
+		event Action<bool>? IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.PauseButtonChanged
+		{
+			add => _Implementation.PauseButtonChanged += value;
+			remove => _Implementation.PauseButtonChanged -= value;
+		}
+
 		event Action<int, InputDeviceStatus>? IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.DeviceStatusChanged
 		{
 			add => _Implementation.DeviceStatusChanged += value;

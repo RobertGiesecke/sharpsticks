@@ -20,6 +20,9 @@ public readonly record struct AvailableInputDevice(
 	/// How many hat switches it has, at most <see cref="HatStates.MaxHats"/>.
 	public uint HatCount { get; init; }
 
+	/// What its axes are called, where the backend knows more than their places: "Left trigger". Null for none.
+	public ImmutableDictionary<Axis, string>? AxisNames { get; init; }
+
 	/// The system's name for this very device, if it has one beside the product's name.
 	public string? InstanceName { get; init; }
 

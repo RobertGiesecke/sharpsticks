@@ -35,6 +35,7 @@ public sealed record AutomationInfo(bool IsAutomatic, bool FocusKnown, Immutable
 			_ => ProfileRunState.Stopped,
 		},
 		Program = Text(profile, "program"),
+		IsPausedByButton = IsSet(profile, "pausedByButton"),
 		IsEditorOnly = IsSet(profile, "editorOnly"),
 		Behind = Text(profile, "behind"),
 		IsBehindManual = IsSet(profile, "behindByHand"),
@@ -82,8 +83,14 @@ public sealed record StartCommands
 
 	public required Action ShowSettings { get; init; }
 
+	/// <summary>The app runs on Linux.</summary>
+	public Func<bool> IsLinux { get; init; } = static () => false;
+
+	/// <summary>A program as a person on this PC writes it.</summary>
+	public string Shown(string program) => ProgramNames.Shown(program, IsLinux());
+
 	/// <summary>The card of a program in a list of them.</summary>
-	public CardSubject CardOf(string program, bool isRunning) => new CardSubject.Program(program, isRunning,
+	public CardSubject CardOf(string program, bool isRunning) => new CardSubject.Program(Shown(program), isRunning,
 		string.Join(", ", Profiles().Where(profile => profile.Programs.Any(theirs => ProgramNames.CanBeSame(theirs, program))).Select(static profile => profile.Name)));
 
 	/// <summary>The card of an order of two profiles.</summary>
@@ -92,7 +99,7 @@ public sealed record StartCommands
 		var second = Profiles().FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, order.Second))?.Programs ?? [];
 		var shared = Profiles().FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, order.First))?.Programs
 			.Where(program => second.Any(theirs => ProgramNames.CanBeSame(theirs, program)));
-		return new CardSubject.Order(NameOf(order.First), NameOf(order.Second), string.Join(", ", shared ?? []));
+		return new CardSubject.Order(NameOf(order.First), NameOf(order.Second), string.Join(", ", shared?.Select(Shown) ?? []));
 	}
 
 	public string NameOf(string profileId) =>
@@ -119,6 +126,7 @@ public static class StartText
 		var running = (Find(profiles, profile.Status.Behind) ?? RunsInstead(profiles, profile.Id))?.Name;
 		return profile.Status switch
 		{
+			{ State: ProfileRunState.Running, IsPausedByButton: true } => "Paused",
 			{ State: ProfileRunState.Running, IsEditorOnly: true } => "Running for this editor, keys and mouse are not sent",
 			{ State: ProfileRunState.Running } => "Running",
 			// Its program may well be in focus then.
@@ -201,7 +209,17 @@ public static class StartText
 		return text;
 	}
 
-	/// <summary>"running" or "paused", behind the name in a list. Null for a profile that only Start gets going.</summary>
+	/// <summary>What pauses a profile, for a tooltip, if that is its own button. It still runs then, and is ready to go on.</summary>
+	/// <param name="profile">As the app lists it.</param>
+	/// <param name="document">Says what the button is.</param>
+	/// <param name="text">What is said otherwise.</param>
+	public static string? OrPaused(StoredProfile? profile, ProfileDocument? document, string? text) =>
+		profile is { Status: { State: ProfileRunState.Running, IsPausedByButton: true } } && document is not null ? StartMode.PausedNow(document) : text;
+
+	/// <summary><see cref="Word"/> as it is shown behind a name: a profile that its own button pauses is paused too.</summary>
+	public static string? Shown(StoredProfile? profile) => profile is { Status: { State: ProfileRunState.Running, IsPausedByButton: true } } ? "paused" : Word(profile);
+
+	/// <summary>"running" or "paused". Null for a profile that only Start gets going.</summary>
 	public static string? Word(StoredProfile? profile) => profile switch
 	{
 		null => null,
@@ -252,15 +270,17 @@ public static class StartText
 	/// <param name="programs">The programs that run, and those that profiles name.</param>
 	/// <param name="has">The programs the profile has already. They aren't offered again.</param>
 	/// <param name="choose">Called with the file name.</param>
-	public static PickerPage Picker(ImmutableArray<ListedProgram> programs, ImmutableArray<string> has, Action<string> choose) => new()
+	/// <param name="isLinux">See <see cref="ProgramNames.Shown"/>.</param>
+	public static PickerPage Picker(ImmutableArray<ListedProgram> programs, ImmutableArray<string> has, Action<string> choose, bool isLinux = false) => new()
 	{
 		Title = "Which program? Choose a running one or type its file name",
-		Hint = "Type the file name, such as Game.exe, or bin/Game.exe for only the one in that folder",
+		Hint = $"Type the file name, such as Game.exe, or {ProgramNames.Shown("bin/Game.exe", isLinux)} for only the one in that folder",
 		Items =
 		[
 			..programs.Where(program => !has.Any(name => ProgramNames.AreEqual(name, program.Name))).Select(program => new PickerItem
 			{
-				Text = program.Name,
+				Text = ProgramNames.Shown(program.Name, isLinux),
+				Words = [program.Name],
 				Sub = program.IsRunning ? "running" : "used before",
 				// There are a hundred programs on any PC, and the game is one of the last that were started.
 				OnlyFiltered = false,
@@ -276,7 +296,7 @@ public static class StartText
 			[
 				new()
 				{
-					Text = $"Use {name}",
+					Text = $"Use {ProgramNames.Shown(name, isLinux)}",
 					Sub = "a program that is not running",
 					IsNew = true,
 					Choose = () =>

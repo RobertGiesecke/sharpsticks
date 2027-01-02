@@ -55,7 +55,8 @@ public sealed class DirectInputJoystickDeviceFactory : IJoystickDeviceFactory<Di
 			{
 				DirectInputCapabilityReader.TryGetCapabilities(
 					directInput, info.InstanceGuid, out var axes, out var buttonCount, out var hatCount, out var path);
-				if (XboxTriggers.IsXbox(path) && DirectInputJoystickDevice.HasPlaceForTriggers(axes))
+				var hasTriggers = XboxTriggers.IsXbox(path) && DirectInputJoystickDevice.HasPlaceForTriggers(axes);
+				if (hasTriggers)
 				{
 					axes = [..axes, XboxTriggers.Left, XboxTriggers.Right];
 				}
@@ -66,6 +67,7 @@ public sealed class DirectInputJoystickDeviceFactory : IJoystickDeviceFactory<Di
 					HatCount = hatCount,
 					InstanceName = info.InstanceName,
 					Path = path,
+					AxisNames = hasTriggers ? XboxTriggers.Names : null,
 				});
 			}
 

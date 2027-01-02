@@ -615,7 +615,7 @@ else
 			(SettingFields.ProductId.Label, SettingFields.Text(identity.ProductGuid)),
 			(SettingFields.InstanceId.Label, SettingFields.Text(identity.InstanceGuid)),
 			("Device number", current?.Number.ToString(CultureInfo.InvariantCulture)),
-			(SettingFields.Axes, identity.Axes is { } axes ? DevicesModel.AxisNames(axes) : null),
+			(SettingFields.Axes, identity.Axes is { } axes ? DevicesModel.AxisNames(axes, current?.AxisNames) : null),
 			(SettingFields.Buttons.Label, identity.ButtonCount?.ToString(CultureInfo.InvariantCulture)),
 			// Not for a profile from before hats were read: nobody knows then.
 			(SettingFields.Hats.Label, identity.HatCount?.ToString(CultureInfo.InvariantCulture)),

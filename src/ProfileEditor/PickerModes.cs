@@ -44,7 +44,13 @@ internal static class PickerModes
 		var source = ModeBacks.Of(work.Document).FirstOrDefault(back => ProfileIds.Comparer.Equals(back.Id, controlId))?.Source;
 		return PickerControls.InputOfCondition(work, "Which button goes back to the mode before?", PickerControls.IsButton, picked =>
 		{
-			work.Edit(document => ModeBacks.SetButton(picked.Apply(document), controlId, (ButtonSourceDto)picked.Value));
+			work.Edit(document => ModeBacks.SetButton(picked.Apply(document), controlId, PressWays.Replaced(source, (ButtonSourceDto)picked.Value)));
+			if (!ProfileIds.IsMain(work.LayerId))
+			{
+				// Asked for by the search: this is where it is now.
+				work.SelectLayer(LayerDto.MainId);
+			}
+
 			return null;
 		}) with
 		{
@@ -59,7 +65,7 @@ internal static class PickerModes
 		var isBegun = false;
 		return PickerControls.InputOfCondition(work, "What pauses the profile while it is on?", PickerControls.IsButton, picked =>
 		{
-			work.Edit(document => picked.Apply(document) with { PausedWhile = (ButtonSourceDto)picked.Value });
+			work.Edit(document => picked.Apply(document) with { PausedWhile = PressWays.Replaced(document.PausedWhile, (ButtonSourceDto)picked.Value) });
 			PauseCondition.Close(work);
 			return null;
 		}) with
