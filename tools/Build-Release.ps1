@@ -39,6 +39,7 @@ try {
     & dotnet test src/Tests/Tests.csproj --no-build --no-restore @properties | ForEach-Object {
         $_
         if ($env:GITHUB_ACTIONS -and "$_" -match '^\s*(\[xUnit.*\]\s+)?(?<name>SharpSticks\.\S.*?)\s+\[FAIL\]') { "::error title=Failed test::$($Matches.name)" }
+        elseif ($env:GITHUB_ACTIONS -and "$_" -match '^\s*(Unhandled exception|---> |The active test run was aborted|Test host process crashed)') { "::error title=The tests ended early::$("$_".Trim())" }
     }
     if ($LASTEXITCODE -ne 0) { throw "The tests failed ($LASTEXITCODE)" }
     if ($TestOnly) { return }
