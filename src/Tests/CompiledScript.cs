@@ -64,6 +64,9 @@ internal sealed record CompiledScript
 				public ImmutableArray<SmoothedAxisOutput> SmoothedOutputs { get; init; } = [];
 				public ImmutableArray<SharedSettings> Defaults { get; init; } = [];
 				public SettingsOfThisPc? DefaultsOfThisPc { get; init; }
+				public LayerReference? StartLayer { get; init; }
+				public ILastLayer? LastLayer { get; init; }
+				public IButtonSource? PauseWhilePressed { get; init; }
 			}
 		}
 		""";
@@ -85,6 +88,9 @@ internal sealed record CompiledScript
 	public required ImmutableArray<SmoothedAxisOutput> SmoothedOutputs { get; init; }
 	public required ImmutableArray<SharedSettings> Defaults { get; init; }
 	public required SettingsOfThisPc? DefaultsOfThisPc { get; init; }
+	public required LayerReference? StartLayer { get; init; }
+	public required ILastLayer? LastLayer { get; init; }
+	public required IButtonSource? PauseWhilePressed { get; init; }
 	public required List<(int Id, string Name, Guid Product, Guid Instance)> Inputs { get; init; }
 	public required List<(uint Id, uint Buttons, string Axes)> Outputs { get; init; }
 
@@ -121,6 +127,9 @@ internal sealed record CompiledScript
 			SmoothedOutputs = Property<ImmutableArray<SmoothedAxisOutput>>("SmoothedOutputs"),
 			Defaults = Property<ImmutableArray<SharedSettings>>("Defaults"),
 			DefaultsOfThisPc = Property<SettingsOfThisPc>("DefaultsOfThisPc"),
+			StartLayer = Property<LayerReference?>("StartLayer"),
+			LastLayer = Property<ILastLayer>("LastLayer"),
+			PauseWhilePressed = Property<IButtonSource>("PauseWhilePressed"),
 			Inputs = (List<(int, string, Guid, Guid)>)Field("Inputs", "All")!,
 			Outputs = (List<(uint, uint, string)>)Field("Outputs", "All")!,
 		};

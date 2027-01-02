@@ -68,8 +68,7 @@ public static partial class ProfileValidator
 			for (var index = 0; index < controls.Length; index++)
 			{
 				if (controls[index] is HoldLayerDto hold && ModeOf(hold.Layer) is >= 0 and var held && !ProfileIds.IsMain(hold.Layer)
-				    && HeldModes.Find(_Layers[held].Id, NameOf(_Layers[held]), ModesIn(hold.Source, hold.Inverted == true, []).Select(read => new HeldModes.Read(
-					    _Layers[read.Mode].Id, NameOf(_Layers[read.Mode]), read.IsInverted, WithBases(held).Contains(read.Mode)))) is { } circle)
+				    && HeldModes.Find(_Layers[held].Id, NameOf(_Layers[held]), hold.Inverted == true ? HeldModes.Part.Not(PartOf(hold.Source, held)) : PartOf(hold.Source, held)) is { } circle)
 				{
 					Report(circle, $"layerControls[{index}]");
 				}
@@ -92,7 +91,9 @@ public static partial class ProfileValidator
 						case CycleLayersActionDto cycle:
 							yield return new(ModeStepKind.Cycle, [..cycle.Layers.Select(Number)]);
 							break;
-						//TODO: PreviousLayerActionDto. Which mode that is depends on what was active, so a circle through it isn't found.
+						case PreviousLayerActionDto:
+							yield return new(ModeStepKind.Back, []);
+							break;
 						case WaitDto or CustomActionDto:
 							yield return new(ModeStepKind.Wait, []);
 							break;
@@ -101,47 +102,43 @@ public static partial class ProfileValidator
 			}
 		}
 
-		/// <summary>The modes that a button depends on, also through states. Not the main one, which is always active.</summary>
-		private List<(int Mode, bool IsInverted)> ModesIn(ButtonSourceDto source, bool isInverted, HashSet<string> seen)
+		/// <summary>What holds a mode, also through states.</summary>
+		/// <param name="source">What the profile has for it.</param>
+		/// <param name="held">The mode.</param>
+		private HeldModes.Part PartOf(ButtonSourceDto source, int held)
 		{
-			var found = new List<(int, bool)>();
-			Add(source, isInverted);
-			return found;
+			// Null while it is being made: a state that contains itself is reported elsewhere.
+			var states = new Dictionary<string, HeldModes.Part?>(ProfileIds.Comparer);
+			return Of(source);
 
-			void Add(ButtonSourceDto part, bool isOff)
+			HeldModes.Part Of(ButtonSourceDto part)
 			{
 				switch (part)
 				{
-					case LayerSourceDto mode when !ProfileIds.IsMain(mode.Layer) && ModeOf(mode.Layer) is >= 0 and var place:
-						found.Add((place, isOff));
-						break;
+					case LayerSourceDto mode when ProfileIds.IsMain(mode.Layer):
+						return HeldModes.Part.Always;
+					case LayerSourceDto mode when ModeOf(mode.Layer) is >= 0 and var place:
+						return HeldModes.Part.Of(new HeldModes.Read(_Layers[place].Id, NameOf(_Layers[place]), WithBases(held).Contains(place)));
 					case NotSourceDto not:
-						Add(not.Source, !isOff);
-						break;
+						return HeldModes.Part.Not(Of(not.Source));
 					// On and off together with what it is around, only later. All other ways to press need a new press.
 					case PressSourceDto { How: PressHow.HeldFor } press:
-						Add(press.Source, isOff);
-						break;
+						return Of(press.Source);
 					case GroupSourceDto group:
-						foreach (var one in group.Parts.OrEmpty())
+						return HeldModes.Part.Of(group.Of, group.Parts.OrEmpty().Select(Of));
+					case ComputedButtonSourceDto computed when _Computed.TryGetValue(computed.Source, out var state):
+						if (states.TryGetValue(computed.Source, out var known))
 						{
-							Add(one, isOff != (group.Of is CombinationKind.None or CombinationKind.NotAll));
+							return known ?? HeldModes.Part.Of(computed);
 						}
 
-						break;
-					// The same state twice says the same again, and one that contains itself is reported elsewhere.
-					case ComputedButtonSourceDto computed when _Computed.TryGetValue(computed.Source, out var state) && seen.Add($"{isOff} {computed.Source}"):
-						var inner = state switch
-						{
-							{ Type: BuiltInSources.Expression, Package: null } => BuiltInSources.ConditionIn(state),
-							_ => BuiltInSources.Underlying(state),
-						};
-						if (inner is not null)
-						{
-							Add(inner, isOff != (state.Inverted == true));
-						}
-
-						break;
+						states[computed.Source] = null;
+						var inner = state is { Type: BuiltInSources.Expression, Package: null } ? BuiltInSources.ConditionIn(state) : BuiltInSources.Underlying(state);
+						var made = inner is null ? HeldModes.Part.Of(computed) : state.Inverted == true ? HeldModes.Part.Not(Of(inner)) : Of(inner);
+						states[computed.Source] = made;
+						return made;
+					default:
+						return HeldModes.Part.Of(part);
 				}
 			}
 		}

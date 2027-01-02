@@ -102,6 +102,45 @@ public sealed class PauseButtonTests : IDisposable
 	}
 
 	[Fact]
+	public void OnePress_Pauses_AndTheNextGoesOn()
+	{
+		using var runtime = FakesRuntime.Build(Options(_Stick.BindButton(8).Toggled(), _Stick.BindButton(1).RouteTo(_Output.BindButton(1))));
+		_Stick.PressButton(1);
+		Running(runtime, () =>
+		{
+			Until(() => _Output.GetButtonState(1));
+			_Stick.PressButton(8);
+			Until(() => runtime.IsPaused && !_Output.GetButtonState(1));
+			// It is read only when something has changed.
+			var held = _Stick.Reads;
+			_Stick.ReleaseButton(8);
+			Until(() => _Stick.Reads > held);
+			Assert.True(runtime.IsPaused);
+			_Stick.PressButton(8);
+			Until(() => !runtime.IsPaused && _Output.GetButtonState(1));
+		});
+	}
+
+	[Fact]
+	public void HeldForAWhile_ItPauses()
+	{
+		using var runtime = FakesRuntime.Build(Options(_Stick.BindButton(8).HeldFor(500), _Stick.BindButton(1).RouteTo(_Output.BindButton(1))));
+		_Stick.PressButton(1);
+		Running(runtime, () =>
+		{
+			Until(() => _Output.GetButtonState(1));
+			_Stick.PressButton(8);
+			Until(() =>
+			{
+				_Fakes.TimeSource.Advance(TimeSpan.FromMilliseconds(50));
+				return runtime.IsPaused;
+			});
+			_Stick.ReleaseButton(8);
+			Until(() => !runtime.IsPaused && _Output.GetButtonState(1));
+		});
+	}
+
+	[Fact]
 	public void AnotherPause_IsNotEndedByTheButton()
 	{
 		using var pause = new PauseSwitch();

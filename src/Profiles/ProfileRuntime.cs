@@ -441,6 +441,15 @@ public sealed record ProfileRunOptions
 	/// that starts with it on opens its devices and waits.
 	/// </summary>
 	public PauseSwitch? Pause { get; init; }
+
+	/// <summary>
+	/// Keeps the mode for a profile that starts in the last one, see <see cref="StartsInDto.LastUsed"/>. Not set: a file in the data of the user.
+	/// </summary>
+	public ILastLayer? LastMode { get; init; }
+
+	/// <summary>With the file for the last mode, if the profile needs one and has none.</summary>
+	internal static ProfileRunOptions? WithLastMode(ProfileRunOptions? options, LoadedProfile profile) =>
+		options?.LastMode is null && LastModes.For(profile.Document) is { } kept ? (options ?? new()) with { LastMode = kept } : options;
 }
 
 public static class ProfileRuntime
@@ -460,7 +469,7 @@ public static class ProfileRuntime
 	{
 		ConnectedInputDevices.Source = TInputDevice.Factory;
 		Declare(profile);
-		return Build(profile, TInputDevice.Factory, TOutputDevice.Factory, customTypes, options: options);
+		return Build(profile, TInputDevice.Factory, TOutputDevice.Factory, customTypes, options: ProfileRunOptions.WithLastMode(options, profile));
 	}
 
 	/// <summary>
@@ -508,7 +517,7 @@ public static class ProfileRuntime
 	{
 		ConnectedInputDevices.Source = TInputDevice.Factory;
 		Declare(profile);
-		return Build(profile, TInputDevice.Factory, outputs.Devices, customTypes, outputs, settings, options);
+		return Build(profile, TInputDevice.Factory, outputs.Devices, customTypes, outputs, settings, ProfileRunOptions.WithLastMode(options, profile));
 	}
 
 	/// <summary>The output devices of this platform, kept open over the states of a profile. Dispose it when the process ends.</summary>
@@ -639,6 +648,10 @@ public static class ProfileRuntime
 			// Whoever turns the switch has waited already for a focus that only flickers.
 			PauseWhen = options?.Pause,
 			PauseDelay = TimeSpan.Zero,
+			StartLayer = compiled.StartLayer,
+			// Whoever only watches says nothing about where the profile ended, and goes on showing what the inputs do.
+			LastLayer = compiled.StartsInLastLayer && !isWatch ? options?.LastMode : null,
+			PauseWhilePressed = isWatch ? null : compiled.PausedWhile,
 		};
 
 		// The levels of a profile without any are only made if they can change while it runs.

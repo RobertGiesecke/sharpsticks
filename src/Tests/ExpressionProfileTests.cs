@@ -98,6 +98,11 @@ public sealed class ExpressionProfileTests
 		Assert.Equal(["layer.flickers @ layerControls[0]"], Problems(Profile($"\"s\": {State(Group("none", Mode("landing"), Button1))}", layerControls: Hold(Group("all", Button2, Read("s"))))));
 		Assert.Equal(["layer.ends @ layerControls[0]"], Problems(Profile("", layerControls: Hold(Mode("other")), layers: $"{Layer("landing")}, {Layer("other")}")));
 		Assert.Empty(Problems(Profile("", layerControls: Hold(Group("any", Mode("landing"), Button1)))));
+		// It reads itself too, so it stays on without the other one. Also where a state says so.
+		var two = $"{Layer("landing")}, {Layer("other")}";
+		Assert.Empty(Problems(Profile("", layerControls: Hold(Group("all", Button1, Group("any", Mode("other"), Mode("landing")))), layers: two)));
+		Assert.Empty(Problems(Profile($"\"s\": {State(Group("any", Mode("other"), Mode("landing")))}", layerControls: Hold(Group("all", Button1, Read("s"))), layers: two)));
+		Assert.Equal(["layer.ends @ layerControls[0]"], Problems(Profile("", layerControls: Hold(Group("all", Mode("other"), Group("any", Button1, Mode("landing")))), layers: two)));
 	}
 
 	[Fact]

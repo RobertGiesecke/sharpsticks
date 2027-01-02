@@ -6,6 +6,7 @@ public static class Expressions
 	public static bool IsIn(ProfileDocument document) =>
 		document.Computed?.Values.Any(static source => source is { Type: BuiltInSources.Expression, Package: null }) == true
 		|| document.LayerControls.OrEmpty().Any(static control => control.Source is ExpressionSourceDto)
+		|| document.PausedWhile is ExpressionSourceDto
 		|| document.ValueOutputs.OrEmpty().Any(static output => output.Rules.OrEmpty().Any(static rule => rule.When is InputConditionDto { Source: ExpressionSourceDto }));
 
 	/// <summary>The one that is true while the other one is false. What has an opposite of its own gets no <see cref="NotSourceDto"/>.</summary>
@@ -23,6 +24,7 @@ public static class Expressions
 	internal static bool HasRange(ProfileDocument document) =>
 		document.Computed?.Values.Any(static source => source is { Type: BuiltInSources.Expression, Package: null } && Has(BuiltInSources.ConditionIn(source))) == true
 		|| document.LayerControls.OrEmpty().Any(static control => Has(control.Source))
+		|| Has(document.PausedWhile)
 		|| document.ValueOutputs.OrEmpty().Any(static output => output.Rules.OrEmpty().Any(static rule => Has((rule.When as InputConditionDto)?.Source)));
 
 	private static bool Has(ButtonSourceDto? source) => source is ExpressionSourceDto && Leaves(source).Any(static leaf => leaf is RangeSourceDto);

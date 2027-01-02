@@ -22,6 +22,10 @@ public static partial class ProfileValidator
 			if (_Document.PausedWhile is { } paused)
 			{
 				CheckCondition(paused, "pausedWhile");
+				if (DependsOnMode(paused, new(ProfileIds.Comparer)))
+				{
+					Error("paused.mode", "pausedWhile", "This depends on a mode. No mode changes while the profile is paused, so the pause might never end.");
+				}
 			}
 
 			var companions = _Document.Companions.OrEmpty();
@@ -35,6 +39,18 @@ public static partial class ProfileValidator
 				}
 			}
 		}
+
+		/// <summary>Whether a mode is in it, also in the states that it uses.</summary>
+		private bool DependsOnMode(ButtonSourceDto source, HashSet<string> seen) => source switch
+		{
+			LayerSourceDto => true,
+			NotSourceDto not => DependsOnMode(not.Source, seen),
+			PressSourceDto press => DependsOnMode(press.Source, seen),
+			GroupSourceDto group => group.Parts.OrEmpty().Any(part => DependsOnMode(part, seen)),
+			ComputedButtonSourceDto computed when _Computed.TryGetValue(computed.Source, out var state) && seen.Add(computed.Source) =>
+				(state is { Type: BuiltInSources.Expression, Package: null } ? BuiltInSources.ConditionIn(state) : BuiltInSources.Underlying(state)) is { } inner && DependsOnMode(inner, seen),
+			_ => false,
+		};
 
 		/// <summary>A mode that takes over nothing has nothing to block. Routes that it names are reported as not inherited.</summary>
 		private void CheckTakesOverNothing(LayerDto layer, string path)

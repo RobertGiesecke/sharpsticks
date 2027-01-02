@@ -29,15 +29,18 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 	public static bool SimulatesRun => Environment.GetEnvironmentVariable(Variable) is "1" or "blend";
 
 	/// <summary>Null unless the environment asks for it.</summary>
-	public static SimulatedTelemetry? FromEnvironment(IProfileStore store) => Environment.GetEnvironmentVariable(Variable) switch
+	public static SimulatedTelemetry? FromEnvironment(IProfileStore store, TextWriter asked) => Environment.GetEnvironmentVariable(Variable) switch
 	{
-		"1" => new(store),
-		"blend" => new(store) { SendsBlend = true },
-		"watch" => new(store) { IsWatch = true },
-		"held" => new(store) { IsWatch = true, HoldsDevice = true },
-		"stopped" => new(store) { IsWatch = true, Obstacle = new(WatchObstacleKind.Stopped, "The process ended with code 134.") },
+		"1" => new(store) { Asked = asked },
+		"blend" => new(store) { Asked = asked, SendsBlend = true },
+		"watch" => new(store) { Asked = asked, IsWatch = true },
+		"held" => new(store) { Asked = asked, IsWatch = true, HoldsDevice = true },
+		"stopped" => new(store) { Asked = asked, IsWatch = true, Obstacle = new(WatchObstacleKind.Stopped, "The process ended with code 134.") },
 		_ => null,
 	};
+
+	/// <summary>Gets what the page asks for, for checks of it. It is nothing for the log.</summary>
+	public TextWriter Asked { get; init; } = Console.Error;
 
 	private bool IsWatch { get; init; }
 
@@ -79,7 +82,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false, ImmutableArray<string> extensions = default)
 	{
 		// The browser checks read this to see what the page asks for.
-		Console.Error.WriteLine($"telemetry.subscribe {profileId} {maxHz} Hz, {(controls ? "controls, " : null)}{(extensions.IsDefaultOrEmpty ? null : $"all of {string.Join(' ', extensions)}, ")}{routes.Length} routes: {string.Join(' ', routes)}");
+		Asked.WriteLine($"telemetry.subscribe {profileId} {maxHz} Hz, {(controls ? "controls, " : null)}{(extensions.IsDefaultOrEmpty ? null : $"all of {string.Join(' ', extensions)}, ")}{routes.Length} routes: {string.Join(' ', routes)}");
 		var stop = new CancellationTokenSource();
 		lock (_Gate)
 		{
@@ -1479,7 +1482,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				}
 
 				var parent = current.Base ?? LayerDto.MainId;
-				current = Same(current.Id, LayerDto.MainId) ? null : _Layers.FirstOrDefault(other => Same(other.Id, parent));
+				current = Same(current.Id, LayerDto.MainId) || current.TakesOverNothing == true ? null : _Layers.FirstOrDefault(other => Same(other.Id, parent));
 			}
 
 			return active;

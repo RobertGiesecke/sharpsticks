@@ -162,6 +162,12 @@ public sealed class SimulatedAction : SimulatedPart
 			sink.Add(new CycleLayersActionDto { Layers = layers.MoveToImmutable() });
 		}
 
+		public void BackToPreviousLayer()
+		{
+			inner.BackToPreviousLayer();
+			sink.Add(new PreviousLayerActionDto());
+		}
+
 		private string NameOf(int layerId) => _Names.GetValueOrDefault(layerId, LayerDto.MainId);
 	}
 }

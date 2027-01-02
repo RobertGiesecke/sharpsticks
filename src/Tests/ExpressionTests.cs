@@ -252,6 +252,15 @@ public sealed class ExpressionTests : IDisposable
 		_Runtime!.Dispose();
 		// What keeps itself on is fine.
 		Build([landing], ((landing.IsActive | Button(1)) & !Button(2)).UseLayer(landing));
+		_Runtime!.Dispose();
+		// Also if it begins with one that it ends, however that is written.
+		Build([landing, low], ((landing.IsActive | low.IsActive) & Button(1)).UseLayer(low));
+		_Runtime!.Dispose();
+		Build([landing, low], ((landing.IsActive & Button(1)) | (low.IsActive & Button(1))).UseLayer(low));
+		_Runtime!.Dispose();
+		// Reading itself isn't enough if something else lets it go.
+		Assert.Contains("goes off itself", Refused([landing, low], (landing.IsActive & (low.IsActive | Button(1))).UseLayer(low)), StringComparison.Ordinal);
+		Assert.Contains("goes off itself", Refused([landing, low], ((landing.IsActive & Button(1)) | (low.IsActive & Button(2))).UseLayer(low)), StringComparison.Ordinal);
 
 		string Refused(ImmutableArray<Layer> layers, IConfigurableRoute route) => Assert.Throws<InvalidOperationException>(() => Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(new()
 		{

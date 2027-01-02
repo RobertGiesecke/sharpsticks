@@ -30,6 +30,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			MouseButtons = [.._MouseButtonSlotBuilder!.Span],
 			Conditions = [.._ConditionSlotBuilder!.Span],
 			Computed = computed,
+			Presses = PressesOf(computed),
 			ComputedSources = [],
 		}, _ConditionSlotBuilder.Span.ToArray().Any(static slot => slot.Condition.Changed is null)
 			|| computed.Any(static slot => slot.Kind is not (ComputedKind.Zone or ComputedKind.Toggle or ComputedKind.Inverted or ComputedKind.Combined or ComputedKind.Compared)));

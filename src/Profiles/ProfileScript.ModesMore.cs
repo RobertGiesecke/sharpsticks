@@ -5,23 +5,27 @@ public static partial class ProfileScript
 {
 	private sealed partial class Writer
 	{
-		private string PreviousLayerStep() => throw NotBuilt("the step “Back to the mode before”");
-		private string PreviousLayer(PreviousLayerDto control) => throw NotBuilt("a button for the mode before");
+		private static string PreviousLayerStep() => "BackToPreviousLayer()";
+
+		private string PreviousLayer(PreviousLayerDto control) => $"{(Source(control.Source) is var button && IsJoined(button) ? $"({button})" : button)}.BackToPreviousLayer()";
 
 		/// <summary>A setting of a Layer.</summary>
-		private static string? TakesOverNothing(LayerDto layer) => layer.TakesOverNothing != true ? null : throw NotBuilt("a mode that takes over nothing");
+		private static string? TakesOverNothing(LayerDto layer) => Setting("TakesOverNothing", layer.TakesOverNothing == true ? "true" : null);
 
 		/// <summary>Settings of the whole script. One that can't be written is a comment.</summary>
 		private IEnumerable<string?[]> WholeProfile()
 		{
-			if (_Document.StartsIn is not null)
+			if (_Document.StartsIn is { } start)
 			{
-				yield return Try(() => throw NotBuilt("another mode for the start"), "the mode that the profile starts in");
+				// Beside the script: the folder of the app is for the profiles that run there.
+				yield return start.LastUsed == true
+					? [$"LastLayer = new LastLayerFile({ScriptNames.Literal(Path.ChangeExtension(FileName(profile), ".mode"))})"]
+					: Try(() => [Setting("StartLayer", start.Layer is { } layer && !ProfileIds.IsMain(layer) ? LayerVariable(layer) : null)], "the mode that the profile starts in");
 			}
 
-			if (_Document.PausedWhile is not null)
+			if (_Document.PausedWhile is { } paused)
 			{
-				yield return Try(() => throw NotBuilt("a button for that"), "what pauses the profile");
+				yield return Try(() => [$"PauseWhilePressed = {Source(paused)}"], "what pauses the profile");
 			}
 
 			foreach (var companion in _Document.Companions.OrEmpty())

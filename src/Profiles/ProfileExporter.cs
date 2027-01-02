@@ -32,6 +32,15 @@ public sealed record ProfileExportSource
 	/// <summary>Only its actions count.</summary>
 	public Layer? MainLayer { get; init; }
 
+	/// <summary>The layer that the setup starts in. Null for the main one.</summary>
+	public LayerReference? StartLayer { get; init; }
+
+	/// <summary>Set for a setup that starts in the layer it was in when it ended. Nothing is read from it.</summary>
+	public ILastLayer? LastLayer { get; init; }
+
+	/// <summary>What pauses the setup for as long as it is on.</summary>
+	public IButtonSource? PauseWhilePressed { get; init; }
+
 	/// <summary>File name of the script. A path is cut off, because it can contain the user's name.</summary>
 	public string? Script { get; init; }
 
@@ -179,6 +188,7 @@ public static partial class ProfileExporter
 				_Smoothed[Target(smoothed.Output)] = smoothed.Smoothing;
 			}
 
+			ReadModesMore();
 			var defaults = Defaults();
 
 			// Last, because everything above adds to them.
@@ -236,7 +246,7 @@ public static partial class ProfileExporter
 				var (route, layer, replaces) = configured is LayeredRoute layered
 					? (layered.Route, LayerId(layered.Layer), layered.Replaces)
 					: (configured, LayerDto.MainId, null);
-				if (route is LayerCycleRoute or LayerHoldRoute)
+				if (route is LayerCycleRoute or LayerHoldRoute or LayerBackRoute)
 				{
 					controls.Add(route);
 					continue;

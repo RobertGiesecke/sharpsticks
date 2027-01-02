@@ -89,8 +89,7 @@ internal sealed partial class SetupCircles
 		foreach (var hold in Holds)
 		{
 			var held = LayerId(hold.Layer);
-			if (HeldModes.Find(Layers[held].Name, Layers[held].Name, ModesIn(hold.Source, hold.Inverted).Select(read => new HeldModes.Read(
-				    Layers[read.Layer].Name, Layers[read.Layer].Name, read.IsInverted, WithBases(held).Contains(read.Layer)))) is { } circle)
+			if (HeldModes.Find(Layers[held].Name, Layers[held].Name, hold.Inverted ? HeldModes.Part.Not(PartOf(hold.Source, held)) : PartOf(hold.Source, held)) is { } circle)
 			{
 				yield return circle;
 			}
@@ -110,15 +109,18 @@ internal sealed partial class SetupCircles
 		}
 	}
 
-	/// <summary>The modes that a button depends on. Not the main one, which is always active.</summary>
-	private IEnumerable<(int Layer, bool IsInverted)> ModesIn(IButtonSource source, bool isInverted) => source switch
+	/// <param name="source">What holds a mode, or a part of it.</param>
+	/// <param name="held">The mode.</param>
+	private HeldModes.Part PartOf(IButtonSource source, int held) => source switch
 	{
-		LayerState state when LayerId(state.Layer) is > 0 and var layer => [(layer, isInverted)],
-		InvertedButton inverted => ModesIn(inverted.Button, !isInverted),
+		LayerState state => LayerId(state.Layer) is > 0 and var layer
+			? HeldModes.Part.Of(new HeldModes.Read(Layers[layer].Name, Layers[layer].Name, WithBases(held).Contains(layer)))
+			: HeldModes.Part.Always,
+		InvertedButton inverted => HeldModes.Part.Not(PartOf(inverted.Button, held)),
 		// On and off together with what it is around, only later. All other ways to press need a new press.
-		PressState { Kind: PressKind.HeldFor } press => ModesIn(press.Button, isInverted),
-		CombinedState combined => (combined.Parts.IsDefault ? [] : combined.Parts).SelectMany(part => ModesIn(part, isInverted != (combined.Kind is CombinationKind.None or CombinationKind.NotAll))),
-		_ => [],
+		PressState { Kind: PressKind.HeldFor } press => PartOf(press.Button, held),
+		CombinedState combined => HeldModes.Part.Of(combined.Kind, (combined.Parts.IsDefault ? [] : combined.Parts).Select(part => PartOf(part, held))),
+		_ => HeldModes.Part.Of(source),
 	};
 
 	private int LayerId(LayerReference reference)

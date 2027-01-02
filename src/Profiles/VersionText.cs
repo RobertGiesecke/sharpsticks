@@ -8,6 +8,9 @@ public static class VersionText
 	// Not a part of the file: there, a state is among the computed inputs.
 	private const string States = "states";
 
+	private const string StartsIn = "startsIn";
+	private const string PausedWhile = "pausedWhile";
+
 	/// <summary>What most of the changes are about.</summary>
 	/// <param name="isState">Says whether something that an extension works out is on or off, as a state is. Nobody knows that without the extension.</param>
 	/// <returns>Null if nothing was changed.</returns>
@@ -15,12 +18,12 @@ public static class VersionText
 	{
 		// Ten changed settings of one route are still one route.
 		var groups = ShownChanges.Compare(before, after)
-			.Select(change => (Part: change.Path is ["computed", var source, ..] && IsState(source) ? States : change.Path[0], Id: change.Path is ["activation", ..] or [_] ? string.Empty : change.Path[1]))
+			.Select(change => (Part: change.Path is ["computed", var source, ..] && IsState(source) ? States : change.Path[0], Id: change.Path is ["activation" or StartsIn or PausedWhile, ..] or [_] ? string.Empty : change.Path[1]))
 			.Distinct()
 			.GroupBy(item => (item.Part, Mode: item.Part == "routes" ? ModeOf(item.Id) : null))
 			.OrderByDescending(static group => group.Count())
 			// Of as many, what says most of the profile.
-			.ThenBy(static group => group.Key.Part switch { "routes" => 0, "name" or "activation" or "readBack" or "ui" => 2, _ => 1 })
+			.ThenBy(static group => group.Key.Part switch { "routes" => 0, "name" or "activation" or StartsIn or PausedWhile or "readBack" or "ui" => 2, _ => 1 })
 			.ToList();
 		if (groups is not [var most, ..])
 		{
@@ -42,6 +45,8 @@ public static class VersionText
 			"outputs" or "valueOutputs" => Number("output"),
 			"name" => "name",
 			"activation" => "when it starts",
+			StartsIn => "the mode it starts in",
+			PausedWhile => "what pauses it",
 			"readBack" => "read back on purpose",
 			_ => "settings",
 		};

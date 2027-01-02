@@ -57,6 +57,15 @@ public sealed record CompiledProfile
 
 	/// <summary>What the user has set for all profiles. Null if nobody has asked for it, see <see cref="LoadedProfile.DefaultsOfThisPc"/>.</summary>
 	public SettingsOfThisPc? DefaultsOfThisPc { get; init; }
+
+	/// <summary>The mode that it starts in. Null for the main one.</summary>
+	public LayerReference? StartLayer { get; init; }
+
+	/// <summary>It starts in the mode that was active when it ended.</summary>
+	public bool StartsInLastLayer { get; init; }
+
+	/// <summary>The profile is paused for as long as this is on.</summary>
+	public IButtonSource? PausedWhile { get; init; }
 }
 
 /// <summary>A library route and the profile route it was made from. A route with zones gives one per zone.</summary>
@@ -208,6 +217,9 @@ public static partial class ProfileCompiler
 					.._Document.Routes.OrEmpty().SelectMany(ToRoutes),
 				],
 				Outputs = [.._Document.ValueOutputs.OrEmpty().Where(static output => !output.Rules.OrEmpty().IsEmpty).Select(ToOutput)],
+				StartLayer = StartLayer(),
+				StartsInLastLayer = _Document.StartsIn?.LastUsed == true,
+				PausedWhile = _Document.PausedWhile is { } paused ? Source(paused) : null,
 				UsedDevices = [],
 				SynthesizesInput = SynthesizesInput(),
 				Defaults = ToDefaults(_Document.Defaults),
@@ -283,10 +295,11 @@ public static partial class ProfileCompiler
 				or PressHatDto or ReleaseHatDto or UnsupportedActionDto) && !IsMacroStep(action);
 
 		// The id is the layer's name at runtime. The display name can change or repeat.
-		private Layer ToLayer(LayerDto layer) => WithDefaults(layer.TakesOverNothing == true ? TakingOverNothing(ToPlainLayer(layer)) : ToPlainLayer(layer), layer);
+		private Layer ToLayer(LayerDto layer) => WithDefaults(ToPlainLayer(layer), layer);
 
 		private Layer ToPlainLayer(LayerDto layer) => new(layer.Id, layer.Base ?? LayerDto.MainId)
 		{
+			TakesOverNothing = layer.TakesOverNothing ?? false,
 			HideSameSource = layer.HideSameSource ?? true,
 			HideSameTarget = layer.HideSameTarget ?? false,
 			Blocks = [..layer.Blocks.OrEmpty().SelectMany(ToBlocks)],

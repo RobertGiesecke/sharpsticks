@@ -68,7 +68,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		IsPaused = true;
 		_PausedSince = heldSince ?? _Time.GetTimestamp();
 		_Macros?.CancelAll();
-		foreach (var press in _Presses)
+		// Those of the button that pauses are the first ones, and go on.
+		foreach (var press in _Presses.AsSpan(_PauseButton?.Slots.Presses.Length ?? 0))
 		{
 			press.Pause();
 		}

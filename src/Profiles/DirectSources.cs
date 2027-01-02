@@ -167,13 +167,14 @@ public static class DirectSources
 			}
 		}
 
+		Put(root["pausedWhile"]);
 		if (Count(root, key) > 0)
 		{
 			return null;
 		}
 
 		var changed = root.Deserialize(ProfileJsonContext.Default.ProfileDocument)!;
-		return Tidy(known with { Computed = changed.Computed, LayerControls = changed.LayerControls, ValueOutputs = changed.ValueOutputs });
+		return Tidy(known with { Computed = changed.Computed, LayerControls = changed.LayerControls, ValueOutputs = changed.ValueOutputs, PausedWhile = changed.PausedWhile });
 
 		static IEnumerable<JsonObject> Items(JsonNode? list) => (list as JsonArray)?.OfType<JsonObject>() ?? [];
 

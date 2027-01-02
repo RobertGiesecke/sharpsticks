@@ -213,7 +213,7 @@ public static class DeviceFileJoin
 	internal static int RoutesThatRead(ProfileDocument profile, HashSet<(string Device, Axis Axis)> axes, Func<DeviceAxisSourceDto, bool, bool> isMeant,
 		params IEnumerable<string> curves)
 	{
-		var root = ProfileJson.ToNode(profile with { Devices = null, Ui = null, Layers = null, LayerControls = null, ValueOutputs = null }, null);
+		var root = ProfileJson.ToNode(profile with { Devices = null, Ui = null, Layers = null, LayerControls = null, ValueOutputs = null, PausedWhile = null }, null);
 		using var reading = new PooledSet<(bool IsCurve, string Id)>();
 		using var uses = new PooledList<((bool IsCurve, string Id) User, (bool IsCurve, string Id) Used)>();
 		foreach (var id in curves)

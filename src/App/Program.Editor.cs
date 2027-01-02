@@ -16,6 +16,7 @@ internal static partial class Program
 			? new SimulatedRun(catalog, startsFirst: programs is null) { WhyNot = () => madeUpPc?.WhyNot }
 			: null;
 		var log = new AppLog();
+		var errors = Console.Error;
 		using var keeper = new LogKeeper(log).WithErrorOutput();
 		if (run is not null)
 		{
@@ -45,7 +46,7 @@ internal static partial class Program
 		var pictures = new PictureFiles(catalog.Folder);
 		var sent = new SentPackages(SentPackages.DefaultFolder);
 		var store = new ProfileStore(catalog, () => run?.Current) { Pictures = pictures, Paused = () => run?.Paused ?? [], Starts = path => run?.StartsOf(path) ?? 0 };
-		using var simulated = SimulatedTelemetry.FromEnvironment(store);
+		using var simulated = SimulatedTelemetry.FromEnvironment(store, errors);
 		var custom = CustomCommand.Create();
 		using var builds = CustomCommand.CreateBuilds(custom);
 		using var simulatedBuilds = SimulatedBuilds.FromEnvironment(custom);

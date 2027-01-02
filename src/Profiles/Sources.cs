@@ -115,7 +115,7 @@ public sealed record MouseButtonSourceDto : ButtonSourceDto
 
 public sealed record ProcessSourceDto : ButtonSourceDto
 {
-	/// <summary>File name without a path; <c>.exe</c> is optional.</summary>
+	/// <summary>A file name; <c>.exe</c> is optional. With a folder before it, only the program in that folder counts: <c>bin/Game.exe</c>.</summary>
 	public required string Program { get; init; }
 
 	public required ProcessConditionKind Condition { get; init; }

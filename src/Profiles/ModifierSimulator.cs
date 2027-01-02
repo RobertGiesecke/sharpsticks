@@ -88,6 +88,8 @@ public static class ModifierSimulator
 			LayerControls = null,
 			ValueOutputs = null,
 			ReadBack = null,
+			StartsIn = null,
+			PausedWhile = null,
 			Routes = [createRoute(input, output)],
 		});
 	}
