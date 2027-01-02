@@ -482,7 +482,7 @@ internal sealed partial class ProfileSupervisor
 	private static string OutputNames(ProfileDocument document, ImmutableHashSet<uint> ids)
 	{
 		string[] names = [..(document.Outputs?.Values ?? []).Where(output => ids.Contains(output.DeviceId)).OrderBy(static output => output.DeviceId)
-			.Select(static output => output.Name ?? $"vJoy {output.DeviceId}")];
+			.Select(static output => output.ShownName)];
 		return names.Length switch
 		{
 			0 => "its outputs",

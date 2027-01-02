@@ -1,6 +1,5 @@
 @* What this PC lacks for the profile, as the first of its problems. It belongs to the PC: it is in no file, and nothing waits for it but Start. *@
 <div class="pc-problem" id="problem-pc">
-	<span>This PC</span>
 	<p class="small bad">SharpSticks can’t make virtual sticks yet. This profile can’t run until that is allowed.</p>
 	@if (Pc.Now is { CanSetUp: true })
 	{
@@ -9,7 +8,7 @@
 			<span class="small d">A window of your system asks for your password.</span>
 		</div>
 	}
-	<PcCommand Command="@Pc.Now!.Command" Id="problem"/>
+	<PcCommand Command="@Pc.Now!.Command" Id="problem" IsOther="@Pc.Now.CanSetUp"/>
 </div>
 
 @code {

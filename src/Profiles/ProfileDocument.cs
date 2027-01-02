@@ -399,6 +399,14 @@ public sealed record OutputDto
 	public ImmutableSortedDictionary<string, string>? AxisNames { get; init; }
 	public ImmutableSortedDictionary<string, string>? ButtonNames { get; init; }
 
+	/// <summary>What a virtual device is called before anybody has given it a name. It says nothing of the system, because a profile can go from one to another.</summary>
+	/// <param name="deviceId">Its <see cref="DeviceId"/>.</param>
+	public static string UsualName(uint deviceId) => $"Virtual stick {deviceId}";
+
+	/// <summary>Its name, or the usual one. Everything that shows an output takes this.</summary>
+	[JsonIgnore]
+	public string ShownName => string.IsNullOrWhiteSpace(Name) ? UsualName(DeviceId) : Name;
+
 	/// <summary>
 	/// By axis: where it stays while the profile is paused. An axis without an entry goes to what its route gives for
 	/// a neutral input, so a throttle would drop.

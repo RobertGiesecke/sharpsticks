@@ -1068,7 +1068,7 @@ public sealed class ControlsModel
 			}
 
 			axes.UnionWith(UsedAxes(group));
-			groups.Add(new(group, output.Name ?? id, null,
+			groups.Add(new(group, output.ShownName, null,
 			[
 				..axes.Select(axis => new AxisTargetDto { Output = id, Axis = axis })
 					.Select(target => Line(new(group, Label(target.Axis)), _Text.Target(target)) with { Control = target }),

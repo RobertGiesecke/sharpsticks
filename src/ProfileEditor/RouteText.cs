@@ -526,8 +526,7 @@ public sealed class RouteText(ProfileDocument document)
 		_Outputs.GetValueOrDefault(id) ?? _Outputs.FirstOrDefault(output => string.Equals(output.Key, id, StringComparison.OrdinalIgnoreCase)).Value;
 
 	private string Device(string alias) => DeviceOf(alias)?.Name ?? "Unknown device";
-	// One without a name is called as in the lists.
-	private string Output(string id) => OutputOf(id) is { } output ? output.Name ?? id : "Unknown output";
+	private string Output(string id) => OutputOf(id)?.ShownName ?? "Unknown output";
 
 	/// <summary>The name of an input that a device doesn't have, such as "Button 18". Null if it has it, or if nobody knows.</summary>
 	/// <param name="control">What a route or a state reads.</param>

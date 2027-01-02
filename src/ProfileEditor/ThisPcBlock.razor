@@ -3,8 +3,7 @@
 @implements IDisposable
 @if (Pc.IsShown)
 {
-	<section class="pc" id="this-pc" aria-labelledby="this-pc-title">
-		<h2 id="this-pc-title">This PC</h2>
+	<section class="pc" id="this-pc" aria-label="What is missing on this PC">
 		<div class="pc-lines">
 			@if (Pc.IsDone)
 			{
@@ -26,7 +25,7 @@
 				</div>
 				@if (Pc.ShowsCommand || !now.CanSetUp)
 				{
-					<PcCommand Command="@now.Command" Id="pc" Action="Copy the command that sets up virtual sticks"/>
+					<PcCommand Command="@now.Command" Id="pc" IsOther="@now.CanSetUp" Action="Copy the command that sets up virtual sticks"/>
 				}
 			}
 			@if (Pc.Now is { LacksSdk: true } lacking)

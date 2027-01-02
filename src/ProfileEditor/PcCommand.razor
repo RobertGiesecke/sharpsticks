@@ -1,6 +1,6 @@
 @* The command that allows virtual sticks on this PC, for a terminal. *@
 <div class="pc-line pc-command">
-	<span class="d">Run this in a terminal:</span>
+	<span class="d">@(IsOther ? "Or run" : "Run") this in a terminal:</span>
 	@* A line must not end within "--yes". *@
 	<code class="m" id="@($"{Id}-command")">@foreach (var (index, word) in Command.Split(' ').Index())
 		{
@@ -14,6 +14,9 @@
 
 	/// <summary>The ids in here begin with it.</summary>
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <summary>There is a button that does the same.</summary>
+	[Parameter] public bool IsOther { get; set; }
 
 	/// <summary>The name of "Copy" in the search. Empty for all but one of them.</summary>
 	[Parameter] public string Action { get; set; } = string.Empty;

@@ -1,6 +1,5 @@
 /* The block "This PC": what the PC lacks for SharpSticks. Shared classes are in app.css. */
 .ss .pc { display: flex; align-items: baseline; gap: 16px; padding: 8px 12px; background: var(--up); border-bottom: 1px solid var(--line); border-left: 2px solid var(--live); flex: none; }
-.ss .pc h2 { font-size: inherit; font-weight: 600; margin: 0; flex: none; }
 .ss .pc p { margin: 0; }
 .ss .pc-lines { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
 .ss .pc-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }

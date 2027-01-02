@@ -13,7 +13,7 @@ public static class DevicesQuestions
 		var model = view.Model;
 		if (row.Section == DevicesSection.OtherOutputs)
 		{
-			view.Ask(new($"Your name for {row.Name}", $"vJoy {row.Slot}", null, name =>
+			view.Ask(new($"Your name for {row.Name}", OutputDto.UsualName(row.Slot), null, name =>
 			{
 				var id = DevicesEdits.NewId(model.Outputs.Keys, name, "output");
 				work.EndStep();
@@ -184,7 +184,7 @@ public static class DevicesQuestions
 			var owner = model.Outputs.FirstOrDefault(output => output.Value.DeviceId == number);
 			var use = owner.Key is null ? slot?.Status == OutputSlotStatus.Busy ? "used by another program" : "not in this profile"
 				: owner.Key == row.Id ? "assigned now"
-				: $"is {owner.Value.Name ?? "not named"}, the two swap";
+				: $"is {owner.Value.ShownName}, the two swap";
 			return slot?.ButtonCount is { } buttons ? $"{use}, {buttons} buttons" : use;
 		}
 	}

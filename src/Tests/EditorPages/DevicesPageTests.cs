@@ -191,10 +191,10 @@ public sealed class DevicesPageTests
 		await page.ClickAsync("#device-add");
 		await AnswerAsync(page, string.Empty);
 
-		Assert.StartsWith("Ready | vJoy 2", Row(page, "output/vJoy2"), StringComparison.Ordinal);
-		await page.UntilAsync(() => Stored(page).Outputs!.ContainsKey("vJoy2"));
-		var added = Stored(page).Outputs!["vJoy2"];
-		Assert.Equal((2u, "vJoy 2", 32), (added.DeviceId, added.Name, added.ButtonCount));
+		Assert.StartsWith("Ready | Virtual stick 2", Row(page, "output/virtualStick2"), StringComparison.Ordinal);
+		await page.UntilAsync(() => Stored(page).Outputs!.ContainsKey("virtualStick2"));
+		var added = Stored(page).Outputs!["virtualStick2"];
+		Assert.Equal((2u, "Virtual stick 2", 32), (added.DeviceId, added.Name, added.ButtonCount));
 		Assert.Equal([Axis.X, Axis.Y, Axis.Z], added.Axes!.Value);
 
 		Assert.False(page.Has("#device-take"));
@@ -203,6 +203,23 @@ public sealed class DevicesPageTests
 		Assert.True(page.Has("#device-take"));
 		await page.ClickAsync("#device-take");
 		Assert.False(page.Has("#device-take"));
+	}
+
+	/// <summary>The lists, the routes and the search call it the same.</summary>
+	[Fact]
+	public async Task AnOutputDeviceWithoutAName_HasOneNameEverywhere()
+	{
+		await using var page = await EditorPage.OpenAsync(new EditorHost(Flight with
+		{
+			Outputs = Flight.Outputs!.SetItem("vjoy", Flight.Outputs["vjoy"] with { Name = null }),
+		}));
+		await page.UntilAsync(() => page.Has("#tab-outputs"));
+		await page.ClickAsync("#tab-outputs");
+		await page.UntilAsync(() => page.Has("[data-device='Virtual stick 1']"));
+		Assert.DoesNotContain("Unknown output", page.Text(".ss"), StringComparison.Ordinal);
+		await page.ClickAsync("#tab-devices");
+		Assert.Contains("Virtual stick 1", Row(page, "output/vjoy"), StringComparison.Ordinal);
+		Assert.Contains("vJoy device 1", Row(page, "output/vjoy"), StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -216,7 +233,7 @@ public sealed class DevicesPageTests
 		await page.ClickAsync("#device-assign");
 		await page.ClickAsync(page.All(".dv-choice").Single(static choice => choice.Text.Contains("is vJoy 1, the two swap", StringComparison.Ordinal)));
 
-		Assert.Contains("device 1", Row(page, "output/vJoy2"), StringComparison.Ordinal);
+		Assert.Contains("device 1", Row(page, "output/virtualStick2"), StringComparison.Ordinal);
 		Assert.Contains("device 2", Row(page, "output/vjoy"), StringComparison.Ordinal);
 		Assert.Contains("missing", Row(page, "output/vjoy"), StringComparison.Ordinal);
 	}

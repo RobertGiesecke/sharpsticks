@@ -264,7 +264,7 @@ public static class PlaceText
 		Keyboard => "Keyboard",
 		Extensions when place.Tab == EditorTab.Outputs => ControlsModel.ExtensionsName,
 		{ } group when place.Tab == EditorTab.Outputs => document.Outputs is { } outputs && Find(outputs.Keys, group) is { } id
-			? outputs[id].Name ?? id
+			? outputs[id].ShownName
 			: null,
 		{ } group => document.Devices is { } devices && Find(devices.Keys, group) is { } alias ? devices[alias].Name ?? alias : null,
 		_ => null,

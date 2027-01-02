@@ -402,7 +402,8 @@ public sealed class DevicesModel
 	public static string SystemName(string system) => system == DeviceMatching.Linux ? "Linux" : "Windows";
 	public static string OtherSystem(string system) => system == DeviceMatching.Linux ? DeviceMatching.Windows : DeviceMatching.Linux;
 
-	public static string AxisNames(ImmutableArray<Axis> axes) => axes.IsDefaultOrEmpty ? "None" : string.Join(", ", axes.Select(RouteText.AxisName));
+	// A line doesn't end within "Slider 2".
+	public static string AxisNames(ImmutableArray<Axis> axes) => axes.IsDefaultOrEmpty ? "None" : string.Join(", ", axes.Select(static axis => RouteText.AxisName(axis).Replace(' ', '\u00a0')));
 
 	public string SlotName(uint slot) => SlotName(System, slot);
 
@@ -544,7 +545,7 @@ public sealed class DevicesModel
 			_ => ("Not checked", "d", "It is set up. Whether another program uses it is not known."),
 		};
 		var lacks = Lacking(lines, slot?.Axes, slot?.ButtonCount, null);
-		return new(DevicesSection.Outputs, PlaceText.OutputKey(id), output.Name ?? "Not named", SlotName(output.DeviceId))
+		return new(DevicesSection.Outputs, PlaceText.OutputKey(id), output.ShownName, SlotName(output.DeviceId))
 		{
 			Id = id,
 			Slot = output.DeviceId,

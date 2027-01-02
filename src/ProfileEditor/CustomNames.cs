@@ -93,7 +93,7 @@ internal static class CustomNames
 	/// <summary>While its code isn't there, the settings are all that is known. A device is still one of the profile's.</summary>
 	private static string? Unknown(ProfileDocument document, string setting, JsonNode? value) => value is not JsonValue plain ? null
 		: plain.GetValueKind() == JsonValueKind.String && plain.GetValue<string>() is var text
-			? document.Devices?.GetValueOrDefault(text)?.Name ?? document.Outputs?.GetValueOrDefault(text)?.Name ?? CustomText.Words(text)
+			? document.Devices?.GetValueOrDefault(text)?.Name ?? document.Outputs?.GetValueOrDefault(text)?.ShownName ?? CustomText.Words(text)
 			: $"{Lower(CustomText.Words(setting))} {plain.GetValueKind() switch { JsonValueKind.True => "on", JsonValueKind.False => "off", _ => plain.ToJsonString() }}";
 
 	private static string Lower(string text) => text.Length == 0 ? text : char.ToLowerInvariant(text[0]) + text[1..];

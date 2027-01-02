@@ -46,7 +46,7 @@ public sealed class ThisPcPageTests
 	{
 		await using var page = await OpenAsync(canMakeSticks: false, hasSdk: false);
 
-		Assert.Equal("This PC", page.Text("#this-pc h2"));
+		Assert.Equal("What is missing on this PC", page.One("#this-pc")["aria-label"]);
 		Assert.Equal("SharpSticks can’t make virtual sticks yet. Your profiles can’t run until that is allowed. This adds one rule to this PC.", page.Text("#pc-sticks p"));
 		Assert.Equal("A window of your system asks for your password.", page.Text("#pc-asks"));
 		Assert.Equal("The .NET 11 SDK isn’t installed. Your profiles run without it. You need it for extensions and for your own code.", page.Text("#pc-sdk p"));

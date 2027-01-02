@@ -39,7 +39,7 @@ public sealed record ChangeText(string Item, string Setting)
 			// An ignored one is not among the devices in effect.
 			"devices" when id.Length > 0 => Find(document => document.Devices?.GetValueOrDefault(id)?.Name ?? document.Followed?.Own?.GetValueOrDefault(id)?.Name
 				?? document.Followed?.Library?.GetValueOrDefault(id)?.Name, "Device"),
-			"outputs" when id.Length > 0 => Find(document => document.Outputs?.GetValueOrDefault(id) is { } output ? output.Name ?? $"vJoy {output.DeviceId}" : null, "Output"),
+			"outputs" when id.Length > 0 => Find(document => document.Outputs?.GetValueOrDefault(id) is { } output ? output.ShownName : null, "Output"),
 			"name" => "Profile name",
 			"layers" => "Modes",
 			"deviceFile" => "Device library",

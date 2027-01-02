@@ -179,7 +179,7 @@ public static class SearchItems
 
 		foreach (var (id, output) in document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty)
 		{
-			items.Add(new(SearchGroup.Devices, output.Name ?? id, $"output, vJoy {output.DeviceId}")
+			items.Add(new(SearchGroup.Devices, output.ShownName, $"output, {DevicesView.Of(work).Model.SlotName(output.DeviceId)}")
 			{
 				Place = here with { Tab = EditorTab.Devices, Device = PlaceText.OutputKey(id) },
 				Of = new CardSubject.Device(PlaceText.OutputKey(id)),

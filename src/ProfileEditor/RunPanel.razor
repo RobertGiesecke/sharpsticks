@@ -18,7 +18,7 @@
 		}
 		@if (Command is not null)
 		{
-			<PcCommand Command="@Command" Id="run"/>
+			<PcCommand Command="@Command" Id="run" IsOther="@(Pc is { Now.CanSetUp: true })"/>
 		}
 		else
 		{

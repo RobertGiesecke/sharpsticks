@@ -460,7 +460,7 @@ else
 		@TabButton(Tab.Routes, "What this mode does, one line per route.")
 		@TabButton(Tab.Inputs, "Every button and axis of a device, with or without a route.")
 		<button class="b @(ShowsStates ? "on" : null)" id="tab-states" data-action="@(ShowsStates ? "" : "Show States")" data-anywhere title="Things that are true or false and can be used like a button: an axis inside a zone, a program that runs or is in front." @onclick="ShowStates">States</button>
-		@TabButton(Tab.Outputs, "Every vJoy button and axis, mouse action and key a profile can send.")
+		@TabButton(Tab.Outputs, "Every button and axis of a virtual stick, mouse action and key a profile can send.")
 		@TabButton(Tab.Devices, "The sticks, pedals and virtual devices this profile uses, and what is connected.")
 		@TabButton(Tab.Profile, "When this profile runs, and its saved versions.")
 	</text>;
