@@ -84,6 +84,18 @@ public sealed class ImportUpdateTests : IDisposable
 	}
 
 	[Fact]
+	public void AFileThatIsNew_IsNotImportedAgain()
+	{
+		foreach (var (buttons, name) in ((int[], string)[])[([9, 1, 2], "Imported from other.cs"), ([9, 1, 2, 5], "Imported again")])
+		{
+			var branch = Update(Setup(buttons).Replace(Script, "other.cs", StringComparison.Ordinal))["branch"]!.GetValue<string>();
+			var list = _Store.Branches(_Profile);
+			var last = _Store.Versions(_Profile).Select(static version => version.Version).Where(version => list.BranchOf(version) == branch).Max(StringComparer.Ordinal)!;
+			Assert.Equal(name, list.Versions[last].Name);
+		}
+	}
+
+	[Fact]
 	public void SameSetup_IsNamed_AndNothingIsStored()
 	{
 		var reply = Ask("profile.import", ("file", Script), ("text", Setup(1, 2, 3)));

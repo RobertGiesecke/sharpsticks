@@ -162,6 +162,41 @@ public sealed class ImportersPageTests : IDisposable
 		await page.UntilAsync(() => Rows(page) is ["Choose a file of Other program…", "Back"]);
 	}
 
+	private const string OnlineOffer = """ "online": [{ "package": "Fabrikam.Import", "versions": ["2.0.0"], "by": "Fabrikam", "importer": true, "offers": [{ "type": "other.program", "category": "importer", "package": "Fabrikam.Import", "label": "Third program", "files": [{ "name": "Setup", "extensions": [".third"] }], "properties": [] }] }] """;
+
+	/// <summary>What is in a folder of this PC says itself which files it reads, so nobody has to choose it.</summary>
+	[Fact]
+	public async Task AFileThatNobodyHereReads_AsksWhichExtensionCan_AndIsReadByIt()
+	{
+		await using var page = await EditorPage.OpenAsync(Host($"{Here(isAllowed: false)}, {OnlineOffer}", Setup));
+		await GiveAsync(page);
+		await page.UntilAsync(() => Title(page).Contains("this runs Contoso.Import 1.0.0", StringComparison.Ordinal));
+		await ChooseRowAsync(page, "Cancel");
+
+		await ShowImportAsync(page);
+		await page.GiveFileAsync("mine.third", "<setup/>"u8.ToArray());
+		await page.UntilAsync(() => page.Has("#profile-picker") && Title(page) == "Which extension can read “mine.third”?" && Rows(page) is ["Get Fabrikam.Import…", "Back"]);
+		await page.PressAsync("Enter");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Title(page) == "Where should “mine.third” go?");
+	}
+
+	[Fact]
+	public async Task OneThatCannotReadTheFileEither_IsSaid()
+	{
+		await using var page = await EditorPage.OpenAsync(Host(OnlineOffer, Setup));
+		await ShowImportAsync(page);
+		await page.UntilAsync(() => Rows(page).Contains("From another program…"));
+		await page.TypeAsync("C:\\somewhere\\mine.fourth");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Rows(page) is ["Get Fabrikam.Import…", "Back"]);
+		await page.PressAsync("Enter");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => page.Has("#picker-error"));
+		Assert.Equal("Fabrikam.Import doesn’t read files like “mine.fourth”.", page.Text("#picker-error"));
+		Assert.Equal("No extension on this PC can, and nuget.org has none that reads files of other programs.", page.Text("#picker-programs"));
+	}
+
 	/// <summary>No profile needs an importer, so nobody has to add it to one.</summary>
 	[Fact]
 	public async Task ItsExtension_LeadsToTheImport()

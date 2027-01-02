@@ -52,7 +52,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - A zone can count only if the axis comes from below or from above, with `Entry`.
 - Merged axes have two more modes: `FartherFromCenter` and `CloserToCenter`. `Modifier` in `MergeAxesOptions` is for what comes out of both, such as one curve for a rudder of two toe brakes.
 - An extension can run something for as long as a profile or a script does, with a class that implements `IProfileCompanion`. It starts before the devices are opened, says in a sentence what is wrong, and ends after they are closed. A script has it in `Companions = [new NowRunning { FilePath = "now.txt" }]`.
-- An extension can make a profile of a file of another program, with a class that implements `IProfileImporter` and has `[ImportsFiles("Setup", ".xml")]`. It lists what it can't take over, and asks which device is which. Give the package the tag `sharpsticks-import`, and the editor offers it in “Import…”.
+- An extension can make a profile of a file of another program, with a class that implements `IProfileImporter` and has `[ImportsFiles("Setup", ".xml")]`. It lists what it can't take over, and asks which device is which. Give the package the tag `sharpsticks-import`, and the editor offers it in “Import…”. For a file that nothing on this PC reads, “Import…” asks which extension can.
 - `BuildOptions.AtStart` puts output axes somewhere until somebody moves them: `AtStart = [vJoy.BindAxis(Axis.Z).StartAt(-1)]`.
 - `WithEnds` says where a worn axis really ends and rests. What is left of its travel is then all of it.
 - Zones, toggles and inverted buttons as inputs. `InEqualZones` divides an axis into several zones of the same width.

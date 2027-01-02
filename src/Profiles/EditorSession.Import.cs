@@ -29,19 +29,20 @@ public sealed partial class EditorSession
 			}
 
 			var now = ReadDraft(store, running)?.Document ?? running.Read();
-			var last = LastImport(profileId, script) ?? KeepNow(running, static _ => true);
-			var before = ProfileJson.Parse(store.ReadVersion(profileId, last)!);
+			var before = LastImport(profileId, script);
+			var last = before ?? KeepNow(running, static _ => true);
+			var compared = ProfileJson.Parse(store.ReadVersion(profileId, last)!);
 
 			// The ids of its devices first: they are in everything that is compared after that.
 			var devices = LoadedProfile.FromDocument(now, store.ReadDeviceFile).Devices;
-			var (pairs, asked) = PairDevices(import, before, devices, answers);
+			var (pairs, asked) = PairDevices(import, compared, devices, answers);
 			if (asked.Count > 0)
 			{
 				return AskForDevices(id, import, devices, asked);
 			}
 
 			var joined = WithDevicesOf(import, now, devices, pairs);
-			var based = WithDevicesOf(before, now, devices, PairDevices(before, before, devices, answers).Pairs).Profile;
+			var based = WithDevicesOf(compared, now, devices, PairDevices(compared, compared, devices, answers).Pairs).Profile;
 			// What the script knows about the hardware goes to the library, and what the profile has otherwise stays as it is.
 			var changed = now.DeviceFile is { } library ? WithAdditions(LibraryOf(library), now.Devices, joined.Devices) : null;
 			if (changed is not null)
@@ -72,7 +73,7 @@ public sealed partial class EditorSession
 
 			// One that the user has edited, or that runs, isn't the script's alone anymore. The next one starts from the last import.
 			branch ??= store.CreateBranch(profileId, last, $"From {script}");
-			store.KeepImport(profileId, branch, ProfileJson.Write(aligned) + "\n", script, "Imported again");
+			store.KeepImport(profileId, branch, ProfileJson.Write(aligned) + "\n", script, before is null ? FirstImportName(script) : "Imported again");
 			TellList(Sessions, store, this, []);
 			TellState(Sessions, store, StateOf(store, profileId, branch)!, "file", null);
 			TellVersions(profileId, null);
@@ -110,9 +111,11 @@ public sealed partial class EditorSession
 	{
 		if (document.Origin?.Script is { Length: > 0 } script)
 		{
-			store.KeepImport(profileId, store.Branches(profileId).Open, text, script, $"Imported from {script}");
+			store.KeepImport(profileId, store.Branches(profileId).Open, text, script, FirstImportName(script));
 		}
 	}
+
+	private static string FirstImportName(string script) => $"Imported from {script}";
 
 	private StoredVersion? LastImport(string profileId, string script)
 	{

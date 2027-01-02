@@ -538,7 +538,7 @@
 					:
 					[
 						new("Choose a file…", ProgramNames is { } programs ? $"a profile (JSON) or a file of {programs}" : "a profile (JSON)", ChooseFileAsync, IsNew: true),
-						..HasPrograms ? [new("From another program…", "an extension reads its file", ShowProgramsAsync, IsNew: true)] : (List<Row>)[],
+						..HasPrograms ? [new("From another program…", "an extension reads its file", () => ShowProgramsAsync(), IsNew: true)] : (List<Row>)[],
 					];
 			case Step.ConfirmScript:
 				return

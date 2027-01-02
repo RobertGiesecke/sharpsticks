@@ -56,7 +56,7 @@ public partial class ProfilePicker
 
 	private string? ProgramTitle => _Step switch
 	{
-		Step.Programs => "Import a file of another program. An extension reads it.",
+		Step.Programs => _ProgramFile is { } unknown ? $"Which extension can read “{unknown.ShortName}”?" : "Import a file of another program. An extension reads it.",
 		Step.WhichProgram => $"Which program is “{_ProgramFile!.ShortName}” from?",
 		Step.AllowImporter => $"To read “{_ProgramFile!.ShortName}”, this runs {(_Importer!.IsOwn ? $"your code in {_Importer.Package}" : $"{_Importer.Package} {_Importer.Version}{(_Importer.By is { Length: > 0 } by ? $" by {by}" : null)}")}. {CustomText.WhatPackagesCan}",
 		Step.GetImporter => $"Get {_Wanted!.Package} {_Wanted.Version}{(_Wanted.By is { Length: > 0 } by ? $" by {by}" : null)} from nuget.org? {CustomText.WhatPackagesCan}",
@@ -94,10 +94,11 @@ public partial class ProfilePicker
 		await LoadImportersAsync();
 	}
 
-	private async Task ShowProgramsAsync()
+	/// <param name="file">One that no extension on this PC reads. It is read as soon as there is one that does.</param>
+	private async Task ShowProgramsAsync(ProgramFile? file = null)
 	{
 		await Show(Step.Programs);
-		(_Importer, _ProgramFile) = (null, null);
+		(_Importer, _ProgramFile) = (null, file);
 		if (!_CanSearch || _Offered is not null)
 		{
 			return;
@@ -131,6 +132,7 @@ public partial class ProfilePicker
 	private string? ProgramsNote => _Step != Step.Programs ? null
 		: _WhyNotOffered is { } why ? $"nuget.org can’t be asked for more of them: {why}"
 		: _CanSearch && _Offered is null ? "Looking on nuget.org for more…"
+		: _ProgramFile is not null ? _Offered.OrEmpty().IsEmpty ? $"No extension on this PC can{(_CanSearch ? ", and nuget.org has none that reads files of other programs" : null)}." : null
 		: _Importers.OrEmpty().IsEmpty && _Offered.OrEmpty().IsEmpty ? "No extension on this PC reads files of other programs, and nuget.org has none."
 		: null;
 
@@ -142,7 +144,8 @@ public partial class ProfilePicker
 				const int most = 8;
 				return
 				[
-					.._Importers.OrEmpty().SelectMany(importer => importer.Found.Take(most).Select(file => FileRow(importer, file))
+					// None of these can read the file that it is about.
+					..(_ProgramFile is null ? _Importers.OrEmpty() : []).SelectMany(importer => importer.Found.Take(most).Select(file => FileRow(importer, file))
 						.Append(new($"Choose a file of {importer.Name}…", string.Join(", ", importer.Extensions), () => ChooseFileAsync(importer), IsNew: true))),
 					.._Offered.OrEmpty().Select(offered => new Row(offered.Here is null ? $"Get {offered.Package}…" : $"Update {offered.Package} to {offered.Version}…", offered.By is { Length: > 0 } by ? $"by {by}, on nuget.org" : "on nuget.org", () =>
 					{
@@ -156,7 +159,7 @@ public partial class ProfilePicker
 			case Step.AllowImporter:
 				return [new("Allow it and import", "needs the .NET SDK", () => ReadFileAsync(allows: true)), new("Cancel", string.Empty, CloseAsync)];
 			case Step.GetImporter:
-				return [new("Get it and allow it to run", "needs the .NET SDK", GetImporterAsync), new("Back", string.Empty, ShowProgramsAsync)];
+				return [new("Get it and allow it to run", "needs the .NET SDK", GetImporterAsync), new("Back", string.Empty, () => ShowProgramsAsync(_ProgramFile))];
 			case Step.WhichHardware:
 				return
 				[
@@ -185,8 +188,20 @@ public partial class ProfilePicker
 	private ImmutableArray<ListedImporter> ImportersFor(string file) => [.._Importers.OrEmpty().Where(importer => importer.Takes(file))];
 
 	/// <summary>For a path that somebody types.</summary>
-	private IEnumerable<Row> PathRows(string path) =>
-		ImportersFor(path).Select(importer => new Row($"Import “{path}”", $"a file of {importer.Name}", () => TakeFileAsync(importer, new(path)), IsNew: true));
+	private IEnumerable<Row> PathRows(string path)
+	{
+		if (ImportersFor(path) is { IsEmpty: false } importers)
+		{
+			return importers.Select(importer => new Row($"Import “{path}”", $"a file of {importer.Name}", () => TakeFileAsync(importer, new(path)), IsNew: true));
+		}
+
+		ProgramFile file = new(path);
+		var isWhole = file.ShortName.Length < path.Length && file.ShortName.LastIndexOf('.') is > 0 and var dot && dot < file.ShortName.Length - 1;
+		return HasPrograms && isWhole && !IsOurs(path) ? [new($"Import “{path}”", "choose an extension that can read it", () => ShowProgramsAsync(file), IsNew: true)] : [];
+	}
+
+	/// <summary>Files that are never for an importer alone: profiles and extensions.</summary>
+	private static bool IsOurs(string file) => file.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || PackageSender.IsPackage(file);
 
 	private Task ChooseFileAsync(ListedImporter importer)
 	{
@@ -201,7 +216,7 @@ public partial class ProfilePicker
 		return importer.IsAllowed ? ReadFileAsync(allows: false) : Show(Step.AllowImporter);
 	}
 
-	/// <summary>A file that was chosen or dropped, if an extension knows such files.</summary>
+	/// <summary>A file that was chosen or dropped, if an extension knows such files. For one that nobody knows, it asks which extension can read it.</summary>
 	/// <returns>False if it is for somebody else.</returns>
 	private async Task<bool> TakeChosenAsync(IBrowserFile file)
 	{
@@ -211,7 +226,7 @@ public partial class ProfilePicker
 		}
 
 		var importers = ImportersFor(file.Name);
-		if (importers.IsEmpty)
+		if (importers.IsEmpty && (!HasPrograms || IsOurs(file.Name)))
 		{
 			return false;
 		}
@@ -238,7 +253,7 @@ public partial class ProfilePicker
 		}
 
 		// Other programs have files with this ending too, and a profile is one that the app reads itself.
-		if (content is not null && file.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && Encoding.UTF8.GetString(content).Contains("\"formatVersion\"", StringComparison.Ordinal))
+		if (content is not null && (importers.IsEmpty || IsOurs(file.Name)) && Encoding.UTF8.GetString(content).Contains("\"formatVersion\"", StringComparison.Ordinal))
 		{
 			return false;
 		}
@@ -252,6 +267,12 @@ public partial class ProfilePicker
 		}
 
 		ProgramFile chosen = new(file.Name, content);
+		if (importers.IsEmpty)
+		{
+			await ShowProgramsAsync(chosen);
+			return true;
+		}
+
 		// The one whose row opened the dialog, or the only one.
 		if ((importers.FirstOrDefault(importer => importer == _Importer) ?? (importers.Length == 1 ? importers[0] : null)) is { } reader)
 		{
@@ -302,7 +323,7 @@ public partial class ProfilePicker
 
 	private async Task GetImporterAsync()
 	{
-		var wanted = _Wanted!;
+		var (wanted, file) = (_Wanted!, _ProgramFile);
 		await BeginWorkAsync($"Getting {wanted.Package} from nuget.org…");
 		StateHasChanged();
 		try
@@ -314,16 +335,25 @@ public partial class ProfilePicker
 			});
 			_Importers = [.._Importers.OrEmpty().Where(importer => !ProfileIds.Comparer.Equals(importer.Package, wanted.Package)), ..ListedImporter.ReadAll(reply)];
 			_Offered = [.._Offered.OrEmpty().Where(offered => offered != wanted)];
-			if (_Step == Step.Working)
+			if (_Step != Step.Working)
 			{
-				await ShowProgramsAsync();
+				// Cancelled.
+			}
+			else if (file is not null && ImportersFor(file.ShortName) is [var reader, ..])
+			{
+				await TakeFileAsync(reader, file);
+			}
+			else
+			{
+				await ShowProgramsAsync(file);
+				_Error = file is null ? null : $"{wanted.Package} doesn’t read files like “{file.ShortName}”.";
 			}
 		}
 		catch (HostException exception)
 		{
 			if (_Step == Step.Working)
 			{
-				await ShowProgramsAsync();
+				await ShowProgramsAsync(file);
 				_Error = exception.Message;
 			}
 		}
