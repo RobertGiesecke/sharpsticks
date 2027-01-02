@@ -115,12 +115,12 @@ public static class ModifierWords
 		}
 	}
 
-	/// <summary>Such as "A change here changes 3 routes." Null if nothing uses it.</summary>
+	/// <summary>Such as "A change here changes 3 routes." Those that have it through another modifier are among them. Null if nothing uses it.</summary>
 	public static string? Changes(ProfileDocument document, string id)
 	{
 		var routes = SharedReferences.RoutesReached(document, id);
 		var used = SharedReferences.Of(document, id);
-		string[] all = [..new[] { Count(routes, "route"), Count(used.Modifiers.Length, "other modifier"), Count(used.Settings.Length, "setting") }.Where(static text => text.Length > 0)];
+		string[] all = [..new[] { Count(routes, "route"), Count(routes == 0 ? used.Modifiers.Length : 0, "other modifier"), Count(used.Settings.Length, "setting") }.Where(static text => text.Length > 0)];
 		return all.Length == 0 ? null : $"A change here changes {(all.Length == 1 ? all[0] : $"{string.Join(", ", all[..^1])} and {all[^1]}")}.";
 
 		static string Count(int count, string word) => count == 0 ? string.Empty : SharedUses.Count(count, word);

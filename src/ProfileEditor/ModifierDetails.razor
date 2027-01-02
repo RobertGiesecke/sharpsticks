@@ -72,7 +72,7 @@ else
 }
 <LeverReads Work="Work" Uses="RouteReading.InnerUses(document, id)" Blend="shape?.Blend"/>
 <div class="modifier-uses" id="modifier-uses">
-	<span class="d small">@(uses.Count == 0 ? "Not used yet. Pick it in a route, in the list of modifiers there." : "Used by")</span>
+	<span class="d small">@(uses.Count == 0 ? "Not used. Pick it in a route, in the list of modifiers there." : "Used by")</span>
 	@if (uses.Count > 0)
 	{
 		<div><ControlUses Work="Work" Uses="uses" Prefix="modifier-use" OnShowRoute="ShowRouteAsync" OnGo="OnGo"/></div>

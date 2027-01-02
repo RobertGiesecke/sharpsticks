@@ -55,7 +55,7 @@ public sealed class SharedReferencesTests
 	{
 		var document = Parse(Ref("gone"), $$""" "both": { "name": "Both", {{Steps(Ref("gone"), """{ "kind": "smoothing" }""")}} } """);
 		Assert.Equal("1 route, 1 modifier", SharedReferences.Of(document, "gone").Text);
-		Assert.Equal("A change here changes 1 route and 1 other modifier.", ModifierWords.Changes(document, "gone"));
+		Assert.Equal("A change here changes 1 route.", ModifierWords.Changes(document, "gone"));
 
 		var after = SharedReferences.RemoveWithCopies(document, "gone");
 

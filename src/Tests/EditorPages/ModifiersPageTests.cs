@@ -72,8 +72,9 @@ public sealed class ModifiersPageTests
 	{
 		await using var page = await OpenAsync("stick");
 
-		Assert.Equal("A change here changes 3 routes and 1 other modifier.", page.Text("#modifier-changes"));
+		Assert.Equal("A change here changes 3 routes.", page.Text("#modifier-changes"));
 		Assert.Equal(["a", "b", "aim"], page.All("#modifier-uses [data-use]").Select(static use => use["data-use"]!));
+		Assert.StartsWith("Modifier Fine aim (1 route)", page.Text("#modifier-uses [data-use=aim]"), StringComparison.Ordinal);
 		Assert.False(page.Has("#curve-select"));
 		await page.EnterAsync("#p-exponent", "3");
 		await page.UntilAsync(() => Stored(page).Curves!["stick"] is CurveDto { Exponent: 3.0, Name: "Stick" });
@@ -129,6 +130,7 @@ public sealed class ModifiersPageTests
 		Assert.Equal(("stick", "modifiers-list"), (Selected(page), page.FocusedId));
 		await page.PressAsync("Ctrl+z");
 		Assert.Contains("Older", Names(page));
+		Assert.Equal("old", Selected(page));
 
 		await page.FocusAsync("#modifiers-list");
 		await page.PressAsync("Insert");
@@ -152,7 +154,7 @@ public sealed class ModifiersPageTests
 		Assert.All(["a", "b"], route => Assert.Equal(new CurveDto { Name = "Stick", Exponent = 1.8, Max = 0.9 }, Modifier(page, route)));
 
 		await page.ClickAsync("#undo");
-		await page.ClickAsync(Row("stick"));
+		Assert.Equal("stick", Selected(page));
 		await page.ClickAsync("#modifier-remove");
 		await page.ClickAsync(page.All(".pick-row").First(static row => row.Text.StartsWith("Use another one", StringComparison.Ordinal)));
 		// The blend has it inside, so it can't take its place.

@@ -25,7 +25,7 @@ public static class PickerCustom
 			{
 				Text = offer.Text,
 				Sub = offer.AboutInGroup,
-				Category = category == CustomCategories.Output ? "Button" : "Custom",
+				Category = category switch { CustomCategories.Output => "Button", CustomCategories.Modifier => string.Empty, _ => "Custom" },
 				Group = group,
 				Of = offer.Card,
 				Choose = () => done(offer),

@@ -47,7 +47,7 @@ public static class PickerStep
 		yield return Of("Only while a button is held…", "does nothing without the button", () => Button(work, button => done(new(ModifierStages.WhileHeld(null, (ButtonSourceDto)button.Value), button.Prepare), "While held")));
 		yield return Of("Value of another axis…", "takes the place of what comes in", () => Axis(work, axis => done(axis, "Another axis")));
 
-		static PickerItem Of(string text, string about, Func<PickerPage?> choose) => new() { Text = text, Sub = about, Category = "Built in", Choose = choose };
+		static PickerItem Of(string text, string about, Func<PickerPage?> choose) => new() { Text = text, Sub = about, Choose = choose };
 	}
 
 	/// <summary>Asks for the button of "only while a button is held".</summary>

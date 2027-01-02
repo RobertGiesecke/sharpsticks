@@ -11,6 +11,7 @@ public static class ModifierUses
 		var document = work.Document;
 		var text = new RouteText(document);
 		var used = SharedReferences.Of(document, id);
+		var counted = used.Routes.ToHashSet(ProfileIds.Comparer);
 		return
 		[
 			..document.Routes.OrEmpty().Where(route => used.Routes.Contains(route.Id)).Select(route => new ControlUse(route.Id, text.Title(route), PlaceOf(work, route, id))
@@ -18,9 +19,17 @@ public static class ModifierUses
 				Route = route,
 				End = text.Outputs(route) is { IsEmpty: false } outputs ? Endpoint.Join([text.Line(route).Input, ..outputs], ", ") : text.Line(route).Input,
 			}),
-			..used.Modifiers.Select(other => new ControlUse(other, $"Modifier {SharedModifiers.Name(document, document.Curves![other])}", PlaceText.OfModifier(work, other))),
+			..used.Modifiers.Select(other => new ControlUse(other, $"Modifier {SharedModifiers.Name(document, document.Curves![other])} ({Through(other)})", PlaceText.OfModifier(work, other))),
 			..used.Settings.Select(path => PlaceText.OfPath(work, path) is ({ } name, { } place) ? new ControlUse(path, name, place) { Detail = TypeOf(work, path) } : null).OfType<ControlUse>(),
 		];
+
+		// Every route counts once, so that the lines add up to what a change here changes.
+		string Through(string other)
+		{
+			var routes = document.Routes.OrEmpty().Where(route => DetailsCurves.IsUsedBy(document, route, other)).ToList();
+			var more = routes.Count(route => counted.Add(route.Id));
+			return more > 0 ? SharedUses.Count(more, "route") : routes.Count > 0 ? "no other route" : "no route";
+		}
 	}
 
 	/// <summary>Where the route has it, with that part opened.</summary>

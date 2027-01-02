@@ -29,6 +29,13 @@ public partial class Editor
 			return;
 		}
 
+		// A modifier that is back is selected again, as it was before it was removed.
+		if (_Tab == EditorTab.Modifiers && work.Undone is { } undone
+		    && undone.After.Curves?.Keys.FirstOrDefault(id => undone.Before.Curves?.ContainsKey(id) != true) is { } back)
+		{
+			PaneSelection.Of(work).SelectModifier(back);
+		}
+
 		// A sentence about the step itself says more than what it has changed.
 		(_KnownStep, _StepToSay) = (work.Undone, work.Notice is null ? work.Undone : null);
 		if (_StepToSay is null)
