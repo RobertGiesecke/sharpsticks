@@ -430,7 +430,6 @@ public sealed class CustomTypesGeneratorTests
 	}
 
 	[Theory]
-	[InlineData("IButtonModifier")]
 	[InlineData("IAxisSource")]
 	[InlineData("IButtonSource")]
 	public void WhatTheRuntimeCantRunYet_IsRefusedByName(string type)

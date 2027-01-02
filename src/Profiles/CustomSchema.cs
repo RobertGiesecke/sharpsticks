@@ -39,9 +39,6 @@ public static class CustomCategories
 
 	/// <summary>An <see cref="IProfileCompanion"/>. <see cref="CustomSchema.Switch"/> is what its switch in the profile says.</summary>
 	public const string Companion = "companion";
-
-	//TODO: IButtonModifier, once button routes have a modifier and it can ask the runtime to be called again
-	// without a change of input.
 }
 
 /// <summary>What a custom source gives.</summary>

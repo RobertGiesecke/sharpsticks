@@ -225,13 +225,8 @@ internal sealed partial class CustomTypeParser
 		_IsValueSource = Implements(_Type, Library + "IComputedValueSource");
 		_IsButtonSource = Implements(_Type, Library + "IComputedButtonSource");
 
-		//TODO: button modifiers. The runtime never calls one.
 		// Of all sources outside the library, the runtime only takes computed ones, also for data from outside.
-		if (Implements(_Type, Library + "IButtonModifier"))
-		{
-			Add(CustomTypeDiagnostics.NotSupportedYet, _Type, _Type.Name, "IButtonModifier", "remove [DeriveConfig]");
-		}
-		else if (!_IsAxisSource && Implements(_Type, Library + "IAxisSource"))
+		if (!_IsAxisSource && Implements(_Type, Library + "IAxisSource"))
 		{
 			Add(CustomTypeDiagnostics.NotSupportedYet, _Type, _Type.Name, "IAxisSource",
 				"implement IComputedAxisSource, which is also for data from outside, or remove [DeriveConfig]");
