@@ -589,7 +589,7 @@ public sealed class CustomBuildPackageTests : CustomBuildTestBase
 	public void AnId_IsChecked()
 	{
 		using var session = Session();
-		Assert.Equal("TestProfile.Extensions", Extension(session, "check", """ "name": "Test profile" """).GetProperty("suggested").GetString());
+		Assert.Equal("YourName.SharpSticks.TestProfile", Extension(session, "check", """ "name": "Test profile" """).GetProperty("suggested").GetString());
 		Assert.Equal(JsonValueKind.Null, Extension(session, "check", """ "package": "Mine.Extensions" """).GetProperty("problem").ValueKind);
 		Assert.Contains("SharpSticks", Extension(session, "check", """ "package": "SharpSticks.Mine" """).GetProperty("problem").GetString());
 		Assert.Equal("package.id", Code(Extension(session, "create", """ "scope": "profile", "package": "../evil" """)));

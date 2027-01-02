@@ -12,7 +12,7 @@ public interface ICustomCode
 	/// <exception cref="ProfileException">The folders can't be read.</exception>
 	ImmutableArray<CodeSolution> Solutions();
 
-	/// <summary>An id that can be used, such as <c>InTheBlack.Extensions</c>.</summary>
+	/// <summary>An id that can be used, such as <c>YourName.SharpSticks.InTheBlack</c>.</summary>
 	/// <param name="name">Free text, such as the name of a profile. Null for any.</param>
 	string Suggest(string? name);
 

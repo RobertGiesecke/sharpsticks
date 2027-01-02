@@ -54,7 +54,7 @@ public sealed class AddExtensionPageTests : ExtensionsPageTestBase
 		await using var page = await OpenAsync();
 		await page.ClickAsync("#ext-add");
 		await page.ClickAsync(page.All("#pick-list .pick-row").Single(static row => row.One(".nm").Text == "New extension…"));
-		await page.UntilAsync(() => page.One("#picker-text").Value == "Adding.Extensions" && Names(page) is ["Create Adding.Extensions"]);
+		await page.UntilAsync(() => page.One("#picker-text").Value == "YourName.SharpSticks.Adding" && Names(page) is ["Create YourName.SharpSticks.Adding"]);
 
 		await page.FillAsync("#picker-text", "mine.extensions");
 		await page.UntilAsync(() => Names(page) is [] && page.Has("#picker-none") && page.Text("#picker-none").Contains("already", StringComparison.Ordinal));

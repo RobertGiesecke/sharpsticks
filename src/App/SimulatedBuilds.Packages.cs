@@ -652,8 +652,7 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 
 		public string Suggest(string? name)
 		{
-			var stem = ExtensionId.StemFor(name ?? "My");
-			return Enumerable.Range(1, int.MaxValue).Select(number => $"{stem}{(number == 1 ? string.Empty : number.ToString(CultureInfo.InvariantCulture))}.Extensions").First(id => WhyNot(id) is null);
+			return ExtensionId.Suggest(name, Solutions().Where(static solution => !solution.IsOld).Select(static solution => solution.Id), id => WhyNot(id) is null);
 		}
 
 		public string? WhyNot(string id)

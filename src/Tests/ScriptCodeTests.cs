@@ -95,7 +95,7 @@ public sealed class ScriptCodeTests : IDisposable
 	{
 		var question = Import()["classes"]!;
 		Assert.Equal([Own], question["types"]!.AsArray().Select(static type => type!.GetValue<string>()));
-		Assert.Equal("TestProfile.Extensions", question["suggested"]!.GetValue<string>());
+		Assert.Equal("YourName.SharpSticks.TestProfile", question["suggested"]!.GetValue<string>());
 		Assert.Empty(_Store.List());
 		Assert.Empty(_Builds.Code.Solutions());
 	}

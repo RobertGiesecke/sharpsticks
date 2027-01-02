@@ -125,7 +125,7 @@ internal static partial class Program
 		                            With --yes, it doesn't ask, and with sudo neither. With --remove, it takes the rule away again
 		sharpsticks custom --id <id>
 		                            Create the code of an extension with this package id, such as
-		                            YourName.Extensions, and print its folder
+		                            YourName.SharpSticks.ButtonBox, and print its folder
 		                            With --profile <file>, that profile uses it. With --global, all profiles do
 		sharpsticks remove-link     Remove the link sharpsticks: from Windows, before you delete SharpSticks
 		""";

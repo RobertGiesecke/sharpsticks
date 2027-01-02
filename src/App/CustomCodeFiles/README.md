@@ -918,6 +918,7 @@ Packages that are only on this PC go into the folder `packages` in your `sharpst
 
 The id and the version are in `Extensions/Extensions.csproj`, as `PackageId` and `Version`.
 
+- **An id has three parts**: your name or that of your group, `SharpSticks`, and what the extension is for, such as `Acme.SharpSticks.ButtonBox`. So people see at once on nuget.org what it belongs to and who has made it. Ids that begin with `SharpSticks.` are only for SharpSticks itself.
 - **The version is the one you mean**, for example `1.0.0`. The app counts its own builds: `1.0.0-debug.1`, `1.0.0-debug.2` and so on. It never uses a number twice, and it goes on counting when you change the version.
 - **A profile names the package and one exact version**, under `packages`: `{ "id": "{{id}}", "follow": true, "version": "1.0.0-debug.7" }`. With `follow`, **Reload extensions** moves the version to the newest build. Without it, the version stays until you choose another one.
 - **Each branch of a profile has its own list.** So one branch can follow your newest code while another one stays with a version that works.

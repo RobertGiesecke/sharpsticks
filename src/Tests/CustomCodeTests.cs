@@ -145,27 +145,49 @@ public sealed partial class CustomCodeTests : IDisposable
 	}
 
 	[Theory]
-	[InlineData("In The Black", "InTheBlack.Extensions")]
-	[InlineData(@"..\..\evil", "Evil.Extensions")]
-	[InlineData("  4 axes  ", "4Axes.Extensions")]
-	[InlineData("😀", "My.Extensions")]
-	[InlineData("Cafe\u0301 1", "Cafe1.Extensions")]
-	[InlineData("Ünï", "Uni.Extensions")]
-	[InlineData("CON", "CON2.Extensions")]
-	[InlineData("com1", "Com12.Extensions")]
-	[InlineData("SharpSticks", "SharpSticks2.Extensions")]
-	[InlineData(null, "My.Extensions")]
-	public void AName_GivesAnId(string? name, string id) => Assert.Equal(id, Custom().Suggest(name));
+	[InlineData("In The Black", "InTheBlack")]
+	[InlineData(@"..\..\evil", "Evil")]
+	[InlineData("  4 axes  ", "4Axes")]
+	[InlineData("😀", "Extensions")]
+	[InlineData("Cafe\u0301 1", "Cafe1")]
+	[InlineData("Ünï", "Uni")]
+	[InlineData("CON", "CON")]
+	[InlineData("SharpSticks", "SharpSticks")]
+	[InlineData(null, "Extensions")]
+	public void AName_GivesAnId(string? name, string thing) => Assert.Equal($"YourName.SharpSticks.{thing}", Custom().Suggest(name));
+
+	/// <summary>Who has said once who they are isn't asked for it again.</summary>
+	[Fact]
+	public void TheNameOfTheMaker_IsTakenFromTheirOtherCode()
+	{
+		var folder = Custom().Create("Acme.SharpSticks.ButtonBox").Folder;
+		Assert.Equal("Acme.SharpSticks.Pedals", Custom().Suggest("pedals"));
+		Assert.Equal("Acme.SharpSticks.ButtonBox2", Custom().Suggest("button box"));
+
+		var files = Content(folder);
+		Assert.Contains("namespace Acme.SharpSticks.ButtonBox;", files["Extensions/MouseAssist.cs"]);
+		Assert.Contains("\"acme.buttonbox.mouseAssist\"", files["Extensions/MouseAssist.cs"]);
+	}
+
+	[Theory]
+	[InlineData("Acme.SharpSticks.Mouse", "Acme.SharpSticks.Mouse_")]
+	[InlineData("System.SharpSticks.4axes", "System_.SharpSticks._4axes")]
+	public void ANamespace_HidesNothingThatTheCodeNeeds(string id, string expected) =>
+		Assert.Contains($"namespace {expected};", Content(Custom().Create(id).Folder)["Extensions/Chord.cs"]);
+
+	[Fact]
+	public void AnIdLikeOurs_IsRefused_AndTheAnswerSaysWhatToTake() =>
+		Assert.Equal("Ids that start with SharpSticks are for the packages of SharpSticks itself. Put a name of yours before it, such as YourName.SharpSticks.ButtonBox.", Custom().WhyNot("SharpSticks.ButtonBox"));
 
 	[Fact]
 	public void AnIdInUse_GetsANumber()
 	{
-		Custom().Create("Mine.Extensions");
-		Assert.Equal("Mine2.Extensions", Custom().Suggest("mine"));
+		Custom().Create("YourName.SharpSticks.Mine");
+		Assert.Equal("YourName.SharpSticks.Mine2", Custom().Suggest("mine"));
 		Directory.CreateDirectory(Path.Combine(_Home, "packages"));
-		File.WriteAllText(Path.Combine(_Home, "packages", "mine2.extensions.1.0.0.nupkg"), string.Empty);
-		Assert.Equal("Mine3.Extensions", Custom().Suggest("mine"));
-		Assert.Equal("There is an extension with this id already.", Custom().WhyNot("MINE.Extensions"));
+		File.WriteAllText(Path.Combine(_Home, "packages", "yourname.sharpsticks.mine2.1.0.0.nupkg"), string.Empty);
+		Assert.Equal("YourName.SharpSticks.Mine3", Custom().Suggest("mine"));
+		Assert.Equal("There is an extension with this id already.", Custom().WhyNot("yourname.SharpSticks.MINE"));
 	}
 
 	[Theory]
@@ -193,7 +215,7 @@ public sealed partial class CustomCodeTests : IDisposable
 	{
 		Assert.NotNull(Custom().WhyNot(new('a', 101)));
 		Assert.Null(Custom().WhyNot(new('a', 100)));
-		Assert.Equal(40 + ".Extensions".Length, Custom().Suggest(new('a', 300)).Length);
+		Assert.Equal("YourName.SharpSticks.".Length + 40, Custom().Suggest(new('a', 300)).Length);
 	}
 
 	[Fact]
@@ -549,7 +571,14 @@ public sealed partial class CustomCodeTests : IDisposable
 	{
 		var project = CustomCodeTemplate.Files(Id, Version).Single(static file => file.Name == "Extensions/Extensions.csproj").Text;
 		Assert.Contains($"<PackageTags>{NuGetFeed.Tag}</PackageTags>", project);
-		Assert.Contains($"`{NuGetFeed.Tag}`", Readme());
+		Assert.Contains("SharpSticksExtensionPackageTags", project);
+		Assert.All([NuGetFeed.Tag, ExtensionTags.Import], static tag => Assert.Contains($"`{tag}`", Readme()));
+		Assert.All([ExtensionTags.Vendor, ExtensionTags.Device, ExtensionTags.Game], tag =>
+		{
+			Assert.Contains($"`{tag}<", Readme());
+			Assert.Contains(tag, project);
+		});
+		Assert.All(ExtensionTags.SharedVendors, static vendor => Assert.Contains($"`{vendor:x4}`", Readme()));
 	}
 
 	[Fact]
@@ -564,7 +593,8 @@ public sealed partial class CustomCodeTests : IDisposable
 		[
 			"Extensions", "Tests", "Steps", "MouseAssist", "ButtonAxis", "NowRunning", "StickCurve", "StatusColor", "Delay", "Device", "NaN", "TState", "TValue", "TimeSpan",
 			"ImmutableArray", "KeyNotFoundException", "IDisposable", "Assert.Equal", "Globals.Extensions", "NuGet.Config",
-			"SharpSticks.Testing", "System.ComponentModel", "Ms", "All", "Thread.Sleep", "Console.WriteLine", "PackageId", "PackageTags", "Version", "IsAotCompatible",
+			"SharpSticks.Testing", "System.ComponentModel", "Ms", "All", "Thread.Sleep", "Console.WriteLine", "PackageId", "PackageTags", "Version", "IsAotCompatible", "Title", "Description",
+			"SharpSticks", "Acme.SharpSticks.ButtonBox",
 			// Generated, and in SharpSticks.Console, which this project doesn't use.
 			"CustomTypes", "CustomTypes.All", "CustomTypes.TryGet", "CustomTypes.Exports", "BuildAndRunAsConsole",
 		];

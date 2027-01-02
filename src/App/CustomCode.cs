@@ -123,15 +123,7 @@ internal sealed partial class CustomCode(
 
 	public string Suggest(string? name)
 	{
-		var stem = ExtensionId.StemFor(name ?? "My");
-		for (var number = 1;; number++)
-		{
-			var id = $"{stem}{(number > 1 ? number.ToString(CultureInfo.InvariantCulture) : string.Empty)}.Extensions";
-			if (WhyNot(id) is null)
-			{
-				return id;
-			}
-		}
+		return ExtensionId.Suggest(name, Solutions().Where(static solution => !solution.IsOld).Select(static solution => solution.Id), id => WhyNot(id) is null);
 	}
 
 	public string? WhyNot(string id) => ExtensionId.WhyNot(id) ?? Try(() => IsInUse(id) ? "There is an extension with this id already." : null);
@@ -434,12 +426,21 @@ internal static partial class ExtensionId
 	private const int MaxLength = 100;
 	private const int MaxStem = 40;
 
+	/// <summary>In an id of somebody else, between their name and what the extension is for.</summary>
+	private const string Ours = ".SharpSticks.";
+
+	/// <summary>Until the user has said who they are.</summary>
+	private const string Nobody = "YourName";
+
+	/// <summary>For texts that say how an id looks.</summary>
+	public const string Example = $"{Nobody}{Ours}ButtonBox";
+
 	/// <summary>Why nobody can make an extension with this id, whatever there is on this PC. Null if it is fine.</summary>
 	public static string? WhyNot(string id)
 	{
 		if (id.Length == 0)
 		{
-			return "An extension needs an id, such as YourName.Extensions.";
+			return $"An extension needs an id, such as {Example}.";
 		}
 
 		if (id.Length > MaxLength)
@@ -454,7 +455,7 @@ internal static partial class ExtensionId
 
 		if (id.StartsWith("SharpSticks.", StringComparison.OrdinalIgnoreCase) || id.Equals("SharpSticks", StringComparison.OrdinalIgnoreCase))
 		{
-			return "Ids that start with SharpSticks are for the packages of SharpSticks itself.";
+			return $"Ids that start with SharpSticks are for the packages of SharpSticks itself. Put a name of yours before it, such as {Example}.";
 		}
 
 		// The folder has the name of the id, and Windows opens a device for these, whatever comes after the dot.
@@ -462,6 +463,20 @@ internal static partial class ExtensionId
 		return first is "con" or "prn" or "aux" or "nul" || first.Length == 4 && first[..3] is "com" or "lpt" && char.IsDigit(first[^1])
 			? $"Windows doesn’t allow a folder that starts with {id.Split('.')[0]}."
 			: null;
+	}
+
+	/// <summary>
+	/// An id for a new extension. All extensions have the same form: who has made it, SharpSticks, and what it is for. So it is at home
+	/// beside those of others on nuget.org, and nobody takes it for one of SharpSticks itself.
+	/// </summary>
+	/// <param name="name">What it is for. Null if nobody has said that.</param>
+	/// <param name="own">The ids of the user's own code. A name that was used in them before is used again.</param>
+	/// <param name="isFree">Whether nothing has an id yet.</param>
+	public static string Suggest(string? name, IEnumerable<string> own, Func<string, bool> isFree)
+	{
+		var maker = own.Select(static id => id.IndexOf(Ours, StringComparison.OrdinalIgnoreCase) is > 0 and var at ? id[..at] : null).FirstOrDefault(static before => before is not null) ?? Nobody;
+		var stem = name?.Normalize(NormalizationForm.FormD).Any(char.IsAsciiLetterOrDigit) == true ? StemFor(name) : "Extensions";
+		return Enumerable.Range(1, int.MaxValue).Select(number => $"{maker}{Ours}{stem}{(number > 1 ? number.ToString(CultureInfo.InvariantCulture) : string.Empty)}").First(isFree);
 	}
 
 	/// <summary>"In The Black" gives InTheBlack.</summary>
@@ -490,19 +505,15 @@ internal static partial class ExtensionId
 	public static string NamespaceOf(string id)
 	{
 		var parts = id.Replace('-', '_').Split('.').Select(static part => char.IsDigit(part[0]) || _Keywords.Contains(part) ? "_" + part : part).ToArray();
-		if (_Hiding.Contains(parts[0]))
-		{
-			parts[0] += "_";
-		}
-
-		return string.Join('.', parts);
+		// Each of them is looked at before the names that the code gets from somewhere else.
+		return string.Join('.', parts.Select(static part => _Hiding.Contains(part) ? part + "_" : part));
 	}
 
-	/// <summary>In front of the names that profiles store: <c>Hunternet2.Extensions</c> gives hunternet2.</summary>
+	/// <summary>In front of the names that profiles store: <c>Hunternet2.Extensions</c> gives hunternet2, and <c>Acme.SharpSticks.ButtonBox</c> gives acme.buttonbox.</summary>
 	public static string PrefixOf(string id)
 	{
 		const string usual = ".Extensions";
-		return (id.EndsWith(usual, StringComparison.OrdinalIgnoreCase) ? id[..^usual.Length] : id).ToLowerInvariant();
+		return (id.EndsWith(usual, StringComparison.OrdinalIgnoreCase) ? id[..^usual.Length] : id).ToLowerInvariant().Replace(Ours.ToLowerInvariant(), ".");
 	}
 
 	[GeneratedRegex(@"^[A-Za-z0-9_]+([.-][A-Za-z0-9_]+)*\z")]

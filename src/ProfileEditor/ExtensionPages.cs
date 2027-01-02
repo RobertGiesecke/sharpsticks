@@ -272,9 +272,12 @@ public static partial class ExtensionPages
 		var list = work.Code!.Extensions;
 		// One that was packed before keeps its id.
 		var known = list.Rows.OrEmpty().Concat(list.Others).FirstOrDefault(row => string.Equals(row.Script?.Path, path, StringComparison.OrdinalIgnoreCase));
-		return Id(list, known?.Id ?? ExtensionScript.IdOf(name), $"Package id for {name}", "Use", "The script stays where it is. After you change it, you can pack it again here.",
+		return Id(list, known?.Id ?? IdFor(list, ExtensionScript.IdOf(name)), $"Package id for {name}", "Use", "The script stays where it is. After you change it, you can pack it again here.",
 			id => Scope(work, id, isGlobal => AddAndShowAsync(work, id, list.PackScriptAsync(id, path, isGlobal)), $"{name} is packed now, and that runs its code.", isOwn: true), path);
 	}
+
+	/// <summary>An id of the same maker as the one that the app suggests.</summary>
+	private static string IdFor(ExtensionList list, string thing) => list.Suggested[..(list.Suggested.LastIndexOf('.') + 1)] + thing;
 
 	private static async Task<bool> AddFileAsync(Workspace work, ChosenPackage file, bool isGlobal)
 	{
@@ -323,7 +326,7 @@ public static partial class ExtensionPages
 		Note = note,
 		IsText = true,
 		Start = start,
-		Hint = "Such as MyName.Extensions.",
+		Hint = "Such as YourName.SharpSticks.ButtonBox.",
 		Check = id => list.CheckAsync(id, script),
 		Create = typed => typed.Length == 0 ? [] : [new() { Text = $"{verb} {typed}", IsNew = true, Choose = () => done(typed) }],
 	};

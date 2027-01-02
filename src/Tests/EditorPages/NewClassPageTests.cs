@@ -49,7 +49,7 @@ public sealed class NewClassPageTests
 
 		await page.ChooseAsync("#curve-select", "New custom modifier…");
 		await page.UntilAsync(() => page.Has("#picker-text"));
-		Assert.EndsWith(".Extensions", page.One("#picker-text").Value, StringComparison.Ordinal);
+		Assert.Contains(".SharpSticks.", page.One("#picker-text").Value, StringComparison.Ordinal);
 		await page.PressAsync("Enter");
 		await page.UntilAsync(() => Names(page) is ["Only New one", "All profiles", "Cancel"]);
 		await page.PressAsync("Enter");
@@ -98,7 +98,7 @@ public sealed class NewClassPageTests
 
 		await page.ClickAsync("#origin-in");
 		await page.ClickAsync(page.All(".pick-row").First(static row => row.Text.Contains("New custom source", StringComparison.Ordinal)));
-		await page.UntilAsync(() => page.One("#picker-text").Value.EndsWith(".Extensions", StringComparison.Ordinal));
+		await page.UntilAsync(() => page.One("#picker-text").Value.Contains(".SharpSticks.", StringComparison.Ordinal));
 		await page.PressAsync("Enter");
 		await page.UntilAsync(() => Names(page) is [_, "All profiles", "Cancel"]);
 		await page.PressAsync("Enter");

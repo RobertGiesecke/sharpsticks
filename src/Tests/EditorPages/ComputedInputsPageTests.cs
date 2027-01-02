@@ -201,8 +201,8 @@ public sealed class ComputedInputsPageTests
 
 		await page.ClickAsync(page.All(".pick-row").Single(static row => row.Text.StartsWith("New custom source…", StringComparison.Ordinal)));
 
-		await page.UntilAsync(() => page.Has("#picker") && Offered(page) is ["Create Computed.Extensions"]);
-		Assert.Equal("Computed.Extensions", page.One("#picker-text").Value);
+		await page.UntilAsync(() => page.Has("#picker") && Offered(page) is ["Create YourName.SharpSticks.Computed"]);
+		Assert.Equal("YourName.SharpSticks.Computed", page.One("#picker-text").Value);
 	}
 
 	[Fact]
