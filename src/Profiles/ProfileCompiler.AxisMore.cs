@@ -11,7 +11,7 @@ public static partial class ProfileCompiler
 		/// <summary>Only called with at least one output.</summary>
 		private IConfigurableRoute ToSteps(StepsRouteDto steps) => throw NotBuiltYet.Of("A route for the steps of an axis");
 
-		private AxisZoneRoute WithEntry(AxisZoneRoute route, ZoneEntry from) => throw NotBuiltYet.Of($"A zone that only counts from {(from == ZoneEntry.Below ? "below" : "above")}");
+		private AxisZoneRoute WithEntry(AxisZoneRoute route, ComesFrom from) => throw NotBuiltYet.Of($"A zone that only counts from {(from == ComesFrom.Below ? "below" : "above")}");
 
 		/// <summary>The measured ends of an axis of a device. Every binding of a device's axis comes along here if it has some.</summary>
 		private AxisBinding WithEnds(AxisBinding binding, AxisEndsDto ends) => throw NotBuiltYet.Of("An axis with measured ends");

@@ -106,7 +106,7 @@ public sealed record StepsRouteDto : NamelessRouteDto
 }
 
 /// <summary>From where an axis has to come into a zone.</summary>
-public enum ZoneEntry
+public enum ComesFrom
 {
 	Below,
 	Above,

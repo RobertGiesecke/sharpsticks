@@ -92,7 +92,7 @@ public sealed record ZoneDto
 	public bool? Inverted { get; init; }
 
 	/// <summary>Only when the axis comes into the zone from there. Null: from anywhere. Such a profile has <see cref="ProfileDocument.GapsFormatVersion"/>.</summary>
-	public ZoneEntry? From { get; init; }
+	public ComesFrom? From { get; init; }
 
 	public AxisZoneTriggerMode? Mode { get; init; }
 	public double? PulseMs { get; init; }

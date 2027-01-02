@@ -317,7 +317,7 @@ public static class MacroActionJson
 		typeof(CamelCaseEnumConverter<SplitTravel>),
 		typeof(CamelCaseEnumConverter<UnfocusedBehavior>),
 		typeof(CamelCaseEnumConverter<WhenButtonPressedStateful>),
-		typeof(CamelCaseEnumConverter<ZoneEntry>),
+		typeof(CamelCaseEnumConverter<ComesFrom>),
 	])]
 [JsonSerializable(typeof(ProfileDocument))]
 [JsonSerializable(typeof(DeviceFileDocument))]
