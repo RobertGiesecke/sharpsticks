@@ -142,7 +142,7 @@ public sealed record ModifierChain : IAxisModifier, IMergeableObject<ModifierCha
 	}
 
 	// What the steps keep is in the steps, so there is nothing here that a peek could change.
-	private class RuntimeModifier(IRuntimeAxisModifier[] steps) : IRuntimeAxisModifier, ISuspendableRuntimeModifier, IBlendingRuntimeModifier, IHandsOverState, ISteppedRuntimeModifier, ILettingGoRuntimeModifier
+	private class RuntimeModifier(IRuntimeAxisModifier[] steps) : IRuntimeAxisModifier, ISuspendableRuntimeModifier, IBlendingRuntimeModifier, IHandsOverState, ISteppedRuntimeModifier, ILettingGoRuntimeModifier, ITwoInputsRuntimeModifier
 	{
 		private readonly IRuntimeAxisModifier[] _Steps = steps;
 		private StepRecorder? _Recorder;
@@ -152,6 +152,9 @@ public sealed record ModifierChain : IAxisModifier, IMergeableObject<ModifierCha
 		public double? Blend => _Blending?.Blend;
 
 		StepRecorder? ISteppedRuntimeModifier.Steps => _Recorder ??= new(_Steps);
+
+		// Merged axes are always the first step, in front of what both go through.
+		AxisSourceSlot? ITwoInputsRuntimeModifier.SecondInput => (_Steps[0] as ITwoInputsRuntimeModifier)?.SecondInput;
 
 		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
 		{

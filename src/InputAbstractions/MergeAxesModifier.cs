@@ -11,7 +11,10 @@ internal sealed record MergeAxesModifier : IAxisModifier,
 	internal IAxisModifier? FirstModifier { get; private init; }
 	private readonly MergeMode _Mode;
 
-	ImmutableArray<IAxisModifier?> IComposedAxisModifier.InnerModifiers => [FirstModifier, SecondModifier];
+	/// <summary>What the two go through together. Kept here and not as a step after this one, so that the route can still be told apart as a merged one.</summary>
+	internal IAxisModifier? OutputModifier { get; init; }
+
+	ImmutableArray<IAxisModifier?> IComposedAxisModifier.InnerModifiers => [FirstModifier, SecondModifier, OutputModifier];
 
 	internal double SecondScale => _SecondScale;
 	internal double SecondOffset => _SecondOffset;
@@ -38,11 +41,17 @@ internal sealed record MergeAxesModifier : IAxisModifier,
 		Second.FillDevices(deviceIds);
 		SecondModifier?.FillDevices(deviceIds);
 		FirstModifier?.FillDevices(deviceIds);
+		OutputModifier?.FillDevices(deviceIds);
 	}
 
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
 		where TInputDevice : JoystickDevice
 	{
+		if (OutputModifier is { } output)
+		{
+			return new ModifierChain { Steps = [this with { OutputModifier = null }, output] }.CreateModifierRuntimeContext(context);
+		}
+
 		var slot = context.RegisterAxisSource(Second);
 		var second = SecondModifier?.CreateModifierRuntimeContext(context);
 		var first = FirstModifier?.CreateModifierRuntimeContext(context);
@@ -69,8 +78,10 @@ internal sealed record MergeAxesModifier : IAxisModifier,
 		double secondOffset,
 		IRuntimeAxisModifier? secondModifier,
 		IRuntimeAxisModifier? firstModifier,
-		MergeMode mode) : IRuntimeAxisModifier, ISuspendableRuntimeModifier, IBlendingRuntimeModifier, IHandsOverState
+		MergeMode mode) : IRuntimeAxisModifier, ISuspendableRuntimeModifier, IBlendingRuntimeModifier, IHandsOverState, ITwoInputsRuntimeModifier
 	{
+		public AxisSourceSlot? SecondInput => secondSlot;
+
 		private readonly IAxisSource _SecondSource = secondSource;
 		private readonly IRuntimeAxisModifier? _FirstModifier = firstModifier;
 		private readonly IRuntimeAxisModifier? _SecondModifier = secondModifier;
@@ -122,6 +133,7 @@ internal sealed record MergeAxesModifier : IAxisModifier,
 		var x1 = FirstModifier?.MergeOrGet(context, ref hasChanged);
 		var x2 = SecondModifier?.MergeOrGet(context, ref hasChanged);
 		var x3 = Second.MergeOrGet(context, ref hasChanged);
+		var x4 = OutputModifier?.MergeOrGet(context, ref hasChanged);
 
 		return !hasChanged
 			? this
@@ -130,6 +142,7 @@ internal sealed record MergeAxesModifier : IAxisModifier,
 				FirstModifier = x1,
 				SecondModifier = x2,
 				Second = x3,
+				OutputModifier = x4,
 			};
 	}
 }

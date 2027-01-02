@@ -152,6 +152,10 @@ public sealed record MergedAxisRouteDto : NamelessRouteDto
 	public required MergedInputDto Second { get; init; }
 	public required AxisTargetDto Target { get; init; }
 	public MergeMode? Mode { get; init; }
+
+	/// <inheritdoc cref="MergeAxesOptions.Modifier"/>
+	/// <remarks>A profile with one has <see cref="ProfileDocument.GapsFormatVersion"/>.</remarks>
+	public ModifierDto? Modifier { get; init; }
 }
 
 public sealed record MergedInputDto

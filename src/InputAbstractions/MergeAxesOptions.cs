@@ -21,4 +21,10 @@ public readonly record struct MergeAxesOptions()
 	public RouteAxisOptions? First { get; init; }
 	public RouteAxisOptions? Second { get; init; }
 	public MergeMode Mode { get; init; } = MergeMode.Sum;
+
+	/// <summary>
+	/// What both inputs go through together, after <see cref="Mode"/> has made one value of them: one curve for a rudder of two
+	/// toe brakes. What the two add up to isn't limited before it. Null: that value is what comes out.
+	/// </summary>
+	public IAxisModifier? Modifier { get; init; }
 }

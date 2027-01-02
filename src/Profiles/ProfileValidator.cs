@@ -643,6 +643,7 @@ public static partial class ProfileValidator
 					CheckMergedInput(merged.First, $"{path}.first");
 					CheckMergedInput(merged.Second, $"{path}.second");
 					CheckTarget(merged.Target, $"{path}.target");
+					CheckModifier(merged.Modifier, $"{path}.modifier");
 					break;
 				case FineAxisRouteDto fine:
 					CheckFineAxis(fine, path);

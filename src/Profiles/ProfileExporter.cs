@@ -314,6 +314,7 @@ public static partial class ProfileExporter
 						},
 						Target = Target(axis.OutputBinding),
 						Mode = Unless(merged.Mode, MergeMode.Sum),
+						Modifier = Modifier(merged.OutputModifier),
 					};
 				case AxisRoute axis:
 					return new AxisRouteDto
@@ -594,6 +595,7 @@ public static partial class ProfileExporter
 				case AxisRoute { Modifier: MergeAxesModifier merged } axis:
 					Count(merged.FirstModifier, key + "|first", Label(axis.Source), "");
 					Count(merged.SecondModifier, key + "|second", Label(merged.Second), "");
+					Count(merged.OutputModifier, key + "|output", Label(axis.Source), " merged");
 					break;
 				case AxisRoute axis:
 					Count(axis.Modifier, key, Label(axis.Source), "");

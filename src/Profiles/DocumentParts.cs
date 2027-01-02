@@ -108,6 +108,7 @@ internal static class DocumentParts
 				Add(merged.First.Modifier, found);
 				Add(merged.Second.Source, found);
 				Add(merged.Second.Modifier, found);
+				Add(merged.Modifier, found);
 				break;
 			case FineAxisRouteDto fine:
 				Add(fine.Source, found);

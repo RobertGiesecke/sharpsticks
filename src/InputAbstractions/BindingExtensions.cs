@@ -218,7 +218,10 @@ public static class BindingExtensions
 				secondOffset,
 				options.Second?.Modifier,
 				options.First?.Modifier,
-				options.Mode),
+				options.Mode)
+			{
+				OutputModifier = options.Modifier,
+			},
 		};
 	}
 

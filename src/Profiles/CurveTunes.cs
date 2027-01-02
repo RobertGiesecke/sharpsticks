@@ -102,6 +102,8 @@ public static class CurveTunes
 				AxisToMouseRouteDto mouse => mouse.Modifier,
 				AxisToScrollRouteDto scroll => scroll.Modifier,
 				FineAxisRouteDto fine => fine.Modifier,
+				// Of what comes out. Those of its two inputs have no names.
+				MergedAxisRouteDto merged => merged.Modifier,
 				_ => null,
 			};
 		}

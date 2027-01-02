@@ -183,7 +183,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	{
 		foreach (var route in _AxisRoutes)
 		{
-			if (route.RuntimeModifier is ILettingGoRuntimeModifier modifier && _AxisLost[route.SourceSlot.Index] != LossCause.None)
+			if (route.RuntimeModifier is ILettingGoRuntimeModifier modifier && _AxisLost[route.SourceSlot.Index] != LossCause.None
+			    // With its other input, a merged axis goes on as before.
+			    && (modifier is not ITwoInputsRuntimeModifier { SecondInput: { } second } || _AxisLost[second.Index] != LossCause.None))
 			{
 				modifier.LetGo();
 			}

@@ -177,6 +177,8 @@ Pedals.Axes.LeftToe.MergeWith(Pedals.Axes.RightToe, new()
     // Both rest at their lower end, so they meet in the middle.
     First = new() { Scale = -0.5 },
     Second = new() { Scale = 0.5 },
+    // One curve for the rudder that both make. Each input can have one of its own too.
+    Modifier = new AxisCurve { Exponent = 1.5 },
 }),
 Pedals.Axes.Seesaw.SplitIntoHalves(new()
 {

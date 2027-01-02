@@ -342,6 +342,7 @@ public static partial class ProfileCompiler
 					First = AxisOptions(merged.First),
 					Second = AxisOptions(merged.Second),
 					Mode = merged.Mode ?? MergeMode.Sum,
+					Modifier = Modifier(merged.Modifier, TuneOf(merged)),
 				}),
 			],
 			FineAxisRouteDto fine => [ToFineAxis(fine)],

@@ -247,7 +247,7 @@ public sealed class FrameGarbageTests : IDisposable
 			{
 				CoarseAxis = _Output.BindAxis(Axis.X), FineAxis = _Output.BindAxis(Axis.Y), FineAxisScale = 0.5, Modifier = blend, SwitchAxes = [lever],
 			}),
-			_Stick.BindAxis(Axis.X).MergeWith(_Stick.BindAxis(Axis.Y), new() { OutputBinding = _Output.BindAxis(Axis.Rx), First = new() { Modifier = blend }, Second = new() { Modifier = blend } }),
+			_Stick.BindAxis(Axis.X).MergeWith(_Stick.BindAxis(Axis.Y), new() { OutputBinding = _Output.BindAxis(Axis.Rx), First = new() { Modifier = blend }, Second = new() { Modifier = blend }, Modifier = blend }),
 			_Throttle.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X)).In(both),
 			_Throttle.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.Y)).In(both),
 			_Throttle.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.Rx)).In(both),

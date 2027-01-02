@@ -142,6 +142,22 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 			return new() { ["type"] = schema.Type, ["settings"] = Values(schema, level, often) };
 		}
 
+		if (type == typeof(RangeLimitDto))
+		{
+			// Exactly one of the two. By chance, hardly any range would have that at both ends.
+			var limit = new JsonObject { ["isIncluded"] = _Random.Next(2) == 0 };
+			if (_Random.Next(3) > 0)
+			{
+				limit["number"] = One([-0.5, 0.0, 0.25, 0.75]);
+			}
+			else
+			{
+				limit["other"] = Object(typeof(AxisSourceDto), level + 1, often);
+			}
+
+			return limit;
+		}
+
 		var info = ProfileJsonContext.Default.Options.GetTypeInfo(type);
 		var result = new JsonObject();
 		if (info.PolymorphismOptions is { } polymorphism)

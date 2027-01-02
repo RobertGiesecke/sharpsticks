@@ -53,6 +53,7 @@ public sealed class FormatGapsTests
 		{ Route(Button, Up), Outputs },
 		{ "", Outputs },
 		{ Macro("""{ "kind": "pressHat", "output": "vjoy", "hat": 1, "direction": "upRight" }, { "kind": "releaseHat", "output": "vjoy", "hat": 1, "direction": "upRight" }"""), Outputs },
+		{ $$"""{ "kind": "mergedAxis", "id": "r", "layer": "main", "first": { "source": {{AxisX}} }, "second": { "source": {{AxisX.Replace("\"x\"", "\"y\"")}} }, "target": { "output": "vjoy", "axis": "x" }, "modifier": { "kind": "curve", "exponent": 2 } }""", null },
 		{ Shaped("""{ "kind": "points", "points": [{ "in": -1, "out": -1 }, { "in": 0, "out": 0.1 }, { "in": 1, "out": 1 }], "rounded": true }"""), null },
 		{ Shaped("""{ "kind": "points", "points": [{ "in": 0, "out": 0 }, { "in": 1, "out": 1 }], "sameOnBothSides": true }"""), null },
 		{ Shaped("""{ "kind": "roundDeadzone", "other": { "kind": "axis", "device": "stick", "axis": "y" }, "inner": 0.1, "outer": 0.9 }"""), null },
@@ -180,7 +181,7 @@ public sealed class FormatGapsTests
 		{
 			var (routes, root) = row.Data;
 			var document = Document(routes, root);
-			if (!FormatGaps.UsesNotImported(document, DocumentParts.Of(document)) && !DocumentParts.Of(document).OfType<PressSourceDto>().Any() && !IsOnlyForOthers(document) && !HasOnlySharedSettings(document))
+			if (!FormatGaps.UsesNotImported(document, DocumentParts.Of(document)) && !DocumentParts.Of(document).OfType<PressSourceDto>().Any() && !IsOnlyForOthers(document) && !HasOnlySharedSettings(document) && document.Routes is not [MergedAxisRouteDto])
 			{
 				var exception = Assert.Throws<ProfileException>(() => ProfileCompiler.Compile(LoadedProfile.FromDocument(document), new Dictionary<string, int> { ["stick"] = 0 }, CustomTypes.All));
 				Assert.Equal("not-built", exception.Problems[0].Code);
