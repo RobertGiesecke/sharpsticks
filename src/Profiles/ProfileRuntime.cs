@@ -11,6 +11,9 @@ public sealed record ProfileDeviceEvent
 	/// <summary>The devices of the profile that it is about. More than one only for <see cref="DeviceEventKind.NeedsChoice"/>.</summary>
 	public required ImmutableArray<string> Aliases { get; init; }
 
+	/// <summary>What the user calls them, in the same order, to say something to a person. See <see cref="ProfileRuntime{TInputDevice,TOutputDevice}.NameOf"/>.</summary>
+	public ImmutableArray<string> Names { get; init; } = [];
+
 	/// <summary>Only for <see cref="DeviceEventKind.Reconnected"/>.</summary>
 	public DeviceRebind? Match { get; init; }
 
@@ -219,6 +222,12 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	/// </summary>
 	public ImmutableArray<string> MissingDevices { get; internal init; } = [];
 
+	/// <summary>The names of the devices by their alias.</summary>
+	internal ImmutableDictionary<string, string> Names { get; init; } = ImmutableDictionary<string, string>.Empty;
+
+	/// <summary>What a person calls a device of the profile: its name there, or what the device calls itself.</summary>
+	public string NameOf(string alias) => Names.GetValueOrDefault(alias, alias);
+
 	/// <summary>
 	/// A device is lost or back, or the user has to say which one it is. Raised on a thread of its own while
 	/// the profile runs. "Back" is only said after a frame has read the device.
@@ -263,13 +272,18 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 				|| (device.InstanceGuid != Guid.Empty
 				    && reserved.Any(other => other.ProductGuid == device.ProductGuid && other.InstanceGuid == device.InstanceGuid)),
 		});
-		_Supervisor.Changed += change => DeviceChanged?.Invoke(new()
+		_Supervisor.Changed += change =>
 		{
-			Kind = change.Kind,
-			Aliases = [..change.Slots.Select(id => _Aliases.GetValueOrDefault(id, id.ToString(CultureInfo.InvariantCulture)))],
-			Match = change.Match,
-			Candidates = change.Candidates,
-		});
+			ImmutableArray<string> aliases = [..change.Slots.Select(id => _Aliases.GetValueOrDefault(id, id.ToString(CultureInfo.InvariantCulture)))];
+			DeviceChanged?.Invoke(new()
+			{
+				Kind = change.Kind,
+				Aliases = aliases,
+				Names = [..aliases.Select(NameOf)],
+				Match = change.Match,
+				Candidates = change.Candidates,
+			});
+		};
 	}
 
 	/// <summary>
@@ -584,6 +598,8 @@ public static class ProfileRuntime
 				..unusedIds.Where(id => unused.All(device => device.DeviceId != id)).Select(id => identities[id]),
 			],
 			MissingDevices = missing,
+			Names = deviceIds.ToImmutableDictionary(static device => device.Key,
+				device => profile.Devices[device.Key].Name is { Length: > 0 } name ? name : identities[device.Value].ProductName),
 		};
 
 		RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> Options() => new()

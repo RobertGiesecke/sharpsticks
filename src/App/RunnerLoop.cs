@@ -54,12 +54,15 @@ internal static class RunnerLoop
 				host.OfferTelemetry(profile.ReportTo);
 				host.OfferTuning(profile.IsTunable ? profile.TryTune : null);
 				host.OfferOutputTest(isWatch ? null : profile.TestOutput);
+				FollowDevices(profile, host);
 				host.Report(new(RunnerStatus.Running));
+				if (!isWatch && !profile.MissingDevices.IsEmpty)
+				{
+					host.WaitsFor([..profile.MissingDevices.Select(profile.NameOf)]);
+				}
+
 				if (!isWatch && keptOutputs is null)
 				{
-					// Only a profile that runs says what happens to its devices. For one that is watched, the app looks itself.
-					profile.DeviceChanged += host.ReportDevice;
-					host.AssignDevicesWith(profile.AssignDevice);
 					// Two of them at the same time would both want the output devices.
 					profile.Run(stop.Token);
 				}
@@ -118,6 +121,7 @@ internal static class RunnerLoop
 						host.OfferTelemetry(next.ReportTo);
 						host.OfferTuning(next.IsTunable ? next.TryTune : null);
 						host.OfferOutputTest(isWatch ? null : next.TestOutput);
+						FollowDevices(next, host);
 						var old = profile;
 						profile = next;
 						// What an extension has open can take long to close. Here, the new state would stand still for that.
@@ -171,6 +175,18 @@ internal static class RunnerLoop
 	private static void OfferMode<TInputDevice, TOutputDevice>(ProfileRuntime<TInputDevice, TOutputDevice> profile, IRunnerHost host)
 		where TInputDevice : JoystickDevice
 		where TOutputDevice : OutputDevice => host.OfferMode(() => profile.ChosenMode);
+
+	/// <summary>Only a profile that runs says what happens to its devices. For one that is watched, the app looks itself.</summary>
+	private static void FollowDevices<TInputDevice, TOutputDevice>(ProfileRuntime<TInputDevice, TOutputDevice> profile, IRunnerHost host)
+		where TInputDevice : JoystickDevice
+		where TOutputDevice : OutputDevice
+	{
+		if (typeof(TOutputDevice) != typeof(WatchOutputDevice))
+		{
+			profile.DeviceChanged += host.ReportDevice;
+			host.AssignDevicesWith(profile.AssignDevice);
+		}
+	}
 
 	/// <summary>
 	/// Another profile runs or has run: this one gives some of its outputs up, or takes them back. It is paused all the

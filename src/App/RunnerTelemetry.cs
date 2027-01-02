@@ -39,12 +39,18 @@ internal interface IRunnerHost
 	{
 	}
 
+	/// <summary>Called once after the profile has started, if devices that it reads aren't there yet. <see cref="ReportDevice"/> says when they are.</summary>
+	/// <param name="names">What the user calls them.</param>
+	void WaitsFor(ImmutableArray<string> names)
+	{
+	}
+
 	/// <summary>A device of the running profile is lost or back, or the user has to choose. Called on any thread.</summary>
 	void ReportDevice(ProfileDeviceEvent change)
 	{
 	}
 
-	/// <summary>Called before the profile runs, with the way to pass on the user's choice of a device.</summary>
+	/// <summary>Called for each state of the profile before it runs, with the way to pass on the user's choice of a device.</summary>
 	void AssignDevicesWith(Action<string, Guid> assign)
 	{
 	}
