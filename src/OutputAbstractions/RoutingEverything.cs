@@ -212,6 +212,10 @@ public sealed record DeviceRoutedToOutput : ICombinedRoute, IConfigurableRoute
 				case ToggleState toggle:
 					Read(toggle.Button);
 					break;
+				case PressState press:
+					Read(press.Button);
+					Read(press.While);
+					break;
 				case AxisZoneState zone:
 					Read(zone.Axis);
 					break;

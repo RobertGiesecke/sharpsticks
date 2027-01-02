@@ -20,12 +20,18 @@ public enum PressKind
 
 	/// <summary>On while it is held. A tap also switches it: after one it stays on, until the next time that the button is let go.</summary>
 	ToggledOrHeld,
+
+	/// <summary>
+	/// Pressed while something else is on, see <see cref="PressState.While"/>. That only decides at the press. Then it is on until the button is
+	/// let go, whatever the other one does. A press without it counts for nothing, also if it comes on later.
+	/// </summary>
+	PressedWhile,
 }
 
 /// <summary>
 /// A button that counts another one in a certain way, such as only when it is tapped. Make one with <see cref="PressExtensions.Tapped"/>,
-/// <see cref="PressExtensions.HeldFor"/>, <see cref="PressExtensions.PressedTwice"/>, <see cref="PressExtensions.PressedOnce"/> or
-/// <see cref="PressExtensions.ToggledOrHeld"/>. For one that each press switches, there is <see cref="StateExtensions.Toggled"/>.
+/// <see cref="PressExtensions.HeldFor"/>, <see cref="PressExtensions.PressedTwice"/>, <see cref="PressExtensions.PressedOnce"/>,
+/// <see cref="PressExtensions.ToggledOrHeld"/> or <see cref="PressExtensions.PressedWhile"/>. For one that each press switches, there is <see cref="StateExtensions.Toggled"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -64,6 +70,12 @@ public sealed record PressState : IButtonSource
 	/// </summary>
 	public double? PulseMs { get; init; }
 
+	/// <summary>
+	/// What has to be on at the press, only for <see cref="PressKind.PressedWhile"/>: a button, a layer, a comparison or a combination. If both change in
+	/// the same frame, it counts as it is after that. One whose device is away counts as off.
+	/// </summary>
+	public IButtonSource? While { get; init; }
+
 	/// <summary>Whether it is only on for a moment, so that <see cref="PulseMs"/> counts.</summary>
 	public static bool IsPulse(PressKind kind) => kind is PressKind.Tapped or PressKind.PressedOnce;
 
@@ -75,7 +87,11 @@ public sealed record PressState : IButtonSource
 		_ => times.LongestMs,
 	};
 
-	public void FillDevices(ICollection<int> deviceIds) => Button.FillDevices(deviceIds);
+	public void FillDevices(ICollection<int> deviceIds)
+	{
+		Button.FillDevices(deviceIds);
+		While?.FillDevices(deviceIds);
+	}
 }
 
 /// <summary>
@@ -117,4 +133,18 @@ public static class PressExtensions
 	/// <inheritdoc cref="HeldFor"/>
 	public static PressState ToggledOrHeld(this IButtonSource button, double? ms = null, TapTimes? times = null) =>
 		new() { Button = button, Kind = PressKind.ToggledOrHeld, Ms = ms, Times = times };
+
+	/// <summary>
+	/// Pressed while the button is, if the condition was on when it was pressed. For a button with Shift:
+	/// <code>
+	/// trigger.PressedWhile(shift).RouteTo(...);
+	/// trigger.PressedWhile(!shift).RouteTo(...);
+	/// </code>
+	/// Letting go of Shift first doesn't let go of the output, and pressing it later doesn't press anything. In <c>trigger &amp; shift</c>, both count all the time.
+	/// See <see cref="PressKind.PressedWhile"/>.
+	/// </summary>
+	/// <param name="button">Any button.</param>
+	/// <param name="condition">See <see cref="PressState.While"/>.</param>
+	public static PressState PressedWhile(this IButtonSource button, IButtonSource condition) =>
+		new() { Button = button, Kind = PressKind.PressedWhile, While = condition };
 }

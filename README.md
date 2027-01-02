@@ -132,6 +132,13 @@ LeftVpcStickWarBRD.Buttons.Btn1.PressedOnce(250).RouteTo(VJoyDevice1.Buttons.Btn
 LeftVpcStickWarBRD.Buttons.Btn2.ToggledOrHeld().RouteTo(VJoyDevice1.Buttons.Btn10), // a tap switches it, and it is on while held
 ```
 
+For a button with Shift, `PressedWhile` asks for the other one only at the press. Letting go of Shift first doesn't let go of the output, and pressing it later doesn't press anything:
+
+```csharp
+RightStick.Buttons.Trigger.PressedWhile(shift).RouteTo(VJoyDevice1.Buttons.FireWeapon2),
+RightStick.Buttons.Trigger.PressedWhile(!shift).RouteTo(VJoyDevice1.Buttons.FireWeapon1),
+```
+
 `Toggled()` switches with each press. A tap is only known when it is over, so `Tapped` and `PressedOnce` press for 50 ms. None of them changes what other routes of the same button do. Times that several have in common can be in one `new TapTimes { LongestMs = 200, HeldMs = 200 }`, given as `times:`.
 
 ### States made of others

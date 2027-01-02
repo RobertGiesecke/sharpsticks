@@ -105,6 +105,8 @@ internal sealed partial class SetupCircles
 	{
 		LayerState state when LayerId(state.Layer) is > 0 and var layer => [(layer, isInverted)],
 		InvertedButton inverted => ModesIn(inverted.Button, !isInverted),
+		// On and off together with what it is around, only later. All other ways to press need a new press.
+		PressState { Kind: PressKind.HeldFor } press => ModesIn(press.Button, isInverted),
 		CombinedState combined => (combined.Parts.IsDefault ? [] : combined.Parts).SelectMany(part => ModesIn(part, isInverted != (combined.Kind is CombinationKind.None or CombinationKind.NotAll))),
 		_ => [],
 	};

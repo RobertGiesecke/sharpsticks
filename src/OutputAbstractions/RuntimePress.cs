@@ -65,9 +65,14 @@ internal sealed class RuntimePress
 	/// <param name="frequency">Of the runtime's clock.</param>
 	public RuntimePress(PressState press, FollowedSettings<TapTimes> times, long frequency)
 	{
-		if (press.Ms is not (null or >= 1 and <= int.MaxValue) || press.PulseMs is not (null or >= 1 and <= int.MaxValue))
+		if (press.Kind == PressKind.PressedWhile != press.While is not null)
 		{
-			throw new InvalidOperationException($"{press}: the times have to be at least 1 ms.");
+			throw new InvalidOperationException($"{press}: {nameof(PressState.While)} is there for {nameof(PressKind.PressedWhile)}, and only for that.");
+		}
+
+		if (press.Ms is not (null or > 0 and <= int.MaxValue) || press.PulseMs is not (null or > 0 and <= int.MaxValue))
+		{
+			throw new InvalidOperationException($"{press}: the times have to be above 0 ms.");
 		}
 
 		_Kind = press.Kind;
@@ -76,6 +81,9 @@ internal sealed class RuntimePress
 		_Times = times;
 		_Frequency = frequency;
 	}
+
+	/// <summary>The slot of what has to be on at the press. -1 for none.</summary>
+	public int Condition { get; init; } = -1;
 
 	/// <summary>It can be on while the button isn't there, because somebody has switched it on.</summary>
 	public bool OutlivesButton => _Kind == PressKind.ToggledOrHeld;
@@ -93,9 +101,10 @@ internal sealed class RuntimePress
 	/// <summary>Once per frame.</summary>
 	/// <param name="isPressed">Whether the button is down.</param>
 	/// <param name="isThere">False while nobody knows whether it is.</param>
+	/// <param name="counts">Whether a press that begins now counts.</param>
 	/// <param name="now">The same for all of them in a frame, so that no press counts for two.</param>
 	/// <returns>Whether it is on.</returns>
-	public bool Step(bool isPressed, bool isThere, long now)
+	public bool Step(bool isPressed, bool isThere, bool counts, long now)
 	{
 		if (!isThere)
 		{
@@ -109,7 +118,12 @@ internal sealed class RuntimePress
 		if (isPressed != _WasPressed)
 		{
 			_WasPressed = isPressed;
-			if (isPressed)
+			if (isPressed && _Kind == PressKind.PressedWhile)
+			{
+				// There is no time to wait for.
+				_Stage = counts ? Stage.Long : Stage.None;
+			}
+			else if (isPressed)
 			{
 				Press(now);
 			}
@@ -137,7 +151,7 @@ internal sealed class RuntimePress
 
 		return _Kind switch
 		{
-			PressKind.HeldFor => _Stage == Stage.Long,
+			PressKind.HeldFor or PressKind.PressedWhile => _Stage == Stage.Long,
 			PressKind.PressedTwice => _Stage == Stage.Second,
 			PressKind.ToggledOrHeld => IsSwitchedOn || _Stage is Stage.First or Stage.Long,
 			_ => _Pulse == Pulse.On,

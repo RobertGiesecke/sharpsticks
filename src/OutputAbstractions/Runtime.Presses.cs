@@ -12,8 +12,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	private int AddPress(PressState press)
 	{
-		var counted = new RuntimePress(press, Follow(press.Times), _Time.Frequency);
-		var input = RegisterInputs(press, () => AddButtonSource(press.Button)).Index;
+		var (input, condition) = RegisterInputs(press, () => (AddButtonSource(press.Button).Index, press.While is { } other ? AddButtonSource(other).Index : -1));
+		var counted = new RuntimePress(press, Follow(press.Times), _Time.Frequency) { Condition = condition };
 		return AddComputed(new()
 		{
 			Kind = ComputedKind.Press, Slot = _ButtonSourceRegistry!.Count, Input = input, Press = counted, AxisInputs = [], ButtonInputs = [],
@@ -27,7 +27,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var press = slot.Press!;
 		var lost = afterLoss ? _ButtonsLost[slot.Input] : LossCause.None;
 		var isThere = _ButtonsAvailable[slot.Input] && lost == LossCause.None;
-		var isOn = press.Step(_ButtonsPressed[slot.Input], isThere, _PressNow);
+		var counts = press.Condition is not (>= 0 and var condition) || _ButtonsPressed[condition] && _ButtonsAvailable[condition];
+		var isOn = press.Step(_ButtonsPressed[slot.Input], isThere, counts, _PressNow);
 		if (press.OutlivesButton)
 		{
 			_ButtonsPressed[slot.Slot] = isOn;
@@ -78,7 +79,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		RuntimePress? similar = null;
 		for (var index = 0; index < old._ComputedSlots.Length; index++)
 		{
-			if (old._ComputedSources[index] is PressState other && other.Kind == press.Kind && other.Button.Equals(press.Button))
+			if (old._ComputedSources[index] is PressState other && other.Kind == press.Kind && other.Button.Equals(press.Button) && Equals(other.While, press.While))
 			{
 				if (other == press)
 				{

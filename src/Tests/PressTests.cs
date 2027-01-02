@@ -215,6 +215,93 @@ public sealed class PressTests : IDisposable
 		Assert.Equal(expected, Play(changes));
 	}
 
+	// ---- Pressed while something else is on ---------------------------------------------------------
+
+	private IButtonSource While(bool isOn = true) => Button().PressedWhile(isOn ? Button(2) : Button(2).Inverted());
+
+	private void Shift(int at, bool isPressed)
+	{
+		Wait(at);
+		_Stick.SetButtonState(2, isPressed);
+		Frame();
+	}
+
+	/// <summary>Only the press asks for it. Of a condition and its opposite, exactly one has the press.</summary>
+	[Fact]
+	public void PressedWhile_IsDecidedAtThePress_AndLastsUntilTheButtonIsLetGo()
+	{
+		Show(While(), While(false), Button() & Button(2));
+		Shift(100, true);
+		Set(200, true);
+		Shift(300, false);
+		Set(400, false);
+		Assert.Equal("1+200 3+200 3-300 1-400", Changes());
+
+		Set(500, true);
+		Shift(600, true);
+		Set(700, false);
+		Assert.Equal("2+500 3+600 2-700 3-700", Changes());
+
+		// It asks for no frame of its own.
+		Assert.Equal(Timeout.Infinite, _Runtime.ComputeWaitTimeoutMs());
+	}
+
+	[Theory]
+	[InlineData(true, "1+100")]
+	[InlineData(false, "2+100")]
+	public void PressedWhile_CountsWhatIsSoInTheFrameOfThePress(bool comesOn, string expected)
+	{
+		_Stick.SetButtonState(2, !comesOn);
+		Show(While(), While(false));
+		Wait(100);
+		_Stick.SetButtonState(2, comesOn);
+		_Stick.SetButtonState(1, true);
+		Frame();
+		Assert.Equal(expected, Changes());
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void PressedWhile_IsOnAgainAfterAPause_IfTheButtonStillIs(bool isStillHeld)
+	{
+		Show(While());
+		Shift(100, true);
+		Set(200, true);
+		_Runtime.Pause();
+		Assert.False(_Output.GetButtonState(1));
+		_Stick.SetButtonState(1, isStillHeld);
+		_Stick.SetButtonState(2, false);
+		_Runtime.Resume();
+		Assert.Equal(isStillHeld, _Output.GetButtonState(1));
+	}
+
+	[Fact]
+	public void PressedWhile_GoesOnInTheNextRuntime_AndEndsWithItsDevice()
+	{
+		Show(While());
+		Shift(100, true);
+		Set(200, true);
+		Shift(300, false);
+		Apply(400, While());
+		Wait(500);
+		Assert.Equal("1+200", Changes());
+		_Stick.FailWith = "gone";
+		Frame();
+		_Stick.FailWith = null;
+		Frame();
+		Assert.Equal("1-500", Changes());
+	}
+
+	[Fact]
+	public void PressedWhile_NeedsItsCondition_AndNothingElseHasOne()
+	{
+		Assert.Throws<InvalidOperationException>(() => Show(new PressState { Button = Button(), Kind = PressKind.PressedWhile }));
+		Assert.Throws<InvalidOperationException>(() => Show(new PressState { Button = Button(), Kind = PressKind.Tapped, While = Button(2) }));
+		Assert.Equal(While(), While());
+		Assert.NotEqual(While(), While(false));
+	}
+
 	// ---- At the same time -------------------------------------------------------------------------
 
 	/// <summary>The button is let go just as the time ends. Whichever the frame sees first, exactly one of the two counts.</summary>
@@ -569,7 +656,7 @@ public sealed class PressTests : IDisposable
 	[Fact]
 	public void Frames_DontAllocate()
 	{
-		Show(Button().Tapped(), Button().HeldFor(20), Button().PressedOnce(40), Button().PressedTwice(), Button().ToggledOrHeld(30), Button().Tapped(pulseMs: 200).Inverted());
+		Show(Button().Tapped(), Button().HeldFor(20), Button().PressedOnce(40), Button().PressedTwice(), Button().ToggledOrHeld(30), Button().Tapped(pulseMs: 200).Inverted(), Button().PressedWhile(Button(2)));
 		for (var frame = 0; frame < 100; frame++)
 		{
 			Change(frame);
@@ -586,6 +673,7 @@ public sealed class PressTests : IDisposable
 		void Change(int frame)
 		{
 			_Stick.SetButtonState(1, frame % 7 is 0 or 2 or 3 or 4);
+			_Stick.SetButtonState(2, frame % 5 is 0 or 1 or 2);
 			_Fakes.TimeSource.Advance(TimeSpan.FromMilliseconds(11));
 			_Runtime.ProcessFrame();
 			_ = _Runtime.ComputeWaitTimeoutMs();

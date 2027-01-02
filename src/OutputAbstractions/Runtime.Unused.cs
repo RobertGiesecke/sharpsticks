@@ -74,7 +74,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		ComparedState compared => IsWithinReach(compared.Value) && (compared.Other is null || IsWithinReach(compared.Other)),
 		RangeState range => IsWithinReach(range.Value) && (range.Lower.Other is null || IsWithinReach(range.Lower.Other)) && (range.Upper.Other is null || IsWithinReach(range.Upper.Other)),
 		LayerState => true,
-		PressState press => IsWithinReach(press.Button),
+		PressState press => IsWithinReach(press.Button) && (press.While is null || IsWithinReach(press.While)),
 		_ => false,
 	};
 
