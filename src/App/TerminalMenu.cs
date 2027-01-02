@@ -1,6 +1,6 @@
 namespace SharpSticks.App;
 
-/// <summary>The tray menu as text, for systems without a tray icon yet.</summary>
+/// <summary>The tray menu as text, for a terminal on Linux: not every desktop there has a tray.</summary>
 /// <param name="catalog">The profiles.</param>
 /// <param name="runs">Runs them.</param>
 /// <param name="automation">Starts profiles with their programs. Without it, they only start from this menu.</param>
@@ -14,8 +14,8 @@ internal sealed class TerminalMenu(ProfileCatalog catalog, IProfileRuns runs, Pr
 	/// <summary>Opens the editor. Without it, the menu has no entry for it.</summary>
 	public Action? OpenEditor { get; init; }
 
-	/// <summary>Start at login, where the system has it as a file. Without it, the menu has no entry for it.</summary>
-	public AutostartEntry? Autostart { get; init; }
+	/// <summary>Start at login. Without it, the menu has no entry for it.</summary>
+	public IStartAtLogin? Autostart { get; init; }
 
 	/// <summary>False if the input only ended, as it does at once for an app that was started without a terminal.</summary>
 	public bool HasQuit { get; private set; }

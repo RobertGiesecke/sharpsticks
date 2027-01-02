@@ -20,6 +20,12 @@
         <ProjectReference Include="..\Profiles\Profiles.csproj"/>
     </ItemGroup>
 
+    <!-- The tray icon on Linux. Windows reads the icon from the exe, and a tray on Linux gets its pixels from the file. -->
+    <ItemGroup>
+        <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2"/>
+        <EmbeddedResource Include="sharpsticks.ico" LogicalName="sharpsticks.ico"/>
+    </ItemGroup>
+
     <!-- What a new solution for the user's own code starts with. The C# files are text here; the tests compile them. -->
     <ItemGroup>
         <Compile Remove="CustomCodeFiles\**"/>

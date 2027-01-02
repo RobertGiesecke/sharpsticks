@@ -20,15 +20,8 @@ internal sealed unsafe class TrayIcon : IDisposable
 	/// <summary>With <see cref="AlreadyRunningMessage"/>: the second start was one without the editor.</summary>
 	private const nint WithoutEditor = 1;
 
-	private const int StopCommand = 1;
-	private const int OpenFolderCommand = 2;
-	private const int StartAtLoginCommand = 3;
-	private const int QuitCommand = 4;
-	private const int OpenEditorCommand = 5;
-	private const int AutomaticCommand = 6;
-	private const int SettingsCommand = 7;
-	private const int StopAllCommand = 8;
-	private const int FirstProfileCommand = 100;
+	/// <summary>The number of the first line in the menu. 0 means that nothing was chosen.</summary>
+	private const int FirstCommand = 1;
 
 	/// <summary>Windows gives a program about five seconds at logoff.</summary>
 	private static readonly TimeSpan _EndSessionTimeout = TimeSpan.FromSeconds(4);
@@ -36,7 +29,7 @@ internal sealed unsafe class TrayIcon : IDisposable
 	// The window procedure is a plain function, and there is one icon per process.
 	private static TrayIcon? _Instance;
 
-	private readonly ProfileCatalog _Catalog;
+	private readonly TrayMenu _Menu;
 	private readonly ProfileSupervisor _Supervisor;
 	private readonly TrayEditor _Editor;
 	private readonly ConcurrentQueue<(string Title, string Text, uint Icon)> _Notifications = new();
@@ -51,12 +44,17 @@ internal sealed unsafe class TrayIcon : IDisposable
 	private readonly AppEnd _End;
 
 	/// <param name="automation">Starts profiles with their programs. Without it, they only start from this menu.</param>
-	public TrayIcon(ProfileCatalog catalog, ProfileSupervisor supervisor, TrayEditor editor, ProfileAutomation? automation = null)
+	public TrayIcon(ProfileCatalog catalog, ProfileSupervisor supervisor, TrayEditor editor, IStartAtLogin login, ProfileAutomation? automation = null)
 	{
 		_Automation = automation;
 		_End = new(automation, supervisor);
 		_Instance = this;
-		_Catalog = catalog;
+		_Menu = new(catalog, supervisor, editor, login, automation)
+		{
+			Start = supervisor.SwitchToAsync,
+			// Only the thread that created a window can destroy it.
+			Quit = () => _ = _End.QuitAsync(() => PostMessage(_Window, WmClose, 0, 0)),
+		};
 		_Supervisor = supervisor;
 		_Area = new(supervisor);
 		_Editor = editor;
@@ -107,8 +105,6 @@ internal sealed unsafe class TrayIcon : IDisposable
 	/// notifications back, and their own sound with them.
 	/// </summary>
 	public required Func<bool> PlaysSound { get; init; }
-
-	public required IStartAtLogin Login { get; init; }
 
 	/// <summary>Something the user has to know while no window of the app may be open. Called on any thread.</summary>
 	public void Notify(string message)
@@ -258,48 +254,18 @@ internal sealed unsafe class TrayIcon : IDisposable
 			return;
 		}
 
-		var shown = ProfileMenu.Of(_Catalog.Read(), _Supervisor, _Automation, _Area.Ran);
-		var lines = shown.Lines;
-		var startAtLogin = Login.IsEnabled;
+		var shown = _Menu.Read(_Area.Ran);
 		var menu = CreatePopupMenu();
 		int command;
 		try
 		{
 			_MenuIsOpen = true;
-			if (lines.IsEmpty)
+			for (var index = 0; index < shown.Lines.Length; index++)
 			{
-				AppendMenu(menu, MfGrayed, 0, "No profiles yet");
+				var line = shown.Lines[index];
+				var flags = line.IsSeparator ? MfSeparator : (line.IsChecked == true ? MfChecked : MfString) | (line.IsEnabled ? MfString : MfGrayed);
+				AppendMenu(menu, flags, (nuint)(FirstCommand + index), line.IsSeparator ? null : line.Text);
 			}
-
-			for (var index = 0; index < lines.Length; index++)
-			{
-				var (profile, text, isMarked) = lines[index];
-				// The editor can give one of the two a new id. One that can't be read can still be chosen: the message then says why.
-				AppendMenu(menu, (isMarked ? MfChecked : MfString) | (profile.HasTwin ? MfGrayed : MfString), (nuint)(FirstProfileCommand + index),
-					MenuText(text));
-			}
-
-			AppendMenu(menu, MfSeparator, 0, null);
-			if (_Automation is not null)
-			{
-				// Checked while programs decide. After a profile was picked by hand, this gives it back to them.
-				AppendMenu(menu, _Automation.IsAutomatic ? MfChecked : MfString, AutomaticCommand, "&Automatic");
-			}
-
-			AppendMenu(menu, shown.Stops is null ? MfGrayed : MfString, StopCommand,
-				shown is { HasStopAll: true, Stops: { } stops } ? $"&Stop “{MenuText(stops.Name)}”" : "&Stop profile");
-			if (shown.HasStopAll)
-			{
-				AppendMenu(menu, MfString, StopAllCommand, "Stop a&ll");
-			}
-
-			AppendMenu(menu, MfSeparator, 0, null);
-			AppendMenu(menu, _Editor.CanOpen ? MfString : MfGrayed, OpenEditorCommand, _Editor.MenuText);
-			AppendMenu(menu, _Editor.CanOpen ? MfString : MfGrayed, SettingsCommand, "Se&ttings");
-			AppendMenu(menu, MfString, OpenFolderCommand, "&Open profile folder");
-			AppendMenu(menu, startAtLogin ? MfChecked : MfString, StartAtLoginCommand, "Start at &login");
-			AppendMenu(menu, MfSeparator, 0, null);
-			AppendMenu(menu, MfString, QuitCommand, "&Quit");
 
 			// Without these two, the menu stays open when the user clicks somewhere else.
 			SetForegroundWindow(_Window);
@@ -313,44 +279,11 @@ internal sealed unsafe class TrayIcon : IDisposable
 			DestroyMenu(menu);
 		}
 
-		switch (command)
+		if (command >= FirstCommand)
 		{
-			case StopCommand:
-				_ = shown.StopAsync(_Supervisor, _Automation);
-				break;
-			case StopAllCommand:
-				_ = ProfileMenu.StopAllAsync(_Supervisor, _Automation);
-				break;
-			case AutomaticCommand:
-				_Automation?.Automatic();
-				break;
-			case OpenEditorCommand:
-				_Editor.Open();
-				break;
-			case SettingsCommand:
-				_Editor.Open(EditorServer.SettingsPage);
-				break;
-			case OpenFolderCommand:
-				_Catalog.EnsureFolder();
-				ProfileFolder.Open(_Catalog.Folder);
-				break;
-			case StartAtLoginCommand:
-				Login.IsEnabled = !startAtLogin;
-				break;
-			case QuitCommand:
-				// Only the thread that created a window can destroy it.
-				_ = _End.QuitAsync(() => PostMessage(_Window, WmClose, 0, 0));
-				break;
-			case >= FirstProfileCommand:
-				var picked = lines[command - FirstProfileCommand].Profile;
-				// One that can't be read has no id. Starting it says why.
-				_ = _Automation is not null && picked.Id is { } pickedId ? _Automation.RunByHandAsync(pickedId) : _Supervisor.SwitchToAsync(picked);
-				break;
+			_Menu.Choose(shown, shown.Lines[command - FirstCommand]);
 		}
 	}
-
-	/// <summary>An ampersand marks the letter to press, so one in a name has to be doubled.</summary>
-	private static string MenuText(string text) => text.Replace("&", "&&").ReplaceLineEndings(" ").Replace('\t', ' ');
 
 	private NotifyIconData NewData() => new()
 	{
@@ -389,8 +322,7 @@ internal sealed unsafe class TrayIcon : IDisposable
 	{
 		fixed (char* tip = data.Tip)
 		{
-			Copy(_Supervisor.Current is { } current ? $"SharpSticks: {current.Name}" : "SharpSticks: no profile running",
-				new(tip, NotifyIconData.TipLength));
+			Copy(_Menu.Tip, new(tip, NotifyIconData.TipLength));
 		}
 	}
 

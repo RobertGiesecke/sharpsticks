@@ -87,12 +87,12 @@ internal static class Program
 		}
 	}
 
-	// Without a tray icon, the profiles are in a menu in the terminal, see RunTrayAsync.
+	// On Linux, the profiles are in a menu in the terminal too, see RunTrayAsync.
 	private static string Usage =>
 		$"""
 		sharpsticks                 {(OperatingSystem.IsWindows()
 			? "Show the tray icon with the profiles in ~/sharpsticks/profiles"
-			: "Show a menu with the profiles in ~/sharpsticks/profiles. Without a terminal, open the editor")}
+			: "Show the tray icon and a menu with the profiles in ~/sharpsticks/profiles. Without a terminal, open the editor too")}
 		sharpsticks --no-editor     The same without the editor, so nothing listens on a port. Profiles still start,
 		                            pause and stop with their programs
 		sharpsticks run <file>      Run one profile until Ctrl+C
@@ -174,7 +174,7 @@ internal static class Program
 		using var programs = SimulatedPrograms.FromEnvironment();
 		var madeUpPc = SimulatedPcSetup.FromEnvironment();
 		var run = SimulatedTelemetry.SimulatesRun || programs is not null
-			? new SimulatedRun(catalog, startsFirst: programs is null) { WhyNot = () => madeUpPc is { CanMakeSticks: false } ? UinputAccess.Explain(UinputAccess.NoPermission, SimulatedPcSetup.Program) : null }
+			? new SimulatedRun(catalog, startsFirst: programs is null) { WhyNot = () => madeUpPc?.WhyNot }
 			: null;
 		// Programs that a file names start and pause what only pretends to run, to look at the page.
 		using var automation = programs is null ? null : new ProfileAutomation(catalog.Read, run!, programs, new AppSettingsFile(AppSettingsFile.DefaultPath))
@@ -307,7 +307,7 @@ internal static class Program
 				return TrayIcon.ShowRunningInstance(options.HasEditor) ? Success : Failure;
 			}
 
-			// Without a tray icon, the app that runs says in a file how its editor is reached.
+			// On Linux, the app that runs says in a file how its editor is reached.
 			var url = new RunningEditorFile(RunningEditorFile.DefaultFolder).Read();
 			if (options.HasEditor && url is not null)
 			{
@@ -324,7 +324,8 @@ internal static class Program
 
 		var executable = Environment.ProcessPath ?? throw new InvalidOperationException("The path of this program is unknown.");
 		// The same for the menu and for the settings page.
-		var login = OperatingSystem.IsWindows() ? new StartAtLogin(options) : null;
+		IStartAtLogin login = OperatingSystem.IsWindows() ? new StartAtLogin(options)
+			: StartAtLoginFile.FromEnvironment() ?? (IStartAtLogin)new AutostartEntry(AutostartEntry.DefaultConfigHome, executable, options);
 		var custom = CustomCommand.Create();
 		using var builds = CustomCommand.CreateBuilds(custom);
 		using var feed = new NuGetFeed();
@@ -377,7 +378,7 @@ internal static class Program
 				}
 			},
 		};
-		// On Windows, the icon has an entry for it.
+		// On Windows, the icon has an entry for it. On Linux nobody knows whether the desktop shows the icon.
 		var quit = OperatingSystem.IsWindows() ? null : new EditorQuit(new AppEnd(automation, supervisor).StopAllAsync);
 		var services = new EditorServices
 		{
@@ -397,7 +398,6 @@ internal static class Program
 			Feed = feed,
 			News = news,
 			VersionPrograms = new VersionPrograms(builds, store, CodePrograms.Show),
-			//TODO: on Linux too, with the AutostartEntry that the terminal menu has. It waits for a Linux desktop to try it on.
 			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, login),
 			Pc = PcSetup.OnThisPc(store.Settings, automation.Look),
 			Connections = new ConnectionStore(),
@@ -427,7 +427,7 @@ internal static class Program
 		});
 		if (OperatingSystem.IsWindows())
 		{
-			using var tray = new TrayIcon(catalog, supervisor, editor, automation) { PlaysSound = () => store.Settings.Current.PlaysSound, Login = login! };
+			using var tray = new TrayIcon(catalog, supervisor, editor, login, automation) { PlaysSound = () => store.Settings.Current.PlaysSound };
 			notify = tray.Notify;
 			automation.Start();
 			editor.Server?.StartIfKnown();
@@ -442,11 +442,20 @@ internal static class Program
 				await first.BeginAsync(Console.In, Console.Out);
 			}
 
+			var bar = new TrayMenu(catalog, supervisor, editor, login, automation) { Start = supervisor.SwitchToAsync, Quit = quit!.Begin };
+			// Null without a desktop. On one without a tray, there is still the menu in the terminal, and a second start, which opens the editor.
+			using var tray = await DBusTray.ConnectAsync(Tmds.DBus.Protocol.DBusAddress.Session, bar, () => store.Settings.Current.PlaysSound);
+			if (tray is not null)
+			{
+				notify = message => _ = NotifyAsync(tray, "SharpSticks", message);
+				supervisor.Failed += (entry, message) => _ = tray.NotifyAsync(entry.Name, message);
+				supervisor.ApplyFailed += (entry, message) => _ = tray.NotifyAsync(entry.Name, message);
+				supervisor.Changed += tray.Refresh;
+				automation.Changed += tray.Refresh;
+				services.Sessions.ListChanged += tray.Refresh;
+			}
+
 			automation.Start();
-			//TODO: a tray icon on Linux. It is a StatusNotifierItem with a com.canonical.dbusmenu menu on the session bus.
-			// The package Tmds.DBus.Protocol (0.95.2, needs only System.IO.Pipelines) says of itself that it is compatible with
-			// native AOT; that was read, not tried. Nothing of a tray icon can run on the PC this was written on, so it waits
-			// for a Linux desktop. Until then: this menu, and a second start, which opens the editor.
 			var running = new RunningEditorFile(RunningEditorFile.DefaultFolder);
 			if (address is not null && editor.Server is { IsAvailable: true } server)
 			{
@@ -465,19 +474,19 @@ internal static class Program
 				var menu = new TerminalMenu(catalog, supervisor, automation)
 				{
 					OpenEditor = editor is { CanOpen: true, Server: { } shown } ? () => OpenInBrowser(shown.Url) : null,
-					Autostart = new(AutostartEntry.DefaultConfigHome, executable, options),
+					Autostart = login,
 				};
 				if (first?.OpensEditor(options) == true)
 				{
 					menu.OpenEditor?.Invoke();
 				}
 
-				quit!.LeavePages = () => editor.Server?.EndAsync() ?? Task.CompletedTask;
+				quit.LeavePages = () => editor.Server?.EndAsync() ?? Task.CompletedTask;
 				// It waits for the next line in the terminal, also when the editor ends the app.
 				var menuEnded = Task.Run(menu.RunAsync);
 				if (await Task.WhenAny(menuEnded, quit.Ended) == quit.Ended)
 				{
-					Console.WriteLine("SharpSticks was ended in the editor.");
+					Console.WriteLine("SharpSticks has ended.");
 				}
 				else
 				{
@@ -496,6 +505,15 @@ internal static class Program
 		}
 
 		return Success;
+	}
+
+	/// <summary>A bell in the terminal where the desktop shows no notifications.</summary>
+	private static async Task NotifyAsync(DBusTray tray, string title, string message)
+	{
+		if (!await tray.NotifyAsync(title, message) && tray.PlaysSound())
+		{
+			Console.Write('\a');
+		}
 	}
 
 	/// <summary>Says the address too: not every terminal has a desktop with a browser behind it.</summary>

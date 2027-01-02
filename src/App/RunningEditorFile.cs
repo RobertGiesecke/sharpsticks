@@ -1,7 +1,7 @@
 namespace SharpSticks.App;
 
 /// <summary>
-/// Where the app that runs says how its editor is reached, for systems without a tray icon: a second start reads it
+/// Where the app that runs says how its editor is reached, for Linux: a second start reads it
 /// and opens the editor, also when the first one runs without a terminal after a login.
 /// </summary>
 /// <param name="folder">A folder that only the user can read: the address lets anybody in.</param>

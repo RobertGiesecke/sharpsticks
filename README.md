@@ -161,7 +161,7 @@ sharpsticks remove-link       remove the link sharpsticks: from Windows, before 
 
 With `--no-editor`, nothing listens on a port. Profiles still start, pause and stop with their programs, and from the menu.
 
-On Linux there is no tray icon yet; the same menu is shown in the terminal. Without a terminal, such as after a double-click, the editor opens instead. There you end the app with "Quit SharpSticks", the last entry of the menu with the profiles.
+On Linux the icon appears in KDE, Cinnamon and most other desktops; GNOME needs an extension for it. The same menu is shown in the terminal. Without a terminal, such as after a double-click, the editor opens too. There you can also end the app with "Quit SharpSticks", the last entry of the menu with the profiles.
 
 ### Import a script as a profile
 

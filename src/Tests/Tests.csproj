@@ -19,6 +19,8 @@
         <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
         <PackageReference Include="xunit.v3" Version="3.1.0" />
         <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+        <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
+        <EmbeddedResource Include="..\App\sharpsticks.ico" LogicalName="sharpsticks.ico" />
     </ItemGroup>
 
     <!-- The parts of the tray app that need neither a window nor native calls. The app itself is a program and can't be referenced. -->
@@ -82,7 +84,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <Compile Include="..\App\PictureFiles.cs;..\App\SentPackages.cs;..\App\EditorServer.cs;..\App\EditorOutbox.cs;..\App\PageConnection.cs;..\App\PageListener.cs;..\App\TrayEditor.cs;..\App\StartLink.cs" LinkBase="App" />
+        <Compile Include="..\App\PictureFiles.cs;..\App\SentPackages.cs;..\App\EditorServer.cs;..\App\EditorOutbox.cs;..\App\PageConnection.cs;..\App\PageListener.cs;..\App\TrayEditor.cs;..\App\StartLink.cs;..\App\TrayMenu.cs;..\App\IconImages.cs;..\App\DBusTray.cs;..\App\DBusObject.cs;..\App\DBusTrayItem.cs;..\App\DBusTrayMenu.cs" LinkBase="App" />
     </ItemGroup>
 
 </Project>

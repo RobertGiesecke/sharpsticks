@@ -1,3 +1,4 @@
+using SharpSticks.InputSynthesis;
 using System.Text.Json;
 using SharpSticks.LinuxNative;
 using SharpSticks.LinuxOutput;
@@ -80,7 +81,7 @@ internal sealed class PcSetup(UinputSetup setup, Func<CancellationToken, Task<bo
 /// <summary>
 /// A made-up PC, to look at the block in the editor on any system. SHARPSTICKS_PC_FILE names a text file with words: <c>sticks</c> and
 /// <c>sdk</c> are missing, <c>terminal</c> is a system that can't ask for the password in a window, and <c>refused</c>, <c>failed</c> or
-/// <c>restart</c> is how the setup ends. It is read each time, but <c>noicon</c> only at the start: the app has no icon in the tray then,
+/// <c>restart</c> is how the setup ends. <c>device</c> is one that stops every profile with a long message. It is read each time, but <c>noicon</c> only at the start: the app has no icon in the tray then,
 /// so the editor can end it. Nothing of the system is touched.
 /// </summary>
 internal sealed class SimulatedPcSetup(string path) : IPcSetup
@@ -92,6 +93,11 @@ internal sealed class SimulatedPcSetup(string path) : IPcSetup
 		Environment.GetEnvironmentVariable("SHARPSTICKS_PC_FILE") is { Length: > 0 } path ? new(path) : null;
 
 	public bool HasNoIcon => Says("noicon");
+
+	/// <summary>Why no profile can start on this PC. Null if they can.</summary>
+	public RunObstacle? WhyNot => !CanMakeSticks ? UinputAccess.Explain(UinputAccess.NoPermission, Program)
+		: Says("device") ? new() { Sentence = "Acme.Lights.DeviceException: The panel at index 3 did not answer within 500 ms after the command 0x65 was sent to it, and it has been closed (0x8007001F)" }
+		: null;
 
 	public bool CanMakeSticks => _IsSetUp || !Says("sticks");
 
