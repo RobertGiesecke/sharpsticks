@@ -109,5 +109,5 @@ public static class AxisModifierFields
 
 	internal static string Percent(double value) => $"{DetailsText.Short(Math.Round(value * 100.0, 2))} %";
 
-	private static string Name(ProfileDocument document, ButtonSourceDto? button) => button is null ? "none" : new RouteText(document).Source(button).Full;
+	private static string Name(ProfileDocument document, ButtonSourceDto? button) => button is null ? "none" : $"{new RouteText(document).Source(button).Full}{PressWays.Times(document, button)}";
 }

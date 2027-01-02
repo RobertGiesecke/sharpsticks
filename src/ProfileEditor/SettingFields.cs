@@ -477,6 +477,8 @@ public static class SettingFields
 		Add<StepsRouteDto>(nameof(StepsRouteDto.More), StepsFields.More);
 		Add<StepsRouteDto>(nameof(StepsRouteDto.Less), StepsFields.Less);
 
+		Add<UnsupportedRouteDto>(nameof(UnsupportedRouteDto.Why), new ItemField<UnsupportedRouteDto>("Why it was not imported", static (_, route) => route.Why ?? "not said"));
+
 		// What has an input or an output in it, and no place on the page.
 		Add<UnsupportedRouteDto>(nameof(UnsupportedRouteDto.Axis), new ItemField<UnsupportedRouteDto>("Input", static (document, route) => route.Axis is { } axis ? Name(document, axis) : "none"));
 		Add<UnsupportedRouteDto>(nameof(UnsupportedRouteDto.Button), new ItemField<UnsupportedRouteDto>("Input", static (document, route) => NameOrNone(document, route.Button)));
@@ -486,6 +488,7 @@ public static class SettingFields
 	}
 
 	internal const string Lever = "Lever";
+
 
 	private static (Type, string) Key<T>(string setting) => (typeof(T), JsonNamingPolicy.CamelCase.ConvertName(setting));
 

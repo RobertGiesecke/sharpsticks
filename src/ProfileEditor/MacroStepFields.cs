@@ -16,6 +16,7 @@ public static class MacroStepFields
 		PlaySoundDto sound => (sound.Volume is { } volume ? Number($" at {volume * 100.0:0.##} %") : null) + End(sound.WaitForEnd),
 		SayDto say => (say.Voice is { } voice ? $" with {voice}" : null) + (say.Speed is { } speed ? Number($" at speed {speed:0.##}") : null) + End(say.WaitForEnd),
 		StartProgramDto start => (start.Arguments is { Length: > 0 } arguments ? $" {arguments}" : null) + (start.WorkingFolder is { Length: > 0 } folder ? $" in {folder}" : null),
+		UnsupportedActionDto { Why: { } why } => $": {why}",
 		_ => null,
 	};
 
