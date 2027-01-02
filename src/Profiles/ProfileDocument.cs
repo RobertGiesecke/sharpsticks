@@ -44,11 +44,14 @@ public sealed record ProfileDocument
 	/// <summary>The version of a file with a zone on a value, or with one that isn't among the states, see <see cref="ComputedSourceDto.IsListed"/>.</summary>
 	public const int ValueZoneFormatVersion = 11;
 
+	/// <summary>The version of a file with an axis that is made from a value, see <see cref="BuiltInSources.ValueAxis"/>.</summary>
+	public const int ValueAxisFormatVersion = 12;
+
 	/// <summary>
 	/// A file with a higher version is refused. A profile is written with the lowest version that has everything in it,
 	/// so an app from before can still open all the others.
 	/// </summary>
-	public const int NewestFormatVersion = ValueZoneFormatVersion;
+	public const int NewestFormatVersion = ValueAxisFormatVersion;
 
 	public required int FormatVersion { get; init; }
 

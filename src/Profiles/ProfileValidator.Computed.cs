@@ -31,6 +31,11 @@ public static partial class ProfileValidator
 					CheckValueZone(source, $"{path}.settings");
 				}
 
+				if (BuiltInSources.IsAxis(source) && BuiltInSources.PointsIn(source) is { } points && BuiltInSources.FaultOf(points, source.Type == BuiltInSources.CenteredValueAxis) is var (at, fault))
+				{
+					Error("computed.axis.points", points.IsEmpty ? $"{path}.settings.{BuiltInSources.Settings.Points}" : $"{path}.settings.{BuiltInSources.Settings.Points}[{at}]", fault);
+				}
+
 				if (source.IsListed is not null && !BuiltInSources.IsZone(source))
 				{
 					Error("state.listed", $"{path}.isListed", "Only a zone can be left out of the states.");

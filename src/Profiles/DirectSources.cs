@@ -161,7 +161,7 @@ public static class DirectSources
 
 		foreach (var (_, state) in root[Computed]!.AsObject())
 		{
-			if (state is JsonObject item && Text(item, Type) is BuiltInSources.Expression or BuiltInSources.ValueZone && !item.ContainsKey(Package))
+			if (state is JsonObject item && Text(item, Type) is BuiltInSources.Expression or BuiltInSources.ValueZone or BuiltInSources.ValueAxis or BuiltInSources.CenteredValueAxis && !item.ContainsKey(Package))
 			{
 				Put(item[Settings]);
 			}

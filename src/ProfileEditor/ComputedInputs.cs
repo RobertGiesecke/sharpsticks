@@ -28,6 +28,7 @@ public static class ComputedInputs
 	/// <summary>The user's name, or that of the type. A state says what it is instead, see <see cref="States"/>.</summary>
 	public static string Name(ProfileDocument document, ComputedSourceDto source) => source.Name is { Length: > 0 } name ? name
 		: States.Is(source) ? States.Name(document, source)
+		: BuiltInSources.IsAxis(source) ? ValueAxes.Name(document, source)
 		: CustomText.Name(source.Type);
 
 	/// <summary>The same for one that may also be read directly: then it is what its extension calls it.</summary>
@@ -56,7 +57,8 @@ public static class ComputedInputs
 	internal static NumberFacts? NumberOf(ProfileDocument document, CustomKinds? kinds, object? input) =>
 		input is ComputedAxisSourceDto { Source: var id } && Find(document, id) is { } source ? NumberOf(Schema(kinds, source), source.Settings) : null;
 
-	private static NumberFacts? NumberOf(CustomSchema? schema, System.Text.Json.Nodes.JsonObject settings) =>
+	/// <summary>The same for what a type offers with these settings.</summary>
+	internal static NumberFacts? NumberOf(CustomSchema? schema, System.Text.Json.Nodes.JsonObject settings) =>
 		schema is { Output: CustomOutputs.Value } ? OfferedEntries.NumberOf(schema, settings) ?? new() : null;
 
 	/// <summary>Whether it goes from 0 to 1 and rests at 0. Assumed not to while its type isn't known.</summary>

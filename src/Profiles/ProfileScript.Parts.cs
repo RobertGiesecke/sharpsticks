@@ -528,8 +528,19 @@ public static partial class ProfileScript
 				BuiltInSources.Program => $"ProcessEvents.For({Setting(BuiltInSources.Settings.Program)}).{(Is(BuiltInSources.Settings.When, BuiltInSources.Settings.Running) ? "Running" : "Focused")}",
 				BuiltInSources.ButtonState => Setting(BuiltInSources.Settings.Button) + (Is(BuiltInSources.Settings.How, BuiltInSources.Settings.Toggle) ? ".Toggled()" : null),
 				BuiltInSources.Expression => Setting(BuiltInSources.Settings.Condition),
+				BuiltInSources.ValueAxis or BuiltInSources.CenteredValueAxis => ValueAxis(),
 				_ => throw Unknown(state),
 			};
+
+			// Only the numbers if there is nothing but the ends and the center.
+			string ValueAxis()
+			{
+				var points = BuiltInSources.PointsIn(state) ?? throw new NotWrittenException($"“{BuiltInSources.Settings.Points}” has a value that doesn’t fit.");
+				var isCentered = state.Type == BuiltInSources.CenteredValueAxis;
+				var isPlain = points.Select(static point => point.At).SequenceEqual(isCentered ? [-1.0, 0.0, 1.0] : [0.0, 1.0]);
+				return Call($"{Setting(BuiltInSources.Settings.Value)}.{(isCentered ? "AsCenteredAxis" : "AsAxis")}",
+					[..points.Select(point => isPlain ? ScriptNames.Number(point.Number) : $"new({ScriptNames.Number(point.Number)}, {ScriptNames.Number(point.At)})")]);
+			}
 
 			string Setting(string name) => Read(name, json => Single(schema.Find(name)!, json));
 			bool Is(string name, string option) => Read(name, Text) == option;

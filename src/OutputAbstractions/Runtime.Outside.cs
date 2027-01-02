@@ -57,7 +57,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private bool ResolveOutside(ref ComputedSlot slot, bool afterLoss)
 	{
-		if (_OpensOutsideSources && slot.Outside!.IsAvailable)
+		if (slot.Outside is { } outside ? _OpensOutsideSources && outside.IsAvailable : _AxisAvailable[slot.AxisInputs[0]])
 		{
 			if (slot.Button is null && slot.Loss != 0)
 			{
@@ -69,8 +69,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			return true;
 		}
 
-		// As with a lost device: released and at rest, unless the setup wants it to be unavailable.
-		var isNeutral = _LostIsNeutral;
+		// As with a lost device: released and at rest, unless the setup wants it to be unavailable. An axis that is made from a value always rests.
+		var isNeutral = _LostIsNeutral || slot.Outside is null;
 		if (slot.Button is null)
 		{
 			if (isNeutral && slot.Loss == 0)
@@ -82,7 +82,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			_AxisValues[slot.Slot] = 0.0;
 			// A value has no rest, so it isn't there.
 			_AxisAvailable[slot.Slot] = isNeutral && slot.Axis is not null;
-			_AxisLost[slot.Slot] = isNeutral ? LossCause.Outside : LossCause.None;
+			_AxisLost[slot.Slot] = isNeutral ? LossCause.Outside | ReadsLost(in slot) : LossCause.None;
 		}
 		else
 		{

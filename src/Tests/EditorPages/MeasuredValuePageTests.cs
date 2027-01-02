@@ -250,7 +250,7 @@ public sealed class MeasuredValuePageTests
 		Assert.Empty(row.All(".live-bar"));
 		Assert.Contains("Value", row.Text, StringComparison.Ordinal);
 		await page.ClickAsync(row);
-		Assert.Contains("0 to 5", page.Text("#computed-usual"), StringComparison.Ordinal);
+		Assert.Equal("A whole number, usually 0 to 5.", page.Text("#computed-value"));
 		// It is lost, and not 0.
 		run.MoveComputed("height", null);
 		await page.UntilAsync(() => page.All("main .row.ctl").Single(static row => row["data-control"] == "HEIGHT").One(".live-number").Text.Length == 0);
@@ -338,20 +338,33 @@ public sealed class MeasuredValuePageTests
 		await page.UntilAsync(() => page.Text("#controls").Contains("13 m", StringComparison.Ordinal));
 	}
 
-	/// <summary>A route, a lever or a zone needs an axis.</summary>
+	/// <summary>A route needs an axis, so the values stand below those, and choosing one makes an axis.</summary>
 	[Fact]
-	public async Task WhatNeedsAnAxis_IsNotOfferedANumber()
+	public async Task WhatNeedsAnAxis_MakesOneFromAValue()
 	{
 		var (page, _) = await OpenAsync(Crime);
 		await using var closes = page;
 		await page.ClickAsync("#tab-routes");
 		await page.PressAsync("Insert");
 		await page.UntilAsync(() => page.Has("#picker"));
-		// Only who looks for it finds it, and why it won't do.
-		Assert.DoesNotContain(page.All("#picker .pick-row"), static row => row.Text.Contains("Value", StringComparison.Ordinal));
-		await page.FillAsync("#picker-text", "crime");
-		Assert.Contains("A number. A route needs a button or an axis.", page.All("#picker .pick-row").First(static row => row.Text.Contains("Value", StringComparison.Ordinal)).Text, StringComparison.Ordinal);
+		Assert.Contains("Make an axis from…", page.Text("#pick-list"), StringComparison.Ordinal);
+		var rows = page.All("#picker .pick-row").Select(static row => row.Text).ToList();
+		var first = rows.FindIndex(static row => row.EndsWith("Value", StringComparison.Ordinal));
+		Assert.True(first > 0);
+		Assert.DoesNotContain(rows[first..], static row => row.EndsWith("Axis", StringComparison.Ordinal));
 		await page.FillAsync("#picker-text", "height over");
-		Assert.Contains("A number. A route needs a button or an axis.", page.Text("#pick-list"), StringComparison.Ordinal);
+		Assert.Contains("Make an axis from…", page.Text("#pick-list"), StringComparison.Ordinal);
+		// The output is asked next, as for any other axis.
+		await page.PressAsync("Enter");
+		Assert.True(page.Has("#picker"));
+		await page.FillAsync("#picker-text", "roll");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => page.Host.Edited("numbers").Computed?.Values.Any(static source => source.Type == BuiltInSources.ValueAxis) == true);
+		var profile = page.Host.Edited("numbers");
+		var (id, axis) = profile.Computed!.Single(static entry => entry.Value.Type == BuiltInSources.ValueAxis);
+		Assert.Contains(profile.Routes!.Value, route => route is AxisRouteDto { Source: ComputedAxisSourceDto { Source: var source } } && source == id);
+		Assert.Equal([new(0, 0), new(200, 1)], BuiltInSources.PointsIn(axis)!.Value);
+		// The axis reads it directly: no entry for the value.
+		Assert.DoesNotContain(profile.Computed!, static entry => entry.Value.Type == "demo.value" && !DirectSources.IsDirect(entry.Key) && entry.Key is not ("crime" or "height"));
 	}
 }

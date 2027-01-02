@@ -12,6 +12,7 @@
         <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
         <PublishReferencesSymbols>false</PublishReferencesSymbols>
         <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+        <PublishDocumentationFile>false</PublishDocumentationFile>
     </PropertyGroup>
 
     <ItemGroup>

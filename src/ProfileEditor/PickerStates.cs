@@ -139,8 +139,7 @@ public static class PickerStates
 		return null;
 	});
 
-	private static PickerPage Value(Workspace work, Func<Picked<object>, PickerPage?> done) =>
-		PickerControls.InputBut(work, "Value for the zone", static control => control is ComputedAxisSourceDto, done, static _ => null, static _ => null, numbers: NumberKinds.Values);
+	private static PickerPage Value(Workspace work, Func<Picked<object>, PickerPage?> done) => PickerControls.Value(work, "Value for the zone", done);
 
 	/// <summary>Asks for the button that switches a new state.</summary>
 	/// <inheritdoc cref="AddZone"/>

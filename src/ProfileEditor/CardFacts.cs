@@ -691,7 +691,15 @@ public sealed record CardFacts
 			About = CustomOffer.Named(schema).FirstOrDefault(offer => offer.Name == subject.Name && offer.Group == subject.Heading)?.Description,
 			Lines =
 			[
-				new("Kind", CustomText.Name(schema)) { More = new CardSubject.Custom(schema.Type, schema.Package) },
+				new("Kind", schema switch
+				{
+					{ Category: not CustomCategories.Source } => CustomText.Name(schema),
+					{ Output: CustomOutputs.Value } => "Value",
+					{ Output: CustomOutputs.Axis } => "Axis",
+					_ => "State",
+				}) { More = new CardSubject.Custom(schema.Type, schema.Package) },
+				..CustomOffer.Named(schema).FirstOrDefault(offer => offer.Name == subject.Name && offer.Group == subject.Heading) is { } known && ComputedInputs.NumberOf(schema, known.Values) is { } number && ValueNumbers.Usual(number) is { } usual
+					? [new("Usually", usual)] : Array.Empty<CardLine>(),
 				From(work, subject.Type, subject.Package, schema),
 			],
 			Now = ReportedThings.Values(work)[(subject.Type, schema.Package, null, subject.Heading, subject.Name)].FirstOrDefault() is { } thing ? new(null, thing) : null,

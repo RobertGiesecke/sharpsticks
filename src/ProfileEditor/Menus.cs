@@ -135,7 +135,7 @@ public static class Menus
 				new("control-group"),
 				new("control-go-group", "Go to {0}"),
 				new("control-show-as", "Show as {0}") { IsLeftOutWhenOn = true },
-				new("control-state"),
+				new("control-state"), new("control-axis"),
 			],
 			[
 				new("state-remove", "Remove state"),

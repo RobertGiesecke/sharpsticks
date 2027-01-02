@@ -1,0 +1,199 @@
+@* The form of an axis that is made from a value: which value, which kind of axis, and which number is which place on it. *@
+@using System.Collections.Immutable
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@{
+	var isCentered = ValueAxes.IsCentered(Source);
+	var value = BuiltInSources.AxisIn(Source);
+	var number = value is null ? null : ComputedInputs.NumberOf(Work, value);
+	var end = value is null ? null : new RouteText(Work.Document).Source(value);
+	var problems = Work.Problems.Where(problem => CustomText.IsAbout(problem, $"{Path}.settings")).ToList();
+}
+<div class="va" id="value-axis">
+	<div class="va-line"><span class="d">Follows</span><PickerButton Id="@ValueId" Class="@(end?.Control is null ? "b nm missing" : "b nm")" Title="The value that this axis is made from." Action="Choose the value of this axis…" Of="end is null ? null : new CardSubject.Control(end)" Page="AskValue">@(end?.Name ?? "Choose a value…")</PickerButton>
+		@if (value is not null)
+		{
+			<LiveOperand Work="Work" Control="value"/>
+		}</div>
+	@if (BuiltInSources.PointsIn(Source) is { IsEmpty: false } points)
+	{
+		var fault = BuiltInSources.FaultOf(points, isCentered);
+		var isSound = fault is null;
+		var wrong = fault is var (first, _) ? ValueAxes.Wrong(points, first, _LastTyped) : -1;
+		var plot = _Drag?.Plot ?? ValueAxisPlot.Of(points, isCentered);
+		var more = isSound ? ValueAxes.WithMore(points, number?.IsWhole == true) : null;
+		<div class="va-line"><span class="d">Axis from</span>
+			<span class="joined" role="group" aria-label="Kind of axis"><button type="button" class="b @(isCentered ? null : "on")" id="value-axis-plain" aria-pressed="@(isCentered ? "false" : "true")" title="Like a lever. It rests at 0." data-action="Make this axis go from 0 to 1" @onclick="() => Change(axis => ValueAxes.WithKind(axis, points, isCentered: false))">0 to 1</button><button type="button" class="b @(isCentered ? "on" : null)" id="value-axis-centered" aria-pressed="@(isCentered ? "true" : "false")" title="Like a stick. It rests in the center, at 0." data-action="Make this axis go from −1 to 1" @onclick="() => Change(axis => ValueAxes.WithKind(axis, points, isCentered: true))">−1 to 1</button></span>
+			<button type="button" class="q va-right" id="value-axis-swap" title="The other way round: high numbers give the low end." data-action="Swap the ends of this axis" @onclick="() => Set(ValueAxes.Swapped(points))">Swap ends</button></div>
+		<svg class="va-plot" id="value-axis-plot" viewBox="0 0 388 142" role="img" aria-label="Which number gives which place on the axis" @onpointerdown="args => Down(args, points, plot)" @onpointermove="args => Move(args, number)" @onpointerup="Up" @onpointercancel="Up">
+			@foreach (var at in isCentered ? [-1.0, 0.0, 1.0] : new[] { 0.0, 1.0 })
+			{
+				<g @key="@($"place {at}")"><path d="@($"M30 {F(plot.Y(at))}H376")" stroke="var(--line)"/><text x="24" y="@F(plot.Y(at) + 4.0)" font-size="11" text-anchor="end" fill="var(--dim)">@ExpressionText.Number(at)</text></g>
+			}
+			<path class="va-curve" d="@Line(points, plot)" stroke="var(--ac)" stroke-width="2" fill="none"/>
+			@if (isSound && value is not null)
+			{
+				<LiveValueAxis Id="value-axis-now" Work="Work" Value="value" Plot="plot" Points="points"/>
+			}
+			@foreach (var (x, text) in Scale(points, plot))
+			{
+				<g @key="@($"number {x}")"><text x="@F(x)" y="134" font-size="11" text-anchor="middle" fill="var(--dim)">@text</text></g>
+			}
+			@for (var index = 0; index < points.Length; index++)
+			{
+				var point = points[index];
+				<g @key="@($"knob {index}")" class="va-knob" data-knob="@index"><circle cx="@F(plot.X(point.Number))" cy="@F(plot.Y(point.At))" r="12" fill="transparent"/><circle cx="@F(plot.X(point.Number))" cy="@F(plot.Y(point.At))" r="5" fill="var(--bg)" stroke="var(--ac)" stroke-width="2"/><title>Drag it sideways to change the number@(ValueAxes.IsFixed(point, isCentered) ? null : ", or up and down to change the place on the axis").</title></g>
+			}
+		</svg>
+		<div class="va-points" id="value-axis-points">
+			@for (var index = 0; index < points.Length; index++)
+			{
+				var (place, point, isFixed) = (index, points[index], ValueAxes.IsFixed(points[index], isCentered));
+				var id = PointId(index);
+				@if (isFixed)
+				{
+					<span class="m va-place">@ExpressionText.Number(point.At)</span>
+				}
+				else
+				{
+					<input class="f m" id="@($"{id}-at")" type="number" step="0.01" aria-label="@($"Place of point {index + 1} on the axis")" title="Where the axis is for this number." value="@F(point.At, 3)" @key="@($"at {index} {_Typed}")" @onchange="args => Type(args, typed => ValueAxes.WithPlace(points, place, typed, isCentered))"/>
+				}
+				<span class="d va-at">at</span>
+				<input class="f m" id="@id" type="number" step="@F(number is null ? 1.0 : ValueNumbers.Step(number), 9)" aria-label="@($"Number for {ExpressionText.Number(point.At)}")" data-action="@($"Edit the number for {ExpressionText.Number(point.At)}")" aria-invalid="@(wrong == index ? "true" : null)" value="@F(point.Number, 9)" @key="@($"number {index} {_Typed}")" @onchange="args => Type(args, typed => ValueAxes.WithNumber(points, place, typed), place)"/>
+				<span class="d small">@Beside(number?.Unit, isCentered && point.At == 0.0)</span>
+				@if (isFixed)
+				{
+					<span></span>
+				}
+				else
+				{
+					<button type="button" class="q" id="@($"{id}-remove")" title="Remove this point." aria-label="@($"Remove the point at {ExpressionText.Number(point.At)}")" @onclick="() => Remove(points, place)">×</button>
+				}
+			}
+		</div>
+		<div class="va-line"><button type="button" class="q va-add" id="value-axis-add" title="Bends the line: another number with its place on the axis." data-action="Add a point to this axis" data-why="@(isSound ? "there is no number left between the others" : "something is wrong with the numbers")" disabled="@(more is null)" @onclick="() => Set(more!.Value)">Add point</button><span class="d small va-right">Without data it rests at 0.</span></div>
+	}
+	@foreach (var problem in problems)
+	{
+		<span class="small bad" @key="problem">@ProblemText.Message(Work, problem)</span>
+	}
+</div>
+
+@code {
+	private sealed record Drag(int Index, ImmutableArray<ValueAxisPoint> Points, ValueAxisPlot Plot, DetailsRect Rect, double DX, double DY);
+
+	// One step for undo each.
+	private const string DragKey = "value axis drag";
+
+	private Drag? _Drag;
+
+	// A number that isn't taken has to leave its field.
+	private int _Typed;
+
+	// The point whose number that was.
+	private int? _LastTyped;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public ComputedSourceDto Source { get; set; } = null!;
+
+	private string Path => ComputedInputs.Path(Id);
+	private string ValueId => CustomText.FieldId($"{Path}.settings.{BuiltInSources.Settings.Value}");
+	private string PointId(int index) => CustomText.FieldId($"{Path}.settings.{BuiltInSources.Settings.Points}[{index}]");
+
+	private void Change(Func<ComputedSourceDto, ComputedSourceDto> change, string? key = null) => Work.Edit(document => ComputedInputs.Change(document, Id, change), key);
+	private void Set(ImmutableArray<ValueAxisPoint> points, string? key = null) => Change(axis => ValueAxes.With(axis, points), key);
+
+	private PickerPage AskValue() => PickerControls.Value(Work, "Value for the axis", picked =>
+	{
+		var before = BuiltInSources.AxisIn(Source) is { } old ? ComputedInputs.NumberOf(Work, old) : null;
+		var now = ComputedInputs.NumberOf(Work, picked.Value) ?? new();
+		Work.Edit(document => ComputedInputs.Change(picked.Apply(document), Id, axis => ValueAxes.WithValue(axis, (AxisSourceDto)picked.Value, before, now)));
+		return null;
+	});
+
+	private void Type(ChangeEventArgs args, Func<double, ImmutableArray<ValueAxisPoint>> change, int? number = null)
+	{
+		_Typed++;
+		_LastTyped = number;
+		if (double.TryParse(args.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var typed) && double.IsFinite(typed))
+		{
+			Set(change(typed));
+		}
+	}
+
+	private async Task Remove(ImmutableArray<ValueAxisPoint> points, int index)
+	{
+		Set(points.RemoveAt(index));
+		// Its button is gone.
+		await Task.Yield();
+		ModeDom.Focus(Js, "value-axis-add");
+	}
+
+	private void Down(PointerEventArgs args, ImmutableArray<ValueAxisPoint> points, ValueAxisPlot plot)
+	{
+		if (args.Button != 0 || DetailsRect.Of(Js, "value-axis-plot") is not { Width: > 0.0 } rect)
+		{
+			return;
+		}
+
+		var (x, y) = At(args, rect);
+		var (index, distance) = Enumerable.Range(0, points.Length).Select(index => (index, double.Hypot(plot.X(points[index].Number) - x, plot.Y(points[index].At) - y))).MinBy(static entry => entry.Item2);
+		if (distance > 14.0)
+		{
+			return;
+		}
+
+		DetailsRect.Capture(Js, "value-axis-plot", args.PointerId);
+		_Drag = new(index, points, plot, rect, plot.X(points[index].Number) - x, plot.Y(points[index].At) - y);
+	}
+
+	private void Move(PointerEventArgs args, NumberFacts? number)
+	{
+		if (_Drag is not { } drag)
+		{
+			return;
+		}
+
+		var (x, y) = At(args, drag.Rect);
+		var step = (number is null ? 1.0 : ValueNumbers.Step(number)) / (args.ShiftKey && number is not { IsWhole: true } ? 10.0 : 1.0);
+		Set(ValueAxes.Dragged(drag.Points, drag.Index, drag.Plot.NumberAt(x + drag.DX), drag.Plot.PlaceAt(y + drag.DY), step, drag.Plot.IsCentered), DragKey);
+	}
+
+	private void Up(PointerEventArgs args)
+	{
+		if (_Drag is not null)
+		{
+			_Drag = null;
+			Work.EndStep();
+		}
+	}
+
+	private static (double X, double Y) At(PointerEventArgs args, DetailsRect rect) =>
+		((args.ClientX - rect.Left) / rect.Width * ValueAxisPlot.Width, (args.ClientY - rect.Top) / rect.Width * ValueAxisPlot.Width);
+
+	private static string Line(ImmutableArray<ValueAxisPoint> points, ValueAxisPlot plot)
+	{
+		var sorted = points.OrderBy(static point => point.Number).ToList();
+		return $"M{F(ValueAxisPlot.Left)} {F(plot.Y(sorted[0].At))}{string.Concat(sorted.Select(point => $"L{F(plot.X(point.Number))} {F(plot.Y(point.At))}"))}H{F(ValueAxisPlot.Right)}";
+	}
+
+	// The ends first, and of the others only those that have room.
+	private static IEnumerable<(double X, string Text)> Scale(ImmutableArray<ValueAxisPoint> points, ValueAxisPlot plot)
+	{
+		var shown = new List<(double X, string Text)>();
+		foreach (var point in points.Take(1).Concat(points.TakeLast(1)).Concat(points.Where(static point => point.At == 0.0)).Concat(points).Distinct())
+		{
+			var (x, text) = (plot.X(point.Number), ExpressionText.Number(point.Number));
+			if (shown.TrueForAll(other => Math.Abs(other.X - x) > (other.Text.Length + text.Length) * 3.5 + 4.0))
+			{
+				shown.Add((x, text));
+			}
+		}
+
+		return shown;
+	}
+
+	private static string? Beside(string? unit, bool isCenter) => isCenter ? unit is null ? "the center" : $"{unit}, the center" : unit;
+	private static string F(double value, int digits = 2) => Math.Round(value, digits).ToString("0.#########", CultureInfo.InvariantCulture);
+}

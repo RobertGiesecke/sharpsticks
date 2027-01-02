@@ -315,6 +315,16 @@ public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, TimeProvid
 		}
 	}
 
+	/// <summary>A list was scrolled. The card of a line goes with it once that is out of sight.</summary>
+	/// <param name="list">The id of what scrolls.</param>
+	public void Scroll(string list)
+	{
+		if (_PeekedAt is not null && Shown is { } card && ModeDom.Box(js, list) is { } seen && (ModeDom.Box(js, card.Anchor) is not { } line || line.Bottom < seen.Top || line.Top > seen.Bottom))
+		{
+			Close();
+		}
+	}
+
 	private CardSubject? _PeekedAt;
 
 	private async Task OpenSoonAsync(string anchor, CardSubject subject, string? hint, bool byKeyboard, bool isLink = true)

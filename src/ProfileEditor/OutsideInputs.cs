@@ -16,8 +16,8 @@ public static class OutsideInputs
 	public static PickerRefusal WhyNotInput(CustomSchema schema) =>
 		schema.ChoosesOnlyReason is { } reason ? new(reason) { IsSentence = true } : new(PressesNothing);
 
-	/// <summary>The same for one that the profile doesn't have yet. Null if it can work a route.</summary>
-	public static PickerRefusal? WhyNotNew(CustomSchema schema) => schema.ChoosesOnly ? WhyNotInput(schema) : schema.Output == CustomOutputs.Value ? _IsNumber : null;
+	/// <summary>The same for one that the profile doesn't have yet. Null if it can work a route, or an axis that is made from it can.</summary>
+	public static PickerRefusal? WhyNotNew(CustomSchema schema) => schema.ChoosesOnly ? WhyNotInput(schema) : null;
 
 	/// <summary>
 	/// The id of the input from outside that this one is or is made from. Null if there is none. One that reads other inputs has

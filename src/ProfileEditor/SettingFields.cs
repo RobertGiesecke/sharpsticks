@@ -11,6 +11,15 @@ using StateSetting = SharpSticks.Profiles.BuiltInSources.Settings;
 
 namespace SharpSticks.ProfileEditor;
 
+/// <summary>Which numbers of a value are which places on the axis that is made from it.</summary>
+public sealed record PointsField(string Label) : SettingField(Label)
+{
+	public override string? Say(JsonNode? value) => value is not JsonArray points ? null
+		: string.Join(", ", points.Select(static point => point is JsonObject known && Of(known, StateSetting.At) is { } at && Of(known, StateSetting.Number) is { } number ? $"{DetailsText.Short(at)} at {DetailsText.Short(number)}" : "?"));
+
+	private static double? Of(JsonObject point, string name) => point[name] is JsonValue value && value.TryGetValue<double>(out var number) ? number : null;
+}
+
 /// <summary>A setting with a text for its value.</summary>
 /// <param name="Empty">What it is while the profile says nothing.</param>
 public sealed record TextField(string Label, string Empty) : SettingField(Label)
@@ -143,6 +152,7 @@ public static class SettingFields
 	public const string ZoneName = "Name";
 	public static readonly TextField StateProgram = new("Program", "none");
 	public static readonly OptionField ProgramWhen = new("True", [(StateSetting.Focused, "while it is in front"), (StateSetting.Running, "while it runs")]);
+	public static readonly PointsField AxisPoints = new("Points");
 	public static readonly OptionField ButtonHow = new("True", [(StateSetting.Toggle, "switched on and off by each press"), (StateSetting.Held, "while it is held")]);
 
 	// ---- Modes -----------------------------------------------------------------------------------
@@ -409,6 +419,7 @@ public static class SettingFields
 		(BuiltInSources.Program, StateSetting.Program) => StateProgram,
 		(BuiltInSources.Program, StateSetting.When) => ProgramWhen,
 		(BuiltInSources.ButtonState, StateSetting.How) => ButtonHow,
+		(BuiltInSources.ValueAxis or BuiltInSources.CenteredValueAxis, StateSetting.Points) => AxisPoints,
 		_ => null,
 	};
 

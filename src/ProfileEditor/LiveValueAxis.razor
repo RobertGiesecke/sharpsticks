@@ -1,0 +1,40 @@
+@* Where the value of an axis is now, and where the axis is then. *@
+@inherits LivePart
+@if (_Number is { } number)
+{
+	var (x, y) = (F(Plot.X(number)), F(Plot.Y(BuiltInSources.PlaceOf(Points, number))));
+	<g id="@Id" pointer-events="none" data-number="@F(number)"><path d="@($"M{x} 122V{y}H30")" stroke="var(--live)" stroke-dasharray="3 3" fill="none"/><circle cx="@x" cy="@y" r="4" fill="var(--live)"/></g>
+}
+
+@code {
+	private double? _Number;
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The value, not the axis.</summary>
+	[Parameter, EditorRequired] public AxisSourceDto Value { get; set; } = null!;
+	[Parameter, EditorRequired] public ValueAxisPlot Plot { get; set; }
+
+	/// <summary>Without a fault.</summary>
+	[Parameter, EditorRequired] public System.Collections.Immutable.ImmutableArray<ValueAxisPoint> Points { get; set; }
+
+	private AxisPlace _Place;
+
+	protected override string? Key => _Place.Key;
+
+	protected override void OnParametersSet()
+	{
+		_Place = new(Work, Value);
+		base.OnParametersSet();
+	}
+
+	protected override bool Update()
+	{
+		var before = _Number;
+		_Number = _Place.Read(Values);
+		return _Number != before;
+	}
+
+	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

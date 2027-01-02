@@ -1,8 +1,15 @@
 @* Below an axis or a value in Inputs: its zones, or the button that makes the first one. *@
+@{
+	var number = ComputedInputs.NumberOf(Work, Axis);
+}
 @if (!States.ZonesOf(Work.Document, Axis).Any())
 {
-	var what = ComputedInputs.NumberOf(Work, Axis) is null ? "axis" : "value";
+	var what = number is null ? "axis" : "value";
 	<div class="states-of" id="states-of">
+		@if (number is not null)
+		{
+			@MakeAxis
+		}
 		<button class="b" id="state-of-this" data-menu="control-state" data-action="@($"Add zones to this {what}")"
 		        title="@($"Divide this {what} into zones. Each is true while the {what} is inside it, and can be used like a button: to switch a mode, as the input of a route, or in a macro.")"
 		        @onclick="() => OnSelect.InvokeAsync(PickerStates.AddFor(Work, Axis))">Add zones</button>
@@ -10,10 +17,24 @@
 }
 else
 {
+	@if (number is not null)
+	{
+		<div class="states-of">@MakeAxis</div>
+	}
 	<StateDetails Work="Work" Line="Line" Of="Axis" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnSelect="OnSelect" OnRemoved="() => OnSelect.InvokeAsync(null)"/>
 }
 
 @code {
+	private RenderFragment MakeAxis => @<button class="b" id="axis-of-this" data-menu="control-axis" data-action="Make an axis from this value" title="A new input: an axis that follows this value. You choose which numbers are its ends." @onclick="AddAxis">Make an axis</button>;
+
+	private Task AddAxis()
+	{
+		var made = ValueAxes.New(Work, new(Axis));
+		Work.EndStep();
+		Work.Edit(made.Apply);
+		return OnGo.InvokeAsync(new ControlSpot(false, ComputedInputs.Group, ComputedInputs.Origin(ComputedInputs.IdIn(made.Value)!)).In(Work));
+	}
+
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 
 	/// <summary>See <see cref="ControlLine.Control"/>.</summary>

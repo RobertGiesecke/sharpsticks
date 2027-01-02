@@ -92,7 +92,7 @@ public static class PickerCustom
 	/// </summary>
 	/// <param name="isDirect">The question is about a condition, which can read them without an entry in the profile.</param>
 	/// <inheritdoc cref="NewInputs"/>
-	internal static ImmutableArray<PickerItem> NamedInputs(Workspace work, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<CustomSchema, PickerRefusal?>? refuse, bool isDirect = false, NumberKinds numbers = NumberKinds.Axes)
+	internal static ImmutableArray<PickerItem> NamedInputs(Workspace work, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<CustomSchema, PickerRefusal?>? refuse, bool isDirect = false, NumberKinds numbers = NumberKinds.Axes, bool makesAxes = false)
 	{
 		var takesAxis = accepts(new ComputedAxisSourceDto { Source = string.Empty });
 		var takesButton = accepts(new ComputedButtonSourceDto { Source = string.Empty });
@@ -101,12 +101,20 @@ public static class PickerCustom
 		[
 			..CustomOffer.Of(Schemas(work, CustomCategories.Source).Where(schema => Takes(schema, takesAxis, takesButton, numbers)), work.Document)
 				.Where(offer => offer.Name is not null && ComputedInputs.IdOf(work.Document, offer) is null)
-				.Select(offer => Directly(offer, Marked(InputItem(work, string.Empty, offer, done, refuse), offer, values) with
+				.OrderBy(offer => makesAxes && offer.Schema.Output == CustomOutputs.Value)
+				.Select(offer => OfValue(offer) ?? Directly(offer, Marked(InputItem(work, string.Empty, offer, done, refuse), offer, values) with
 				{
 					// What a device says stands with its controls.
 					Sub = PlaceOf(work, offer) ?? offer.AboutInType, Group = offer.Device is null ? "From extensions" : PickerControls.Free, OnlyFiltered = true, SaysGroup = false,
 				})),
 		];
+
+		// The axis reads it at once. The value itself gets no entry among the inputs.
+		PickerItem? OfValue(CustomOffer offer) => !makesAxes || offer.Schema.Output != CustomOutputs.Value ? null : Marked(InputItem(work, string.Empty, offer, done, refuse), offer, values) with
+		{
+			Sub = PlaceOf(work, offer) ?? offer.AboutInType, Group = PickerControls.AxisFrom, KeepsHeading = true, OnlyFiltered = true, SaysGroup = false,
+			Choose = () => done(ValueAxes.New(work, DirectOffers.Pick(work.Document, offer) ?? ComputedInputs.New(work.Document, offer, string.Empty))),
+		};
 
 		PickerItem Directly(CustomOffer offer, PickerItem item) => !isDirect || DirectOffers.IdOf(work.Document, offer) is not { } id ? item : item with
 		{

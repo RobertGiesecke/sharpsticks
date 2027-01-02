@@ -348,7 +348,7 @@ Inversion and deadzone belong to the route and not to the source. In code, a rou
 
 ### Numbers
 
-A speed, a height or the percent of a battery is no axis: it has no end where it stops. Use `IComputedValueSource` for those, and give the number in its own unit. Expressions compare it, in the editor as "[Height] < 50" and in a script as `height < 50`. A route, a lever or an axis zone can't take one. Three properties of the record say what the number is like, and you can leave out each of them:
+A speed, a height or the percent of a battery is no axis: it has no end where it stops. Use `IComputedValueSource` for those, and give the number in its own unit. Expressions compare it, in the editor as "[Height] < 50" and in a script as `height < 50`. A route or a lever takes an axis that is made from it: "Make an axis" in the editor, or `height.AsAxis(0, 200)` in a script, where 0 is one end and 200 the other. Without data, that axis rests at 0. Three properties of the record say what the number is like, and you can leave out each of them:
 
 - `Unit`: what it is in, such as `m/s`. For a share, use `%` and give numbers from 0 to 100.
 - `IsWhole`: it is always a whole number. Only such a number can be compared with `=` and `<>`. Others also change back a little later than at the number itself, 1 % of it, so that nothing flickers.

@@ -16,7 +16,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		Toggle,
 		Inverted,
 
-		/// <summary>A custom axis, value or button whose data comes from outside.</summary>
+		/// <summary>A custom axis, value or button whose data comes from outside, or an axis that is made from a value.</summary>
 		Outside,
 
 		/// <summary>See <see cref="CombinedState"/>.</summary>
@@ -70,7 +70,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		/// <summary>By layer: whether this one is active then. Only for <see cref="ComputedKind.Layer"/>.</summary>
 		public bool[]? Layers;
 
-		/// <summary>The same object once more, only for <see cref="ComputedKind.Outside"/>.</summary>
+		/// <summary>The same object once more, only for <see cref="ComputedKind.Outside"/>. Null for an axis that is made from a value: it has data while its value has.</summary>
 		public IOutsideRuntimeSource? Outside;
 
 		/// <summary>The slots that all have to be available.</summary>
@@ -213,7 +213,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var outside = TakeOutside(axis);
 		return AddComputed(new()
 		{
-			Kind = outside is null ? ComputedKind.CustomAxis : ComputedKind.Outside, Outside = outside,
+			Kind = outside is null && source is not ValueAxisSource ? ComputedKind.CustomAxis : ComputedKind.Outside, Outside = outside,
 			Slot = _AxisSourceRegistry!.Count, Axis = axis,
 			AxisInputs = [..inputs.Axes], ButtonInputs = [..inputs.Buttons],
 			Minimum = source is IUncenteredComputedAxisSource ? 0.0 : -1.0,

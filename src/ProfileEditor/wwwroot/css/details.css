@@ -159,3 +159,17 @@
 .ss .q.advanced { align-self: flex-start; padding: 0; color: var(--dim); }
 .ss .q.advanced.set { color: var(--tx); }
 .ss aside > .q.advanced, .ss aside .blend-hold ~ .q.advanced { margin: 0 12px 8px; }
+/* An axis that is made from a value. */
+.ss .va { display: flex; flex-direction: column; gap: 6px; }
+.ss .va-line { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.ss .va-line > .d:first-child { flex: 0 0 60px; margin-right: -8px; white-space: nowrap; }
+.ss .va-line > .b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss .va-right { margin-left: auto; }
+.ss .va-line .q { padding: 0; }
+.ss .va-plot { width: 100%; touch-action: none; user-select: none; display: block; }
+.ss .va-knob { cursor: grab; }
+.ss .va-points { display: grid; grid-template-columns: 62px 20px 84px minmax(0, 1fr) 20px; gap: 4px 6px; align-items: center; }
+.ss .va-points input { width: 100%; min-width: 0; }
+.ss .va-place { text-align: right; padding-right: 6px; }
+.ss .va-at { text-align: center; }
+.ss .va-points .q { padding: 0; }

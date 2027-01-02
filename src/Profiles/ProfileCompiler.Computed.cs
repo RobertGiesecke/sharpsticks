@@ -66,7 +66,7 @@ public static partial class ProfileCompiler
 			{
 				try
 				{
-					// The runtime only takes states, and a comparison is one that reads the number. Nobody sees the comparison itself.
+					// The runtime only takes states, and a comparison is one that reads the number, or the axis made from it. Nobody sees the comparison itself.
 					states.Add(Computed(id) is var source && source is INumberSource number ? new ComparedState { Value = number, Sign = CompareSign.Greater } : (IButtonSource)source);
 				}
 				catch (Exception exception) when (exception is ProfileException or CustomTypeException)
@@ -110,7 +110,7 @@ public static partial class ProfileCompiler
 
 		private IAxisSource ComputedAxis(ComputedAxisSourceDto dto)
 		{
-			if (IsLenient && HasNoClass(dto.Source))
+			if (IsLenient && (HasNoClass(dto.Source) || BuiltInSources.IsAxis(_Document.Computed?.GetValueOrDefault(dto.Source)) && !NeedsNoOtherClass(dto.Source)))
 			{
 				return new SimulatedAxis(dto);
 			}

@@ -1016,6 +1016,11 @@ public sealed class ControlsModel
 	/// <summary>Null if it is called like that anyway.</summary>
 	private string? TypeOf(ComputedSourceDto source)
 	{
+		if (BuiltInSources.IsAxis(source))
+		{
+			return source.Name is { Length: > 0 } ? $"from {ValueAxes.ValueOf(_Document, source) ?? "a value"}" : null;
+		}
+
 		var schema = ComputedInputs.Schema(_Work.Kinds, source);
 		var name = schema is not null && CustomText.Name(schema) is var type && ComputedInputs.Name(_Document, source) != type ? type : null;
 		if (name is not null && ComputedInputs.OfferedName(_Document, _Work.Kinds, source) is { } offered)

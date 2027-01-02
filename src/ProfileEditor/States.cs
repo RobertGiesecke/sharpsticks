@@ -44,7 +44,7 @@ public static class States
 		([BuiltInSources.Expression], "expression", "Expression"),
 	];
 
-	public static bool Is(ComputedSourceDto source) => BuiltInSources.Find(source.Type, source.Package) is not null;
+	public static bool Is(ComputedSourceDto source) => BuiltInSources.IsState(source);
 
 	public static ComputedSourceDto? Find(ProfileDocument document, string? id) => ComputedInputs.Find(document, id) is { } source && Is(source) ? source : null;
 

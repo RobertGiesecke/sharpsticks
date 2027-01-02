@@ -68,7 +68,8 @@ public static class ProfileJson
 
 	private static ProfileDocument Stored(ProfileDocument document) => FollowedDevices.Stored(document) with
 	{
-		FormatVersion = document.Computed?.Values.Any(static source => source is { Type: BuiltInSources.ValueZone, Package: null } or { IsListed: not null }) == true ? ProfileDocument.ValueZoneFormatVersion
+		FormatVersion = document.Computed?.Values.Any(BuiltInSources.IsAxis) == true ? ProfileDocument.ValueAxisFormatVersion
+			: document.Computed?.Values.Any(static source => source is { Type: BuiltInSources.ValueZone, Package: null } or { IsListed: not null }) == true ? ProfileDocument.ValueZoneFormatVersion
 			: Expressions.HasRange(document) ? ProfileDocument.RangeFormatVersion
 			: document.ValueOutputs.OrEmpty().Any(static output => output.Rules.OrEmpty().Any(static rule => rule.Zones is not null)) ? ProfileDocument.RuleZoneFormatVersion
 			: Expressions.IsIn(document) ? ProfileDocument.ExpressionFormatVersion

@@ -36,8 +36,7 @@ public sealed class SimulatedSource : SimulatedPart
 		var route = (ButtonRouteDto)prepared.Document.Routes!.Value[0];
 		var source = ((ComputedButtonSourceDto)route.Source).Source;
 		var dto = prepared.Document.Computed![source];
-		if (BuiltInSources.Find(dto.Type, dto.Package) is not null
-		    || customTypes?.Find(dto.Type, dto.Package)?.Schema.Output != CustomOutputs.Axis)
+		if (!BuiltInSources.IsAxis(dto) && (BuiltInSources.IsState(dto) || customTypes?.Find(dto.Type, dto.Package)?.Schema.Output != CustomOutputs.Axis))
 		{
 			return prepared;
 		}

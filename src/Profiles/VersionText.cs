@@ -50,7 +50,7 @@ public static class VersionText
 		string Number(string one, string more = "s") => count == 1 ? $"1 {one}" : $"{count} {one}{more}";
 
 		bool IsState(string id) => (after.Computed?.GetValueOrDefault(id) ?? before.Computed?.GetValueOrDefault(id)) is { } source
-			&& (BuiltInSources.Find(source.Type, source.Package) is not null || isState?.Invoke(source) == true);
+			&& (BuiltInSources.IsState(source) || isState?.Invoke(source) == true);
 
 		string? ModeOf(string route) => (LayerOf(after, route) ?? LayerOf(before, route)) is { } layer
 			? Name(after, layer) ?? Name(before, layer) ?? "a missing mode"

@@ -109,6 +109,9 @@ public sealed record PickerItem
 	/// </summary>
 	public bool IsAside { get; init; }
 
+	/// <summary><see cref="Group"/> says what choosing it does, so its heading is there even if it is the only one.</summary>
+	public bool KeepsHeading { get; init; }
+
 	/// <summary>Creates something. Stands at the end and is never filtered out.</summary>
 	public bool IsNew { get; init; }
 
@@ -353,7 +356,7 @@ public static class PickerSearch
 
 		// OrderBy keeps the order of equal ones.
 		found = [.. found.OrderBy(entry => groups.IndexOf(entry.Item.Group)).ThenBy(static entry => entry.Score)];
-		var hasHeadings = found.Select(static entry => entry.Item.Group).Distinct().Count() > 1;
+		var hasHeadings = found.Select(static entry => entry.Item.Group).Distinct().Count() > 1 || found.Exists(static entry => entry.Item.KeepsHeading);
 		var rows = new List<PickerRow>();
 		foreach (var (listed, _, text, listedSub, hardware) in found)
 		{

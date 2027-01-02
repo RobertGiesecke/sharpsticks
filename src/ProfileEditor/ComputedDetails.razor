@@ -9,6 +9,8 @@
 	var uses = ControlsModel.Uses(Work, ComputedInputs.Group, Line.Origin);
 	var isAxis = schema?.Output == CustomOutputs.Axis;
 	var number = ComputedInputs.NumberOf(Work, Line.Control);
+	// Its form says all about it. Points that can't be read are left to the general one.
+	var isOfValue = BuiltInSources.IsAxis(source) && BuiltInSources.PointsIn(source) is { IsEmpty: false };
 }
 <div class="axis-details" id="computed-details" data-control="@Line.Origin" data-about="@Line.End.Name">
 	<div class="axis-head"><span class="axis-title nm"><CardText Of="Line.End">@Line.End.Origin</CardText></span>
@@ -24,16 +26,19 @@
 	}
 	<span class="d small">Used by</span>
 	<ControlUses Work="Work" Uses="uses" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
-	<div class="axis-rest"><span class="d">Type</span><span class="nm computed-type" id="computed-type" title="@schema?.Description"><CardText Of="new CardSubject.Custom(source.Type, source.Package)">@(schema is null ? source.Type : $"{CustomText.Name(schema)}, {CustomText.Origin(schema)}")</CardText></span></div>
+	@if (!isOfValue)
+	{
+		<div class="axis-rest"><span class="d">Type</span><span class="nm computed-type" id="computed-type" title="@schema?.Description"><CardText Of="new CardSubject.Custom(source.Type, source.Package)">@(schema is null ? source.Type : $"{CustomText.Name(schema)}, {CustomText.Origin(schema)}")</CardText></span></div>
+	}
 	@if (schema is not null)
 	{
-		<LiveComputed Origin="@Line.Origin" CantWork="ComputedInputs.ProblemsOf(Work.Problems, Line.Origin).Any(static problem => problem.Severity == ProblemSeverity.Error)" IsAxis="isAxis" Number="number" IsState="IsState" ReadsInputs="ComputedInputs.Read(Work.Kinds, source.Type, source.Package, source.Settings).Any()"/>
+		<LiveComputed Origin="@Line.Origin" CantWork="ComputedInputs.ProblemsOf(Work.Problems, Line.Origin).Any(static problem => problem.Severity == ProblemSeverity.Error)" IsAxis="isAxis" Number="number" IsState="IsState" ReadsInputs="ComputedInputs.Read(Work.Kinds, source.Type, source.Package, source.Settings).Any() && !isOfValue"/>
 	}
-	@if (number is not null && ValueNumbers.Usual(number) is { } usual)
+	@if (number is not null)
 	{
-		<div class="axis-rest" id="computed-usual"><span class="d">Usually</span><span class="m computed-type">@usual</span></div>
+		<p class="d note" id="computed-value">@(number.IsWhole ? "A whole number" : "A number")@(ValueNumbers.Usual(number) is { } usual ? $", usually {usual}" : null).</p>
 	}
-	@if (isAxis || number is not null)
+	@if ((isAxis || number is not null) && !isOfValue)
 	{
 		@Zones
 	}
@@ -46,13 +51,17 @@
 	{
 		<p class="d note" id="computed-chooses">@chooses</p>
 	}
+	@if (isOfValue)
+	{
+		<ValueAxisDetails @key="@($"axis {Line.Origin}")" Work="Work" Id="@Id" Source="source"/>
+		@Zones
+	}
+	else
+	{
 	<CustomForm @key="@($"{Line.Origin} {source.Type}")" Work="Work" Type="@source.Type" Package="@source.Package" Category="@CustomCategories.Source" Values="source.Settings"
 	            Path="@ComputedInputs.Path(Id)" OnChange="Change"/>
-	@if (number is not null)
-	{
-		<p class="d note" id="computed-compares">A number, not an axis. You can compare it in an expression, such as @Line.End.Name &gt; @ValueNumbers.WithUnit(ValueNumbers.Middle(number), number).</p>
 	}
-	@if (schema is not null && number is null)
+	@if (schema is not null && number is null && !isOfValue)
 	{
 		<SourceTry @key="@($"try {Line.Origin}")" Work="Work" Id="@Id" Source="source" IsAxis="isAxis" IsState="IsState"/>
 	}
@@ -60,7 +69,7 @@
 	{
 		<label class="computed-invert" title="Turns it around: true where it would be false."><input type="checkbox" id="computed-invert" data-action="Invert the input" @bind:get="source.Inverted == true" @bind:set="Invert"/>@SettingFields.Invert.Label</label>
 	}
-	@if (reads.Count > 0)
+	@if (reads.Count > 0 && !isOfValue)
 	{
 		@* The others are in the settings above, each with its link. *@
 		<span class="d small">Reads</span>

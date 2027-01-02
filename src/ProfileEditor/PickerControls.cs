@@ -49,7 +49,7 @@ public static class PickerControls
 	/// <param name="accepts">Whether a control is a possible answer.</param>
 	/// <param name="done">Gets the answer. Returns the next question or null.</param>
 	public static PickerPage InputOfRoute(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done) =>
-		InputBut(work, title, accepts, done, control => OutsideInputs.WhyNotInput(work, control), OutsideInputs.WhyNotNew) with
+		InputBut(work, title, accepts, done, control => OutsideInputs.WhyNotChoosing(work, control), OutsideInputs.WhyNotNew) with
 		{
 			// A route is listed by its input, so the expression gets a place in the States tab.
 			Above = !accepts(new ComputedButtonSourceDto { Source = string.Empty }) ? null : PickerExpressions.Custom(typed => PickerExpressions.Begin(work, typed, isOfRoute: true, (tree, prepare) =>
@@ -76,6 +76,11 @@ public static class PickerControls
 	internal static PickerPage InputOfCondition(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, NumberKinds numbers = NumberKinds.Axes) =>
 		Input(work, title, accepts, done, asksName: false, isDirect: true, numbers: numbers);
 
+	/// <summary>Asks for a value, and not for an axis.</summary>
+	/// <inheritdoc cref="Input(Workspace, string, Func{object, bool}, Func{Picked{object}, PickerPage?})"/>
+	internal static PickerPage Value(Workspace work, string title, Func<Picked<object>, PickerPage?> done) =>
+		InputBut(work, title, static control => control is ComputedAxisSourceDto, done, static _ => null, static _ => null, numbers: NumberKinds.Values);
+
 	/// <summary>Asks for a control of one device, as a picture of it does.</summary>
 	/// <param name="work">The profile.</param>
 	/// <param name="title">The question.</param>
@@ -100,12 +105,12 @@ public static class PickerControls
 		Func<object, PickerRefusal?>? refuse = null, Func<CustomSchema, PickerRefusal?>? refuseNew = null, bool isDirect = false, NumberKinds numbers = NumberKinds.Axes)
 	{
 		var inputs = new KnownInputs(work, allDirections: true);
-		// Whoever looks for a number where only an axis will do finds it, and why it won't.
-		var (listed, whyNot, whyNotNew) = numbers != NumberKinds.Axes ? (numbers, refuse, refuseNew)
-			: (NumberKinds.Both, control => refuse?.Invoke(control) ?? (ComputedInputs.NumberOf(work, control) is null ? null : _IsNumber), schema => refuseNew?.Invoke(schema) ?? (schema.Output == CustomOutputs.Value ? _IsNumber : null));
-		return Controls(work, "input", title, [..Lines(inputs.Groups, accepts, listed), ..Lines(inputs.Groups, accepts, listed, static group => group.Zones)], done, PickerCustom.NamedInputs(work, accepts, done, whyNotNew, isDirect, listed), typed => PickerCustom.NewInputs(work, typed, accepts, done, refuseNew, numbers),
+		// Where only an axis will do, choosing a value makes one from it.
+		var makesAxes = numbers == NumberKinds.Axes;
+		var listed = makesAxes ? NumberKinds.Both : numbers;
+		return Controls(work, "input", title, [..Lines(inputs.Groups, accepts, listed), ..Lines(inputs.Groups, accepts, listed, static group => group.Zones)], done, PickerCustom.NamedInputs(work, accepts, done, refuseNew, isDirect, listed, makesAxes), typed => PickerCustom.NewInputs(work, typed, accepts, done, refuseNew, numbers),
 			(live, control) => inputs.Find(live, control, accepts), (list, heard) => Heard(work, list, heard, accepts, inputs), Hears(accepts, device), asksName,
-			refuse: whyNot);
+			refuse: refuse, makesAxes: makesAxes);
 	}
 
 	/// <summary>
@@ -357,7 +362,8 @@ public static class PickerControls
 		},
 	};
 
-	private static readonly PickerRefusal _IsNumber = new("A number. Only an axis will do here.") { IsSentence = true };
+	/// <summary>The heading above values where an axis is needed. Choosing one makes an axis that follows it.</summary>
+	internal const string AxisFrom = "Make an axis from…";
 
 	internal static string Quoted(string typed) => typed.Length > 0 ? $" “{typed}”" : string.Empty;
 	private static string Number(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
@@ -373,15 +379,18 @@ public static class PickerControls
 
 	private static PickerPage Controls(Workspace work, string what, string title, ImmutableArray<(ControlGroup Group, ControlLine Line)> lines,
 		Func<Picked<object>, PickerPage?> done, ImmutableArray<PickerItem> others, Func<string, ImmutableArray<PickerItem>>? create = null, Finder? find = null, Hearer? hear = null, ImmutableArray<string> hears = default, bool asksName = false,
-		Func<object, string?>? warn = null, Func<object, PickerRefusal?>? refuse = null)
+		Func<object, string?>? warn = null, Func<object, PickerRefusal?>? refuse = null, bool makesAxes = false)
 	{
+		var known = lines.Where(static entry => IsKnown(entry.Line)).ToLookup(entry => makesAxes && entry.Line.Number is not null);
 		var free = lines.Where(static entry => !IsKnown(entry.Line)).ToImmutableArray();
 		return new()
 		{
 			Title = title,
 			Items =
 			[
-				..lines.Where(static entry => IsKnown(entry.Line)).Select(Known),
+				..known[false].Select(Known),
+				// Below all that is an axis already.
+				..known[true].Select(Known).Select(item => item with { Group = AxisFrom, KeepsHeading = true }),
 				..others,
 				..free.Select(Unused),
 			],
@@ -421,10 +430,10 @@ public static class PickerControls
 			Refusal = refuse?.Invoke(entry.Line.Control!),
 			Group = ComputedInputs.IsGroup(entry.Group.Id) && !entry.Line.IsUnlisted ? entry.Group.Name : what == "input" ? "Inputs" : "Outputs",
 			// Only for who looks for it.
-			OnlyFiltered = entry.Line.IsUnlisted || entry.Line.Number is not null && refuse?.Invoke(entry.Line.Control!) is not null,
+			OnlyFiltered = entry.Line.IsUnlisted || makesAxes && entry.Line.Number is not null && refuse?.Invoke(entry.Line.Control!) is not null,
 			Mark = MarkOf(entry),
 			Of = entry.Line.End,
-			Choose = () => done(new(entry.Line.Control!)),
+			Choose = () => done(makesAxes && entry.Line.Number is not null ? ValueAxes.New(work, new(entry.Line.Control!)) : new(entry.Line.Control!)),
 		};
 
 		PickerItem Unused((ControlGroup Group, ControlLine Line) entry) => new()

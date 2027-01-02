@@ -805,9 +805,9 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 			// The states all have a value, used or not, also those of extensions. So have numbers, which the real one reads too while it only watches.
 			controls.AddRange((document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty)
-				.Select(source => (source.Key, IsBuiltIn: BuiltInSources.Find(source.Value.Type, source.Value.Package) is not null, kinds.Find(source.Value.Type, source.Value.Package)?.Schema.Output))
-				.Where(static source => source.IsBuiltIn || source.Output is CustomOutputs.Button or CustomOutputs.Value)
-				.Select(static source => new SimulatedControl(null, Computed: source.Key, IsButton: source.IsBuiltIn || source.Output == CustomOutputs.Button)));
+				.Select(source => (source.Key, IsState: BuiltInSources.IsState(source.Value), IsAxis: BuiltInSources.IsAxis(source.Value), kinds.Find(source.Value.Type, source.Value.Package)?.Schema.Output))
+				.Where(static source => source.IsState || source.IsAxis || source.Output is CustomOutputs.Button or CustomOutputs.Value)
+				.Select(static source => new SimulatedControl(null, Computed: source.Key, IsButton: source.IsState || source.Output == CustomOutputs.Button)));
 			FindLacking(JsonNode.Parse(ProfileJson.Write(document)));
 			var devices = controls.Select(static control => control.Device).OfType<string>().Distinct().ToList();
 			Controls =
@@ -1106,10 +1106,14 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		};
 
 		// A device without anything to recognize it by stands for one that isn't connected. A state that reads a lost one is off and has no value.
-		private bool IsMissing(string computed) => NoData.ContainsKey(computed) || LostDeviceOf(computed, 0) is not null
+		private bool IsMissing(string computed) => NoData.ContainsKey(computed) || LostDeviceOf(computed, 0) is not null || ValueBehind(computed) is { } value && IsMissing(value.Source)
 			|| _Document.Computed?.GetValueOrDefault(computed) is { } source && source.Settings.ToJsonString() is var text
 			&& (_Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
 			.Any(device => device.Value.Identities is null or { IsEmpty: true } && text.Contains($"\"{device.Key}\"", StringComparison.OrdinalIgnoreCase));
+
+		/// <summary>The value that an axis is made from. Null for anything else.</summary>
+		private ComputedAxisSourceDto? ValueBehind(string computed) => _Document.Computed?.GetValueOrDefault(computed) is { } axis && BuiltInSources.IsAxis(axis)
+			&& BuiltInSources.AxisIn(axis) is ComputedAxisSourceDto value && NumberOf(value.Source) is not null ? value : null;
 
 		private bool IsUncentered(string computed) =>
 			_Document.Computed?.GetValueOrDefault(computed) is { } source && _Kinds.Find(source.Type, source.Package)?.Schema.Centered == false;
@@ -1138,7 +1142,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			}
 
 			if (control.Computed is { } id && depth < MostNested && _Document.Computed?.GetValueOrDefault(id) is { } state
-			    && BuiltInSources.Find(state.Type, state.Package) is not null)
+			    && BuiltInSources.IsState(state))
 			{
 				// As in a real profile: pulling a cable presses nothing, so what reads a lost device is off, inverted or not.
 				return LostDeviceOf(id, depth) is null && IsOn(state, control, seconds, depth) != (state.Inverted ?? false);
@@ -1205,6 +1209,11 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			switch (state.Type)
 			{
 				case BuiltInSources.AxisZone or BuiltInSources.ValueZone when BuiltInSources.AxisIn(state) is { } axis:
+					if (axis is ComputedAxisSourceDto { Source: var read } && IsMissing(read))
+					{
+						return state.Inverted ?? false;
+					}
+
 					var value = Normalized(axis is DeviceAxisSourceDto known ? As(known, AxisReading.InModifier(_Document.Devices, known)) : axis, seconds);
 					return value >= Number(BuiltInSources.Settings.Min) && value <= Number(BuiltInSources.Settings.Max);
 				case BuiltInSources.ButtonState when BuiltInSources.ButtonIn(state) is { } button:
@@ -1279,6 +1288,13 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			if (source is ComputedAxisSourceDto { Source: var measured } && NumberOf(measured) is { } number)
 			{
 				return In(number, (value + 1.0) / 2.0);
+			}
+
+			if (source is ComputedAxisSourceDto { Source: var made } && ValueBehind(made) is { } behind && _Document.Computed![made] is var axisOf
+			    && BuiltInSources.PointsIn(axisOf) is { } points && BuiltInSources.FaultOf(points, isCentered: !IsUncentered(made)) is null)
+			{
+				var place = BuiltInSources.PlaceOf(points, Normalized(behind, seconds));
+				value = IsUncentered(made) ? place * 2.0 - 1.0 : place;
 			}
 
 			if (source is ComputedAxisSourceDto computed)
