@@ -70,6 +70,9 @@ public sealed record PickerItem
 	/// <summary>Other names that find it, such as the device's word for a part of a group. Of them, only <see cref="Hardware"/> is shown.</summary>
 	public ImmutableArray<string> Words { get; init; } = [];
 
+	/// <summary>What it is called, where <see cref="Text"/> says more than that. Who types one of these means this line, and not one whose name only begins with it.</summary>
+	public ImmutableArray<string> Called { get; init; } = [];
+
 	/// <summary>What the device calls it, see <see cref="ControlLine.Hardware"/>. Dim behind the name of the part.</summary>
 	public string? Hardware { get; init; }
 
@@ -308,13 +311,13 @@ public static class PickerSearch
 			return exact;
 		}
 
-		if (filter.Length == 0 || rows.Count == 0 || Looseness(rows[first].Item) < 2)
+		if (filter.Length == 0 || rows.Count == 0 || Looseness(rows[first].Item) is var looseness && looseness < 2)
 		{
 			return first;
 		}
 
 		// "space" is the space key, although its letters are also in "Move the mouse to a place", whose group comes first.
-		var (closest, looseness) = (first, 2);
+		var closest = first;
 		for (var index = 0; index < rows.Count; index++)
 		{
 			if (!rows[index].Item.IsNew && Looseness(rows[index].Item) is var its && its < looseness)
@@ -327,11 +330,13 @@ public static class PickerSearch
 
 		bool IsAllOf(PickerItem item) => item is { IsNew: false, IsAside: false, Refusal: null } && item.Text.Equals(filter, StringComparison.CurrentCultureIgnoreCase);
 
-		// "Button 2" is all of button 2, a part of button 27, and scattered in "Button 12".
+		// "Button 2" is all of button 2, a part of button 27, has its words in "Button 5, Throttle 2", and only its letters in "Button 12".
 		int Looseness(PickerItem item) =>
 			IsAll(item, filter) ? 0
-			: Match(item with { OnlyFiltered = false }, filter) is var (score, _, _, _) && score is < 3 or 1000 ? 1
-			: 2;
+			: Match(item with { OnlyFiltered = false }, filter) is not var (score, _, _, _) ? 3
+			: score < Gaps ? 1
+			: score == InWords ? 2
+			: 3;
 	}
 
 	/// <summary>Whether the text says that the line above all others is meant, see <see cref="PickerPage.Above"/>.</summary>
@@ -349,7 +354,7 @@ public static class PickerSearch
 		return Is(filter) || ControlsFilter.Spelled(filter) is { } spelled && Is(spelled);
 
 		bool Is(string text) => item.Text.Equals(text, StringComparison.OrdinalIgnoreCase) || (item.Origin ?? item.Sub).EndsWith(" " + text, StringComparison.OrdinalIgnoreCase)
-			|| item.Hardware?.Split(", ").Contains(text, StringComparer.OrdinalIgnoreCase) == true;
+			|| item.Called.Contains(text, StringComparer.OrdinalIgnoreCase) || item.Hardware?.Split(", ").Contains(text, StringComparer.OrdinalIgnoreCase) == true;
 	}
 
 	/// <summary>The lines of the controls that reacted, as far as they fit what the user typed.</summary>
@@ -381,8 +386,11 @@ public static class PickerSearch
 			}
 		}
 
+		// "Hat 1" is in one piece in "Hat 1 up", and only in words in "Hat east, Button 18". So the group of the first one is above that of the other.
+		var together = found.Where(static entry => entry.Score < Gaps && !entry.Item.IsNew).Select(static entry => entry.Item.Group).ToHashSet();
+
 		// OrderBy keeps the order of equal ones.
-		found = [.. found.OrderBy(entry => groups.IndexOf(entry.Item.Group)).ThenBy(static entry => entry.Score)];
+		found = [.. found.OrderBy(entry => entry.Item.IsPinned ? 2 : together.Contains(entry.Item.Group) ? 0 : 1).ThenBy(entry => groups.IndexOf(entry.Item.Group)).ThenBy(static entry => entry.Score)];
 		var hasHeadings = found.Select(static entry => entry.Item.Group).Distinct().Count() > 1 || found.Exists(static entry => entry.Item.KeepsHeading);
 		var rows = new List<PickerRow>();
 		foreach (var (listed, _, text, listedSub, hardware) in found)
@@ -409,6 +417,12 @@ public static class PickerSearch
 		return rows;
 	}
 
+	// The scores below this are of lines that have the text in one piece. From here on its letters have gaps.
+	private const int Gaps = 3;
+
+	// The score of a line that has each word somewhere.
+	private const int InWords = 1000;
+
 	/// <returns>The letters found in each of the texts.</returns>
 	private static (int Score, int[] Text, int[] Sub, int[] Hardware)? Match(PickerItem item, string filter)
 	{
@@ -420,11 +434,11 @@ public static class PickerSearch
 		if (ControlsFilter.Match(item.Text, filter) is { } hits)
 		{
 			var span = hits[^1] - hits[0];
-			var score = span >= hits.Length ? 3 + span
+			var score = span >= hits.Length ? Gaps + span
 				: hits[0] == 0 ? 0
 				: item.Text[hits[0] - 1] == ' ' ? 1
 				: 2;
-			if (score < 3 || item is { OnlyFiltered: false, IsAside: false })
+			if (score < Gaps || item is { OnlyFiltered: false, IsAside: false })
 			{
 				return (score, hits, [], []);
 			}
@@ -465,7 +479,7 @@ public static class PickerSearch
 			}
 		}
 
-		return (1000, [.. inText], [.. inSub], [.. inHardware]);
+		return (InWords, [.. inText], [.. inSub], [.. inHardware]);
 
 		static int[] Range((int At, int Length) found) => [.. Enumerable.Range(found.At, found.Length)];
 	}

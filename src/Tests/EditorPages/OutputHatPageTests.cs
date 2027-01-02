@@ -69,7 +69,14 @@ public sealed class OutputHatPageTests
 	{
 		await using var page = await EditorPage.OpenAsync(new EditorHost(Profile(more: Pushed("up", 20, "up"))).With(With(2)));
 		var before = Edited(page);
-		await AskAsync(page, "Hat 1, all directions");
+		await page.ClickAsync("#route-add");
+		await page.FillAsync("#picker-text", "Hat 1");
+
+		// "Hat east, Button 18" only has the words of it.
+		Assert.StartsWith("Hat 1, all directions", Chosen(page), StringComparison.Ordinal);
+		Assert.Equal("Hat 1, all directions", Rows(page)[0]);
+		Assert.Contains("Hat east", Rows(page)[9..]);
+		await page.PressAsync("Enter");
 		Assert.Equal(["Hat 2", "Hat 1"], Rows(page));
 		await page.PressAsync("Enter");
 		await page.UntilAsync(() => Edited(page).Routes!.Value.Length == before.Routes!.Value.Length + 4);

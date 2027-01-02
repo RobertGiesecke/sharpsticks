@@ -252,7 +252,7 @@ public static class SearchItems
 
 	/// <summary>
 	/// The lines that match, best first: at the start, at the start of a word, inside of one, and then
-	/// with gaps. Of those that match as well as each other, what can be done here comes first and what can't be
+	/// with gaps. Another name that has the text in one piece comes before those with gaps, too. Of those that match as well as each other, what can be done here comes first and what can't be
 	/// done now last. Without a text, everything about what is selected is at the top.
 	/// </summary>
 	public static List<SearchHit> Find(IEnumerable<SearchItem> items, SearchGroup group, string query)
@@ -283,11 +283,11 @@ public static class SearchItems
 			else if (item.Also is { } also && ControlsFilter.Match(also, query) is { } others)
 			{
 				// After those that are called like that.
-				found.Add((new(item, []), 1000 + Score(also, others)));
+				found.Add((new(item, []), OfOther(Score(also, others))));
 			}
 			else if (BestOf(item.Words, query) is { } best)
 			{
-				found.Add((new(item, []), 1000 + best));
+				found.Add((new(item, []), OfOther(best)));
 			}
 			else if (BestOf([..item.Inside.Select(static part => part.Name)], query) is { } inside)
 			{
@@ -311,6 +311,14 @@ public static class SearchItems
 
 	// The score of what has it inside: after what is called like that, before what only says it somewhere, such as the actions on a step.
 	private const int IsInside = 4;
+
+	// The first of the three scores of what has the text in one piece in another name.
+	private const int IsOther = 5;
+
+	// The scores of a title that only has the letters with gaps begin here.
+	private const int Gaps = 8;
+
+	private static int OfOther(int score) => score < Alike ? IsOther + score : 1000 + score;
 
 	/// <summary>At least the first word of the name is typed. Before that it could be anything.</summary>
 	private static bool IsAbout(SearchItem item, string query) => item.About is { } about && about.StartsWith(query, StringComparison.OrdinalIgnoreCase)
@@ -338,7 +346,7 @@ public static class SearchItems
 		}
 
 		var span = hits[^1] - hits[0];
-		return span > hits.Length - 1 ? 3 + span
+		return span > hits.Length - 1 ? Gaps + span
 			: hits[0] == 0 ? 0
 			: title[hits[0] - 1] == ' ' ? 1
 			: 2;

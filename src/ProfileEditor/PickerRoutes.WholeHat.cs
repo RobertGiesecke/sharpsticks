@@ -22,7 +22,7 @@ public static partial class PickerRoutes
 				var end = text.Hat(hat.Device, hat.Hat);
 				return new PickerItem
 				{
-					Text = $"{end.Name}, all directions", Sub = end.Group, Words = [$"Hat {hat.Hat}", "whole hat"], Category = "Hat", OnlyFiltered = !end.IsNamed, IsAside = true,
+					Text = $"{end.Name}, all directions", Sub = end.Group, Words = [$"Hat {hat.Hat}", "whole hat"], Called = [end.Name, $"Hat {hat.Hat}"], Category = "Hat", OnlyFiltered = !end.IsNamed, IsAside = true,
 					Choose = () => WholeHat(work, new(hat), hat, added),
 				};
 			}),

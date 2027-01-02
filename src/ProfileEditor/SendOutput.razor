@@ -6,11 +6,10 @@
 	var refusal = Refusal();
 }
 <div class="send-output" id="send-output">
-	<button class="b @(_Step == Step.Idle ? null : "on")" id="output-send" data-action="@(_Step == Step.Idle ? "Send this output in 3 s" : "Stop sending")" aria-describedby="output-send-state" disabled="@(refusal is not null)" data-why="@(refusal?.TrimEnd('.'))"
+	<button class="b @(_Step == Step.Idle ? null : "on")" id="output-send" data-action="@(_Step == Step.Idle ? "Send this output in 3 s" : "Cancel sending")" aria-describedby="output-send-state" disabled="@(refusal is not null)" data-why="@(refusal?.TrimEnd('.'))"
 	        title="@(_Step == Step.Idle ? "For binding it in a game: press this, go to the game, and it gets this output for a second as if you had pressed it. Everything else stands still meanwhile." : "Let it go at once.")"
-	        @onclick="ClickAsync">@(_Step == Step.Idle ? "Send it in 3 s" : "Stop")</button>
-	<button class="b @(_IsThrice ? "on" : null)" id="output-send-thrice" data-action="@(_IsThrice ? "Send it once" : "Send it three times")" aria-pressed="@(_IsThrice ? "true" : "false")" disabled="@(_Step != Step.Idle)" data-why="@(_Step == Step.Idle ? null : "it is being sent")"
-	        title="Three times, with a second in between. Some games want to see it more than once." @onclick="() => { _IsThrice = !_IsThrice; }">3 times</button>
+	        @onclick="ClickAsync">@(_Step == Step.Idle ? "Send it in 3 s" : "Cancel")</button>
+	<label class="ex-check" title="Three times, with a second in between. Some games want to see it more than once."><input type="checkbox" id="output-send-thrice" data-action="Send it three times" @bind="_IsThrice" disabled="@(_Step != Step.Idle)" data-why="@(_Step == Step.Idle ? null : "it is being sent")"/>3 times</label>
 	<span id="output-send-state" class="small @(_Failure is not null && refusal is null ? "bad" : _Step == Step.Sends ? "live" : "d")" role="status">@(refusal ?? _Failure ?? Says())</span>
 </div>
 
@@ -70,7 +69,7 @@
 	{
 		Step.CountsDown => $"In {_Left} s. Go to the game now.",
 		Step.Waits => "The profile is paused. It is sent as soon as it goes on.",
-		Step.Sends => "The game gets it now.",
+		Step.Sends => "It is being sent.",
 		_ when _IsSent => "Sent.",
 		_ when _IsPaused => "The profile is paused now. It has to go on for this, as it does when its game is in front.",
 		_ => "To bind it in a game.",

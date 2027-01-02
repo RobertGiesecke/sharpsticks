@@ -4,6 +4,7 @@
 @if (_IsOpen)
 {
 	var chosen = Chosen();
+	_IsMixed = !chosen.IsEmpty && chosen.Length < Possible;
 	var routes = chosen.Sum(static line => line.Kind == FreeKind.Hat ? PickerRoutes.MainDirections.Length : 1);
 	var mode = ModeTree.Name(Work.Layer);
 	<div class="pp-back" id="everything-dialog">
@@ -32,7 +33,7 @@
 			{
 				<p class="pp-note d">Everything without a use in @mode. It goes to the same number, or to the next free one.</p>
 				<div class="ev-list" id="everything-list">
-					<label class="ex-check ev-all"><input type="checkbox" id="everything-all" checked="@(chosen.Length == Possible)" @onchange="TakeAll"/>All</label>
+					<label class="ex-check ev-all"><input type="checkbox" id="everything-all" aria-checked="@(_IsMixed ? "mixed" : null)" checked="@(Possible > 0 && chosen.Length == Possible)" disabled="@(Possible == 0)" data-why="@(Possible == 0 ? "nothing here can get a route" : null)" @onchange="TakeAll"/>All</label>
 					@foreach (var kind in _Kinds)
 					{
 						var lines = _Lines.Where(line => line.Kind == kind).ToList();
@@ -45,7 +46,15 @@
 						@foreach (var line in lines)
 						{
 							<label class="ev-line @(_Out.Contains(line.Key) || line.To is null ? "d" : null)" @key="line.Key"><input type="checkbox" id="@($"everything-{line.Key}")" checked="@(line.To is not null && !_Out.Contains(line.Key))" disabled="@(line.To is null)" @onchange="args => Take(line.Key, args.Value is true)"/>
-								<span class="nm">@line.From</span><span class="d" aria-hidden="true">→</span><span class="nm">@(line.Target ?? $"No free {(kind switch { FreeKind.Axis => "axis", FreeKind.Hat => "hat", _ => "button" })} left")</span></label>
+								@if (line.IsInUse)
+								{
+									<span class="ev-why ev-whole">@line.From · @line.WhyNot</span>
+								}
+								else
+								{
+									<span class="nm">@line.From</span><span class="d" aria-hidden="true">→</span><span class="@(line.To is null ? "ev-why" : "nm")">@(line.Target ?? line.WhyNot)</span>
+								}
+							</label>
 						}
 					}
 				</div>
@@ -72,6 +81,7 @@
 
 	private bool _IsOpen;
 	private bool _Focus;
+	private bool _IsMixed, _WasMixed;
 	private string? _Device;
 	private string? _Output;
 	private string? _Then;
@@ -194,6 +204,16 @@
 		{
 			_Focus = false;
 			ModeDom.Focus(Js, Chosen().IsEmpty ? "everything-no" : "everything-yes");
+		}
+
+		if (!_IsOpen)
+		{
+			(_IsMixed, _WasMixed) = (false, false);
+		}
+		else if (_IsMixed || _WasMixed)
+		{
+			_WasMixed = _IsMixed;
+			ModeDom.SetMixed(Js, "everything-all", _IsMixed);
 		}
 	}
 }

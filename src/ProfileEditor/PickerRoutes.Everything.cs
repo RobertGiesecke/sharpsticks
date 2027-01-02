@@ -15,11 +15,19 @@ public sealed record EverythingLine(FreeKind Kind, int Number, int? To, object S
 {
 	public string Key => $"{Kind}-{Number}".ToLowerInvariant();
 
-	public string? Target => To is not { } to ? null : Kind switch
+	public string? Target => To is { } to ? NameOf(Kind, to) : null;
+
+	/// <summary>Why it goes nowhere. Null if it does.</summary>
+	public string? WhyNot { get; init; }
+
+	/// <summary><see cref="WhyNot"/> is about the input and not about the output, so no output is asked for.</summary>
+	public bool IsInUse { get; init; }
+
+	internal static string NameOf(FreeKind kind, int number) => kind switch
 	{
-		FreeKind.Axis => RouteText.AxisName((Axis)to),
-		FreeKind.Hat => $"Hat {to}",
-		_ => $"Button {to}",
+		FreeKind.Axis => RouteText.AxisName((Axis)number),
+		FreeKind.Hat => $"Hat {number}",
+		_ => $"Button {number}",
 	};
 }
 
@@ -42,7 +50,8 @@ public static partial class PickerRoutes
 		}
 
 		var text = new RouteText(work.Document);
-		var found = ImmutableArray.CreateBuilder<EverythingLine>();
+		var found = new List<EverythingLine>();
+		var places = new Dictionary<(FreeKind, int), string?>();
 		object[] taken = [..outputs.Lines.Where(PickerFree.IsMeantForSomething).Select(static line => line.Control).OfType<object>()];
 		Add(FreeKind.Axis, static control => control is DeviceAxisSourceDto axis ? (int)axis.Axis : null,
 			(stick.Axes is { IsDefaultOrEmpty: false } axes ? [..axes] : Enum.GetValues<Axis>()).Except(taken.OfType<AxisTargetDto>().Select(static axis => axis.Axis)).Select(static axis => (int)axis));
@@ -51,10 +60,23 @@ public static partial class PickerRoutes
 
 		// Only as a whole: where one of its directions does something already, nobody knows what the others are for.
 		var hats = inputs.Lines.Where(static line => line.Control is HatSourceDto).GroupBy(static line => ((HatSourceDto)line.Control!).Hat)
-			.Where(static lines => lines.All(static line => !line.InMode) && MainDirections.All(direction => lines.Any(line => ((HatSourceDto)line.Control!).Direction == direction))).ToList();
-		AddPaired(FreeKind.Hat, [..hats.Select(static lines => (lines.Key, lines.First().Control!))],
+			.Where(static lines => MainDirections.All(direction => lines.Any(line => ((HatSourceDto)line.Control!).Direction == direction))).ToList();
+		AddPaired(FreeKind.Hat, [..hats.Where(static lines => lines.All(static line => !line.InMode)).Select(static lines => (lines.Key, lines.First().Control!))],
 			Enumerable.Range(1, OutputHatTargetDto.MaxHats).Except(taken.OfType<OutputHatTargetDto>().Select(static hat => hat.Hat)));
-		return found.ToImmutable();
+		foreach (var hat in hats)
+		{
+			// One that is in use as a whole is left out like a button that is.
+			HatDirection[] used = [..hat.Where(static line => line.InMode).Select(static line => ((HatSourceDto)line.Control!).Direction)];
+			if (used.Length > 0 && !MainDirections.All(used.Contains))
+			{
+				found.Add(new(FreeKind.Hat, hat.Key, null, hat.First().Control!, Said(FreeKind.Hat, hat.Key, hat.First().Control!))
+				{
+					WhyNot = $"{All([..used.Select(RouteText.DirectionName)])} already {(used.Length == 1 ? "has" : "have")} a use in {ModeTree.Name(work.Layer)}", IsInUse = true,
+				});
+			}
+		}
+
+		return [..found.OrderBy(static line => line.Kind).ThenBy(static line => line.Number)];
 
 		void Add(FreeKind kind, Func<object?, int?> number, IEnumerable<int> free) => AddPaired(kind,
 			[..inputs.Lines.Where(line => !line.InMode && number(line.Control) is not null).Select(line => (number(line.Control)!.Value, line.Control!)).OrderBy(static input => input.Value)], free);
@@ -65,16 +87,49 @@ public static partial class PickerRoutes
 			for (var index = 0; index < controls.Length; index++)
 			{
 				var (number, source) = controls[index];
-				var end = source switch
+				found.Add(new(kind, number, pairs[index], source, Said(kind, number, source))
 				{
-					AxisSourceDto axis => text.Source(axis),
-					HatSourceDto hat => text.Hat(hat.Device, hat.Hat),
-					_ => text.Source((ButtonSourceDto)source),
-				};
-				var word = kind switch { FreeKind.Axis => RouteText.AxisName((Axis)number), FreeKind.Hat => $"Hat {number}", _ => $"Button {number}" };
-				found.Add(new(kind, number, pairs[index], source, end.IsNamed && end.Name != word ? $"{end.Name}, {word}" : word));
+					WhyNot = pairs[index] is null ? $"No free {kind switch { FreeKind.Axis => "axis", FreeKind.Hat => "hat", _ => "button" }} left{(WhereUsed(kind, number) is { } place ? $" · {place}" : null)}" : null,
+				});
 			}
 		}
+
+		string Said(FreeKind kind, int number, object source)
+		{
+			var end = source switch
+			{
+				AxisSourceDto axis => text.Source(axis),
+				HatSourceDto hat => text.Hat(hat.Device, hat.Hat),
+				_ => text.Source((ButtonSourceDto)source),
+			};
+			var word = EverythingLine.NameOf(kind, number);
+			return end.IsNamed && end.Name != word ? $"{end.Name}, {word}" : word;
+		}
+
+		// "Free" means in all modes, and here only one of them is seen. So this says where the output with the same number is used, or else the first one.
+		string? WhereUsed(FreeKind kind, int number)
+		{
+			if (!places.TryGetValue((kind, number), out var place))
+			{
+				ControlLine[] used = [..outputs.Lines.Where(line => line.InProfile && PickerFree.KindOf(line.Control) == kind)];
+				place = (used.FirstOrDefault(line => Which(line.Control) == number) ?? used.FirstOrDefault()) is { } line
+				        && ControlsModel.OutputUses(work, outputs.Id, line.Origin) is [{ Place.Mode: { } mode }, ..]
+					? $"{EverythingLine.NameOf(kind, Which(line.Control))} is used in {ModeTree.Name(work.Layers, mode)}" : null;
+				places[(kind, number)] = place;
+			}
+
+			return place;
+		}
+
+		static string All(string[] names) => names is [var only] ? only : $"{string.Join(", ", names[..^1])} and {names[^1]}";
+
+		static int Which(object? control) => control switch
+		{
+			AxisTargetDto axis => (int)axis.Axis,
+			OutputHatTargetDto hat => hat.Hat,
+			OutputButtonTargetDto button => button.Button,
+			_ => 0,
+		};
 	}
 
 	/// <summary>How many buttons and hats the virtual stick needs for these lines. 0 if it needs none.</summary>

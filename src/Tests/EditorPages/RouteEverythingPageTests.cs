@@ -42,8 +42,10 @@ public sealed class RouteEverythingPageTests
 		Assert.Contains("2 hats instead of 1", page.Text("#everything-counts"), StringComparison.Ordinal);
 		Assert.Contains("“POVs” to 2 or more", page.Text("#everything-lacks"), StringComparison.Ordinal);
 
+		Assert.Equal((null, true), (page.One("#everything-all")["aria-checked"], page.One("#everything-all").IsChecked));
 		await page.ClickAsync("#everything-hat-1");
 		await page.ClickAsync("#everything-button-3");
+		Assert.Equal(("mixed", "true", false), (page.One("#everything-all")["aria-checked"], page.One("#everything-all")["data-mixed"], page.One("#everything-all").IsChecked));
 		Assert.False(page.Has("#everything-lacks"));
 		Assert.Equal($"Add {buttons.Length + 1} routes", page.Text("#everything-yes"));
 		await page.ClickAsync("#everything-yes");
@@ -60,6 +62,7 @@ public sealed class RouteEverythingPageTests
 	public async Task All_TakesEverythingOut_AndEscapeChangesNothing()
 	{
 		await using var page = await OpenAsync(Profile());
+		Assert.Equal("No free axis left · X is used in Main", page.One("#everything-list .ev-line .ev-why").Text);
 		await page.ClickAsync("#everything-all");
 		Assert.True(page.One("#everything-yes").IsDisabled);
 		Assert.Equal("nothing is chosen", page.One("#everything-yes")["data-why"]);
@@ -72,10 +75,12 @@ public sealed class RouteEverythingPageTests
 	}
 
 	[Fact]
-	public async Task AHat_IsLeftAlone_IfOneOfItsDirectionsDoesSomething()
+	public async Task AHat_IsLeftAlone_AndSaysSo_IfOneOfItsDirectionsDoesSomething()
 	{
 		await using var page = await OpenAsync(Profile(more: """{ "kind": "button", "id": "own", "layer": "main", "source": { "kind": "hat", "device": "left", "hat": 1, "direction": "left" }, "target": { "kind": "outputButton", "output": "vjoy", "button": 40 } }"""));
 		Assert.Empty(Lines(page, "hat"));
+		Assert.True(page.One("#everything-hat-1").IsDisabled);
+		Assert.Equal("Hat 1 · left already has a use in Main", page.One("#everything-list .ev-whole").Text);
 	}
 
 	[Fact]
@@ -124,11 +129,13 @@ public sealed class RouteEverythingPageTests
 		await page.UntilAsync(() => said.Count == 1);
 		Assert.Equal("""{"output":"vjoy","hat":1,"direction":"Up","times":1}""", said[0]);
 		Assert.Equal("In 3 s. Go to the game now.", page.Text("#output-send-state"));
+		Assert.Equal("Cancel", page.Text("#output-send"));
+		Assert.True(page.One("#output-send-thrice").IsDisabled);
 		await page.PassAsync(1000);
 		Assert.StartsWith("In 2 s.", page.Text("#output-send-state"), StringComparison.Ordinal);
 		await page.PassAsync(1000);
 		await page.PassAsync(1000);
-		Assert.Equal("The game gets it now.", page.Text("#output-send-state"));
+		Assert.Equal("It is being sent.", page.Text("#output-send-state"));
 		await page.PassAsync(1000);
 		Assert.Equal("Sent.", page.Text("#output-send-state"));
 		Assert.Equal("Send it in 3 s", page.Text("#output-send"));

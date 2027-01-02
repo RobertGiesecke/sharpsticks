@@ -55,5 +55,7 @@
 .ss .ev-kind { display: block; margin-top: 6px; }
 .ss .ev-line { display: grid; grid-template-columns: auto minmax(0, 1fr) 16px minmax(0, 1fr); gap: 6px; align-items: center; min-height: 24px; }
 .ss .ev-line input, .ss .ev-all input { margin: 0; }
+.ss .ev-why { min-width: 0; }
+.ss .ev-whole { grid-column: 2 / -1; }
 .ss .send-output { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ss .send-output .small { flex: 1 1 160px; }
