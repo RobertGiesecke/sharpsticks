@@ -40,6 +40,12 @@ public sealed record Endpoint(
 	/// <summary>The button alone, if this one only counts when it is pressed in a certain way: "Trigger" of "Trigger, tapped". The name belongs to that.</summary>
 	public Endpoint? Pressed { get; init; }
 
+	/// <summary>How the button counts, as the name says it at its end: "tapped". Null for the usual way.</summary>
+	public string? Way { get; init; }
+
+	/// <summary>The same with the buttons alone, for a text that has the way in another place.</summary>
+	public Endpoint WithoutWay => Pressed ?? (Parts.IsEmpty ? this : this with { Parts = [..Parts.Select(static end => end.WithoutWay)] });
+
 	/// <summary>It has no name of the user's, and what it is stands in place of that.</summary>
 	public bool IsAutomatic { get; init; }
 
@@ -332,7 +338,8 @@ public sealed class RouteText(ProfileDocument document)
 			case PressSourceDto press:
 				// The same control as the button alone: what leads to it, and what uses it, is the same.
 				var end = Source(press.Source);
-				return new($"{end.Name}, {PressWays.Text(document, press)}", end.Group, end.Origin, end.IsNamed) { Control = end.Control, Points = end.Points, Parts = end.Parts, Pressed = end };
+				var way = PressWays.Text(document, press);
+				return new($"{end.Name}, {way}", end.Group, end.Origin, end.IsNamed) { Control = end.Control, Points = end.Points, Parts = end.Parts, Pressed = end, Way = way };
 			case IUnsupportedDto unsupported:
 				return Endpoint.Plain(unsupported.Description);
 			default:

@@ -90,14 +90,62 @@ public sealed class PressPageTests
 		var longer = Assert.IsType<ButtonRouteDto>(routes[at + 1]);
 		Assert.True(longer is { Source: PressSourceDto { How: PressHow.HeldFor, Ms: null, Source: DeviceButtonSourceDto { Device: "right", Button: 1 } }, Target: OutputButtonTargetDto { Button: 80 } });
 		Assert.Equal(longer.Id, page.All("#routes-scroll .rt-row.on").Single()["data-route"]);
-		// The new one is what was asked for, so there isn't a third.
-		Assert.Equal("the input counts in another way already", page.One("#add-longer")["data-why"]);
+		// The new one is what was asked for, so there isn't a third, and nothing that only says so.
+		Assert.False(page.Has("#add-longer"));
 
 		await page.ClickAsync("main [data-route=fire]");
-		Assert.Equal("another route of this mode has the longer press", page.One("#add-longer")["data-why"]);
+		Assert.False(page.Has("#add-longer"));
 		await page.ClickAsync("#undo");
 		await page.UntilAsync(() => page.Host.Edited("press").Routes!.Value.Length == routes.Length - 1);
 		await IsAsync(page, null);
+		await page.UntilAsync(() => page.Has("#add-longer"));
+	}
+
+	/// <summary>Which of the two places is seen depends on the room. The name is never a part of what can be cut.</summary>
+	[Fact]
+	public async Task TheWay_CanStandBelowTheName_InEveryList()
+	{
+		await using var page = await OpenAsync();
+		await page.ChooseAsync("#p-when", "held longer");
+		await IsAsync(page, PressHow.HeldFor);
+		AssertTwoPlaces(page, "main [data-route=fire]", "Trigger", ", held longer", "held longer");
+		Assert.Single(page.All("main .way-line"));
+
+		// The same from its output, in the list and in what uses it.
+		var target = Assert.IsType<OutputButtonTargetDto>(((ButtonRouteDto)page.Host.Edited("press").Routes!.Value.Single(static route => route.Id == "fire")).Target);
+		await page.ClickAsync("#tab-outputs");
+		await page.ClickAsync("[data-device='vJoy 1']");
+		var row = $"main [data-control='Button {target.Button}']";
+		await page.ClickAsync(row);
+		AssertTwoPlaces(page, row, "Trigger", ", held longer", "held longer");
+		var use = page.One("#control-uses [data-use=fire]");
+		Assert.EndsWith("Trigger, held longerheld longer", use.Text, StringComparison.Ordinal);
+		Assert.Equal("held longer", use.One(".way-below").Text);
+	}
+
+	[Theory]
+	[InlineData("", "Trigger", ", tapped", "tapped")]
+	[InlineData("""
+		"inverted": true,
+		""", "Trigger", " not tapped", "not tapped")]
+	[InlineData("""
+		"name": "Shot",
+		""", "Shot", "Trigger, tapped", "Trigger, tapped")]
+	public async Task TheWayOfAState_CanStandBelowItsName(string more, string name, string behind, string below)
+	{
+		await using var page = await OpenAsync("", $$"""
+			"computed": { "shot": { "type": "buttonState", {{more}} "settings": { "how": "held", "button": { "kind": "press", "how": "tapped", "source": { "kind": "button", "device": "right", "button": 1 } } } } }
+			""");
+		await page.ClickAsync("#tab-states");
+		AssertTwoPlaces(page, "main .row.ctl", name, behind, below);
+	}
+
+	private static void AssertTwoPlaces(EditorPage page, string row, string name, string behind, string below)
+	{
+		Assert.Contains($"{name}{behind}", page.Text(row), StringComparison.Ordinal);
+		Assert.Equal((behind.Trim(), below), (page.Text($"{row} .way-in"), page.Text($"{row} .way-below")));
+		// The card under the pointer and the link are those of the button, without its way.
+		Assert.Contains(page.All($"{row} .link, {row} .carded"), named => named.Text == name);
 	}
 
 	[Fact]

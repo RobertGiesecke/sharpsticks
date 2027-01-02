@@ -93,10 +93,10 @@ else
 	{
 		<label for="p-when" class="d press-part">@PressWays.Label</label>
 		<PressWhen @key="route.Id" Work="Work" Id="p-when" Source="counts" HasLabel="true" Path="@($"routes[{document.Routes.OrEmpty().IndexOf(route)}].source")" ReadOnly="isInherited" OnChange="edit => PickerRoutes.SetPress(Work, route, edit)"/>
-		@if (PressWays.IsUsual(counts))
+		@if (PickerRoutes.CanAddLonger(Work, route, isInherited))
 		{
-			var whyNoLonger = PickerRoutes.WhyNoLonger(Work, route, isInherited);
-			<span class="press-part press-more" title="@(whyNoLonger is null ? "Choose an output for it. This route then counts a tap, and a new one a longer press." : null)"><PickerButton Id="add-longer" Class="q" Action="Add what a longer press does…" Disabled="whyNoLonger is not null" Title="@(whyNoLonger is null ? null : $"Not now: {whyNoLonger}.")" Why="@whyNoLonger" Page="() => PickerRoutes.AddLonger(Work, route)">Add what a longer press does…</PickerButton></span>
+			@* It goes away with the answer, so the question isn't a part of it. *@
+			<span class="press-part press-more"><button type="button" class="q" id="add-longer" data-action="Add what a longer press does…" title="Choose an output for it. This route then counts a tap, and a new one a longer press." @onclick="@(() => _Longer.Open(PickerRoutes.AddLonger(Work, route), "p-when"))">Add what a longer press does…</button></span>
 		}
 	}
 	@if (route is MacroRouteDto macro)
@@ -120,6 +120,7 @@ else
 		<span id="link-out"><ControlLink End="output" IsIcon="true" Menu="route-go-output"/></span>
 	}
 </div>
+<PickerDialog @ref="_Longer"/>
 }
 @if (!IsAtInput)
 {
@@ -397,6 +398,9 @@ else
 	private const string FixedName = "it has a fixed name";
 
 	private PickerDialog _Dialog = null!;
+
+	/// <summary>Asks what a longer press does.</summary>
+	private PickerDialog _Longer = null!;
 
 	// The usual values of AxisToMouseRoute and AxisToScrollRoute in the library.
 	private const double MouseSpeed = SettingFields.MousePixels;

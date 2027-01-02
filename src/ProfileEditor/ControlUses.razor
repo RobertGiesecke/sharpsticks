@@ -7,10 +7,11 @@
 {
 	var id = $"{Prefix}-{number++}";
 	var mode = use.Place.Tab == EditorTab.Routes ? use.Place.Mode : null;
+	var way = use.Way;
 	<div class="with-links use-line">
-		<a class="q" id="@id" href="@Cards?.Href(use.Place)" draggable="false" data-use="@use.Id" title="@(Tip is not null ? Tip : use.Route is null ? "Go there." : text.Also(use.Route) is { } also ? $"Go to this route. {also}." : "Go to this route.")" @onclick="args => Cards!.FollowAsync(args, () => Go(use))"
+		<a class="q @(way is null ? null : "way-box")" style="@way?.Style" id="@id" href="@Cards?.Href(use.Place)" draggable="false" data-use="@use.Id" title="@(Tip is not null ? Tip : use.Route is null ? "Go there." : text.Also(use.Route) is { } also ? $"Go to this route. {also}." : "Go to this route.")" @onclick="args => Cards!.FollowAsync(args, () => Go(use))"
 		   data-action="@($"Go to {(use.Route is null ? null : "route ")}{use.Text}")"
-		   @attributes="Cards?.On(id, use.End ?? (CardSubject?)(mode is null ? null : new CardSubject.Mode(mode)), CardOn.Focus | CardOn.Keys)"><UseText Work="Work" Text="@use.Text" ModeId="@mode" End="use.End"/></a>
+		   @attributes="Cards?.On(id, use.End ?? (CardSubject?)(mode is null ? null : new CardSubject.Mode(mode)), CardOn.Focus | CardOn.Keys)"><UseText Work="Work" Text="@(way?.Name ?? use.Text)" ModeId="@mode" End="@(way is null ? use.End : use.End?.WithoutWay)"/>@way?.Behind()@way?.Inside()</a>
 		<ControlLink End="use.End" IsIcon="true"/>
 		@if (use.Detail is not null)
 		{

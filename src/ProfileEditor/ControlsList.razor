@@ -159,7 +159,11 @@ else if (!IsOutputs && !IsStates)
 					}
 					else
 					{
-						<span class="nm @(IsDim(row.Line) ? "d" : null)" role="gridcell"><CardText Of="row.Line.End">@Cut(_NameCuts, NameOf(row.Line), row.NameHits)</CardText>@if (row.Line.About is { } about)
+						<span class="nm @(IsDim(row.Line) ? "d" : null) @(row.NameWay is null ? null : NameWay.Room)" style="@row.NameWay?.Style" role="gridcell"><CardText Of="row.Line.End">@Cut(_NameCuts, row.ShortName, row.NameHits)</CardText>@if (row.NameWay is { } way)
+							{
+								@way.Behind(row.NameHits)
+							}
+							else if (row.Line.About is { } about)
 							{
 								<span class="d small state-about">@about</span>
 							}</span>
@@ -194,6 +198,14 @@ else if (!IsOutputs && !IsStates)
 
 	private sealed record Row(ControlLine Line, int[]? OriginHits, int[]? NameHits, int[]? UseHits)
 	{
+		/// <summary>The name of a state and what it is, or an input and how it counts: without room for both, the second part goes below the first one.</summary>
+		public NameWay? NameWay { get; } = NameWayOf(Line);
+
+		public string ShortName => NameWay?.Name ?? NameOf(Line);
+
+		/// <summary>The same for the only input of an output, without its device.</summary>
+		public NameWay? UseWay { get; } = UseWayOf(Line);
+
 		/// <summary>The letters found in what the device calls it.</summary>
 		public int[]? HardwareHits { get; init; }
 
@@ -614,6 +626,8 @@ else if (!IsOutputs && !IsStates)
 	private static bool HasName(ControlLine line) => line.End.IsNamed && (line.End.Rename is not null || line.End.Name != line.Label);
 
 	private static string NameOf(ControlLine line) => line.ListName ?? (HasName(line) ? line.End.Name : "Not named");
+	private static NameWay? NameWayOf(ControlLine line) => line is { IsState: true, About: { } about, Thing: null } && HasName(line) ? NameWay.With(NameOf(line), about) : NameWay.Of(NameOf(line), line.Way);
+	private static NameWay? UseWayOf(ControlLine line) => line.Uses.Length == 1 ? NameWay.Of(line.Use[line.DeviceIn(line.Use)..], line.UseEnd?.Way) : null;
 	private const string AddedText = "Added, not used";
 
 	private static string UseOf(ControlLine line) => line.IsNewOfType || line.IsGeneral ? string.Empty : line.Use.Length > 0 ? line.Use : line.Control is ValueOutputDto ? "No rule"
@@ -640,10 +654,10 @@ else if (!IsOutputs && !IsStates)
 	private RenderFragment Use(Row row) => @<text>
 		<span class="d ctl-arrow" aria-hidden="true">@(row.Line.Use.Length == 0 ? null : IsOutputs ? "←" : "→")</span>
 		@{ var (use, at) = (UseOf(row.Line), row.Line.DeviceIn(row.Line.Use)); }
-		<span class="nm @(at > 0 ? "ctl-use" : null) @(row.Line.Use.Length == 0 ? "d" : null)" role="gridcell" title="@(row.Line.UseEnd?.Links.Any() == true ? null : use)">@if (at > 0)
+		<span class="nm @(at > 0 ? "ctl-use" : null) @(row.Line.Use.Length == 0 ? "d" : null) @(row.UseWay is null ? null : NameWay.Room)" style="@row.UseWay?.Style" role="gridcell" title="@(row.Line.UseEnd?.Links.Any() == true ? null : use)">@if (at > 0)
 			{
 				<span class="ctl-use-device" title="@use">@ControlsFilter.Marked(use[..at], Part(row.UseHits, 0, at))</span>
-			}<span class="ctl-use-name"><ControlLink End="row.Line.UseEnd" Text="@use[at..]" Hits="Part(row.UseHits, at, use.Length)" Cut="_UseCuts[use[at..]]" IsInRow="true" IsTabStop="row.Line.Origin == _Place.Origin"/></span></span>
+			}<span class="ctl-use-name"><ControlLink End="@(row.UseWay is null ? row.Line.UseEnd : row.Line.UseEnd?.WithoutWay)" Text="@(row.UseWay?.Name ?? use[at..])" Hits="Part(row.UseHits, at, use.Length)" Cut="_UseCuts[row.UseWay?.Name ?? use[at..]]" IsInRow="true" IsTabStop="row.Line.Origin == _Place.Origin"/>@row.UseWay?.Behind(Part(row.UseHits, at, use.Length))</span></span>
 		@if (_HasPictures)
 		{
 			<span class="ctl-pic">@if (IsOnPicture(row.Line))
@@ -664,6 +678,11 @@ else if (!IsOutputs && !IsStates)
 			{
 				<LiveNoData Id="@(IsOutputs ? null : OutsideInputs.Of(Work, row.Line.Control))"><LiveMoved Group="@(IsOutputs ? null : _Place.Group)" Origin="@row.Line.Origin" Twin="@row.Line.TwinOrigin"/></LiveNoData>
 			}</span>
+		@if (row.Line.Origin != _Editing)
+		{
+			@row.NameWay?.Line(row.NameHits)
+		}
+		@row.UseWay?.Line(Part(row.UseHits, at, use.Length), "way-use")
 	</text>;
 
 	private void Filter()
@@ -691,8 +710,8 @@ else if (!IsOutputs && !IsStates)
 
 		// Of all controls, not of those that the filter leaves, so that no name looks different while somebody types.
 		_LabelCuts = new(Lines.Select(static line => line.Label), TextWidth.Small);
-		_NameCuts = new(Lines.Select(NameOf), TextWidth.Plain);
-		_UseCuts = new(Lines.Select(static line => line.Use[line.DeviceIn(line.Use)..]), TextWidth.Plain);
+		_NameCuts = new(Lines.Select(static line => NameWayOf(line)?.Name ?? NameOf(line)), TextWidth.Plain);
+		_UseCuts = new(Lines.Select(static line => UseWayOf(line)?.Name ?? line.Use[line.DeviceIn(line.Use)..]), TextWidth.Plain);
 
 		// The column behind the last text is empty in most rows, and the text goes on there (controls.css).
 		_Weights = TextWidth.Weights(_Rows.Select(row => (double[])[row.Widths[0], row.Widths[1], Math.Max(row.Widths[2] - Behind(row), 0.0)]))

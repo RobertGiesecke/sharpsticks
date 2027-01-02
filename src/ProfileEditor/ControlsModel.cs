@@ -52,6 +52,9 @@ public sealed record ControlLine
 	/// <summary>What a state is, if its name is the user's and doesn't say that.</summary>
 	public string? About { get; init; }
 
+	/// <summary>How the button of a state without a name of the user's counts, which its name says at its end. Null for everything else.</summary>
+	public string? Way { get; init; }
+
 	/// <summary>Not an output that exists, but a type of an extension. A route to it gets a new one, with its own settings.</summary>
 	public bool IsNewOfType { get; init; }
 
@@ -177,6 +180,9 @@ public sealed record ControlUse(string Id, string Text, Place Place)
 
 	/// <summary>The outputs of an input, or the input of an output. Null if the text names none.</summary>
 	public Endpoint? End { get; init; }
+
+	/// <summary><see cref="Text"/> in two parts, if it ends with how a button counts. Null if not.</summary>
+	public NameWay? Way => NameWay.Of(Text, End?.Links.LastOrDefault()?.Way);
 
 	/// <summary>What stands behind the text and is no part of the link.</summary>
 	public string? Detail { get; init; }
@@ -1060,6 +1066,7 @@ public sealed class ControlsModel
 		Words = ComputedInputs.Find(_Document, entry.Id) is { } source && ComputedInputs.OfferedName(_Document, _Work.Kinds, source) is { } offered ? [offered] : [],
 		Label = entry.Label, IsState = true, IsZone = BuiltInSources.IsZone(entry.State), IsUnlisted = !States.IsListed(entry.State),
 		About = entry.State.Name is { Length: > 0 } ? States.Describe(_Document, entry.State) : null,
+		Way = entry.State.Name is { Length: > 0 } ? null : States.WayOf(_Document, entry.State),
 	};
 
 	private ControlLine Computed(KeyValuePair<string, ComputedSourceDto> entry)

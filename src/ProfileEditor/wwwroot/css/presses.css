@@ -15,7 +15,6 @@
 .ss aside label:has(+ .press-when) { align-self: start; line-height: 24px; }
 .ss aside .names > .press-when { grid-column: 2 / -1; }
 .ss aside .names > .press-more { grid-column: 2 / -1; justify-self: start; }
-.ss .press-more > .q:disabled { opacity: .5; cursor: default; }
 .ss .state-line > .press-when > .f { flex: 0 1 auto; }
 .ss .mode-active > .press-when { grid-column: 2 / -1; margin-top: 4px; }
 .ss .stage-buttons > .press-when { flex-basis: 100%; }

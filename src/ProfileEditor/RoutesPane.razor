@@ -41,7 +41,7 @@
 		}
 		@foreach (var (index, found) in rows.Index())
 		{
-			<RouteRowLine @key="(_LayerId, found.View.Route.Id)" View="found.View" InputHits="found.InputHits" OutputHits="found.OutputHits" InputCut="_InputCuts[found.View.Input]" OutputCut="_OutputCuts[found.View.OutputName]" HeldCuts="_HeldCuts"
+			<RouteRowLine @key="(_LayerId, found.View.Route.Id)" View="found.View" InputHits="found.InputHits" OutputHits="found.OutputHits" InputCut="_InputCuts[found.View.InputName]" OutputCut="_OutputCuts[found.View.OutputName]" HeldCuts="_HeldCuts"
 			              Number="@(isPart ? first + index + 1 : null)" Reveals="_Reveals" Selected="found.View.Route.Id == Work.RouteId" OnPick="Pick" OnOpen="Open"/>
 		}
 		@if (isPart)
@@ -127,7 +127,7 @@
 
 		// Of all rows, not of those that the filter leaves, so that the columns stay where they are while typing.
 		_Weights = TextWidth.Weights(_Rows.Select(static row => row.Widths));
-		_InputCuts = new(_Rows.Select(static row => row.Input), TextWidth.Plain);
+		_InputCuts = new(_Rows.Select(static row => row.InputName), TextWidth.Plain);
 		_OutputCuts = new(_Rows.Select(static row => row.OutputName), TextWidth.Plain);
 		// Here, because what a macro holds changes many times a second.
 		string[] heldNames = [..new RouteText(Work.Document).HeldNames()];
@@ -159,7 +159,9 @@
 	{
 		_Found = RouteRowsFilter.Apply(_Rows, _Filter);
 		_Window.Height = ModeDom.ScreenHeight(Js);
-		_Window.Measure([.._Found.Select(static found => found.View.Replaced.Length)]);
+		// A long list has to know how high its rows are, so the way that a button counts always has its own line there.
+		var isLong = _Found.Count > RowWindow.AllRows;
+		_Window.Measure([.._Found.Select(found => found.View.Replaced.Length + (isLong && found.View.InputWay is not null ? 1 : 0))]);
 		_Reveals = true;
 	}
 

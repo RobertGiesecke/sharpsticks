@@ -180,6 +180,12 @@ public static class States
 		}
 	}
 
+	/// <summary>How the button of a state counts, as <see cref="Describe(ProfileDocument, ComputedSourceDto)"/> says it at its end: "tapped", or "not tapped". Null for everything else.</summary>
+	public static string? WayOf(ProfileDocument document, ComputedSourceDto state) =>
+		state.Type == BuiltInSources.ButtonState && IsHeld(state) && BuiltInSources.ButtonIn(state) is PressSourceDto press
+			? $"{(state.Inverted == true ? "not " : null)}{PressWays.Text(document, press, 1)}"
+			: null;
+
 	/// <summary>A zone where its axis or value is named already: "Low", or "1 to 2".</summary>
 	internal static string ShortZone(ProfileDocument document, ComputedSourceDto zone)
 	{

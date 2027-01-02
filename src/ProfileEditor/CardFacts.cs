@@ -145,6 +145,9 @@ public sealed record CardUse(string Id, string Text, CardStep Go, CardSubject? M
 {
 	/// <summary>The text with what it leaves out, such as the other outputs behind "+1". Null if it leaves nothing out.</summary>
 	public string? Tip { get; init; }
+
+	/// <inheritdoc cref="ControlUse.Way"/>
+	public NameWay? Way { get; init; }
 }
 
 /// <summary>One part of the control that an input belongs to.</summary>
@@ -523,7 +526,7 @@ public sealed record CardFacts
 			About = about,
 			Whole = whole,
 			UsesTitle = end.Control is ValueOutputDto ? uses.Count > 0 ? "Rules" : "No rule." : uses.Count > 0 ? "Used by" : spot.Group == States.Group ? ZoneLinks.NotUsed(work.Document, spot.Origin) : ControlUses.NotUsed,
-			Uses = [..uses.Select(use => new CardUse(use.Id, use.Text, new(use.Place), use.Place.Tab == EditorTab.Routes ? new CardSubject.Mode(use.Place.Mode) : null) { Tip = use.Route is null ? null : routes.WithAll(use.Text, use.Route) })],
+			Uses = [..uses.Select(use => new CardUse(use.Id, use.Text, new(use.Place), use.Place.Tab == EditorTab.Routes ? new CardSubject.Mode(use.Place.Mode) : null) { Tip = use.Route is null ? null : routes.WithAll(use.Text, use.Route), Way = use.Way })],
 			AllUses = new(place) { ShowsUsed = true },
 			Rename = end.Rename is null ? null : new(place, CardField.ControlName),
 		};

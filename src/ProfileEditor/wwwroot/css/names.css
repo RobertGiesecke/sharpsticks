@@ -11,3 +11,30 @@
 /* The line of a link or of a blocked input doesn't go into it by itself. */
 .ss .link:is(:hover, :focus-visible) .cut { text-decoration: underline; text-underline-offset: 2px; }
 .ss .rt-struck .cut { text-decoration: line-through; }
+
+/* A name and how its button counts, see NameWay.cs. All of it (--whole) is in one line if the room has as much. Otherwise only the name is, and the rest is below it.
+   Each of the two places has a size or none, so that one of them is seen. */
+.ss .way-room { container-type: inline-size; }
+.ss .way-in { font-size: clamp(0px, (100cqi - var(--whole) + .5px) * 999, 1em); line-height: 0; }
+.ss .way-in.small { font-size: clamp(0px, (100cqi - var(--whole) + .5px) * 999, 12px); margin-left: clamp(0px, (100cqi - var(--whole) + .5px) * 999, 8px); }
+.ss .way-below, .ss .way-space { display: block; height: clamp(0px, (var(--whole) - .5px - 100cqi) * 999, 17px); }
+.ss .way-below { font-size: 12px; line-height: 17px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* In a row it is a line of the grid and begins at the column of the name. The room is that column, and the text, which has the line as its frame, goes on to the
+   end of the row. */
+.ss .way-line { display: grid; grid-template-columns: subgrid; position: relative; overflow: visible; }
+.ss .way-line > .way-room { grid-column: 1; overflow: visible; }
+/* A name that is cut has a little more room than it needs, which would be a gap before the comma. */
+.ss .way-room .cut { margin-right: -3px; }
+.ss .row.ctl:has(> .way-line) { padding-block: 3px; }
+.ss .way-line .way-below { position: absolute; left: 0; top: 0; max-width: 100%; }
+.ss .rt-row > .way-line { grid-column: 2 / -1; }
+.ss .rt-even .way-in { display: none; }
+.ss .rt-even :is(.way-below, .way-space) { height: 17px; }
+.ss .row.ctl > .way-line { grid-row: 2; grid-column: 3 / -1; }
+.ss .row.ctl > .way-line.way-use { grid-column: 5 / -1; }
+/* The same columns as those of the texts in controls.css. */
+.ss .row.ctl:has(> .ctl-arrow:empty) > .way-line:not(.way-use) > .way-room { grid-column: 1 / 3; }
+.ss .row.ctl:not(:has(> .right > *, > .ctl-pic > *)) > .way-line.way-use > .way-room { grid-column: 1 / -1; }
+/* A link that is as wide as all of it, or as the room that there is. */
+.ss .q.way-box, .ss .card .q.way-box { display: block; flex: none; width: var(--whole); max-width: 100%; height: auto; line-height: 20px; container-type: inline-size; }
+.ss .use-line > .q.way-box { flex: 0 1 var(--whole); }

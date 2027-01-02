@@ -26,6 +26,13 @@ public sealed record RouteRowView
 	public bool LacksInput { get; init; }
 
 	public required string Input { get; init; }
+
+	/// <summary><see cref="Input"/> in two parts, if it is a button that counts in another way than usual. Null if not.</summary>
+	public NameWay? InputWay => field ??= NameWay.Of(Input, InputEnd.Way);
+
+	/// <summary><see cref="Input"/> without the way it counts.</summary>
+	public string InputName => InputWay?.Name ?? Input;
+
 	public required string Device { get; init; }
 	public required string Output { get; init; }
 
