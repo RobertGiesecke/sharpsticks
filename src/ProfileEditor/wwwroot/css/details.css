@@ -180,10 +180,11 @@
 .ss .smoothed-line { margin: 0; padding: 4px 12px; text-align: right; }
 .ss .smoothed-line .q, .ss #smooth-same { padding: 0; }
 .ss .smooth-output { display: flex; flex-direction: column; margin-top: 8px; outline: none; }
-.ss .smooth-dials { display: grid; grid-template-columns: 124px minmax(0, 1fr) 62px 20px; gap: 6px 8px; align-items: center; }
+.ss .smooth-dials { display: grid; grid-template-columns: 124px minmax(0, 1fr) 62px 44px; gap: 6px 8px; align-items: center; }
 .ss .smooth-dials > label { white-space: nowrap; }
 .ss .smooth-dials input { width: 100%; min-width: 0; }
-.ss .smooth-dials .q { padding: 0; }
+.ss .smooth-dials .q { padding: 0 4px; }
+.ss .smooth-unit { white-space: nowrap; }
 .ss .smooth-more { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
 .ss .smooth-more > .smooth-dials { order: 1; flex: 1 0 100%; padding-bottom: 6px; }
 .ss .smooth-jump { margin-left: auto; }

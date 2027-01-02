@@ -87,6 +87,17 @@ public sealed class NextFreePageTests
 	}
 
 	[Fact]
+	public async Task WithoutAFreeAxis_EnterStillMeansAnAxis()
+	{
+		await using var page = await EditorPage.OpenAsync(Profile($$"""  "another": { "deviceId": 2, "name": "vJoy 2", "axes": [], "buttonCount": 2 }, {{Vjoy}}""", Button("one", 1, 1, "another")));
+		Assert.Equal(["No free axis left on vJoy 1: everything is used or has a name"], await AskAsync(page, "left x"));
+		await page.PressAsync("Enter");
+
+		// Two axes of vJoy 1 are only used in other modes.
+		await page.UntilAsync(() => page.Host.Edited("free").Routes!.Value[^1] is AxisRouteDto { Target.Axis: Axis.Rx });
+	}
+
+	[Fact]
 	public async Task WhoTypesAName_GetsTheSameGroup_ForWhereItShouldGo()
 	{
 		await using var page = await EditorPage.OpenAsync(Profile(Vjoy, Button("last", 1, 20)));

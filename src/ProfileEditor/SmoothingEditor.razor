@@ -120,14 +120,10 @@
 		<input type="range" id="@($"{id}-slide")" data-action="" aria-label="@dial.Label" title="@tip" min="0" max="@DetailsText.Number(dial.Most)" step="@DetailsText.Number(dial.Step)" disabled="@ReadOnly"
 		       @bind:get="DetailsText.Number(Math.Min(value, dial.Most))" @bind:set="text => SlideAsync(dial, text)" @bind:event="oninput" @onchange="Work.EndStep"/>
 		<DetailsNumber @key="dial.Setting" Id="@id" IsBare="true" Label="@dial.Label" Action="@($"Edit {char.ToLowerInvariant(dial.Label[0])}{dial.Label[1..]}{Of}")" Tip="@tip" Value="value" Step="dial.Step" Min="0" Max="dial.Limit" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="number => SetAsync(dial, number)"/>
-		@if (dial.IsSet?.Invoke(Smoothing) == true && !ReadOnly)
-		{
-			<button type="button" class="q" id="@($"{id}-usual")" title="Back to the usual value." aria-label="@($"{dial.Label}: back to the usual value")" @onclick="() => ResetAsync(dial)">×</button>
-		}
-		else
-		{
-			<span class="d small">@dial.Unit</span>
-		}
+		<span class="d small smooth-unit">@(dial.Setting == "fullTravelMs" && value == 0.0 ? "no limit" : dial.Unit)@if (dial.IsSet?.Invoke(Smoothing) == true && !ReadOnly)
+			{
+				<button type="button" class="q" id="@($"{id}-usual")" title="Back to the usual value." aria-label="@($"{dial.Label}: back to the usual value")" @onclick="() => ResetAsync(dial)">×</button>
+			}</span>
 	</text>;
 
 	private Task SlideAsync(Dial dial, string? text) =>

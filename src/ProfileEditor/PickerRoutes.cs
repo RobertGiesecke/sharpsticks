@@ -58,7 +58,7 @@ public static class PickerRoutes
 		HalfWarning(work, (document, target) => RouteModifier.Replace(document, route.Id, current => with(current, target)));
 
 	private static PickerPage Output(Workspace work, string title, bool isAxis, Func<Picked<object>, PickerPage?> done, Func<ProfileDocument, AxisTargetDto, ProfileDocument> with) => isAxis
-		? PickerControls.OutputWarned(work, title, static _ => true, done, HalfWarning(work, with))
+		? AxesFirst(PickerControls.OutputWarned(work, title, static _ => true, done, HalfWarning(work, with)))
 		: PickerControls.Output(work, title, PickerControls.IsButton, done, new PickerItem
 		{
 			Text = "New macro",
@@ -66,6 +66,12 @@ public static class PickerRoutes
 			Group = "Macros",
 			Choose = () => done(new(new Macro())),
 		});
+
+	/// <summary>Buttons can be chosen for an axis too, but a quick Enter means an axis.</summary>
+	private static PickerPage AxesFirst(PickerPage page) => page with
+	{
+		Items = [..page.Items.OrderBy(static item => item.Mark is { Line.Control: { } control } && !PickerControls.IsAxis(control))],
+	};
 
 	private static PickerPage? Make(Workspace work, Picked<object> source, Picked<object> target, Action? added)
 	{
