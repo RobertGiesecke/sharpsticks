@@ -6,12 +6,12 @@
         project file comes too late for this. Both factory types live in SharpSticks.PlatformDefaults.dll.
     -->
     <Choose>
-        <When Condition="$(RuntimeIdentifier.StartsWith('win')) or '$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">
+        <When Condition="$(RuntimeIdentifier.StartsWith('win')) or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows')))">
             <PropertyGroup>
                 <PlatformDefaultDeviceFactoryFullTypeName>SharpSticks.PlatformDefaults.WindowsDefaultDeviceFactory</PlatformDefaultDeviceFactoryFullTypeName>
             </PropertyGroup>
         </When>
-        <When Condition="$(RuntimeIdentifier.StartsWith('linux')) or '$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">
+        <When Condition="$(RuntimeIdentifier.StartsWith('linux')) or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux')))">
             <PropertyGroup>
                 <PlatformDefaultDeviceFactoryFullTypeName>SharpSticks.PlatformDefaults.LinuxDefaultDeviceFactory</PlatformDefaultDeviceFactoryFullTypeName>
             </PropertyGroup>

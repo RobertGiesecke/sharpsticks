@@ -1,6 +1,6 @@
 <Project>
     <Choose>
-        <When Condition="$(RuntimeIdentifier.StartsWith('win')) or '$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">
+        <When Condition="$(RuntimeIdentifier.StartsWith('win')) or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows')))">
             <PropertyGroup>
                 <PlatformDefaultInputDeviceTypeName>DirectInputJoystickDevice</PlatformDefaultInputDeviceTypeName>
                 <PlatformDefaultInputDeviceFullTypeName>SharpSticks.DirectInput.$(PlatformDefaultInputDeviceTypeName)</PlatformDefaultInputDeviceFullTypeName>
@@ -9,7 +9,7 @@
                 <DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
             </PropertyGroup>
         </When>
-        <When Condition="$(RuntimeIdentifier.StartsWith('linux')) or '$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">
+        <When Condition="$(RuntimeIdentifier.StartsWith('linux')) or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux')))">
             <PropertyGroup>
                 <PlatformDefaultInputDeviceTypeName>LinuxInputJoystickDevice</PlatformDefaultInputDeviceTypeName>
                 <PlatformDefaultInputDeviceFullTypeName>SharpSticks.LinuxInput.$(PlatformDefaultInputDeviceTypeName)</PlatformDefaultInputDeviceFullTypeName>

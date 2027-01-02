@@ -43,10 +43,10 @@
         <Features>$(Features);runtime-async=on</Features>
     </PropertyGroup>
     <!-- What it is built for, as far as that is known here: -r comes early enough, but not a RuntimeIdentifier in a project file. Otherwise this PC. -->
-    <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('win')) or '$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">
+    <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('win')) or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows')))">
         <DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
     </PropertyGroup>
-    <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('linux')) or '$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">
+    <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('linux')) or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux')))">
         <DefineConstants>$(DefineConstants);LINUX</DefineConstants>
     </PropertyGroup>
     <ItemGroup>
