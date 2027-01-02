@@ -155,6 +155,7 @@ internal static class DocumentParts
 		{
 			case PressSourceDto press:
 				Add(press.Source, found);
+				Add(press.While, found);
 				break;
 			case NotSourceDto not:
 				Add(not.Source, found);

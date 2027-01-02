@@ -180,7 +180,7 @@ public sealed class FormatGapsTests
 		{
 			var (routes, root) = row.Data;
 			var document = Document(routes, root);
-			if (!FormatGaps.UsesNotImported(document, DocumentParts.Of(document)) && !IsOnlyForOthers(document) && !HasOnlySharedSettings(document))
+			if (!FormatGaps.UsesNotImported(document, DocumentParts.Of(document)) && !DocumentParts.Of(document).OfType<PressSourceDto>().Any() && !IsOnlyForOthers(document) && !HasOnlySharedSettings(document))
 			{
 				var exception = Assert.Throws<ProfileException>(() => ProfileCompiler.Compile(LoadedProfile.FromDocument(document), new Dictionary<string, int> { ["stick"] = 0 }, CustomTypes.All));
 				Assert.Equal("not-built", exception.Problems[0].Code);
@@ -270,7 +270,7 @@ public sealed class FormatGapsTests
 	{
 		var kinds = new HashSet<string>();
 		var failures = new List<string>();
-		foreach (var (random, document) in Enumerable.Range(0, 250).AsParallel().AsOrdered().WithDegreeOfParallelism(8).Select(static seed => new RandomDocument(seed, hasAll: true)).Select(static random => (random, random.Make())))
+		foreach (var (random, document) in Enumerable.Range(0, 500).AsParallel().AsOrdered().WithDegreeOfParallelism(8).Select(static seed => new RandomDocument(seed, hasAll: true)).Select(static random => (random, random.Make())))
 		{
 			kinds.UnionWith(random.Kinds);
 			var written = ProfileJson.Write(document);

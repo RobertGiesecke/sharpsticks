@@ -320,7 +320,7 @@ public sealed record LayerReport
 		public object KeyOf(ButtonSourceDto source) => BuiltInSources.Resolve(source, computed) switch
 		{
 			// Another way to press the same button is another input: a tap doesn't hide a route of the button itself.
-			PressSourceDto press => (press.How, press.Ms, press.PulseMs, press.Settings, KeyOf(press.Source)),
+			PressSourceDto press => (press.How, press.Ms, press.PulseMs, press.Settings, KeyOf(press.Source), press.While is { } condition ? KeyOf(condition) : null),
 			DeviceButtonSourceDto button => button with { Device = ProfileIds.Normalize(button.Device) },
 			HatSourceDto hat => hat with { Device = ProfileIds.Normalize(hat.Device) },
 			ProcessSourceDto process => process with { Program = process.Program.Trim() },

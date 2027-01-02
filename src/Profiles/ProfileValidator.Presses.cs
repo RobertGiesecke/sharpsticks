@@ -9,9 +9,22 @@ public static partial class ProfileValidator
 		{
 			// Anything that can be on and off can be pressed in this way, also an expression.
 			CheckCondition(press.Source, $"{path}.source");
+			if (press.While is { } condition)
+			{
+				CheckCondition(condition, $"{path}.while");
+				if (press.How != PressHow.PressedWhile)
+				{
+					Error("value.unexpected", $"{path}.while", "Only “pressed while” has a condition.");
+				}
+			}
+			else if (press.How == PressHow.PressedWhile)
+			{
+				Error("press.while", $"{path}.while", "Say what has to be true when the button is pressed.");
+			}
+
 			if (press.Ms is not null && !PressSourceDto.HasTime(press.How))
 			{
-				Error("value.unexpected", $"{path}.ms", "Each press switches this, however long it is. So it has no time.");
+				Error("value.unexpected", $"{path}.ms", press.How == PressHow.PressedWhile ? "This counts at once, so it has no time." : "Each press switches this, however long it is. So it has no time.");
 			}
 
 			if (press.PulseMs is not null && !PressSourceDto.HasPulse(press.How))

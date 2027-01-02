@@ -722,6 +722,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			};
 			return control is { Device: { } device } read ? IsLost(device) || IsLacking(read) ? device : null
 				: source is ComputedButtonSourceDto { Source: var id } ? LostDeviceOf(id, depth + 1)
+				: source is PressSourceDto { How: not (PressHow.Toggled or PressHow.ToggledOrHeld) } press ? LostDeviceOf(press.Source, depth + 1)
 				: null;
 		}
 
@@ -785,7 +786,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 			foreach (var route in document.Routes ?? [])
 			{
-				switch ((route as ButtonRouteDto)?.Source ?? (route as MacroRouteDto)?.Source)
+				// A way to press a button shows the button.
+				switch (Unpressed((route as ButtonRouteDto)?.Source ?? (route as MacroRouteDto)?.Source))
 				{
 					case MouseButtonSourceDto mouse when (NamedMouseButton)mouse.Button.Index is var named && Enum.IsDefined(named):
 						controls.Add(new(null, MouseButton: mouse.Button.Index));
@@ -870,7 +872,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			}
 
 			var isActive = _Active[_Layers[layer].Id].Contains(routeId);
-			if (((route as ButtonRouteDto)?.Source ?? (route as MacroRouteDto)?.Source) is ComputedButtonSourceDto { Source: var pressed } && IsMissing(pressed)
+			if (Unpressed((route as ButtonRouteDto)?.Source ?? (route as MacroRouteDto)?.Source) is ComputedButtonSourceDto { Source: var pressed } && IsMissing(pressed)
 			    || AxisOf(route) is ComputedAxisSourceDto { Source: var computed } && IsMissing(computed))
 			{
 				return new() { Active = isActive };
@@ -1198,8 +1200,25 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			HatSourceDto hat => IsPressed(hat, seconds),
 			ProcessSourceDto program when _Steps.IsEmpty => IsProgram(program.Program, program.Condition == ProcessConditionKind.Running, seconds),
 			ExpressionSourceDto => Find(source, seconds, depth) == true,
+			PressSourceDto { How: PressHow.Toggled or PressHow.ToggledOrHeld } press => IsSwitchedOn(press.Source, seconds, depth),
+			PressSourceDto { How: PressHow.PressedWhile, While: { } condition } press => IsPressed(press.Source, seconds, depth) && IsPressed(condition, seconds, depth),
+			// Without the times: what comes of a press is seen together with it.
+			PressSourceDto press => IsPressed(press.Source, seconds, depth),
 			_ => IsPressed(ControlOf(source), seconds, depth),
 		};
+
+		/// <summary>Every second press of a toggle switches it off. Presses come every four seconds, as long as there is a button.</summary>
+		private bool IsSwitchedOn(ButtonSourceDto button, double seconds, int depth) => (LostDeviceOf(button, depth) is { } lost ? _LostAt.GetValueOrDefault(lost) : seconds) % 8.0 < 4.0;
+
+		private static ButtonSourceDto? Unpressed(ButtonSourceDto? source)
+		{
+			while (source is PressSourceDto press)
+			{
+				source = press.Source;
+			}
+
+			return source;
+		}
 
 		/// <summary>A program runs for four of six seconds, and in the middle of that it is in front for two. So one in front always runs.</summary>
 		private bool IsProgram(string name, bool isRunning, double seconds)
@@ -1292,9 +1311,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					var value = Normalized(axis is DeviceAxisSourceDto known ? As(known, AxisReading.InModifier(_Document.Devices, known)) : axis, seconds);
 					return value >= Number(BuiltInSources.Settings.Min) && value <= Number(BuiltInSources.Settings.Max);
 				case BuiltInSources.ButtonState when BuiltInSources.ButtonIn(state) is { } button:
-					// Every second press of a toggle switches it off. Presses come every four seconds, as long as there is a button.
 					return IsToggle(state)
-						? (LostDeviceOf(button, depth) is { } lost ? _LostAt.GetValueOrDefault(lost) : seconds) % 8.0 < 4.0
+						? IsSwitchedOn(button, seconds, depth)
 						: IsPressed(button, seconds, depth + 1);
 				case BuiltInSources.Program when BuiltInSources.TextIn(state, BuiltInSources.Settings.Program) is { } program:
 					return IsProgram(program, BuiltInSources.TextIn(state, BuiltInSources.Settings.When) == BuiltInSources.Settings.Running, seconds);

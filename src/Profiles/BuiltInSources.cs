@@ -19,7 +19,10 @@ public static partial class BuiltInSources
 	/// <summary>On while a program runs or has the focus. A <see cref="ProcessCondition"/>.</summary>
 	public const string Program = "program";
 
-	/// <summary>A button: as long as it is held, or switched by each press. The button itself, or a <see cref="ToggleState"/>.</summary>
+	/// <summary>
+	/// A button: as long as it is held, or switched by each press. The button itself, or a <see cref="ToggleState"/>. For the other ways to press
+	/// it, the button is a <see cref="PressSourceDto"/>, and the state is on while that is.
+	/// </summary>
 	public const string ButtonState = "buttonState";
 
 	/// <summary>Made from other things, such as "gear up and the brake pulled". An <see cref="ExpressionSourceDto"/>, or a single button.</summary>
@@ -174,7 +177,13 @@ public static partial class BuiltInSources
 		},
 		static (source, values) =>
 		{
-			var (button, how) = source is ToggleState toggle ? (toggle.Button, Settings.Toggle) : (((InvertedButton)source).Button, Settings.Held);
+			var (button, how) = source switch
+			{
+				ToggleState toggle => (toggle.Button, Settings.Toggle),
+				InvertedButton inverted => (inverted.Button, Settings.Held),
+				// A copy has no name. With the name it would be this state again.
+				_ => ((PressState)source with { }, Settings.Held),
+			};
 			values.Set(Settings.Button, values.ButtonSource(button));
 			values.Set(Settings.How, values.Text(how));
 		});
@@ -269,7 +278,7 @@ public static partial class BuiltInSources
 	{
 		AxisZoneState => _AxisZone,
 		RangeState { IsZone: true } or InvertedButton { Button: RangeState { IsZone: true } } => _ValueZone,
-		ToggleState => _ButtonState,
+		ToggleState or PressState => _ButtonState,
 		InputAbstractions.ValueAxis => _ValueAxis,
 		InputAbstractions.CenteredValueAxis => _CenteredValueAxis,
 		InvertedButton { Button: ProcessCondition } => _Program,

@@ -175,6 +175,17 @@ internal sealed class RandomDocument(int seed, bool hasAll = false)
 			}
 		}
 
+		// Most of them would be refused: what one way to press needs, no other one has.
+		if (info.Type == typeof(PressSourceDto))
+		{
+			var how = result["how"]!.Deserialize<PressHow>(ProfileJsonContext.Default.Options);
+			result["while"] = how != PressHow.PressedWhile ? null : result["while"]?.DeepClone() ?? Object(typeof(ButtonSourceDto), level + 1, often);
+			foreach (var left in (string[])[..result["while"] is null ? ["while"] : Array.Empty<string>(), ..PressSourceDto.HasTime(how) ? [] : (string[])["ms"], ..PressSourceDto.HasPulse(how) ? [] : (string[])["pulseMs"]])
+			{
+				result.Remove(left);
+			}
+		}
+
 		return result;
 	}
 

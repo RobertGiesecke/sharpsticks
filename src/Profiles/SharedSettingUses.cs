@@ -69,7 +69,7 @@ internal static class SharedSettingUses
 		{
 			switch (kind)
 			{
-				case "press" when Text(json["how"]) != "toggled":
+				case "press" when Text(json["how"]) is not ("toggled" or "pressedWhile"):
 					Add(SharedSettingTypes.Taps, Text(json["settings"]), []);
 					break;
 				case "compare" or "range":

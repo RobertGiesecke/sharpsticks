@@ -954,6 +954,9 @@ public static partial class ProfileExporter
 			KeyBinding key => $"key.{key.Key.Code}",
 			MouseButtonBinding mouse => $"mouse.{mouse.Button.Index}",
 			ProcessCondition process => $"process.{process.ProcessName}.{process.Kind}",
+			// The same button can have a route for each way to press it.
+			PressState { While: { } condition } press => $"{Key(press.Button)}.{press.Kind}({Key(condition)})",
+			PressState press => $"{Key(press.Button)}.{press.Kind}",
 			_ => Describe(buttonSource),
 		};
 

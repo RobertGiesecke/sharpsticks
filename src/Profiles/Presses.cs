@@ -20,6 +20,9 @@ public enum PressHow
 
 	/// <summary>A tap switches it. Held longer than the time, it is on until it is let go.</summary>
 	ToggledOrHeld,
+
+	/// <summary>On until it is let go, if <see cref="PressSourceDto.While"/> was true when it was pressed. What that does afterwards changes nothing.</summary>
+	PressedWhile,
 }
 
 /// <summary>
@@ -33,6 +36,9 @@ public sealed record PressSourceDto : ButtonSourceDto
 	public required PressHow How { get; init; }
 	public required ButtonSourceDto Source { get; init; }
 
+	/// <summary>What has to be true at the press: a button, a state or an expression. Only for <see cref="PressHow.PressedWhile"/>, which has to have one.</summary>
+	public ButtonSourceDto? While { get; init; }
+
 	/// <summary>How long a tap may last, how long it has to be held, or how soon the second press has to follow. Not set: what the shared settings say.</summary>
 	public double? Ms { get; init; }
 
@@ -43,7 +49,7 @@ public sealed record PressSourceDto : ButtonSourceDto
 	public string? Settings { get; init; }
 
 	/// <summary>Whether <see cref="Ms"/> means anything.</summary>
-	public static bool HasTime(PressHow how) => how != PressHow.Toggled;
+	public static bool HasTime(PressHow how) => how is not (PressHow.Toggled or PressHow.PressedWhile);
 
 	/// <summary>Whether <see cref="PulseMs"/> means anything.</summary>
 	public static bool HasPulse(PressHow how) => how is PressHow.Tapped or PressHow.PressedOnce;

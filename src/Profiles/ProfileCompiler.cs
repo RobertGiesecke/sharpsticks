@@ -232,12 +232,7 @@ public static partial class ProfileCompiler
 					.._Computed.OrderBy(static source => source.Key, StringComparer.Ordinal)
 						.Select(static source => new ComputedOrigin { Id = source.Key, Source = source.Value }),
 				],
-				HandoverNames = new()
-				{
-					Toggles = _Computed.Where(static source => source.Value is ToggleState)
-						.ToImmutableDictionary(static source => source.Key, static source => (ToggleState)source.Value, StringComparer.Ordinal),
-					MouseSticks = _MouseSticks.ToImmutableDictionary(StringComparer.Ordinal),
-				},
+				HandoverNames = HandoverNames(),
 			};
 		}
 

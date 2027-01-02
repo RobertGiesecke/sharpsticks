@@ -115,6 +115,20 @@ public sealed class ProfileExporterTests
 	]);
 
 	[Fact]
+	public void WaysToPress() => AssertSame(
+	[
+		Button(1).Tapped().RouteTo(ToButton(1)),
+		Button(1).HeldFor(40).RouteTo(ToButton(2)),
+		Button(2).PressedTwice().RouteTo(ToButton(3)),
+		Button(2).PressedOnce(60, 25).RouteTo(ToButton(4)),
+		Button(3).Toggled().RouteTo(ToButton(5)),
+		Button(3).ToggledOrHeld(times: new() { LongestMs = 70 }).RouteTo(ToButton(6)),
+		Button(4).PressedWhile(Button(5)).RouteTo(ToButton(7)),
+		Button(4).PressedWhile(Button(5).Inverted()).RouteTo(ToButton(8)),
+		Button(6).PressedWhile(Button(5) & In(Axis.X).InZone(0, 1)).RouteTo(ToButton(9)),
+	]);
+
+	[Fact]
 	public void BlendedAndWhenPressed()
 	{
 		var fine = new AxisCurve { Max = 0.2 };
