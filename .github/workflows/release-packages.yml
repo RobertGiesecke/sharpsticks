@@ -19,52 +19,153 @@ concurrency:
   group: release-packages-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+defaults:
+  run:
+    shell: pwsh
+
 jobs:
   packages:
     runs-on: windows-latest
     timeout-minutes: 30
-    permissions:
-      contents: write
-      id-token: write
-    env:
-      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
-      DOTNET_NOLOGO: true
-      DOTNET_CLI_TELEMETRY_OPTOUT: true
-    defaults:
-      run:
-        shell: pwsh
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Select SDKs
-        id: sdk
-        run: |
-          'versions<<EOF' >> $env:GITHUB_OUTPUT
-          '10.0.x' >> $env:GITHUB_OUTPUT
-          if ((Get-Content Directory.Build.props -Raw) -match 'net11\.0') {
-            '11.0.x' >> $env:GITHUB_OUTPUT
-          }
-          'EOF' >> $env:GITHUB_OUTPUT
-
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: ${{ steps.sdk.outputs.versions }}
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       - name: Build, test and pack
         run: ./tools/Build-Release.ps1 -Version $env:RELEASE_TAG
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: packages-${{ env.RELEASE_TAG }}
+          name: packages
           path: artifacts/release/*.nupkg
           if-no-files-found: error
 
+  # The page of the editor is the same for all systems.
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Build the page
+        run: |
+          dotnet workload install wasm-tools
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install wasm-tools' }
+          ./tools/Build-App.ps1 -Version $env:RELEASE_TAG -PageOnly -Output artifacts/page
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: page
+          path: artifacts/page/editor
+          if-no-files-found: error
+
+  app:
+    needs: page
+    strategy:
+      matrix:
+        include:
+          - runtime: win-x64
+            os: windows-latest
+          - runtime: win-arm64
+            os: windows-11-arm
+          # Not the newest: a native program only runs on a Linux that is as new as the one it was built on, or newer.
+          - runtime: linux-x64
+            os: ubuntu-22.04
+          - runtime: linux-arm64
+            os: ubuntu-22.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Install what native code needs
+        if: runner.os == 'Linux'
+        shell: bash
+        run: sudo apt-get update -q && sudo apt-get install -y -q clang zlib1g-dev
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: page
+          path: artifacts/page/editor
+
+      - name: Build, start and pack
+        env:
+          RUNTIME: ${{ matrix.runtime }}
+        run: ./tools/Build-App.ps1 -Version $env:RELEASE_TAG -Runtime $env:RUNTIME -Page artifacts/page/editor
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: app-${{ matrix.runtime }}
+          path: artifacts/downloads/*
+          if-no-files-found: error
+
+      # To find out what a crash was about. Too large for a download that nobody needs it in.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: symbols-${{ matrix.runtime }}
+          path: artifacts/app-${{ matrix.runtime }}/symbols
+
+  # Only when all of it is good: a package can't be taken back. No code of this repository is built here.
+  publish:
+    needs: [packages, app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: 11.0.x
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages
+          path: artifacts/release
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: app-*
+          merge-multiple: true
+          path: artifacts/downloads
+
       - name: Log in to nuget.org with trusted publishing
-        uses: NuGet/login@v1
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         id: nuget-login
         with:
           user: ${{ vars.NUGET_USER || 'RobertGiesecke' }}
@@ -74,18 +175,20 @@ jobs:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: ./tools/Publish-NuGet.ps1 -Version $env:RELEASE_TAG -PackageDirectory artifacts/release
 
-      - name: Attach packages to release
+      - name: Attach everything to the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          $files = @(Get-ChildItem artifacts/release/*.nupkg) + @(Get-ChildItem artifacts/downloads -File | Sort-Object Name)
+          if (@($files | Where-Object Name -Like 'sharpsticks-*').Count -ne 8) { throw 'There must be two downloads for each of the four systems' }
+          $files | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)" } | Set-Content artifacts/SHA256SUMS.txt
           gh release view $env:RELEASE_TAG --json tagName
           if ($LASTEXITCODE -ne 0) {
-            $releaseArgs = @('release', 'create', $env:RELEASE_TAG, '--verify-tag', '--title', $env:RELEASE_TAG, '--generate-notes')
+            $releaseArgs = @('release', 'create', $env:RELEASE_TAG, '--verify-tag', '--title', $env:RELEASE_TAG, '--notes-file', '.github/downloads.md', '--generate-notes')
             if ($env:RELEASE_TAG.Contains('-')) { $releaseArgs += '--prerelease' }
             gh @releaseArgs
             if ($LASTEXITCODE -ne 0) { throw 'Could not create release' }
           }
-          $packages = @(Get-ChildItem artifacts/release/*.nupkg | ForEach-Object FullName)
-          gh release upload $env:RELEASE_TAG @packages --clobber
-          if ($LASTEXITCODE -ne 0) { throw 'Could not upload release packages' }
+          gh release upload $env:RELEASE_TAG @($files.FullName) artifacts/SHA256SUMS.txt --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Could not upload to the release' }

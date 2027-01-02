@@ -1,5 +1,7 @@
 param(
-    [Parameter(Mandatory)][string] $Version
+    [Parameter(Mandatory)][string] $Version,
+    # Builds and tests, and makes no packages.
+    [switch] $TestOnly
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -34,6 +36,7 @@ try {
     }
     Invoke-DotNet build src/Tests/Tests.csproj --no-restore @properties
     Invoke-DotNet test src/Tests/Tests.csproj --no-build --no-restore @properties
+    if ($TestOnly) { return }
     Invoke-DotNet pack SharpSticks.slnx --no-restore @properties -o artifacts/release
 
     $packages = @(Get-ChildItem artifacts/release -Filter *.nupkg)
