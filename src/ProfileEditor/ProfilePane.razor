@@ -13,6 +13,11 @@
 	<CompanionSwitches Work="Work"/>
 </div>
 <ExtensionsSection Work="Work" OnAsk="OnAsk"/>
+@if (!SharedSettingLevels.InUse(Work).IsEmpty)
+{
+	<div class="h" id="pf-defaults-title">Defaults <span class="d nm ext-note">What counts wherever nothing else is set.</span></div>
+	<div class="defaults-list" id="pf-defaults"><DefaultsSection Work="Work" At="DefaultsAt.Profile"/></div>
+}
 <div class="h">
 	Versions
 	@if (View.Error is { } error)

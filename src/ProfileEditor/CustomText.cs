@@ -62,6 +62,7 @@ public static class CustomText
 		CustomCategories.Connection => "connection",
 		CustomCategories.Importer => "import of files",
 		CustomCategories.Companion => "switch in the profile",
+		CustomCategories.SharedSettings => "default",
 		_ => "macro action",
 	};
 

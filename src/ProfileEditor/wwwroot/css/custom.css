@@ -10,6 +10,15 @@
 .ss .custom-pick, .ss .custom-entry { display: flex; gap: 4px; align-items: flex-start; min-width: 0; }
 .ss .custom-pick > .b:not(.custom-hear), .ss .custom-entry > .custom-control { flex: 1; min-width: 0; }
 .ss .custom-pick > .q, .ss .custom-entry > .q { padding: 0 4px; height: 24px; }
+/* A field that follows what is set once elsewhere. Where that is stays beside the number as long as there is room. */
+.ss .shared-field { display: flex; flex-wrap: wrap; gap: 3px 6px; align-items: center; min-width: 0; }
+.ss .shared-field > :first-child { flex: 1 1 130px; min-width: 0; }
+.ss .shared-note { position: relative; display: inline-flex; gap: 2px; align-items: center; min-width: 0; max-width: 100%; }
+.ss .shared-note > .q { padding: 0 2px; min-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss .shared-note > .q:first-child { color: var(--dim); }
+.ss .shared-note > .q:first-child:is(:hover, :focus-visible) { color: var(--ac); }
+.ss .named-pick > select, .ss .custom-pick > input.f { flex: 1; min-width: 0; }
+.ss .custom-pick.new-named > .b { flex: none; }
 .ss .custom-word { width: 88px; flex: none; }
 .ss .custom-number { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .ss .custom-number input[type=range] { flex: 1; min-width: 0; }

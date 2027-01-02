@@ -56,6 +56,25 @@
 		</div>
 		<div class="settings-column">
 		<SettingsCode/>
+		@if (Work is not null)
+		{
+			<section class="settings-section" id="settings-defaults" aria-labelledby="settings-defaults-title">
+				<h2 id="settings-defaults-title">Defaults for all profiles</h2>
+				<p class="d">What counts in every profile on this PC wherever it sets nothing else. A change counts at once, also in profiles that run.</p>
+				@if (Work.DefaultsProblem is { } problem)
+				{
+					<p class="bad" id="settings-defaults-problem">@problem</p>
+				}
+				@if (DefaultsSection.TypesOf(Work, DefaultsAt.ThisPc).IsEmpty)
+				{
+					<p class="d" id="settings-defaults-none">Nothing in this profile has any.</p>
+				}
+				else
+				{
+					<div class="defaults-list"><DefaultsSection Work="Work" At="DefaultsAt.ThisPc"/></div>
+				}
+			</section>
+		}
 		<SettingsPrograms/>
 		<SettingsFormulas/>
 		</div>
@@ -67,6 +86,9 @@
 	[CascadingParameter] public StartCommands Commands { get; set; } = null!;
 	[Parameter] public EventCallback OnClose { get; set; }
 	[Parameter] public EventCallback OnLog { get; set; }
+
+	/// <summary>The open profile, for the extensions that it has.</summary>
+	[Parameter] public Workspace? Work { get; set; }
 
 	/// <summary>Stays below the settings while they are scrolled.</summary>
 	[Parameter] public RenderFragment? ChildContent { get; set; }

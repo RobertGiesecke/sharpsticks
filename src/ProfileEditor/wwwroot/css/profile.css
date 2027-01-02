@@ -10,6 +10,19 @@
 .ss .pf-companion > .custom-find { padding-left: 0; }
 .ss .pf-needed { margin-top: 2px; }
 .ss .pf-companion > .live-problem { margin-top: 2px; margin-bottom: 4px; }
+/* Settings that are set once. */
+.ss .defaults-list { flex: none; max-height: 45%; overflow-y: auto; border-bottom: 1px solid var(--line); padding: 2px 0; }
+.ss .def-line { display: grid; grid-template-columns: 12px max-content minmax(0, 1fr) max-content; gap: 8px; align-items: center; width: 100%; min-height: 26px; padding: 0 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.ss .def-line:hover { background: var(--bg); }
+.ss .def-line:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
+.ss .def-kind > .custom-form, .ss .def-named > .custom-form { padding: 4px 10px 8px 30px; max-width: 620px; }
+.ss .def-named { padding-left: 20px; }
+.ss .def-name { display: flex; gap: 8px; align-items: center; padding: 3px 10px 3px 30px; max-width: 620px; }
+.ss .def-name > .f { flex: 1; min-width: 0; }
+.ss .def-add { margin: 0 0 6px 28px; }
+.ss .defaults-list > .tune { padding: 0 10px 4px 30px; }
+.ss .settings-section .defaults-list { max-height: none; border: 0; padding: 0; }
+.ss .settings-section .def-line { padding: 0; }
 /* Both lists have to fit, and the versions take what is left. */
 .ss .ext-list { flex: none; max-height: 40%; display: flex; flex-direction: column; overflow: hidden; border-bottom: 1px solid var(--line); }
 .ss .ext-scroll { flex: 1; min-height: 0; overflow-y: auto; container-type: inline-size; }

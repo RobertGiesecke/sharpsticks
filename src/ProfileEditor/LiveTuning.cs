@@ -138,6 +138,22 @@ public sealed class LiveTuning(HostConnection host)
 		}
 	}
 
+	/// <summary>The same for a value that is set once, see <see cref="SettingTunes"/>.</summary>
+	/// <param name="settingsId">Its level and its type.</param>
+	/// <param name="value">Null for what is no number. That can't change before Apply.</param>
+	public void Send(string profileId, int revision, string settingsId, string setting, double? value)
+	{
+		if (value is { } number)
+		{
+			Send(profileId, revision, settingsId, ImmutableDictionary<string, double>.Empty.Add(setting, number));
+		}
+		else if (IsOn)
+		{
+			Refusal = NeedsApply;
+			Changed?.Invoke();
+		}
+	}
+
 	private const string NeedsApply = "This change needs Apply. After that, the running profile follows your changes here.";
 
 	/// <param name="isWhole">The values that still wait are all in these, or are gone.</param>

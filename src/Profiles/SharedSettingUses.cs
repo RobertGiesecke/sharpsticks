@@ -48,8 +48,8 @@ internal static class SharedSettingUses
 				case PressSourceDto press when PressValue(press.How) is { } time:
 					Add(SharedSettingTypes.Taps, press.Settings, [..(ReadOnlySpan<string>)(press.Ms is null ? [] : [time]), ..(ReadOnlySpan<string>)(press.PulseMs is null ? [] : ["pulseMs"])]);
 					break;
-				case MacroRouteDto macro:
-					Add(SharedSettingTypes.Macros, macro.Repeat?.Settings, macro.Repeat?.PauseMs is null ? [] : ["pauseMs"]);
+				case MacroRouteDto { Repeat: { } repeat }:
+					Add(SharedSettingTypes.Macros, repeat.Settings, repeat.PauseMs is null ? [] : ["pauseMs"]);
 					break;
 				case ICustomDto custom:
 					AddCustom(customTypes.Find(custom.Type, custom.Package)?.Schema, custom.Values);

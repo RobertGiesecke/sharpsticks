@@ -1,0 +1,222 @@
+@* Settings that are set once and count at many places: one line for each kind, which opens its fields. For the profile, for a mode, and for all profiles. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IDisposable
+@if (At.Level == SettingLevel.Mode)
+{
+	var set = Work.Layer.Defaults.OrEmpty();
+	@foreach (var type in SharedSettingLevels.Ordered(set.Select(stored => SharedSettingLevels.TypeOf(Work, stored))))
+	{
+		var id = At.ElementId(type);
+		<div class="mode-defaults" @key="id">
+			<span class="d" id="@id" tabindex="-1">@CustomText.Name(type)</span>
+			<DefaultsFields Work="Work" At="At" Type="type" OnlySet="true"/>
+		</div>
+	}
+	@if (!SharedSettingLevels.InUse(Work).IsEmpty)
+	{
+		<PickerButton Id="mode-default-add" Class="q mode-default-add" Action="@($"Change a default for mode {ModeTree.Name(Work.Layer)}…")" Title="A value that counts in this mode wherever nothing else is set." Page="Ask">Change a default for this mode…</PickerButton>
+	}
+}
+else
+{
+	@foreach (var type in Types)
+	{
+		var id = At.ElementId(type);
+		var isOpen = IsOpen(type);
+		<div class="def-kind" @key="id">
+			<button type="button" class="def-line" id="@id" aria-expanded="@(isOpen ? "true" : "false")" data-action="" title="@(isOpen ? "Hide these settings." : type.Description)" @onclick="() => Sections.Set(KeyOf(At, type), !isOpen)">
+				<span class="d" aria-hidden="true">@(isOpen ? "▾" : "▸")</span>
+				<span class="nm">@CustomText.Name(type)</span>
+				<span class="nm d">@Summary(type)</span>
+				@if (At.Level == SettingLevel.Profile)
+				{
+					<span class="small d right">@Places(type, null)</span>
+				}
+			</button>
+			@if (isOpen)
+			{
+				<DefaultsFields Work="Work" At="At" Type="type" ReadOnly="@(At.Level == SettingLevel.ThisPc && Work.DefaultsProblem is not null)"/>
+				@if (At.Level == SettingLevel.Profile)
+				{
+					@foreach (var (name, named) in SharedSettingLevels.NamedOf(Work.Document, type))
+					{
+						@Named(type, name, named)
+					}
+					<button type="button" class="q def-add" id="@($"{id}-add")" data-action="@($"Add named settings for {SharedSettingLevels.Lower(CustomText.Name(type))}")" title="Values with a name, for those places that should have others, such as “Quick”. Choose them where they count." @onclick="() => AddNamed(type)">Add named settings</button>
+				}
+			}
+		</div>
+	}
+}
+@if (At.Level is not SettingLevel.ThisPc && Values is { IsRunning: true } running && HasFields)
+{
+	<TuneSwitch Tuning="running.Tuning" IdEnd="@(At.Level == SettingLevel.Mode ? "-mode-defaults" : "-defaults")"/>
+}
+
+@code {
+	private string? _FocusName;
+
+	[CascadingParameter] public AdvancedSections Sections { get; set; } = null!;
+	[CascadingParameter] public LiveValues? Values { get; set; }
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The profile, the mode that is shown, or this PC.</summary>
+	[Parameter, EditorRequired] public DefaultsAt At { get; set; } = null!;
+
+	protected override void OnInitialized() => Sections.Changed += StateHasChanged;
+	public void Dispose() => Sections.Changed -= StateHasChanged;
+
+	private ImmutableArray<CustomSchema> Types => TypesOf(Work, At);
+
+	/// <summary>Those that something uses or that have a value. The others would only be in the way.</summary>
+	internal static ImmutableArray<CustomSchema> TypesOf(Workspace work, DefaultsAt at) => at.Level == SettingLevel.ThisPc
+		? SharedSettingLevels.Ordered([..SharedSettingLevels.InUse(work), ..(work.DefaultsOfThisPc?.Defaults ?? []).Select(stored => SharedSettingLevels.TypeOf(work, stored))])
+		: SharedSettingLevels.InUse(work);
+
+	private bool HasFields => At.Level == SettingLevel.Mode ? !Work.Layer.Defaults.OrEmpty().IsEmpty : Types.Any(IsOpen);
+
+	private static string KeyOf(DefaultsAt at, CustomSchema type) => at.PathOf(type);
+
+	// A problem, a link or the search can lead to the line, to one of its fields, or to named settings below it.
+	private bool IsOpen(CustomSchema type) => Sections.IsOpen(KeyOf(At, type)) || Sections.LeadsTo([
+		new(At.ElementId(type), string.Empty),
+		..At.Level == SettingLevel.Profile ? SharedSettingLevels.NamedOf(Work.Document, type).Select(named => new AdvancedField(DefaultsAt.Named(named.Key).ElementId(type), string.Empty)) : [],
+	]);
+
+	private bool IsNamedOpen(CustomSchema type, string id) => Sections.IsOpen(KeyOf(DefaultsAt.Named(id), type)) || Sections.LeadsTo([new(DefaultsAt.Named(id).ElementId(type), string.Empty)]);
+
+	/// <summary>What counts from here on where it isn't the usual value: "longest tap 250 ms".</summary>
+	private string Summary(CustomSchema type) => Summary(Work, At, type);
+
+	internal static string Summary(Workspace work, DefaultsAt at, CustomSchema type)
+	{
+		var set = type.Properties.OrEmpty().Select(setting => (Setting: setting, Level: SharedSettingLevels.Of(work, Value(work, at, type, setting))[0])).Where(static value => value.Level.Level != SettingLevel.Usual)
+			.Select(static value => KeyValuePair.Create(value.Setting.Name, value.Level.Value));
+		return SharedSettingLevels.Text(work.Document, type, set) is { Length: > 0 } text ? text : "usual values";
+	}
+
+	private static SharedValue Value(Workspace work, DefaultsAt at, CustomSchema type, CustomSettingSchema setting) => new()
+	{
+		Type = type, Setting = setting, At = at, Own = SharedSettingLevels.Stored(work, at, type)?.Values?[setting.Name],
+	};
+
+	private RenderFragment Places(CustomSchema type, string? named) => @<text>
+		@{
+			var count = SharedSettingLevels.Followers(Work).Count(use => SharedSettingLevels.IsSame(use.Type, type) && (named is null || use.Named == named));
+			var verb = named is null ? "follow" : "use";
+		}
+		<CardText Of="@(count == 0 ? null : new CardSubject.FollowersOf(type, named))">@(count switch { 0 => "not used", 1 => $"1 place {verb}s it", _ => $"{count} places {verb} it" })</CardText>
+	</text>;
+
+	private RenderFragment Named(CustomSchema type, string id, NamedSettingsDto named) => @<text>
+		@{
+			var at = DefaultsAt.Named(id);
+			var element = at.ElementId(type);
+			var isOpen = IsNamedOpen(type, id);
+			var name = named.Name ?? id;
+		}
+		<div class="def-named" data-named="@id" @key="@($"named {id}")">
+			<button type="button" class="def-line" id="@element" aria-expanded="@(isOpen ? "true" : "false")" data-action="@($"{(isOpen ? "Hide" : "Show")} the settings {name}")" @onclick="() => Sections.Set(KeyOf(at, type), !isOpen)">
+				<span class="d" aria-hidden="true">@(isOpen ? "▾" : "▸")</span>
+				<span class="nm">@name</span>
+				<span class="nm d">@(SharedSettingLevels.Text(Work.Document, type, named.Values ?? []) is { Length: > 0 } text ? text : "nothing set")</span>
+				<span class="small d right">@Places(type, id)</span>
+			</button>
+			@if (isOpen)
+			{
+				<div class="def-name">
+					<label class="d" for="@($"{element}-name")">Name</label>
+					<input class="f" id="@($"{element}-name")" title="What these are called." data-action="@($"Rename the settings {name}")" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength" value="@named.Name" @onchange="args => Rename(id, (string?)args.Value)"/>
+					<button type="button" class="q" id="@($"{element}-remove")" data-action="@($"Remove the settings {name}")" title="Take them out of this profile." disabled="@SharedSettingLevels.IsUsed(Work, id)" data-why="something still uses it" @onclick="() => Remove(id)">Remove</button>
+				</div>
+				<DefaultsFields Work="Work" At="at" Type="type"/>
+			}
+		</div>
+	</text>;
+
+	private void AddNamed(CustomSchema type)
+	{
+		var taken = SharedSettingLevels.NamedOf(Work.Document, type).Select(static named => named.Value.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+		var name = Enumerable.Range(1, taken.Count + 1).Select(static number => $"Other values {number}").First(free => !taken.Contains(free));
+		var id = SharedSettingLevels.NewNamedId(Work.Document, name);
+		Work.EndStep();
+		Work.Edit(document => SharedSettingLevels.AddNamed(document, id, type, name, null));
+		Work.EndStep();
+		_FocusName = $"{DefaultsAt.Named(id).ElementId(type)}-name";
+		Sections.Set(KeyOf(DefaultsAt.Named(id), type), true);
+	}
+
+	private void Rename(string id, string? name)
+	{
+		if (name?.Trim() is { Length: > 0 } typed)
+		{
+			Work.EndStep();
+			Work.Edit(document => SharedSettingLevels.RenameNamed(document, id, typed));
+		}
+
+		// Without a name the field shows the one that they have.
+		StateHasChanged();
+	}
+
+	private void Remove(string id)
+	{
+		Work.EndStep();
+		Work.Edit(document => SharedSettingLevels.RemoveNamed(document, id));
+	}
+
+	/// <summary>Everything that the mode doesn't change yet. It starts with what counts there now.</summary>
+	private PickerPage Ask() => new()
+	{
+		Title = $"{ModeTree.Name(Work.Layer)}: which default?",
+		Items =
+		[
+			..from type in SharedSettingLevels.InUse(Work)
+			  let stored = SharedSettingLevels.Stored(Work, At, type)
+			  from setting in type.Properties.OrEmpty()
+			  where stored?.Values?.ContainsKey(setting.Name) != true
+			  let value = SharedSettingLevels.Of(Work, new() { Type = type, Setting = setting, Mode = At.Id })[0]
+			  select new PickerItem
+			  {
+				  Text = SharedSettingLevels.Label(setting), Sub = $"now {SharedSettingLevels.Text(Work.Document, setting, value.Value)}, {SharedSettingLevels.Origin(Work.Document, value)}", Group = CustomText.Name(type), SaysGroup = true,
+				  Choose = () => Put(type, setting, value.Value),
+			  },
+			..from type in SharedSettingLevels.InUse(Work)
+			  let chosen = (SharedSettingLevels.Stored(Work, At, type) as DefaultSettingsDto)?.Named
+			  from named in SharedSettingLevels.NamedOf(Work.Document, type)
+			  where named.Key != chosen
+			  select new PickerItem
+			  {
+				  Text = $"Use “{SharedSettingLevels.NameOf(Work.Document, named.Key)}”", Sub = SharedSettingLevels.Text(Work.Document, type, named.Value.Values ?? []), Group = CustomText.Name(type), SaysGroup = true,
+				  Choose = () =>
+				  {
+					  Work.Edit(document => SharedSettingLevels.Choose(document, At, type, named.Key));
+					  return null;
+				  },
+			  },
+		],
+	};
+
+	private PickerPage? Put(CustomSchema type, CustomSettingSchema setting, System.Text.Json.Nodes.JsonNode? value)
+	{
+		// A type that doesn't say its usual value gets one that can be changed right away.
+		value ??= System.Text.Json.Nodes.JsonValue.Create(setting.Min ?? 0.0);
+		Work.Edit(document => SharedSettingLevels.Set(document, At, type, setting.Name, value));
+		_FocusName = CustomText.FieldId(At.PathOf(type, setting.Name));
+		StateHasChanged();
+		return null;
+	}
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (_FocusName is { } field)
+		{
+			_FocusName = null;
+			// The picker gives the focus back first.
+			await Task.Yield();
+			ModeDom.Focus(Js, field, true);
+		}
+	}
+}

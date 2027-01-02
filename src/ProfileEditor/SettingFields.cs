@@ -183,6 +183,13 @@ public static class SettingFields
 	public static readonly NumberField PressTime = new("Time, ms", null) { Empty = "the usual" };
 	public static readonly NumberField PressPulse = new("Pulse, ms", null) { Empty = "the usual" };
 
+	/// <summary>Which named settings a place uses.</summary>
+	public const string NamedSettings = "Settings";
+
+	/// <summary>What the page calls the named settings of a place.</summary>
+	/// <param name="id">As the place has it.</param>
+	internal static string NamedOf(ProfileDocument document, string? id) => id is null ? "as the profile has it" : SharedSettingLevels.NameOf(document, id);
+
 	// ---- Modes -----------------------------------------------------------------------------------
 
 	public static readonly FlagField HideSameInput = new("Hide inherited routes that use the same input", true);
@@ -343,6 +350,7 @@ public static class SettingFields
 		Add<ZoneDto>(nameof(ZoneDto.Name), _Name);
 		Add<ZoneDto>(nameof(ZoneDto.PulseMs), Tap);
 		Add<ZoneDto>(nameof(ZoneDto.IncludeMax), UpperEdge);
+		Add<ZoneDto>(nameof(ZoneDto.Settings), new ItemField<ZoneDto>(NamedSettings, static (document, zone) => NamedOf(document, zone.Settings)));
 		Add<ZoneDto>(nameof(ZoneDto.Min), From);
 		Add<ZoneDto>(nameof(ZoneDto.Max), To);
 		Add<ZoneDto>(nameof(ZoneDto.Mode), ButtonIs);
@@ -423,6 +431,9 @@ public static class SettingFields
 		Add<ComputedSourceDto>(nameof(ComputedSourceDto.IsListed), ListAsState);
 
 		Add<LayerDto>(nameof(LayerDto.Name), _Name);
+		Add<NamedSettingsDto>(nameof(NamedSettingsDto.Name), _Name);
+		Add<NamedSettingsDto>(nameof(NamedSettingsDto.Type), new ItemField<NamedSettingsDto>("Kind", static (_, named) => CustomText.Name(named.Type)));
+		Add<NamedSettingsDto>(nameof(NamedSettingsDto.Package), new ItemField<NamedSettingsDto>("Extension", static (_, named) => named.Package ?? "none"));
 		Add<LayerDto>(nameof(LayerDto.HideSameSource), HideSameInput);
 		Add<LayerDto>(nameof(LayerDto.HideSameTarget), HideSameOutput);
 		Add<LayerDto>(nameof(LayerDto.TakesOverNothing), TakesOverNothing);

@@ -67,6 +67,13 @@ public abstract record CardSubject
 	/// <param name="Programs">The programs that both start with, as one text. Empty if none now.</param>
 	public sealed record Order(string First, string Second, string Programs) : CardSubject;
 
+	/// <summary>A value that follows others: which there are, and which one counts.</summary>
+	public sealed record Shared(SharedValue Value) : CardSubject;
+
+	/// <summary>Who follows settings that are set once.</summary>
+	/// <param name="NamedId">Only those that use these named settings.</param>
+	public sealed record FollowersOf(CustomSchema Type, string? NamedId) : CardSubject;
+
 	/// <summary>The device that a control belongs to. Computed inputs have none.</summary>
 	public static CardSubject? OfDevice(Endpoint? end) => end is { Control: not null } ? new DeviceOf(end) : null;
 
@@ -125,6 +132,9 @@ public sealed record CardStep(Place Place, CardField Field = CardField.None)
 {
 	/// <summary>Everything in the list that the profile uses, so that all the uses are there.</summary>
 	public bool ShowsUsed { get; init; }
+
+	/// <summary>Settings there that are set once, which are opened.</summary>
+	public DefaultsStep? Defaults { get; init; }
 }
 
 /// <summary>One fact, such as "Device: Left stick".</summary>
@@ -189,6 +199,9 @@ public sealed record CardFacts
 
 	public ImmutableArray<CardLine> Lines { get; init; } = [];
 
+	/// <summary>The lines are places with names of any length, so they share a column that is as wide as the longest needs.</summary>
+	public bool HasLongLabels { get; init; }
+
 	/// <summary>What says its value of now. Null for what has none.</summary>
 	public CardNowOf? Now { get; init; }
 
@@ -228,6 +241,8 @@ public sealed record CardFacts
 		CardSubject.Branch branch => One(OfBranch(branch)),
 		CardSubject.Program program => One(OfProgram(program)),
 		CardSubject.Order order => One(OfOrder(order)),
+		CardSubject.Shared shared => [SharedSettingCards.Of(work, shared.Value)],
+		CardSubject.FollowersOf followers => [SharedSettingCards.Of(work, followers.Type, followers.NamedId)],
 		_ => [],
 	};
 
@@ -770,6 +785,7 @@ public sealed record CardFacts
 					CustomCategories.Connection => "Connection",
 					CustomCategories.Importer => "Reads files of another program",
 					CustomCategories.Companion => "Runs with the profile",
+					CustomCategories.SharedSettings => "Settings that are set once",
 					_ => "Custom type",
 				}),
 				From(work, type, package, schema),

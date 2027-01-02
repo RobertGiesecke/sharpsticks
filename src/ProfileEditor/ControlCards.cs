@@ -100,6 +100,9 @@ public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, TimeProvid
 	/// <summary>The branch that is shown, if it isn't the one that runs.</summary>
 	public Func<string?>? Branch { get; init; }
 
+	/// <summary>Goes to settings that are set once and opens them.</summary>
+	public Func<Place, DefaultsStep, Task>? ShowDefaults { get; init; }
+
 	/// <summary>The address of a place, so that the browser can open it in another tab or copy it.</summary>
 	public string? Href(Place? place)
 	{
@@ -515,6 +518,6 @@ public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, TimeProvid
 			ControlsView.Of(profile).Scope = ControlScope.Profile;
 		}
 
-		return go(step.Place, step.Field);
+		return step.Defaults is { } defaults && ShowDefaults is { } show ? show(step.Place, defaults) : go(step.Place, step.Field);
 	}
 }

@@ -56,8 +56,8 @@
 	.ss aside .settings > .fine-steps { grid-column: span 2; }
 	/* How long a zone taps goes below when it does. */
 	.ss aside .pick-zone.taps { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 146px; }
-	.ss aside .pick-zone.taps > :nth-child(4) { grid-column: 3; display: flex; gap: 8px; align-items: center; }
-	.ss aside .pick-zone.taps > :nth-child(4) > .f { flex: 1; min-width: 0; }
+	.ss aside .pick-zone.taps > .zone-tap > label { grid-column: 3; display: flex; gap: 8px; align-items: center; }
+	.ss aside .pick-zone.taps > .zone-tap > label > .f { flex: 1; min-width: 0; }
 	/* The edge of a zone goes below its name and its side. */
 	.ss aside .zone-more { flex-wrap: wrap; row-gap: 6px; }
 	.ss aside .zone-more > .check { flex: 1 0 100%; }
@@ -90,8 +90,8 @@
 .ss aside[data-narrow] .four select { padding-inline: 2px 0; }
 .ss aside[data-narrow] .settings > .fine-steps { grid-column: span 2; }
 .ss aside[data-narrow] .pick-zone.taps { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 146px; }
-.ss aside[data-narrow] .pick-zone.taps > :nth-child(4) { grid-column: 3; display: flex; gap: 8px; align-items: center; }
-.ss aside[data-narrow] .pick-zone.taps > :nth-child(4) > .f { flex: 1; min-width: 0; }
+.ss aside[data-narrow] .pick-zone.taps > .zone-tap > label { grid-column: 3; display: flex; gap: 8px; align-items: center; }
+.ss aside[data-narrow] .pick-zone.taps > .zone-tap > label > .f { flex: 1; min-width: 0; }
 .ss aside[data-narrow] .zone-more { flex-wrap: wrap; row-gap: 6px; }
 .ss aside[data-narrow] .zone-more > .check { flex: 1 0 100%; }
 .ss aside[data-narrow] .smooth-dials { grid-template-columns: auto minmax(0, 1fr) 54px auto; }

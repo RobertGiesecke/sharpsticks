@@ -1,0 +1,121 @@
+@* Which named settings a place uses, such as "Quick" for its taps. New ones start with what is set at the place. *@
+@using System.Text.Json.Nodes
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@{
+	var all = SharedSettingLevels.NamedOf(Work.Document, Type);
+	var isMissing = Named is not null && all.All(one => one.Key != Named);
+}
+@if (_Name is not null)
+{
+	<div class="custom-pick new-named">
+		<input id="@($"{Id}-name")" class="f" aria-label="@($"Name for these {SharedSettingLevels.Lower(CustomText.Name(Type))}")" title="What these are called. Every place in the profile can then use them." placeholder="A name, such as Quick" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
+		       @bind="_Name" @bind:event="oninput" @onkeydown="OnKey" @onkeydown:stopPropagation="true"/>
+		<button type="button" class="b" id="@($"{Id}-save")" title="Use these values under this name. (Enter)" disabled="@(_Name.Trim().Length == 0)" data-why="it needs a name" @onclick="Save">Save</button>
+		<button type="button" class="q" id="@($"{Id}-cancel")" title="Leave it as it is. (Esc)" @onclick="Cancel">Cancel</button>
+	</div>
+}
+else
+{
+	<div class="custom-pick named-pick">
+		<select id="@Id" class="f @(isMissing ? "missing" : null)" aria-label="@Label" title="@Tip" disabled="@ReadOnly" aria-invalid="@(isMissing ? "true" : null)" @bind:get="@(Named ?? Follow)" @bind:set="Choose">
+			<option value="@Follow">@FollowText</option>
+			@if (isMissing)
+			{
+				<option value="@Named">@Named</option>
+			}
+			@foreach (var (id, one) in all)
+			{
+				<option value="@id">@(one.Name ?? id)</option>
+			}
+			@if (!ReadOnly)
+			{
+				<option value="@New" data-action="@($"New named settings for {SharedSettingLevels.Lower(CustomText.Name(Type))}…")">New…</option>
+			}
+		</select>
+		@if (Named is { } chosen && !isMissing)
+		{
+			<button type="button" class="q" id="@($"{Id}-go")" data-action="@($"Go to the settings {SharedSettingLevels.NameOf(Work.Document, chosen)}")" title="@($"Go to “{SharedSettingLevels.NameOf(Work.Document, chosen)}”, to change it for all that use it.")" @onclick="() => Cards!.GoAsync(SharedSettingCards.StepTo(Work, DefaultsAt.Named(chosen), Type))">Edit</button>
+		}
+	</div>
+}
+
+@code {
+	// An id can't start with a space.
+	private const string Follow = " follow";
+	private const string New = " new";
+
+	private string? _Name;
+	private bool _Focus;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public CustomSchema Type { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public string Label { get; set; } = null!;
+	[Parameter] public string? Tip { get; set; }
+
+	/// <summary>The id of the ones that are chosen.</summary>
+	[Parameter] public string? Named { get; set; }
+
+	/// <summary>What it is without any.</summary>
+	[Parameter] public string FollowText { get; set; } = "As the profile has it";
+
+	/// <summary>What is set at the place itself, by the names of the type. New ones start with it.</summary>
+	[Parameter] public Func<JsonObject>? Own { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Gets the id, or null for none.</summary>
+	[Parameter, EditorRequired] public Action<string?> OnChoose { get; set; } = null!;
+
+	/// <summary>Gets the id of new ones and what adds them to the profile. They have the values of the place, which doesn't need its own anymore.</summary>
+	[Parameter, EditorRequired] public Action<string, Func<ProfileDocument, ProfileDocument>> OnNew { get; set; } = null!;
+
+	private void Choose(string? id)
+	{
+		if (id == New)
+		{
+			(_Name, _Focus) = (string.Empty, true);
+			return;
+		}
+
+		Work.EndStep();
+		OnChoose(id == Follow ? null : id);
+	}
+
+	private void OnKey(KeyboardEventArgs args)
+	{
+		if (args.Key == "Escape")
+		{
+			Cancel();
+		}
+		else if (args.Key == "Enter" && _Name?.Trim().Length > 0)
+		{
+			ModeDom.PreventDefault(Js);
+			Save();
+		}
+	}
+
+	private void Cancel() => (_Name, _Focus) = (null, true);
+
+	private void Save()
+	{
+		var name = _Name!.Trim();
+		var (id, type, own) = (SharedSettingLevels.NewNamedId(Work.Document, name), Type, Own?.Invoke());
+		(_Name, _Focus) = (null, true);
+		Work.EndStep();
+		OnNew(id, document => SharedSettingLevels.AddNamed(document, id, type, name, own));
+		Work.EndStep();
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_Focus)
+		{
+			_Focus = false;
+			ModeDom.Focus(Js, _Name is null ? Id : $"{Id}-name");
+		}
+	}
+}

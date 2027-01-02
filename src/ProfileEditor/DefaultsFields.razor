@@ -1,0 +1,162 @@
+@* The fields of settings that are set once, for the profile, a mode, under a name or for all profiles. *@
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@{
+	var stored = SharedSettingLevels.Stored(Work, At, Type);
+	var values = stored?.Values;
+	var chosen = (stored as DefaultSettingsDto)?.Named;
+	var canChoose = At.Level is SettingLevel.Mode or SettingLevel.Profile && (chosen is not null || At.Level == SettingLevel.Profile && SharedSettingLevels.NamedOf(Work.Document, Type).Length > 0);
+}
+<div class="custom-form defaults-fields" data-type="@Type.Type" data-about="@About">
+	@if (canChoose)
+	{
+		var selectId = CustomText.FieldId($"{At.PathOf(Type)}.named");
+		<div class="custom-setting" data-setting="named" @key="@(" named")">
+			<label class="d nm" for="@selectId" title="Named settings count here where the fields below are empty.">Use</label>
+			<div class="custom-control">
+				<NamedSettingsSelect Work="Work" Type="Type" Id="@selectId" Label="Named settings" Tip="Named settings count here where the fields below are empty." Named="@chosen" FollowText="@(At.Level == SettingLevel.Mode ? "As the profile has it" : "No named ones")" ReadOnly="ReadOnly"
+				                     Own="() => values?.DeepClone().AsObject() ?? []" OnChoose="Choose" OnNew="ChooseNew"/>
+			</div>
+		</div>
+	}
+	@foreach (var setting in Type.Properties.OrEmpty().Where(setting => !OnlySet || values?.ContainsKey(setting.Name) == true))
+	{
+		var path = At.PathOf(Type, setting.Name);
+		var id = CustomText.FieldId(path);
+		var own = Now(setting, values);
+		var of = new SharedValue { Type = Type, Setting = setting, At = At, Mode = At.Level == SettingLevel.Mode ? At.Id : null, Own = own };
+		var counting = SharedSettingLevels.Counting(Work, of);
+		<div class="custom-setting" data-setting="@setting.Name" id="@SharedValueNote.MenuId(id)" data-menu-of="setting" @key="@((setting.Name, _Field))">
+			<label class="d nm" for="@id" title="@(setting.Description is { Length: > 0 } help ? $"{CustomText.Label(setting)}. {help}" : CustomText.Label(setting))">@CustomText.Label(setting)</label>
+			<div class="custom-control" @onchange="() => SendAsync(setting)" @onkeydown="args => OnKey(args, setting, id)">
+				<div class="shared-field">
+					<CustomField Work="Work" Setting="Plain(setting)" Path="@path" Value="@(own is null ? null : CustomValueJson.ToElement(own))" Counting="@(counting.Value is { } other ? CustomValueJson.ToElement(other) : null)" Origin="@SharedSettingLevels.Origin(Work.Document, counting)"
+					             IsLacking="Fields?.Invalid(id) is not null" ReadOnly="ReadOnly" OnChange="edit => Change(setting, edit with { Path = path })"/>
+					<SharedValueNote Work="Work" Of="of" Id="@id" ReadOnly="ReadOnly" OnClear="prepare => Clear(setting, prepare)"/>
+				</div>
+				@foreach (var problem in Work.Problems.Where(problem => SharedSettingPlace.FieldOf(Work, problem) == id))
+				{
+					<span class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") custom-problem">@ProblemText.Message(Work, problem)</span>
+				}
+			</div>
+		</div>
+	}
+</div>
+
+@code {
+	private readonly Dictionary<string, CustomEdit> _Typed = [];
+	private int _Field;
+	private string? _Focus;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public DefaultsAt At { get; set; } = null!;
+	[Parameter, EditorRequired] public CustomSchema Type { get; set; } = null!;
+
+	/// <summary>Only what this level changes.</summary>
+	[Parameter] public bool OnlySet { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	private string About => At.Level switch
+	{
+		SettingLevel.Named => $"{CustomText.Name(Type)}, {SharedSettingLevels.NameOf(Work.Document, At.Id!)}",
+		SettingLevel.Mode => $"{CustomText.Name(Type)}, mode {ModeTree.Name(Work.Layers, At.Id!)}",
+		SettingLevel.ThisPc => $"{CustomText.Name(Type)}, all profiles",
+		_ => $"{CustomText.Name(Type)}, whole profile",
+	};
+
+	// What is usual is a value like any other here: it can be meant to count over what is further out.
+	private static CustomSettingSchema Plain(CustomSettingSchema setting) => setting with { DefaultJson = null, Required = false, Nullable = false };
+
+	private JsonNode? Now(CustomSettingSchema setting, JsonObject? values) => _Typed.TryGetValue(setting.Name, out var edit) ? edit.IsRemoved ? null : edit.Value : values?[setting.Name];
+
+	private void Change(CustomSettingSchema setting, CustomEdit edit)
+	{
+		var value = edit.IsRemoved ? null : edit.Value;
+		if (At.Level != SettingLevel.ThisPc)
+		{
+			Work.Edit(document => SharedSettingLevels.Set(edit.Prepare?.Invoke(document) ?? document, At, Type, setting.Name, value), edit.Key);
+			Tune(setting);
+			return;
+		}
+
+		// It counts at once in every profile, so what is typed waits until the field is left.
+		_Typed[setting.Name] = edit;
+		if (!edit.IsTyped)
+		{
+			_ = SendAsync(setting);
+		}
+
+		StateHasChanged();
+	}
+
+	/// <summary>The running profile gets what counts now, also where that is from further out again.</summary>
+	private void Tune(CustomSettingSchema setting)
+	{
+		if (Values is { IsRunning: true, Tuning: { IsOn: true } tuning })
+		{
+			var of = new SharedValue { Type = Type, Setting = setting, At = At, Mode = At.Level == SettingLevel.Mode ? At.Id : null, Own = SharedSettingLevels.Stored(Work, At, Type)?.Values?[setting.Name] };
+			tuning.Send(Work.ProfileId, Work.Revision, At.TuneId(Type), setting.Name, SharedSettingLevels.Number(SharedSettingLevels.Of(Work, of)[0].Value));
+		}
+	}
+
+	private async Task SendAsync(CustomSettingSchema setting)
+	{
+		if (!_Typed.TryGetValue(setting.Name, out var edit))
+		{
+			return;
+		}
+
+		var value = edit.IsRemoved ? null : edit.Value;
+		if (!JsonNode.DeepEquals(value, SharedSettingLevels.Stored(Work, At, Type)?.Values?[setting.Name]) && Work.Code?.Defaults is { } pc)
+		{
+			await pc.SetAsync(Type, setting.Name, value);
+		}
+
+		// Something newer may be typed meanwhile.
+		if (_Typed.TryGetValue(setting.Name, out var now) && ReferenceEquals(now, edit))
+		{
+			_Typed.Remove(setting.Name);
+		}
+	}
+
+	/// <summary>Esc brings back what was there, as long as it doesn't count yet.</summary>
+	private void OnKey(KeyboardEventArgs args, CustomSettingSchema setting, string field)
+	{
+		if (args.Key == "Escape" && _Typed.Remove(setting.Name))
+		{
+			_Field++;
+			_Focus = field;
+		}
+	}
+
+	private void Clear(CustomSettingSchema setting, Func<ProfileDocument, ProfileDocument>? prepare) => Change(setting, new(null) { IsRemoved = true, Prepare = prepare });
+
+	private void Choose(string? named) => Work.Edit(document => SharedSettingLevels.Choose(document, At, Type, named));
+
+	/// <summary>The new ones have the values now, so they aren't needed twice.</summary>
+	private void ChooseNew(string id, Func<ProfileDocument, ProfileDocument> add) => Work.Edit(document =>
+	{
+		document = SharedSettingLevels.Choose(add(document), At, Type, id);
+		foreach (var setting in Type.Properties.OrEmpty())
+		{
+			document = SharedSettingLevels.Set(document, At, Type, setting.Name, null);
+		}
+
+		return document;
+	});
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_Focus is { } field)
+		{
+			_Focus = null;
+			ModeDom.Focus(Js, field);
+		}
+	}
+}

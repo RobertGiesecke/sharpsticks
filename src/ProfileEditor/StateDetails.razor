@@ -117,13 +117,19 @@ else if (Of is null)
 			break;
 		case BuiltInSources.AxisZone:
 			var (min, max) = (States.Number(shown!, Setting.Min) ?? ownStrip.Lowest, States.Number(shown!, Setting.Max) ?? ownStrip.Highest);
+			// The page can show another range than the one that the state reads. Everybody else has the margin in that one.
+			var share = ReferenceEquals(shown, state) ? 1.0 : ZoneLinks.Share(Work.Document, state, readAxis!, Work.Kinds);
+			var margin = SharedValue.Of(SharedSettingTypes.Zones, "margin") with { Mode = Work.Layer.Id, Named = BuiltInSources.TextIn(state, "settings"), Own = States.Number(shown!, Setting.Margin) is { } own ? JsonValue.Create(Math.Round(own / share, 6)) : null };
 			<div class="state-edges" @key="id">
 				<DetailsNumber Id="@Field(id!, Setting.Min)" Action="Edit where the zone of the state starts" Label="@SettingFields.From.Label" Tip="Where the zone starts on the axis." Value="min" Step="0.01" Min="ownStrip.Lowest" Max="max" OnDone="Work.EndStep"
 				               OnChange="value => SetEdge(isEnd: false, value!.Value, nameof(Setting.Min))"/>
 				<DetailsNumber Id="@Field(id!, Setting.Max)" Action="Edit where the zone of the state ends" Label="@SettingFields.To.Label" Tip="Where the zone ends on the axis." Value="max" Step="0.01" Min="min" Max="ownStrip.Highest" OnDone="Work.EndStep"
 				               OnChange="value => SetEdge(isEnd: true, value!.Value, nameof(Setting.Max))"/>
+				<div class="zone-tap" id="@SharedValueNote.MenuId(Field(id!, Setting.Margin))" data-menu-of="setting">
 				<DetailsNumber Id="@Field(id!, Setting.Margin)" Action="Edit the margin of the zone of the state" Label="@SettingFields.Margin.Label" Tip="How far past an edge the axis must go before the state changes back. Keeps it from flickering." Value="States.Number(shown!, Setting.Margin)"
-				               Usual="SettingFields.Margin.Usual * (ReferenceEquals(shown, state) ? 1.0 : ZoneLinks.Share(Work.Document, state, readAxis!, Work.Kinds))" Step="0.01" Min="0" OnDone="Work.EndStep" OnChange="SetMargin"/>
+				               Usual="Math.Round(SharedSettingLevels.Number(Work, margin) * share, 6)" Step="0.01" Min="0" OnDone="Work.EndStep" OnChange="value => SetMargin(value)"/>
+				<SharedValueNote Work="Work" Of="margin" Id="@Field(id!, Setting.Margin)" OnClear="prepare => SetMargin(null, prepare)"/>
+				</div>
 				<label class="state-from" title="@ZoneFrom.Tip(BuiltInSources.EntryOf(shown!))"><span class="d small">@ZoneFrom.Label</span>
 					<select class="f" id="@Field(id!, Setting.From)" data-action="from which side the zone of the state counts" @bind:get="ZoneFrom.Of(BuiltInSources.EntryOf(shown!))" @bind:set="value => EditShown(zone => ZoneFrom.With(zone, ZoneFrom.Read(value)), nameof(Setting.From))">
 						@foreach (var (choice, words) in ZoneFrom.Choices)
@@ -132,6 +138,14 @@ else if (Of is null)
 						}
 					</select></label>
 			</div>
+			@if (margin.Named is not null || SharedSettingLevels.NamedOf(Work.Document, margin.Type).Length > 0)
+			{
+				<div class="zone-follows">
+					<label for="@Field(id!, NamedSetting)" class="d">@SettingFields.NamedSettings</label>
+					<NamedSettingsSelect Work="Work" Type="margin.Type" Id="@Field(id!, NamedSetting)" Label="@SettingFields.NamedSettings" Tip="Values with a name that count for this zone instead of those of the profile." Named="@margin.Named"
+					                     Own="() => margin.Own is { } value ? new() { [margin.Setting.Name] = value.DeepClone() } : []" OnChoose="id => ChooseNamed(id, null)" OnNew="ChooseNamed"/>
+				</div>
+			}
 			@if (ZoneLinks.Routes(Work, id!) is { Count: > 0 } sharing)
 			{
 				<div class="state-shared" id="state-shared">
@@ -442,14 +456,21 @@ else
 	private void SetEdge(bool isEnd, double value, string field) => EditShown(state => States.WithEdge(state, isEnd, value), field);
 
 	/// <summary>The same for what is in the range that is shown.</summary>
-	private void EditShown(Func<ComputedSourceDto, ComputedSourceDto> change, string field)
+	private void EditShown(Func<ComputedSourceDto, ComputedSourceDto> change, string field, Func<ProfileDocument, ProfileDocument>? prepare = null)
 	{
 		var id = Id;
-		Work.Edit(document => Axis is { } axis ? States.ChangeOn(document, id, axis, Work.Kinds, change) : ComputedInputs.Change(document, id, change), $"state.{field}:{id}");
+		Work.Edit(profile => (prepare?.Invoke(profile) ?? profile) is var document && Axis is { } axis ? States.ChangeOn(document, id, axis, Work.Kinds, change) : ComputedInputs.Change(document, id, change), $"state.{field}:{id}");
 	}
 
-	/// <param name="value">Null for the usual one, which the profile then doesn't mention.</param>
-	private void SetMargin(double? value) => EditShown(state => States.With(state, Setting.Margin, value is { } margin ? JsonValue.Create(margin) : null), nameof(Setting.Margin));
+	private const string NamedSetting = "settings";
+
+	/// <summary>Uses named settings. New ones have the margin of this state, which follows them then.</summary>
+	private void ChooseNamed(string? settings, Func<ProfileDocument, ProfileDocument>? add) => EditShown(
+		state => States.With(add is null ? state : States.With(state, Setting.Margin, null), NamedSetting, settings is null ? null : JsonValue.Create(settings)), NamedSetting, add);
+
+	/// <param name="value">Null for the one that counts for all zones, which the profile then doesn't mention.</param>
+	/// <param name="prepare">What else has to change in the profile in the same step.</param>
+	private void SetMargin(double? value, Func<ProfileDocument, ProfileDocument>? prepare = null) => EditShown(state => States.With(state, Setting.Margin, value is { } margin ? JsonValue.Create(margin) : null), nameof(Setting.Margin), prepare);
 
 	private void Invert(bool isInverted) => Edit(state => state with { Inverted = isInverted ? true : null });
 

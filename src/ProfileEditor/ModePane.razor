@@ -250,6 +250,11 @@
 				<span>@SettingFields.HideSameOutput.Label</span>
 			</label>
 			}
+
+			@if (!SharedSettingLevels.InUse(Work).IsEmpty || mode.Defaults is { IsDefaultOrEmpty: false })
+			{
+				<DefaultsSection @key="@($"defaults {mode.Id}")" Work="Work" At="DefaultsAt.Mode(mode.Id)"/>
+			}
 			<button class="b" id="mode-delete" data-menu="mode-delete" data-action="Delete mode" style="align-self: flex-start" title="Delete this mode and its own routes. Its child modes move up to its parent." @onclick="Delete">Delete mode</button>
 		}
 	</div>

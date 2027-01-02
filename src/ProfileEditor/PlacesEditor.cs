@@ -1152,6 +1152,11 @@ public partial class Editor
 		yield return Do("Settings: open code with", "which program opens your own extensions, such as Rider or VS Code", () => ShowSettingsAt("settings-code"));
 		yield return Do("Settings: programs of versions", "which there are, how many to keep, and the space they use", () => ShowSettingsAt("settings-programs"));
 		yield return Do("Settings: formulas", "how the editor writes them: with and, or, not, or with signs", () => ShowSettingsAt("settings-formula"));
+		foreach (var ofDefaults in DefaultsActions(work))
+		{
+			yield return ofDefaults;
+		}
+
 		yield return Do("New computed input…", "worked out from other inputs, such as an axis that stays where it is", AddComputed);
 
 		yield return Do("Add state…", "something that is true or false: first you choose what makes it true", AddState, "Insert");
@@ -1372,7 +1377,7 @@ public partial class Editor
 		}
 
 		var route = document.Routes.OrEmpty().FirstOrDefault(route => route.Id == place.Route);
-		await GoToFieldAsync(place, ProblemField.Of(document, problem, place.Mode, route), marks: true, arrived: () =>
+		await GoToFieldAsync(place, ProblemField.Of(document, problem, place.Mode, route, _Work.Kinds), marks: true, arrived: () =>
 		{
 			if (CustomSteps.Of(_Work!.Document, problem) is { } step)
 			{

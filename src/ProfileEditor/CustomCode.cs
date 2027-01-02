@@ -27,6 +27,9 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 	/// <summary>The settings that several parts of an extension share.</summary>
 	public PcConnections Connections { get; } = new(host, work);
 
+	/// <summary>What is set for all profiles.</summary>
+	public PcDefaults Defaults { get; } = new(host, work);
+
 	/// <summary>How values look that only the code can tell.</summary>
 	public PreviewAnswers Previews => field ??= new(work, PreviewAsync);
 
@@ -99,6 +102,7 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 			_Checked = null;
 			CheckSoon();
 			await Connections.LoadAsync();
+			await Defaults.LoadAsync();
 			await Extensions.LoadAsync();
 		}
 	}

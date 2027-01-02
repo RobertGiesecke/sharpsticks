@@ -64,6 +64,7 @@ public static class VersionChanges
 	[
 		("name", "Profile"), ("activation", "Profile"), ("startsIn", "Profile"), ("pausedWhile", "Profile"), ("ui", "Profile"), (CompanionEdits.Part, "Profile"), ("layers", "Modes"), ("layerControls", "Mode switches"), ("routes", "Routes"), ("curves", "Curves"),
 		("computed", "Computed inputs"), ("readBack", "Inputs"), ("devices", "Devices"), ("outputs", "Outputs"), (ValueOutputEdits.Part, "Outputs"), ("packages", "Extensions"),
+		("defaults", "Defaults"), ("namedSettings", "Named settings"),
 	];
 
 	/// <param name="work">For the places and cards, which are about the profile as it is now.</param>
@@ -198,6 +199,16 @@ public static class VersionChanges
 			return blocks.Select(static block => block.IsAdded is null
 				? new ChangedSetting(block.Text, block.Before, block.After ?? string.Empty)
 				: new ChangedSetting(block.Text, null, string.Empty) { IsAdded = block.IsAdded });
+		}
+
+		if (SharedSettingPlace.IsDefaults(change.Path))
+		{
+			return SharedSettingPlace.Compare(before, after, change, kinds);
+		}
+
+		if (change.Path is ["namedSettings", var named, "values"])
+		{
+			return SharedSettingPlace.CompareNamed(before, after, named, kinds);
 		}
 
 		if (change.Path is ["readBack"] && (ChangeWords.ReadBack(before), ChangeWords.ReadBack(after)) is var (marked, marks))

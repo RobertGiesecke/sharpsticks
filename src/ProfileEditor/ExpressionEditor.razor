@@ -402,6 +402,9 @@
 	private IEnumerable<CompareSign> Signs(CompareSourceDto compare) => NumberOf(compare) is { IsWhole: true } ? Enum.GetValues<CompareSign>()
 		: ((CompareSign[])[CompareSign.Less, CompareSign.Greater]).Append(compare.Sign).Distinct().Order();
 
+	/// <summary>What counts for all zones in the mode that is shown: an expression has no margin of its own.</summary>
+	private double OfZones(string setting) => SharedSettingLevels.Number(Work, SharedValue.Of(SharedSettingTypes.Zones, setting) with { Mode = Work.Layer.Id });
+
 	private string? BackAt(CompareSourceDto compare)
 	{
 		var isAbove = compare.Sign is CompareSign.Greater or CompareSign.GreaterOrEqual;
@@ -409,16 +412,16 @@
 		{
 			// A whole number doesn't flicker.
 			return kind.IsWhole ? null
-				: compare.Number is not { } at ? $"It changes back when the other one is 1 % {(isAbove ? "above" : "below")} it, so that it doesn’t flicker."
-				: ComparedState.MarginAt(at, false) is > 0.0 and var share ? $"It changes back {(isAbove ? "below" : "above")} {ValueNumbers.WithUnit(Math.Round(isAbove ? at - share : at + share, 6), kind)}, so that it doesn’t flicker."
+				: compare.Number is not { } at ? $"It changes back when the other one is {DetailsText.Short(OfZones("valueMargin") * 100.0)} % {(isAbove ? "above" : "below")} it, so that it doesn’t flicker."
+				: ComparedState.MarginAt(at, false, OfZones("valueMargin")) is > 0.0 and var share ? $"It changes back {(isAbove ? "below" : "above")} {ValueNumbers.WithUnit(Math.Round(isAbove ? at - share : at + share, 6), kind)}, so that it doesn’t flicker."
 				: null;
 		}
 
-		var margin = compare.Number is { } with ? ComparedState.MarginAt(compare.Sign, with, ExpressionText.Range(Work, compare.Value).Low) : ComparedState.Margin;
+		var margin = compare.Number is { } with ? ComparedState.MarginAt(compare.Sign, with, ExpressionText.Range(Work, compare.Value).Low, OfZones("margin")) : OfZones("margin");
 		return compare.Number is { } number
 			// At an end of the axis there is no room for one.
 			? margin <= 0.0 ? null : $"It changes back {(isAbove ? "below" : "above")} {ExpressionText.Number(Math.Round(isAbove ? number - margin : number + margin, 6))}, so that it doesn’t flicker."
-			: $"It changes back when the other one is {ExpressionText.Number(ComparedState.Margin)} {(isAbove ? "above" : "below")} it, so that it doesn’t flicker.";
+			: $"It changes back when the other one is {ExpressionText.Number(margin)} {(isAbove ? "above" : "below")} it, so that it doesn’t flicker.";
 	}
 
 	/// <summary>With its device if that isn't the one of the value: "Y" alone would be taken for the one of the same stick.</summary>

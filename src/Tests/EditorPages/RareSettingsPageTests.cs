@@ -73,10 +73,13 @@ public sealed class RareSettingsPageTests
 		await ZonesAsync(page, static (zone, _) => zone.PulseMs == 120);
 		await page.EnterAsync("#zone-0-tap", "0");
 		Assert.Equal("120", page.One("#zone-0-tap").Value);
+		// The usual one counts here then, whatever is set for all zones.
 		await page.EnterAsync("#zone-0-tap", "50");
+		await ZonesAsync(page, static (zone, _) => zone.PulseMs == 50);
+		await page.EnterAsync("#zone-0-tap", "");
 		await ZonesAsync(page, static (zone, _) => zone.PulseMs is null);
 		await page.PressAsync("Ctrl+z");
-		Assert.Equal("120", page.One("#zone-0-tap").Value);
+		Assert.Equal("50", page.One("#zone-0-tap").Value);
 	}
 
 	[Fact]

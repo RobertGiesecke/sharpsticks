@@ -170,7 +170,7 @@ else
 					<PrintPage Work="work" Name="@(OpenProfile?.Name ?? "Profile")" OnClose="CloseSettings">@NoticesNow</PrintPage>
 					break;
 				default:
-					<SettingsPage OnClose="CloseSettings" OnLog="ShowLog">@NoticesNow</SettingsPage>
+					<SettingsPage Work="work" OnClose="CloseSettings" OnLog="ShowLog">@NoticesNow</SettingsPage>
 					break;
 			}
 		}
@@ -579,7 +579,7 @@ else
 		_Notices = new(Clock);
 		_TypedNumber = new(Clock);
 		_Pointer = new(Js);
-		_Cards = new(Js, _Pointer, Clock, () => _Work, GoToCardAsync) { Branch = () => ShowsRunning ? null : _Work!.Branch };
+		_Cards = new(Js, _Pointer, Clock, () => _Work, GoToCardAsync) { Branch = () => ShowsRunning ? null : _Work!.Branch, ShowDefaults = ShowDefaultsAsync };
 		_OnDrag = ProfilePicker.WhenDragged(() => _Picker);
 		_BranchCommands = NewBranchCommands();
 		_Start = NewStartCommands();
@@ -634,6 +634,7 @@ else
 				}
 			});
 			_Host.On("connections.changed", message => _Work?.Code?.Connections.Take(message));
+			_Host.On("defaults.changed", message => _Work?.Code?.Defaults.Take(message));
 			_Host.On("modifier.failed",message => _Work?.Code?.OnFailed(message));
 			_Host.On("custom.output", message => _Work?.Code?.OnOutput(message));
 			foreach (var type in (string[])["device.disconnected", "device.reconnected", "device.needsChoice"])

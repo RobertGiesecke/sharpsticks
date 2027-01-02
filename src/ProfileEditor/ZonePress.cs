@@ -17,6 +17,10 @@ public sealed class ZonePress
 	private long? _TappedAt;
 	private long? _ShownAt;
 
+	/// <summary>What counts for a zone that says nothing itself.</summary>
+	private static double UsualOf(ZoneDto zone, Workspace? work) => work is null ? SettingFields.Tap.Usual!.Value
+		: SharedSettingLevels.Number(work, SharedValue.Of(SharedSettingTypes.Zones, "pulseMs") with { Mode = work.Layer.Id, Named = zone.Settings });
+
 	/// <param name="route">The route of the zone.</param>
 	/// <param name="zone">The zone.</param>
 	/// <param name="value">Where the axis is, see <see cref="LiveZones"/>.</param>
@@ -47,7 +51,7 @@ public sealed class ZonePress
 		}
 
 		var clock = values.Clock;
-		var length = TimeSpan.FromMilliseconds(zone.PulseMs ?? SettingFields.Tap.Usual!.Value);
+		var length = TimeSpan.FromMilliseconds(zone.PulseMs ?? UsualOf(zone, values.Work));
 		var left = Left(_TappedAt, length);
 		if (isThere && !_WasThere && left <= TimeSpan.Zero)
 		{

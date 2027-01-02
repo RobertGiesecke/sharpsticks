@@ -158,6 +158,19 @@ public sealed class Workspace
 		Changed?.Invoke();
 	}
 
+	/// <summary>What is set for all profiles. Null until the app has answered.</summary>
+	public StoredDefaults? DefaultsOfThisPc { get; private set; }
+
+	/// <summary>Why what is set for all profiles can't be read or changed. Null if it can.</summary>
+	public string? DefaultsProblem { get; private set; }
+
+	public void SetDefaults(StoredDefaults defaults, string? problem)
+	{
+		(DefaultsOfThisPc, DefaultsProblem) = (defaults, problem);
+		Check();
+		Changed?.Invoke();
+	}
+
 	/// <summary>Asks the host about custom code. Null in a page without a host.</summary>
 	public CustomCode? Code { get; set; }
 
@@ -805,7 +818,7 @@ public sealed class Workspace
 	{
 		try
 		{
-			var problems = WithoutPending(ProfileValidator.Validate(SharedDevices.Load(document) with { Connections = Connections }, Kinds, KnowsWindowInFront));
+			var problems = WithoutPending(ProfileValidator.Validate(SharedDevices.Load(document) with { Connections = Connections, DefaultsOfThisPc = DefaultsOfThisPc }, Kinds, KnowsWindowInFront));
 
 			// How the profile starts is not in the document here (Activation).
 			return FocusWarnings.OfStart(Activation, KnowsWindowInFront) is { } pause ? problems.Insert(0, pause) : problems;

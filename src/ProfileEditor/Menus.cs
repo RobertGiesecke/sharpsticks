@@ -11,6 +11,9 @@ public sealed record MenuControl(string Name, string Text)
 	/// <summary>Which of several controls with that name, from 0.</summary>
 	public int Index { get; init; }
 
+	/// <summary>The id of what was clicked, if only the controls in it are meant. Null for those of the whole page.</summary>
+	public string? Within { get; init; }
+
 	/// <summary>Its <c>data-menu-part</c>: which of several things it is for, such as the second input of a route.</summary>
 	public string? Part { get; init; }
 
@@ -189,6 +192,12 @@ public static class Menus
 			[new("version-delete"), new("branch-delete")],
 		],
 		["versions"] = [[new("versions-merge", "Merge into one")]],
+		// A field that follows what is set once somewhere else. The controls are those beside it, and not those of other fields.
+		["setting"] =
+		[
+			[new("setting-mode"), new("setting-profile"), new("setting-pc")],
+			[new("setting-back", "Go back to {0}") { IsLeftOutWhenOff = true }],
+		],
 		["zone"] =
 		[
 			[new("zone-go", "Go to {0}"), new("zone-light-go", "Go to {0}"), new("zone-add-route")],
@@ -223,6 +232,9 @@ public static class Menus
 			[new("step-remove", "Remove step")],
 		],
 	}.ToFrozenDictionary();
+
+	/// <summary>Whether what is clicked has the controls of its menu itself. Others are in the details of what is selected.</summary>
+	public static bool HasOwnControls(string kind) => kind == "setting";
 
 	public static IEnumerable<string> Kinds => _Kinds.Keys;
 

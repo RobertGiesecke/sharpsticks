@@ -13,12 +13,8 @@ internal static class NotBuiltKinds
 	/// <summary>Settings that the comparison of versions shows with the word of the file, until their fields have words in SettingFields.</summary>
 	public static readonly IReadOnlySet<string> WithoutWords = new HashSet<string>
 	{
-		// Settings that are set once.
-		"StepsRouteDto.settings", "ZoneDto.settings",
+		"StepsRouteDto.settings",
 		// What was not imported.
 		"UnsupportedRouteDto.why", "UnsupportedActionDto.why",
-		// Settings that are set once.
-		"ProfileDocument.defaults", "LayerDto.defaults", "DefaultSettingsDto.type", "DefaultSettingsDto.package", "DefaultSettingsDto.values", "DefaultSettingsDto.named",
-		"NamedSettingsDto.name", "NamedSettingsDto.type", "NamedSettingsDto.package", "NamedSettingsDto.values",
 	};
 }

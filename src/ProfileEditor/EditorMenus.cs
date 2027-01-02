@@ -11,11 +11,17 @@ public partial class Editor
 	/// <summary>The browser has the better menu for these: to paste, to correct a word, to copy what is selected.</summary>
 	private const string KeepsBrowserMenu = "input:not([type=checkbox], [type=radio], [type=range]), textarea, select, [contenteditable], [role=dialog], [role=dialog] *";
 
+	/// <summary>The number in such a field is what its menu is about, and more than what the browser offers for it.</summary>
+	private const string HasMenuOfSetting = "[data-menu-of=setting] :is(input[type=number], select)";
+
 	/// <param name="Id">Another one is another menu, also at the same place.</param>
 	private sealed record OpenMenu(int Id, string Kind, ImmutableArray<MenuEntry> Entries, double X, double Y)
 	{
+		/// <summary>See <see cref="MenuControl.Within"/>.</summary>
+		public string? Within { get; init; }
+
 		/// <summary>For a screen reader.</summary>
-		public string Label => $"Menu of the selected {Kind switch { "control" => "line", "now" => "state", _ => Kind }}";
+		public string Label => Kind == "setting" ? "Menu of the field" : $"Menu of the selected {Kind switch { "control" => "line", "now" => "state", _ => Kind }}";
 	}
 
 	private OpenMenu? _Menu;
@@ -73,7 +79,7 @@ public partial class Editor
 			return;
 		}
 
-		if (target.Invoke<bool>("matches", KeepsBrowserMenu) || IsSelectedText(browser, target))
+		if (target.Invoke<bool>("matches", KeepsBrowserMenu) && !target.Invoke<bool>("matches", HasMenuOfSetting) || IsSelectedText(browser, target))
 		{
 			return;
 		}
@@ -129,31 +135,32 @@ public partial class Editor
 			}
 
 			await Task.Yield();
-			var entries = MenuEntries(kind);
+			var within = Menus.HasOwnControls(kind) ? row.GetValue<string>("id") : null;
+			var entries = MenuEntries(kind, within);
 			if (entries.IsEmpty)
 			{
 				return;
 			}
 
 			KeepFocus();
-			_Menu = new(++_Menus, kind, entries, x, y);
+			_Menu = new(++_Menus, kind, entries, x, y) { Within = within };
 			_MenuVersions = VersionsView.Of(_Work);
 			_MenuVersions.Changed += OnMenuVersions;
 			StateHasChanged();
 		}
 	}
 
-	private ImmutableArray<MenuEntry> MenuEntries(string kind)
+	private ImmutableArray<MenuEntry> MenuEntries(string kind, string? within = null)
 	{
 		MenuControl[] commands = [..MenuCommands(kind)];
-		return Menus.For(kind, [..PageActions.MenuControls(Js, Menus.NamesOf(kind).Except(commands.Select(static command => command.Name))), ..commands]);
+		return Menus.For(kind, [..PageActions.MenuControls(Js, Menus.NamesOf(kind).Except(commands.Select(static command => command.Name)), within), ..commands]);
 	}
 
 	private async void OnMenuVersions()
 	{
 		// The page shows it first.
 		await Task.Yield();
-		if (_Menu is { } menu && MenuEntries(menu.Kind) is { IsEmpty: false } entries && !entries.SequenceEqual(menu.Entries))
+		if (_Menu is { } menu && MenuEntries(menu.Kind, menu.Within) is { IsEmpty: false } entries && !entries.SequenceEqual(menu.Entries))
 		{
 			_Menu = menu with { Entries = entries };
 			StateHasChanged();

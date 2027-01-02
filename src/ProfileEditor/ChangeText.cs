@@ -32,6 +32,7 @@ public sealed record ChangeText(string Item, string Setting)
 			"curves" when id.Length > 0 => Find(document => document.Curves?.GetValueOrDefault(id)?.Name, "Curve"),
 			"computed" when id.Length > 0 => Find(document => document.Computed?.GetValueOrDefault(id) is { } source ? ComputedInputs.Name(document, source) : null, "Computed input"),
 			ValueOutputEdits.Part when id.Length > 0 => Find(document => ValueOutputEdits.Find(document, id) is { } output ? ValueOutputEdits.Name(document, output) : null, "Output"),
+			"namedSettings" when id.Length > 0 => Find(document => document.NamedSettings?.GetValueOrDefault(id) is { } named ? named.Name ?? id : null, "Named settings"),
 			"layers" when id.Length > 0 => Find(document => ModeTree.Find(document.Layers ?? [], id) is { } layer ? ModeTree.Name(layer) : null, "Mode"),
 			"layerControls" when id.Length > 0 => Find(document => document.LayerControls?.FirstOrDefault(control => ProfileIds.Comparer.Equals(control.Id, id)) is { } control
 				? Switch(document, control)
@@ -196,6 +197,10 @@ public sealed record ChangeText(string Item, string Setting)
 				return StartText.OutOfFocus;
 			case ["activation", "runWhileEditorFocused"]:
 				return StartText.RunsWithEditor;
+			case ["layers", _, "defaults"]:
+				return "Defaults";
+			case ["namedSettings", _, "values", _] when (SharedSettingPlace.NamedSetting(ours, path, kinds) ?? SharedSettingPlace.NamedSetting(theirs, path, kinds)) is var (shared, _):
+				return shared;
 			case ["layers", _, "base"]:
 				return "Parent";
 			// The words of the select, see RouteReads.
@@ -618,6 +623,16 @@ public sealed record ChangeText(string Item, string Setting)
 			return Blocks(document, json is null ? null : ModeTree.Find(document.Layers ?? [], mode)?.Blocks);
 		}
 
+		if (SharedSettingPlace.IsDefaults(path))
+		{
+			return SharedSettingPlace.Text(document, json, kinds);
+		}
+
+		if (SharedSettingPlace.NamedSetting(document, path, kinds) is var (_, shared))
+		{
+			return SharedSettingPlace.Text(document, shared, json);
+		}
+
 		if (Steps(document, path) is { } steps)
 		{
 			return Join(document, json is null ? [] : steps, detail);
@@ -664,7 +679,7 @@ public sealed record ChangeText(string Item, string Setting)
 		// Only the code of a custom type knows what its settings are.
 		if (path is ["computed", _, "settings", ..] || path.Contains("values"))
 		{
-			return Curve() ?? Mode() ?? Device() ?? Output() ?? Computed();
+			return Curve() ?? Mode() ?? Device() ?? Output() ?? Computed() ?? (path[^1] == "settings" ? Named() : null);
 		}
 
 		return path[^1] switch
@@ -674,9 +689,11 @@ public sealed record ChangeText(string Item, string Setting)
 			"device" => Device(),
 			"output" when path[0] != "outputs" => Output(),
 			"source" or "state" => Computed(),
+			"settings" => Named(),
 			_ => null,
 		};
 
+		string? Named() => document.NamedSettings?.GetValueOrDefault(id)?.Name;
 		string? Curve() => document.Curves?.GetValueOrDefault(id)?.Name;
 		string? Mode() => ModeTree.Find(document.Layers ?? [], id) is { } layer ? ModeTree.Name(layer) : null;
 		string? Device() => document.Devices?.GetValueOrDefault(id)?.Name;

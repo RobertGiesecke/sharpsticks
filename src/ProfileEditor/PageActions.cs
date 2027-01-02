@@ -124,12 +124,13 @@ public static class PageActions
 	}
 
 	/// <summary>The controls that the entries of a menu stand for, see <see cref="Menus"/>.</summary>
-	public static List<MenuControl> MenuControls(IJSRuntime js, IEnumerable<string> names)
+	/// <param name="within">See <see cref="MenuControl.Within"/>.</param>
+	public static List<MenuControl> MenuControls(IJSRuntime js, IEnumerable<string> names, string? within = null)
 	{
 		var found = new List<MenuControl>();
 		foreach (var name in names)
 		{
-			using var controls = WithName(js, name);
+			using var controls = WithName(js, name, within);
 			var count = controls.GetValue<int>("length");
 			for (var index = 0; index < count; index++)
 			{
@@ -137,6 +138,7 @@ public static class PageActions
 				found.Add(new(name, Text(control))
 				{
 					Index = index,
+					Within = within,
 					Part = Attribute(control, Menus.PartIs),
 					Why = WhyNot(control),
 					Keys = Keys(control),
@@ -154,7 +156,7 @@ public static class PageActions
 	/// </summary>
 	public static void Run(IJSRuntime js, MenuControl entry, ModesColumn modes)
 	{
-		using var controls = WithName(js, entry.Name);
+		using var controls = WithName(js, entry.Name, entry.Within);
 		using var control = controls.Invoke<IJSInProcessObjectReference?>("item", entry.Index);
 		if (control is null || WhyNot(control) is not null || Attribute(control, Menus.PartIs) != entry.Part)
 		{
@@ -177,8 +179,8 @@ public static class PageActions
 		}
 	}
 
-	private static IJSInProcessObjectReference WithName(IJSRuntime js, string name) =>
-		((IJSInProcessRuntime)js).Invoke<IJSInProcessObjectReference>("document.querySelectorAll", $"#frame [{Menus.Is}=\"{name}\"]");
+	private static IJSInProcessObjectReference WithName(IJSRuntime js, string name, string? within) =>
+		((IJSInProcessRuntime)js).Invoke<IJSInProcessObjectReference>("document.querySelectorAll", $"#frame {(within is null ? null : $"[id=\"{within}\"] ")}[{Menus.Is}=\"{name}\"]");
 
 	private static string? WhyNot(IJSInProcessObjectReference control) =>
 		control.GetValue<string>("tagName") != "A" && control.GetValue<bool>("disabled") ? Around(control, "data-why") ?? Unclear : null;

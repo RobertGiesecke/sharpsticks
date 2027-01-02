@@ -324,6 +324,12 @@
 
 	[Parameter] public bool ReadOnly { get; set; }
 
+	/// <summary>What counts while nothing is stored, if that is from elsewhere, see <see cref="SharedSettingLevels"/>. A value that is set here stays then, also if it is the same.</summary>
+	[Parameter] public JsonElement? Counting { get; set; }
+
+	/// <summary>Where <see cref="Counting"/> is from, for a list of choices.</summary>
+	[Parameter] public string Origin { get; set; } = "usual";
+
 	/// <summary>It stands for several values that aren't the same. <see cref="Value"/> is null then.</summary>
 	[Parameter] public bool IsDifferent { get; set; }
 
@@ -338,7 +344,7 @@
 
 	private bool IsNull => Value is { ValueKind: JsonValueKind.Null };
 
-	private JsonElement? Usual => Setting.DefaultJson is { } json && !Setting.List ? CustomValueJson.ToElement(JsonNode.Parse(json) ?? JsonValue.Create("")!) : null;
+	private JsonElement? Usual => Counting ?? (Setting.DefaultJson is { } json && !Setting.List ? CustomValueJson.ToElement(JsonNode.Parse(json) ?? JsonValue.Create("")!) : null);
 
 	/// <summary>The stored value or the default.</summary>
 	private JsonElement? Shown => Value ?? Usual;
@@ -352,12 +358,13 @@
 	};
 
 	private string? Placeholder => IsDifferent ? "Different" : IsEntry ? null
+		: Counting is { } counting ? CustomText.One(Work, Setting with { Value = CustomValueKinds.Text }, counting)
 		: IsNull || Setting.DefaultJson == "null" ? "none"
 		: Setting.DefaultJson is not null && Usual is { } usual ? CustomText.One(Work, Setting with { Value = CustomValueKinds.Text }, usual)
 		: Setting.Required ? "needed"
 		: "usual";
 
-	private string UsualText => Setting.DefaultJson switch
+	private string UsualText => Counting is { } counting ? $"{CustomText.One(Work, Setting, counting)} ({Origin})" : Setting.DefaultJson switch
 	{
 		null => "Usual",
 		"null" => "None",
@@ -597,7 +604,7 @@
 	/// <summary>What is the default anyway stays out of the file.</summary>
 	private void Store(JsonNode? node, bool isTyped)
 	{
-		var isUsual = !IsEntry && !Setting.Required && Setting.DefaultJson is { } json && JsonNode.DeepEquals(node, JsonNode.Parse(json));
+		var isUsual = !IsEntry && Counting is null && !Setting.Required && Setting.DefaultJson is { } json && JsonNode.DeepEquals(node, JsonNode.Parse(json));
 		OnChange(new(isUsual ? null : node) { IsRemoved = isUsual, IsTyped = isTyped });
 	}
 

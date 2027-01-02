@@ -68,6 +68,11 @@
 .ss aside .pick-zone + .pick-zone { margin-inline: -12px; padding: 8px 12px 0; border-top: 1px solid var(--line); }
 /* A zone that taps also says for how long. */
 .ss aside .pick-zone.taps { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 146px 60px; }
+/* The number is in the row of the others, and where it is from in a line of its own below them. */
+.ss .zone-tap { display: contents; }
+.ss .zone-tap > .shared-note { grid-column: 1 / -1; justify-self: end; margin-top: -4px; }
+.ss .zone-follows { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+.ss .zone-follows > .custom-pick { flex: 1; }
 .ss aside .zone-more { grid-column: 1 / -1; display: flex; gap: 12px; align-items: end; }
 .ss aside .zone-more > label:not(.check) { flex: 1; min-width: 0; }
 .ss aside .zone-more > .check { flex: none; }

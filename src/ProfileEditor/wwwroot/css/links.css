@@ -63,6 +63,10 @@
 .ss .card-hint { margin: 6px 0 0; }
 .ss .card-swatch { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; border: 1px solid var(--rest-line); border-radius: 3px; box-sizing: border-box; }
 .ss .card-line { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.ss .card-order { display: grid; grid-template-columns: fit-content(150px) minmax(0, 1fr); gap: 3px 10px; }
+.ss .card-order > * { grid-column: 1 / -1; }
+.ss .card-order > .card-line { grid-template-columns: subgrid; }
+.ss .card-order > .card-line > .d:first-child { overflow-wrap: anywhere; }
 /* The steps of a macro go on over several lines, with their outputs as links in them. */
 .ss .card-words { grid-template-columns: 66px minmax(0, 1fr); }
 .ss .card-words > span { overflow-wrap: anywhere; }

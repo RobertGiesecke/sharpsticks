@@ -12,7 +12,7 @@
 			<div id="control-card-text">
 				@foreach (var part in card.Parts)
 				{
-					<div class="card-part">
+					<div class="card-part @(part.HasLongLabels ? "card-order" : null)">
 						@if (part.Go is { } go && !card.IsBeside)
 						{
 							var at = number++;

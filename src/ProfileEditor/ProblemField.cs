@@ -18,7 +18,8 @@ public static class ProblemField
 	/// <param name="problem">The problem.</param>
 	/// <param name="modeId">The mode that is shown. A button that cycles through modes is in the setup of each of them.</param>
 	/// <param name="route">The route that is shown, for the problems of a shared curve. Null if the tab Modifiers shows it.</param>
-	public static string? Of(ProfileDocument document, ProfileProblem problem, string modeId, RouteDto? route = null)
+	/// <param name="kinds">For the fields of settings that are set once, which an extension can have.</param>
+	public static string? Of(ProfileDocument document, ProfileProblem problem, string modeId, RouteDto? route = null, CustomKinds? kinds = null)
 	{
 		var parts = ProblemPlace.Split(problem.Path);
 		if (parts is [{ Name: ComputedInputs.Group }, { Name: var state }, { Name: "settings" }, { Name: BuiltInSources.Settings.Axis or BuiltInSources.Settings.Button }, ..] && States.Find(document, state) is not null)
@@ -27,7 +28,7 @@ public static class ProblemField
 			return PressWays.FieldOf(CustomText.FieldId($"{ComputedInputs.Path(state)}.settings.{BuiltInSources.Settings.How}"), Names(parts, 4)) ?? "state-input";
 		}
 
-		if ((AxisUse.FieldOf(problem) ?? CustomText.FieldOf(problem)) is { } known)
+		if ((SharedSettingPlace.FieldOf(document, kinds, problem) ?? AxisUse.FieldOf(problem) ?? CustomText.FieldOf(problem)) is { } known)
 		{
 			return known;
 		}
@@ -175,6 +176,7 @@ public static class ProblemField
 		"target" => inner is "amount" or "unit" ? "notches" : inner is "direction" or "speed" ? inner : "output",
 		"mode" or "inverted" => "how",
 		"pulseMs" => "tap",
+		"settings" => "settings",
 		"name" => "name",
 		"includeMax" => "edge",
 		"from" => "comes",
@@ -287,7 +289,7 @@ public sealed class ProblemFields(Func<Workspace?> work, Func<Workspace, string?
 				[{ Name: "devices" or "outputs" }, ..] => ProblemPlace.Target(work, problem)?.Device == state.Device,
 				_ => true,
 			};
-			if (isShown && ProblemField.Of(state.Document, problem, state.Mode, state.Modifier is null ? work.Route : null) is { } field)
+			if (isShown && ProblemField.Of(state.Document, problem, state.Mode, state.Modifier is null ? work.Route : null, work.Kinds) is { } field)
 			{
 				ids.Add(field);
 			}

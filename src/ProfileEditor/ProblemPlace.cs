@@ -109,6 +109,11 @@ public static class ProblemPlace
 			return "Profile";
 		}
 
+		if (SharedSettingPlace.Words(work, path) is { } shared)
+		{
+			return shared;
+		}
+
 		var document = work.Document;
 		var words = new List<string>();
 		var root = parts[0];
