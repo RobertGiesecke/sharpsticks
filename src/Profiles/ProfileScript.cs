@@ -371,8 +371,8 @@ public static partial class ProfileScript
 
 		private IEnumerable<string?[]> Actions(LayerDto layer) =>
 		[
-			Try(() => [Setting("OnActivated", ActionList(layer.OnActivated))], $"what the mode “{layer.Name ?? layer.Id}” does when it starts"),
-			Try(() => [Setting("OnDeactivated", ActionList(layer.OnDeactivated))], $"what the mode “{layer.Name ?? layer.Id}” does when it ends"),
+			Try(() => [Setting("OnActivated", ActionList(layer.OnActivated, layer))], $"what the mode “{layer.Name ?? layer.Id}” does when it starts"),
+			Try(() => [Setting("OnDeactivated", ActionList(layer.OnDeactivated, layer))], $"what the mode “{layer.Name ?? layer.Id}” does when it ends"),
 		];
 
 		private string WhilePaused(string output, string name, PausedAxisDto paused) => !ControlNames.TryParseAxis(name, out var axis) ? throw new FormatException($"There is no axis “{name}”.")

@@ -8,23 +8,58 @@ public static partial class ProfileScript
 		/// <summary>Settings of a ButtonMacroRoute.</summary>
 		private static IEnumerable<string?> MacroMore(MacroRouteDto macro)
 		{
-			yield return macro.Repeat is null ? null : throw NotBuilt("a macro that repeats");
-			yield return macro.OthersWait != true ? null : throw NotBuilt("a macro that lets others wait");
+			yield return macro.Repeat is { } repeat ? Setting("Repeat", Repeat(repeat)) : null;
+			yield return macro.OthersWait == true ? Setting("OthersWait", true) : null;
+		}
+
+		private static string Repeat(MacroRepeatDto repeat)
+		{
+			if (repeat.Settings is not null)
+			{
+				throw NotBuilt("settings that are set once");
+			}
+
+			var pause = repeat.PauseMs is { } milliseconds ? ScriptNames.Duration(milliseconds) : null;
+			return repeat.How switch
+			{
+				MacroRepeatKind.Times => Call("MacroRepeat.Times", (repeat.Times ?? 1).ToString(Invariant), pause),
+				MacroRepeatKind.WhileHeld => Call("MacroRepeat.WhileHeld", pause),
+				_ => Call("MacroRepeat.UntilPressedAgain", pause),
+			};
 		}
 
 		/// <summary>The steps of MacroMore.cs.</summary>
-		private string MacroStep(MacroActionDto action) => action switch
+		private string MacroStep(MacroActionDto action)
 		{
-			WaitForPressDto => throw NotBuilt("the step “Wait for the next press”"),
-			MoveAxisDto => throw NotBuilt("the step “Move an axis”"),
-			PlaySoundDto => throw NotBuilt("the step “Play a sound”"),
-			SayDto => throw NotBuilt("the step “Say”"),
-			StartProgramDto => throw NotBuilt("the step “Start a program”"),
-			StartProfileDto => throw new NotWrittenException("Only the app can start another profile."),
-			StopProfileDto => throw NotBuilt("the step “Stop”"),
-			_ => throw Unknown(action),
-		};
+			switch (action)
+			{
+				case WaitHeldDto:
+					return "WaitWhileHolding()";
+				case WaitForPressDto wait:
+					return Call("WaitForNextPress", wait.StartOverAfterMs is { } late ? ScriptNames.Duration(late) : null);
+				case MoveAxisDto move:
+					return Call(Target(new AxisTargetDto { Output = move.Output, Axis = move.Axis }) + ".MoveTo", ScriptNames.Number(move.To),
+						move.OverMs is > 0.0 and var over ? ScriptNames.Duration(over) : null);
+				case PlaySoundDto sound:
+					_Notes.Add($"The sounds are in the folder “{ProfileSounds.Folder}” beside the profile. Copy it to where you start this script.");
+					return Call("PlaySound", ScriptNames.Literal($"{ProfileSounds.Folder}/{sound.File}"), Argument("volume", sound.Volume), sound.WaitForEnd == true ? "waitForEnd: true" : null);
+				case SayDto say:
+					return Call("Say", ScriptNames.Literal(say.Text ?? string.Empty), Argument("voice", say.Voice is { } voice ? ScriptNames.Literal(voice) : null), Argument("speed", say.Speed),
+						say.WaitForEnd == true ? "waitForEnd: true" : null);
+				case StartProgramDto start:
+					return Call("StartProgram", ScriptNames.Literal(start.Program), start.Arguments is { Length: > 0 } arguments ? ScriptNames.Literal(arguments) : null,
+						Argument("folder", start.WorkingFolder is { Length: > 0 } folder ? ScriptNames.Literal(folder) : null));
+				case StartProfileDto:
+					throw new NotWrittenException("Only the app can start another profile.");
+				case StopProfileDto:
+					return "StopProfile()";
+				default:
+					throw Unknown(action);
+			}
+		}
 
-		private string MouseMove(MouseMoveTargetDto move) => throw NotBuilt("a steady movement of the mouse");
+		private static string MouseMove(MouseMoveTargetDto move) => move.Direction % 45.0 == 0.0
+			? $"MouseMoveTarget.Towards(MouseMoveDirection.{(MouseMoveDirection)(int)(move.Direction / 45.0)}, {ScriptNames.Number(move.Speed)})"
+			: $"new MouseMoveTarget {{ Direction = {ScriptNames.Number(move.Direction)}, Speed = {ScriptNames.Number(move.Speed)} }}";
 	}
 }

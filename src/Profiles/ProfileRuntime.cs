@@ -450,6 +450,15 @@ public sealed record ProfileRunOptions
 	/// <summary>With the file for the last mode, if the profile needs one and has none.</summary>
 	internal static ProfileRunOptions? WithLastMode(ProfileRunOptions? options, LoadedProfile profile) =>
 		options?.LastMode is null && LastModes.For(profile.Document) is { } kept ? (options ?? new()) with { LastMode = kept } : options;
+
+	/// <summary>Ends the profile, for a step that does that. Called on any thread. Null: the runtime ends by itself.</summary>
+	public Action? Stop { get; init; }
+
+	/// <summary>Ends the profile and starts the one with this id. Called on any thread. Null: a step that wants it says that this needs the app.</summary>
+	public Action<string>? StartProfile { get; init; }
+
+	/// <summary>Which programs the steps may start. Null: what the user of this PC has allowed.</summary>
+	public IProgramPermissions? Permissions { get; init; }
 }
 
 public static class ProfileRuntime
@@ -630,6 +639,8 @@ public static class ProfileRuntime
 			OpensExtensionOutputs = !isWatch,
 			EnableLiveTuning = isTunable,
 			InputSynthesizer = heldInputs,
+			// Never the one of the system itself, which would start any program.
+			MacroHost = new ProfileMacroHost(profile.Document.Id, () => (kept?.Devices ?? outputs).CreateMacroHost(), options),
 			// Linux needs permissions for it, which not every profile should ask for.
 			InitializeInputSynthesizer = compiled.SynthesizesInput,
 			HostInput = inputs.HostInput,

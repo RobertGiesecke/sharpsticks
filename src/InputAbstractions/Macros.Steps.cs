@@ -56,10 +56,9 @@ public static partial class Macros
 	/// <param name="text">What to say.</param>
 	/// <param name="voice">A voice of this PC, or a part of its name. Null: the usual one.</param>
 	/// <param name="speed">1 is the usual speed of the voice.</param>
-	/// <param name="volume">From 0 to 1.</param>
 	/// <param name="waitForEnd">The next step only comes when the text is over.</param>
-	public static IMacroAction Say(string text, string? voice = null, double speed = 1.0, double volume = 1.0, bool waitForEnd = false) =>
-		new CallAction(new SpeakCall { Text = text, Voice = voice, Speed = speed, Volume = volume }, waitForEnd);
+	public static IMacroAction Say(string text, string? voice = null, double speed = 1.0, bool waitForEnd = false) =>
+		new CallAction(new SpeakCall { Text = text, Voice = voice, Speed = speed }, waitForEnd);
 
 	/// <summary>Starts a program, without a shell in between. In the app, the user has to allow each command on each PC first.</summary>
 	/// <param name="program">Its whole path.</param>

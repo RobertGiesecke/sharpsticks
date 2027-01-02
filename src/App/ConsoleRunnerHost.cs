@@ -47,7 +47,16 @@ internal sealed class ConsoleRunnerHost(TextWriter? output = null) : IRunnerHost
 	{
 	}
 
-	public IDisposable StopWhenAsked(CancellationTokenSource stop) => new Signals(stop);
+	private CancellationTokenSource? _Stop;
+
+	/// <summary>A step can end the profile. Only the app can start another one.</summary>
+	public ProfileRunOptions Options => new() { Stop = () => RunnerStop.Cancel(_Stop) };
+
+	public IDisposable StopWhenAsked(CancellationTokenSource stop)
+	{
+		_Stop = stop;
+		return new Signals(stop);
+	}
 
 	private sealed class Signals : IDisposable
 	{

@@ -8,7 +8,8 @@ internal static class NamelessProfile
 	/// <returns>Equal for two states of a profile that do the same. If in doubt, it isn't.</returns>
 	public static string Of(LoadedProfile profile)
 	{
-		var root = ProfileJson.ToNode(profile.Document with
+		// A step can say the name of its mode, and then that is no mere name.
+		var root = ProfileJson.ToNode(MacroStepEdits.WithTexts(profile.Document) with
 		{
 			Name = null,
 			Origin = null,

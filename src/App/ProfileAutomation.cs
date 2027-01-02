@@ -16,7 +16,7 @@ namespace SharpSticks.App;
 /// <param name="programs">Which programs run and which is in front.</param>
 /// <param name="settings">Keeps the orders.</param>
 /// <param name="clock">For the moment that focus may be gone before a profile pauses.</param>
-internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read, IProfileRuns runs, IProgramWatch programs,
+internal sealed partial class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read, IProfileRuns runs, IProgramWatch programs,
 	IAppSettings settings, TimeProvider? clock = null) : IProfilePrograms, IProfileStatus, IDisposable
 {
 	private readonly TimeProvider _Clock = clock ?? TimeProvider.System;

@@ -23,6 +23,9 @@ public sealed record LoadedProfile
 	/// <summary>What the user has set for all profiles. Null: nobody has asked, and only what the profile itself says counts. See <see cref="DefaultsFile.WithThisPc"/>.</summary>
 	public StoredDefaults? DefaultsOfThisPc { get; init; }
 
+	/// <summary>Where the sounds are that it names, see <see cref="ProfileSounds"/>. Null: beside the program.</summary>
+	public string? SoundFolder { get; init; }
+
 	public string Name => string.IsNullOrWhiteSpace(Document.Name) ? Document.Id : Document.Name;
 
 	/// <param name="path">The profile's file.</param>
@@ -32,7 +35,7 @@ public sealed record LoadedProfile
 	{
 		folder ??= Path.GetDirectoryName(Path.GetFullPath(path))!;
 		return FromDocument(ProfileJson.Parse(ReadFile(path, string.Empty)), name =>
-			ProfileJson.ParseDevices(ReadFile(Path.Combine(folder, name), "deviceFile")));
+			ProfileJson.ParseDevices(ReadFile(Path.Combine(folder, name), "deviceFile"))) with { SoundFolder = Path.Combine(folder, ProfileSounds.Folder) };
 	}
 
 	public static LoadedProfile FromDocument(ProfileDocument document,

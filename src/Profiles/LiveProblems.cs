@@ -20,6 +20,9 @@ public enum SetupPartKind : byte
 
 	/// <summary>A connection of the PC, by its <see cref="ConnectionKeys.Of(StoredConnection)"/>. It is there as long as something uses it, and has no text while it works.</summary>
 	Connection = 5,
+
+	/// <summary>A step that plays, says or starts something, by its <see cref="MacroCallKeys.Of(MacroActionDto,string?)"/>.</summary>
+	Step = 6,
 }
 
 /// <summary>Stands for the output that is tested among the parts of a <see cref="PartProblem"/>.</summary>
@@ -55,7 +58,7 @@ internal ref struct LiveProblemsReader
 		var all = reader;
 		for (var left = BinaryPrimitives.ReadUInt16LittleEndian(message[LiveMessage.HeaderSize..]); left > 0; left--)
 		{
-			if (!all.MoveNext() || all.Kind is < SetupPartKind.Source or > SetupPartKind.Connection)
+			if (!all.MoveNext() || all.Kind is < SetupPartKind.Source or > SetupPartKind.Step)
 			{
 				return false;
 			}

@@ -38,8 +38,8 @@ internal static class FormatGaps
 
 	/// <summary>What is in MacroMore.cs.</summary>
 	public static bool UsesMacros(List<object> parts) => parts.Exists(static part =>
-		part is MacroRouteDto { Repeat: not null } or MacroRouteDto { OthersWait: not null } or WaitForPressDto or MoveAxisDto or PlaySoundDto or SayDto or StartProgramDto or StartProfileDto or StopProfileDto or MouseMoveTargetDto
-		|| DocumentParts.KindOf(part) is WaitForPressDto.Kind or MoveAxisDto.Kind or PlaySoundDto.Kind or SayDto.Kind or StartProgramDto.Kind or StartProfileDto.Kind or StopProfileDto.Kind or MouseMoveTargetDto.Kind);
+		part is MacroRouteDto { Repeat: not null } or MacroRouteDto { OthersWait: not null } or WaitForPressDto or WaitHeldDto or MoveAxisDto or PlaySoundDto or SayDto or StartProgramDto or StartProfileDto or StopProfileDto or MouseMoveTargetDto
+		|| DocumentParts.KindOf(part) is WaitForPressDto.Kind or WaitHeldDto.Kind or MoveAxisDto.Kind or PlaySoundDto.Kind or SayDto.Kind or StartProgramDto.Kind or StartProfileDto.Kind or StopProfileDto.Kind or MouseMoveTargetDto.Kind);
 
 	/// <summary>What is in ModesMore.cs, and a program with its folder.</summary>
 	public static bool UsesModes(ProfileDocument document, List<object> parts) =>

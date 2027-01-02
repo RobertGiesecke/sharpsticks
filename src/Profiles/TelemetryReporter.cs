@@ -525,6 +525,11 @@ public sealed class TelemetryReporter : IDisposable
 			yield return (SetupPartKind.Connection, place);
 		}
 
+		if (part is InputSynthesis.Calls.MacroCall call && MacroCallKeys.Of(call) is { } step)
+		{
+			yield return (SetupPartKind.Step, step);
+		}
+
 		if (part is TestedPart tested)
 		{
 			yield return (SetupPartKind.Test, tested.Output);

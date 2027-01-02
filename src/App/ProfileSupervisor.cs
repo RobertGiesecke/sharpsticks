@@ -47,6 +47,9 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	/// <summary>A line that the process of a profile has written to its error output. Raised on any thread.</summary>
 	public event Action<ProfileEntry, string>? Wrote;
 
+	/// <summary>A step of the profile that runs wants it to end: its id, and that of the profile to run in its place, or null.</summary>
+	public event Action<string, string?>? EndWanted;
+
 	public bool IsRunning(string profileId) => FindProcess(profileId) is { Started.IsCompletedSuccessfully: true, Ended.IsCompleted: false };
 
 	public void Assign(string profileId, string alias, Guid instanceGuid) => FindProcess(profileId)?.Assign(alias, instanceGuid);
@@ -1131,6 +1134,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			Moved = isWatch ? null : () => Changed?.Invoke(),
 			NoteTaken = isWatch ? null : message => NoteTaken(entry, profile.Document, message),
 			// One that is only watched says nothing: the app looks at the devices itself then.
+			EndWanted = isWatch ? null : other => EndWanted?.Invoke(profile.Document.Id, other),
 			ReportDevice = isWatch ? null : message => Reported?.Invoke(profile.Document.Id, message),
 			Wrote = isWatch ? null : line => Wrote?.Invoke(entry, line),
 		};
@@ -1693,6 +1697,9 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 					Rest(true);
 					Moved?.Invoke();
 					break;
+				case { Status: RunnerStatus.WantsToStop or RunnerStatus.WantsOther }:
+					EndWanted?.Invoke(message.Status == RunnerStatus.WantsOther ? message.Text : null);
+					break;
 				case { Status: RunnerStatus.ReloadFailed, Text: var text }:
 					ReloadFailed?.Invoke(text ?? "The profile could not take its new state.");
 					break;
@@ -1742,6 +1749,9 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 
 		/// <summary>Gets each line of its error output.</summary>
 		public Action<string>? Wrote { get; init; }
+
+		/// <summary>Gets what <see cref="ProfileSupervisor.EndWanted"/> says.</summary>
+		public Action<string?>? EndWanted { get; init; }
 
 		/// <summary>Gets what the process says about its devices.</summary>
 		public Action<string>? ReportDevice { get; init; }

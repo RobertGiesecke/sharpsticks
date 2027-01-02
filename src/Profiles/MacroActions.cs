@@ -6,6 +6,7 @@ namespace SharpSticks.Profiles;
 [JsonDerivedType(typeof(PressDto), "press")]
 [JsonDerivedType(typeof(ReleaseDto), "release")]
 [JsonDerivedType(typeof(WaitDto), "wait")]
+[JsonDerivedType(typeof(WaitHeldDto), WaitHeldDto.Kind)]
 [JsonDerivedType(typeof(PressKeyDto), "pressKey")]
 [JsonDerivedType(typeof(ReleaseKeyDto), "releaseKey")]
 [JsonDerivedType(typeof(PressMouseButtonDto), "pressMouseButton")]

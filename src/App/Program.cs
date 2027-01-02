@@ -262,6 +262,8 @@ internal static partial class Program
 				}
 			},
 		};
+		// Not on the thread that reads what the profile says: that has to hear of its end.
+		supervisor.EndWanted += (id, other) => _ = Task.Run(() => automation.EndByStepAsync(id, other));
 		// On Windows, the icon has an entry for it. On Linux nobody knows whether the desktop shows the icon.
 		var quit = OperatingSystem.IsWindows() ? null : new EditorQuit(new AppEnd(automation, supervisor).StopAllAsync);
 		IProfileNews news;

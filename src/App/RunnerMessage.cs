@@ -51,6 +51,12 @@ internal enum RunnerStatus
 
 	/// <summary>Couldn't take them back, all or none. It is still paused, and can be told to try again. The text says why.</summary>
 	RegainFailed,
+
+	/// <summary>A step says that this profile is to end. It runs until the app has stopped it.</summary>
+	WantsToStop,
+
+	/// <summary>A step says that another profile is to run in place of this one. The text is its id.</summary>
+	WantsOther,
 }
 
 /// <summary>What a profile's process is to do with some of its output devices, for another profile.</summary>

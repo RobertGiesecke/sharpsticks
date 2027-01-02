@@ -6,6 +6,22 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
 
+/// <summary>Ends a profile's process from one of its own steps.</summary>
+internal static class RunnerStop
+{
+	public static void Cancel(CancellationTokenSource? stop)
+	{
+		try
+		{
+			stop?.Cancel();
+		}
+		catch (ObjectDisposedException)
+		{
+			// It has ended in the meantime.
+		}
+	}
+}
+
 /// <summary>A profile's process from start to end, for any devices.</summary>
 internal static class RunnerLoop
 {

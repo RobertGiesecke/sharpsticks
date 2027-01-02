@@ -47,7 +47,8 @@ internal static class HostMain
 			case [HostRequest.ReleaseOutputsVerb]:
 				return ReleaseOutputs(LoadKinds(), TOutputDevice.Factory.InputSynthesizer);
 			case [] when OwnProfile() is { } profile:
-				var exitCode = RunnerLoop.Run(() => ProfileRuntime.Build<TInputDevice, TOutputDevice>(profile, LoadKinds()), new ConsoleRunnerHost());
+				var ownTerminal = new ConsoleRunnerHost();
+				var exitCode = RunnerLoop.Run(() => ProfileRuntime.Build<TInputDevice, TOutputDevice>(profile, LoadKinds(), ownTerminal.Options), ownTerminal);
 				if (exitCode != 0 && !Console.IsInputRedirected)
 				{
 					// Started with a double click, its window would close before anybody has read why it ended.
@@ -58,7 +59,8 @@ internal static class HostMain
 				return exitCode;
 			// For "sharpsticks run" at a terminal.
 			case ["run", var path]:
-				return RunnerLoop.Run(() => ProfileRuntime.Build<TInputDevice, TOutputDevice>(Load(path), LoadKinds()), new ConsoleRunnerHost());
+				var terminal = new ConsoleRunnerHost();
+				return RunnerLoop.Run(() => ProfileRuntime.Build<TInputDevice, TOutputDevice>(Load(path), LoadKinds(), terminal.Options), terminal);
 			// The kinds are loaded where an exception still becomes a message for the user.
 			case ["run", var path, RunnerCommand.SupervisedOption, RunnerCommand.WatchOption]:
 				return RunnerLoop.Run(() => ProfileRuntime.Watch<TInputDevice>(LoadedProfile.Load(path).WithThisPc(), LoadKinds()),

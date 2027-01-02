@@ -383,8 +383,8 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 	{
 	}
 
-	/// <summary>4: the values of a route also say where a smoothed output is. 3: a message with live values can say what keeps a part of the profile from working, see <see cref="LiveProblemsReader"/>.</summary>
-	public const int ProtocolVersion = 4;
+	/// <summary>5: a step of a macro can say what keeps it from working. 4: the values of a route also say where a smoothed output is. 3: a message with live values can say what keeps a part of the profile from working, see <see cref="LiveProblemsReader"/>.</summary>
+	public const int ProtocolVersion = 5;
 
 	/// <summary>Longer requests are refused before they are read.</summary>
 	public const int MaxRequestBytes = 4 * 1024 * 1024;

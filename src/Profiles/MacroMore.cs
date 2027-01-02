@@ -36,6 +36,12 @@ public sealed record WaitForPressDto : MacroActionDto
 	public double? StartOverAfterMs { get; init; }
 }
 
+/// <summary>Waits as long as a key is usually held, between pressing and releasing something. The shared settings say how long that is.</summary>
+public sealed record WaitHeldDto : MacroActionDto
+{
+	internal const string Kind = "waitHeld";
+}
+
 /// <summary>Moves an axis of an output. A route of the same axis takes over again when its input moves.</summary>
 public sealed record MoveAxisDto : MacroActionDto
 {
@@ -87,7 +93,7 @@ public sealed record StartProgramDto : MacroActionDto
 {
 	internal const string Kind = "startProgram";
 
-	/// <summary>A path, or what the system finds by itself.</summary>
+	/// <summary>Its whole path. Nothing is searched for, so that it is always the program that was allowed.</summary>
 	public required string Program { get; init; }
 
 	public string? Arguments { get; init; }

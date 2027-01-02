@@ -10,9 +10,6 @@ internal static class NotBuiltKinds
 	{
 		// Axes.
 		"ModifierDto.points", "ModifierDto.roundDeadzone", "ModifierDto.trim", "RouteDto.steps", "computed.movedAxis", "ZoneDto.from",
-		// Macros.
-		"MacroRouteDto.repeat", "MacroRouteDto.othersWait", "MacroActionDto.waitForPress", "MacroActionDto.moveAxis", "MacroActionDto.playSound", "MacroActionDto.say",
-		"MacroActionDto.startProgram", "MacroActionDto.startProfile", "MacroActionDto.stopProfile", "ButtonTargetDto.mouseMove",
 	};
 
 	/// <summary>Settings that the comparison of versions shows with the word of the file, until their fields have words in SettingFields.</summary>

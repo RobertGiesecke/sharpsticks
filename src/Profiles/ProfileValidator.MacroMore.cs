@@ -30,10 +30,6 @@ public static partial class ProfileValidator
 
 			CheckDuration(repeat.PauseMs, $"{path}.repeat.pauseMs");
 			CheckNamed(repeat.Settings, SharedSettingTypes.Macros, $"{path}.repeat.settings");
-			if (macro.OnPress.OrEmpty().Any(static step => step is WaitForPressDto))
-			{
-				Error("macro.repeat.parts", $"{path}.repeat", "The next press runs the next part of this macro, so it can't repeat as well.");
-			}
 		}
 
 		private void CheckMacroStep(MacroActionDto action, string path)
@@ -63,6 +59,10 @@ public static partial class ProfileValidator
 					{
 						Error("sound.file", $"{path}.file", "A sound is a file beside the profile, so it has only a name and no folder.");
 					}
+					else if (!ProfileSounds.IsFileName(sound.File))
+					{
+						Error("sound.file", $"{path}.file", "A sound is a WAV, MP3 or FLAC file.");
+					}
 
 					CheckRange(sound.Volume, 0, 1, $"{path}.volume");
 					break;
@@ -78,6 +78,11 @@ public static partial class ProfileValidator
 					if (string.IsNullOrWhiteSpace(start.Program))
 					{
 						Error("start.program", $"{path}.program", "Choose a program.");
+					}
+					// Not an error: it can be right on another PC, and all the rest works.
+					else if (InputSynthesis.Calls.ProgramCall.WhyNot(new() { Program = start.Program }) is { } problem)
+					{
+						Warning("start.program.path", $"{path}.program", problem);
 					}
 
 					break;

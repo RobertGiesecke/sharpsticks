@@ -1,3 +1,5 @@
+using SharpSticks.InputSynthesis.Calls;
+
 namespace SharpSticks.Profiles;
 
 // What is in MacroMore.cs.
@@ -6,26 +8,45 @@ public static partial class ProfileCompiler
 	private sealed partial class Compiler
 	{
 		/// <summary>Only called for a macro that repeats or lets others wait.</summary>
-		private ButtonMacroRoute WithMore(ButtonMacroRoute route, MacroRouteDto macro) =>
-			throw NotBuiltYet.Of(macro.Repeat is not null ? "A macro that repeats" : "A macro that lets others wait");
+		private static ButtonMacroRoute WithMore(ButtonMacroRoute route, MacroRouteDto macro) => route with
+		{
+			Repeat = macro.Repeat is { } repeat ? ToRepeat(repeat) : MacroRepeat.Once, OthersWait = macro.OthersWait == true,
+		};
+
+		private static MacroRepeat ToRepeat(MacroRepeatDto repeat) => new()
+		{
+			Kind = repeat.How switch
+			{
+				MacroRepeatKind.Times => InputAbstractions.MacroRepeatKind.Count,
+				MacroRepeatKind.WhileHeld => InputAbstractions.MacroRepeatKind.WhileHeld,
+				MacroRepeatKind.UntilPressedAgain => InputAbstractions.MacroRepeatKind.UntilPressedAgain,
+				_ => throw Unknown(repeat),
+			},
+			Count = repeat.Times ?? 1,
+			PauseMs = repeat.PauseMs,
+			//TODO: its values come with the compiler of the named settings. Until then a profile that has some doesn't run at all.
+			Follows = repeat.Settings is { } id ? new MacroTimes { Id = id } : null,
+		};
 
 		/// <summary>The steps of <see cref="ToMacroStep"/>.</summary>
 		private static bool IsMacroStep(MacroActionDto action) =>
-			action is WaitForPressDto or MoveAxisDto or PlaySoundDto or SayDto or StartProgramDto or StartProfileDto or StopProfileDto;
+			action is WaitHeldDto or WaitForPressDto or MoveAxisDto or PlaySoundDto or SayDto or StartProgramDto or StartProfileDto or StopProfileDto;
 
 		/// <param name="action">The step.</param>
 		/// <param name="mode">The mode whose step it is, for a <see cref="SayDto"/> without a text. Null in a macro.</param>
-		private IMacroAction ToMacroStep(MacroActionDto action, LayerDto? mode) => throw NotBuiltYet.Of(action switch
+		private IMacroAction ToMacroStep(MacroActionDto action, LayerDto? mode) => action switch
 		{
-			WaitForPressDto => "The step “Wait for the next press”",
-			MoveAxisDto => "The step “Move an axis”",
-			PlaySoundDto => "The step “Play a sound”",
-			SayDto => "The step “Say”",
-			StartProgramDto => "The step “Start a program”",
-			StartProfileDto => "The step “Start another profile”",
-			_ => "The step “Stop”",
-		});
+			WaitHeldDto => Macros.WaitWhileHolding(),
+			WaitForPressDto wait => Macros.WaitForNextPress(Duration(wait.StartOverAfterMs)),
+			MoveAxisDto move => Target(new AxisTargetDto { Output = move.Output, Axis = move.Axis }).MoveTo(move.To, Duration(move.OverMs) ?? TimeSpan.Zero),
+			PlaySoundDto sound => Macros.PlaySound(Path.Combine(profile.SoundFolder ?? Path.Combine(AppContext.BaseDirectory, ProfileSounds.Folder), sound.File), sound.Volume ?? 1.0, sound.WaitForEnd == true),
+			SayDto say => Macros.Say(say.Text ?? (mode is null ? string.Empty : MacroStepEdits.NameOf(mode)), say.Voice, say.Speed ?? 1.0, say.WaitForEnd == true),
+			StartProgramDto start => Macros.StartProgram(start.Program, start.Arguments ?? string.Empty, start.WorkingFolder),
+			StartProfileDto start => Macros.StartProfile(start.Profile),
+			StopProfileDto => Macros.StopProfile(),
+			_ => throw Unknown(action),
+		};
 
-		private ButtonTarget ToMouseMove(MouseMoveTargetDto move) => throw NotBuiltYet.Of("A steady movement of the mouse");
+		private static ButtonTarget ToMouseMove(MouseMoveTargetDto move) => new MouseMoveTarget { Direction = move.Direction, Speed = move.Speed };
 	}
 }

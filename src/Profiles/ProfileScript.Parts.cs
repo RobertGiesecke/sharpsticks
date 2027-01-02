@@ -694,9 +694,10 @@ public static partial class ProfileScript
 
 		// ---- Actions ----------------------------------------------------------------------------
 
-		private string? ActionList(ImmutableArray<MacroActionDto>? actions) =>
+		/// <param name="mode">The mode that they belong to. Null in a macro.</param>
+		private string? ActionList(ImmutableArray<MacroActionDto>? actions, LayerDto? mode = null) =>
 			// What an importer only noted doesn't run. The start of the script says it.
-			actions.OrEmpty().RemoveAll(static action => action is UnsupportedActionDto { Why: not null }) is { Length: > 0 } some ? List(some.Select(Action)) : null;
+			actions.OrEmpty().RemoveAll(static action => action is UnsupportedActionDto { Why: not null }) is { Length: > 0 } some ? List(some.Select(action => Action(mode is null ? action : MacroStepEdits.WithText(action, mode)))) : null;
 
 		private string Action(MacroActionDto action) => action switch
 		{

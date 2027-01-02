@@ -146,7 +146,14 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 	private bool _HoldsBack = steering.HoldsInputBack;
 	private Action<bool>? _HoldBack;
 
-	public ProfileRunOptions Options => new() { Pause = _Pause };
+	/// <summary>
+	/// A step that ends the profile or starts another one only tells the app. If the process ended by itself, the app would start it again,
+	/// because its program still runs.
+	/// </summary>
+	public ProfileRunOptions Options => new()
+	{
+		Pause = _Pause, Stop = () => Report(new(RunnerStatus.WantsToStop)), StartProfile = id => Report(new(RunnerStatus.WantsOther, id)),
+	};
 
 	public void OfferHoldBack(Action<bool> holdBack)
 	{
