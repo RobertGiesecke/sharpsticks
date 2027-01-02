@@ -57,6 +57,28 @@ public sealed class EditorSettingsTests : IDisposable
 	}
 
 	[Fact]
+	public void Suggestions_AreOn_AndCanBeTurnedOff()
+	{
+		Assert.True(Ask("settings.get")["suggests"]!.GetValue<bool>());
+		Assert.False(Ask("settings.suggest", "on", false)["suggests"]!.GetValue<bool>());
+		Assert.False(_Store.Settings.Current.SuggestsExtensions);
+		Assert.Equal("request.invalid", Ask("settings.suggest", "on", "maybe")["code"]!.GetValue<string>());
+	}
+
+	[Fact]
+	public void WhatIsNotSuggested_StaysSo_UntilTheUserTakesItBack()
+	{
+		var settings = _Session.Services.Settings!;
+		settings.Suggest("Acme.Box", false);
+		settings.Suggest("ACME.box", false);
+		settings.Suggest("Acme.Other", false);
+		Assert.Equal(["ACME.box", "Acme.Other"], Ask("settings.get")["notSuggested"]!.AsArray().Select(static id => id!.GetValue<string>()));
+
+		Assert.Equal(["Acme.Other"], Ask("settings.suggestAgain", "package", "acme.box")["notSuggested"]!.AsArray().Select(static id => id!.GetValue<string>()));
+		Assert.Equal(["Acme.Other"], _Store.Settings.Current.NotSuggested);
+	}
+
+	[Fact]
 	public void HowManyVersionsStay_IsChangedOneByOne()
 	{
 		var before = Ask("settings.get");
@@ -218,7 +240,7 @@ public sealed class EditorSettingsTests : IDisposable
 			"key.get" => """{ "newAtStart": false }""",
 			"key.new" => """{ "newAtStart": false, "key": "new" }""",
 			"key.atStart" => """{ "newAtStart": true }""",
-			_ => """{ "linux": false, "applied": 1, "automatic": 2, "ownFolder": "own", "sound": true, "newer": true, "codeCommand": "", "codeProgram": { "id": "own", "name": "", "path": "" }, "codePrograms": [ { "id": "rider", "name": "Rider", "path": "r" } ], "folders": [ { "path": "a", "packages": 3 }, { "path": "b" } ] }""",
+			_ => """{ "linux": false, "applied": 1, "automatic": 2, "ownFolder": "own", "sound": true, "newer": true, "suggests": true, "notSuggested": [ "Acme.Box" ], "codeCommand": "", "codeProgram": { "id": "own", "name": "", "path": "" }, "codePrograms": [ { "id": "rider", "name": "Rider", "path": "r" } ], "folders": [ { "path": "a", "packages": 3 }, { "path": "b" } ] }""",
 		}).RootElement));
 		await settings.NeedProgramsAsync();
 		await settings.LoadAsync();
@@ -229,6 +251,7 @@ public sealed class EditorSettingsTests : IDisposable
 		Assert.Equal("Good one", made.Programs[0].Label(DateTime.Now));
 		Assert.StartsWith("Applied, 28 Dec 2025", made.Programs[1].Label(new(2026, 12, 29)));
 		Assert.Equal([3, null], settings.Current!.Folders.Select(static folder => folder.Packages));
+		Assert.Equal("Acme.Box", Assert.Single(settings.Current.NotSuggested));
 		Assert.False(settings.NewKeyAtStart);
 		Assert.Equal("new", await settings.MakeKeyAsync());
 		await settings.RenewKeyAtStartAsync(true);

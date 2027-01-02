@@ -32,6 +32,11 @@
 		}
 		<button class="q pf-add" id="pf-add-program" data-action="Add program…" title="The profile runs while any of its programs is running." @onclick="() => PickAsync(null)">Add program</button>
 	</div>
+	@foreach (var (program, fits) in Suggested)
+	{
+		<span></span>
+		<SuggestedExtensions @key="@($"suggested/{program}")" Id="@($"pf-suggested-{Programs.IndexOf(program)}")" Work="Work" Name="@program" Fits="fits" HasLead="true" Then="pf-add-program" OnAsk="OnAsk"/>
+	}
 	<label for="pf-blur" class="d">@StartText.OutOfFocus</label>
 	<div class="pf-line pf-blur">
 		@if (Commands.Automation() is { FocusKnown: false })
@@ -139,6 +144,23 @@
 				if (Programs.FirstOrDefault(program => other.Programs.Any(theirs => ProgramNames.CanBeSame(theirs, program))) is { } shared)
 				{
 					yield return (other, shared);
+				}
+			}
+		}
+	}
+
+	/// <summary>The extensions for the programs, each only with the first one that it is for.</summary>
+	private IEnumerable<(string Program, ImmutableArray<SuggestedPackage> Fits)> Suggested
+	{
+		get
+		{
+			var said = new HashSet<string>(ProfileIds.Comparer);
+			foreach (var program in Programs)
+			{
+				ImmutableArray<SuggestedPackage> fits = [..(Work.Code?.Extensions.Suggestions.For(program)).OrEmpty().Where(package => said.Add(package.Id))];
+				if (!fits.IsEmpty)
+				{
+					yield return (program, fits);
 				}
 			}
 		}

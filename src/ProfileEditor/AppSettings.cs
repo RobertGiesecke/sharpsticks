@@ -236,6 +236,12 @@ public sealed class AppSettings(Func<string, Action<Utf8JsonWriter>?, Task<JsonE
 	/// <param name="isOn">See <see cref="EditorSettings.LooksForNewer"/>.</param>
 	public async Task LookForNewerAsync(bool isOn) => Take(await ask("settings.newer", json => json.WriteBoolean("on", isOn)));
 
+	/// <param name="isOn">See <see cref="EditorSettings.SuggestsExtensions"/>.</param>
+	public async Task SuggestExtensionsAsync(bool isOn) => Take(await ask("settings.suggest", json => json.WriteBoolean("on", isOn)));
+
+	/// <param name="package">One of <see cref="EditorSettings.NotSuggested"/>.</param>
+	public async Task SuggestAgainAsync(string package) => Take(await ask("settings.suggestAgain", json => json.WriteString("package", package)));
+
 	/// <summary>The same as "Start at login" in the menu of the app's icon.</summary>
 	public async Task StartAtLoginAsync(bool isOn) => Take(await ask("settings.login", json => json.WriteBoolean("on", isOn)));
 
@@ -292,7 +298,9 @@ public sealed class AppSettings(Func<string, Action<Utf8JsonWriter>?, Task<JsonE
 		Current = new()
 		{
 			KeptApplied = reply.GetProperty("applied").GetInt32(), KeptAutomatic = reply.GetProperty("automatic").GetInt32(), OwnFolder = reply.GetProperty("ownFolder").GetString()!,
-			PlaysSound = reply.GetProperty("sound").GetBoolean(), LooksForNewer = reply.GetProperty("newer").GetBoolean(), StartsAtLogin = reply.TryGetProperty("login", out var login) ? login.GetBoolean() : null, CodeCommand = reply.GetProperty("codeCommand").GetString()!,
+			PlaysSound = reply.GetProperty("sound").GetBoolean(), LooksForNewer = reply.GetProperty("newer").GetBoolean(),
+			SuggestsExtensions = reply.GetProperty("suggests").GetBoolean(), NotSuggested = [..reply.GetProperty("notSuggested").EnumerateArray().Select(static package => package.GetString()!)],
+			StartsAtLogin = reply.TryGetProperty("login", out var login) ? login.GetBoolean() : null, CodeCommand = reply.GetProperty("codeCommand").GetString()!,
 			CodeProgram = reply.TryGetProperty("codeProgram", out var chosen) ? Program(chosen) : null,
 			CodePrograms = [..reply.GetProperty("codePrograms").EnumerateArray().Select(Program)],
 			Folders =

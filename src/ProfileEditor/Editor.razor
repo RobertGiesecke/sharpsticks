@@ -362,7 +362,11 @@ else
 		}
 	}
 
-	private void OnDevicesShown() => InvokeAsync(StateHasChanged);
+	private void OnDevicesShown() => InvokeAsync(() =>
+	{
+		StateHasChanged();
+		_ = TellSuggestedAsync();
+	});
 
 	private void OnDeviceAssigned(string alias, ConnectedDevice hardware, bool waited)
 	{
@@ -850,6 +854,7 @@ else
 				{
 					AskForId(next);
 					_ = TellNewerAsync();
+					_ = TellSuggestedAsync();
 					_Notices.DropOutdated();
 					StateHasChanged();
 				}

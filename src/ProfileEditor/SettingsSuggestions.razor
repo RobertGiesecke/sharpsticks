@@ -1,0 +1,43 @@
+@* Whether extensions are suggested for the devices and games of a profile, and those that the user doesn't want to see there. *@
+@implements IDisposable
+<section class="settings-section" id="settings-suggestions" aria-labelledby="settings-suggestions-title">
+	<h2 id="settings-suggestions-title">Suggested extensions</h2>
+	@if (Settings.Current is { } known)
+	{
+		<label class="check" title="Where a device or a program of a profile is shown, it then also says which extensions are made for it. They are compared on this PC, so nuget.org never hears which devices and games you have.">
+			<input id="settings-suggests" type="checkbox" data-action="@(known.SuggestsExtensions ? "Don’t suggest extensions" : "Suggest extensions")"
+			       checked="@known.SuggestsExtensions" @onchange="args => Commands.Try(() => Settings.SuggestExtensionsAsync(args.Value is true))"/>
+			Suggest extensions for my devices and games
+		</label>
+		@if (known.SuggestsExtensions && !known.LooksForNewer)
+		{
+			<p class="d" id="settings-suggests-local">Only from the folders on this PC, because nuget.org isn’t asked for newer extensions.</p>
+		}
+		@if (!known.NotSuggested.IsEmpty)
+		{
+			<span class="d">Not suggested</span>
+			@foreach (var package in known.NotSuggested)
+			{
+				<div class="settings-hidden" data-hidden="@package" @key="package">
+					<span>@package</span>
+					<button class="q" data-action="@($"Suggest {package} again")" title="Suggest it again where it fits." @onclick="() => Commands.Try(() => Settings.SuggestAgainAsync(package))">Suggest again</button>
+				</div>
+			}
+		}
+	}
+	else
+	{
+		<p class="d">@Settings.NoSettings</p>
+	}
+</section>
+
+@code {
+	[CascadingParameter] public AppCommands Commands { get; set; } = null!;
+
+	private AppSettings Settings => Commands.Settings;
+
+	// The section above asks for them.
+	protected override void OnInitialized() => Settings.Changed += StateHasChanged;
+
+	public void Dispose() => Settings.Changed -= StateHasChanged;
+}

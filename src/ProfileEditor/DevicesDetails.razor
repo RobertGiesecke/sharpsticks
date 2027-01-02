@@ -30,6 +30,10 @@
 				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" data-menu="device-rename" data-action="Rename device…" disabled="@isReadOnly" value="@(_Draft ?? row.Name)"
 					title="@($"Your name for this device. It stays when you assign other hardware. {LibraryText.Where(Work.Document, row.Id!)} (F2)")"
 					@oninput="args => Rename(row, args)" @onblur="EndRename" @onkeydown="OnNameKey"/></label>
+				@if (_View.StateOf(row.Id!) == DeviceState.Connected)
+				{
+					@Suggested(row)
+				}
 				<DeviceSource @key="@($"source/{row.Id}")" Work="Work" Device="@(row.Id!)" Host="Host"/>
 				<OnlyHere Work="Work" Device="@(row.Id!)" Host="Host"/>
 				<div class="dv-buttons">
@@ -121,6 +125,10 @@
 
 			case DevicesSection.OtherInputs:
 				<span class="dv-title">@row.Name</span>
+				@if (row.Ignored is null)
+				{
+					@Suggested(row)
+				}
 				@if (model.IsReadOnly)
 				{
 					<span class="d">The devices of this profile are in the device library, which @LibraryText.Unavailable(Work.Document.DeviceFile!).</span>
@@ -236,6 +244,7 @@ else
 {
 	<p class="d nothing-selected" id="no-device">Nothing selected. Pick a device from the list.</p>
 }
+<PickerDialog @ref="_Picker"/>
 
 @code {
 	/// <summary>What one operating system says about the device.</summary>
@@ -251,6 +260,10 @@ else
 	private RouteEverything _Everything = null!;
 	private DevicesView _View = null!;
 	private Workspace? _Shown;
+	private PickerDialog _Picker = null!;
+
+	private RenderFragment Suggested(DevicesRow row) =>
+		@<SuggestedExtensions Id="device-suggested" Work="Work" Name="@row.Name" Fits="(Work.Code?.Extensions.Suggestions.For(row.Current)).OrEmpty()" Then="devices-list" OnAsk="@(page => _Picker.Open(page, "devices-list"))"/>;
 
 	// Only while typing: an empty field isn't a name, and a space at the end isn't one yet.
 	private string? _Draft;

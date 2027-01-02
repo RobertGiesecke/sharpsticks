@@ -91,6 +91,8 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Every valid edit is saved. While a profile runs, Apply puts the edits into it. The outputs keep their values, unless you changed which outputs the profile uses. If you only changed names, macros that are running go on too.
 - With Tune while running, a curve changes in the running profile while you drag it.
 - What an extension needs to reach a game or a server is set once for all profiles, below the extension on the Profile tab, which also says whether it works. A profile can have its own, and there can be several with names. The settings stay on this PC: profiles, versions and exported files only have the name.
+- Where an extension fits a connected device or a program of the profile, the editor says so there, with buttons to add it. A notice says it once for each extension. "Don't suggest" keeps one away for good, and the Settings page can bring it back or turn all suggestions off. The app compares the list of all extensions on your PC, so nuget.org never hears which devices and games you have.
+- "Add extension…" says for each extension what it is for, lists what fits the profile first, and has filters for games and for devices. Search also finds the name of a game.
 - When a device is unplugged or comes back, the editor says so and shows which routes wait for it.
 - Live values on routes, inputs, outputs and curves, also without running the profile.
 - The modes at the left can be made wider or narrower, or hidden. A button before the tabs then says which mode is shown, and changes it.

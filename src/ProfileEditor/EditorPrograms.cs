@@ -127,6 +127,7 @@ public partial class Editor
 		_IsInFront = isInFront;
 		_ = TellFocusAsync();
 		_ = TellNewerAsync();
+		_ = TellSuggestedAsync();
 		if (isInFront)
 		{
 			_ = _Pc.OnFrontAsync();

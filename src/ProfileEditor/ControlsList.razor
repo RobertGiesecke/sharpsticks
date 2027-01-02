@@ -99,6 +99,10 @@ else if (!IsOutputs && !IsStates)
 		<ReportedNote @key="reporting" Package="@reporting" HasConnection="@(Work.Kinds.Any(kind => kind.Schema.Category == CustomCategories.Connection && ProfileIds.Comparer.Equals(kind.Schema.Package, reporting)))" OnConnection="() => OnGo.InvokeAsync(new() { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Profile, Extension = reporting })"/>
 	}
 }
+@if (!IsOutputs && !IsStates && Group is { } shown && (shown.Other?.Current ?? (shown.Device is { } alias && shown.Wait is null ? DevicesView.Of(Work).Current(alias) : null)) is { } connected)
+{
+	<SuggestedExtensions Id="controls-suggested" Work="Work" Name="@shown.Name" Fits="(Work.Code?.Extensions.Suggestions.For(connected)).OrEmpty()" Then="controls" OnAsk="@(page => _Picker.Open(page, "controls"))"/>
+}
 @* The keys go to the outer element, which doesn't scroll. So the browser doesn't scroll on the arrow keys as well. *@
 <div class="ctl-keys" id="controls" tabindex="0" @ref="_List" @onkeydown="OnKey" role="grid" aria-label="@AriaLabel">
 	<LiveScreen class="ctl-list" role="rowgroup" Id="controls-scroll" tabindex="-1" style="@_Weights" @onclick="FocusList" Routes="[.._Rows.Select(static row => row.Line.Route?.Id)]" Packages="@(IsReported ? null : [.._Rows.Select(static row => row.Line.Thing?.Package)])">
