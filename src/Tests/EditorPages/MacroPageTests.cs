@@ -47,6 +47,9 @@ public sealed class MacroPageTests
 		await page.UntilAsync(() => Macro(page).OnPress is [WaitHeldDto]);
 		await AddAsync(page, "as long as a key is held");
 		await page.UntilAsync(() => Macro(page).OnPress is [WaitHeldDto, WaitHeldDto]);
+		// The step says it in the same words.
+		Assert.Equal("the usual time 50 ms", page.Text("#macro-press-0-what"));
+		Assert.Equal("50 ms", page.Text("#macro-press-0-what .d"));
 	}
 
 	[Fact]

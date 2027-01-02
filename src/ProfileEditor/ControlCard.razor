@@ -35,6 +35,10 @@
 												<a class="link" id="@ItemId(at)" href="@Cards.Href(there.Place)" aria-describedby="@(_Side is null ? null : "side-card")" @onclick="args => Follow(args, there)"
 												   @onmouseenter="() => ShowSide(word.More, SideMs)" @onmouseleave="HideSide" @onfocus="() => OnItemFocus(at, word.More)" @onblur="HideSide">@word.Text</a>
 											}
+											else if (word.IsAside)
+											{
+												<span class="d">@word.Text</span>
+											}
 											else
 											{
 												@word.Text

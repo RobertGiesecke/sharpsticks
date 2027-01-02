@@ -25,7 +25,11 @@ public enum ModeStepKind
 /// <param name="Actions">What the profile has for it. A tap is three: press, wait, release.</param>
 /// <param name="Text">The word for the action.</param>
 /// <param name="What">What it acts on, by the user's name.</param>
-public sealed record ModeStep(ImmutableArray<MacroActionDto> Actions, ModeStepKind Kind, string Text, string What, string? Hint);
+public sealed record ModeStep(ImmutableArray<MacroActionDto> Actions, ModeStepKind Kind, string Text, string What, string? Hint)
+{
+	/// <summary>How long the usual time of a wait is there, such as "50 ms". Only from <see cref="MacroStepNames.WithTimes"/>.</summary>
+	public string? Time { get; init; }
+}
 
 /// <summary>The steps of entering or leaving a mode as the user sees them.</summary>
 public static class ModeSteps
@@ -174,6 +178,11 @@ public static class ModeSteps
 		{
 			// Two that differ only in their own fields would say the same otherwise.
 			what += MacroStepFields.More(step.Actions[0]);
+		}
+
+		if (step.Time is { } time)
+		{
+			what += $" ({time})";
 		}
 
 		return step.Text.Length == 0 ? what : $"{char.ToLowerInvariant(step.Text[0])}{step.Text[1..]} {what}".TrimEnd();

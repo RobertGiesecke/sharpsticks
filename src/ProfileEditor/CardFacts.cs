@@ -153,7 +153,11 @@ public sealed record CardLine(string Label, string Text)
 }
 
 /// <summary>A piece of a line. One with a place is a link to it.</summary>
-public sealed record CardWord(string Text, CardStep? Go = null, CardSubject? More = null);
+public sealed record CardWord(string Text, CardStep? Go = null, CardSubject? More = null)
+{
+	/// <summary>In gray, for what is only said beside the rest.</summary>
+	public bool IsAside { get; init; }
+}
 
 /// <summary>A place where the thing is used.</summary>
 public sealed record CardUse(string Id, string Text, CardStep Go, CardSubject? More)
@@ -587,15 +591,15 @@ public sealed record CardFacts
 		{
 			Name = name,
 			Go = new(place),
-			Lines = [..new[] { ToSteps(work, "On press", macro.OnPress), ToSteps(work, "On release", macro.OnRelease) }.OfType<CardLine>()],
+			Lines = [..new[] { ToSteps(work, macro, "On press", macro.OnPress), ToSteps(work, macro, "On release", macro.OnRelease) }.OfType<CardLine>()],
 			Rename = new(place, CardField.RouteName),
 		};
 	}
 
 	/// <summary>Steps in one line, each with a link to what it acts on. Null if there are none.</summary>
-	private static CardLine? ToSteps(Workspace work, string label, ImmutableArray<MacroActionDto>? actions)
+	private static CardLine? ToSteps(Workspace work, MacroRouteDto macro, string label, ImmutableArray<MacroActionDto>? actions)
 	{
-		var steps = ModeSteps.Read(work.Document, actions);
+		var steps = MacroStepNames.WithTimes(ModeSteps.Read(work.Document, actions), work.Document, work.DefaultsOfThisPc, macro.Layer);
 		if (steps.IsEmpty)
 		{
 			return null;
@@ -611,6 +615,11 @@ public sealed record CardFacts
 			{
 				words.Add(new(before + said[..^step.What.Length]));
 				words.Add(new(step.What, new(place), subject));
+			}
+			else if (step.Time is { } time)
+			{
+				words.Add(new(before + ModeSteps.Say(work.Document, step with { Time = null })));
+				words.Add(new($" ({time})") { IsAside = true });
 			}
 			else
 			{

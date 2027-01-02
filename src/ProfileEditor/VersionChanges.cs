@@ -160,7 +160,7 @@ public static class VersionChanges
 				_ => ChangeText.Of(after, before, changes[0]).Item,
 			},
 			Change = kind,
-			Settings = kind == ItemChange.Edited ? [..WithGroups(before, after, changes, change => Settings(before, after, origin, change, work.Kinds)).Distinct()] : [],
+			Settings = kind == ItemChange.Edited ? [..WithGroups(before, after, changes, change => Settings(before, after, origin, change, work.Kinds, work.DefaultsOfThisPc)).Distinct()] : [],
 			Subject = subject,
 			Place = place,
 			Fields = kind == ItemChange.Edited && place is not null ? ChangedFields.Of(work.Document, place, changes) : [],
@@ -192,7 +192,7 @@ public static class VersionChanges
 		}
 	}
 
-	private static IEnumerable<ChangedSetting> Settings(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change, CustomKinds kinds)
+	private static IEnumerable<ChangedSetting> Settings(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change, CustomKinds kinds, StoredDefaults? ofThisPc)
 	{
 		if (change.Path is ["layers", var mode, "blocks"] && ChangeWords.Blocks(before, after, mode) is { IsEmpty: false } blocks)
 		{
@@ -240,14 +240,14 @@ public static class VersionChanges
 		if (ChangeWords.IsLevers(change.Path) && ShownChanges.Inside(change) is { } levers)
 		{
 			// Where a lever has become something else, the names of all of them say it.
-			return [..levers.Where(inner => !ShownChanges.IsHidden(before, after, inner) && !ChangeText.IsSame(before, after, inner, inner.Path, kinds)).Select(inner => Setting(before, after, inner.Path.Length > change.Path.Length + 1 ? null : origin, inner.Path.Length > change.Path.Length + 1 ? inner : change, kinds))];
+			return [..levers.Where(inner => !ShownChanges.IsHidden(before, after, inner) && !ChangeText.IsSame(before, after, inner, inner.Path, kinds)).Select(inner => Setting(before, after, inner.Path.Length > change.Path.Length + 1 ? null : origin, inner.Path.Length > change.Path.Length + 1 ? inner : change, kinds, ofThisPc))];
 		}
 
 		// Each axis has a choice of its own. One line for the output would read as if all of them had changed.
 		if (change.Path is ["outputs", _, "whilePaused" or "smoothed" or "atStart"])
 		{
 			return ProfileDiff.Compare(change.Path, JsonNode.Parse(change.Before ?? "{}"), JsonNode.Parse(change.After ?? "{}"))
-				.Where(axis => !ChangeText.IsSame(before, after, axis, axis.Path)).Select(axis => Setting(before, after, origin, axis, kinds));
+				.Where(axis => !ChangeText.IsSame(before, after, axis, axis.Path)).Select(axis => Setting(before, after, origin, axis, kinds, ofThisPc));
 		}
 
 		if (OwnSteps(before, after, change, kinds) is { IsEmpty: false } own)
@@ -271,10 +271,10 @@ public static class VersionChanges
 				: [new(name, null, "changed")];
 		}
 
-		return [Setting(before, after, origin, change, kinds)];
+		return [Setting(before, after, origin, change, kinds, ofThisPc)];
 	}
 
-	private static ChangedSetting Setting(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change, CustomKinds kinds)
+	private static ChangedSetting Setting(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change, CustomKinds kinds, StoredDefaults? ofThisPc)
 	{
 		// The library is the item itself, and has nothing but its name. So are these.
 		var name = change.Path is ["deviceFile"] || ChangeText.IsSaidWhole(change.Path) ? string.Empty : change.Path.Length == 1 ? "Name" : ChangeText.Of(after, before, change, kinds).Setting;
@@ -308,10 +308,13 @@ public static class VersionChanges
 
 		if (ChangeText.Steps(before, change.Path) is { } old && ChangeText.Steps(after, change.Path) is { } steps)
 		{
-			return Steps(name, (before, old), (after, steps));
+			return Steps(name, (before, Timed(before, old)), (after, Timed(after, steps)));
 		}
 
 		return was == now ? new(name, null, "changed") : new(name, was, now);
+
+		ImmutableArray<ModeStep> Timed(ProfileDocument document, ImmutableArray<ModeStep> steps) => MacroStepNames.WithTimes(steps, document, ofThisPc,
+			change.Path is ["routes", var id, ..] ? document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id))?.Layer : change.Path[1]);
 	}
 
 	/// <summary>What is another in steps of the user's own code: "On press, step 2, count: 2 → 3".</summary>

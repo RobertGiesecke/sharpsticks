@@ -160,6 +160,24 @@ public sealed class ChangedPartsTests
 		Assert.Equal([expected], Lines(Changed(Steps(before), Steps(after))));
 
 	[Fact]
+	public void AWaitForTheUsualTime_SaysHowLongThatWas()
+	{
+		static ProfileDocument Of(string steps, string own) => Steps(steps) is var document
+			? document with { Defaults = EditorProfiles.Change("Parts", $$""" "defaults": [{ "type": "macroTimes", "values": { "heldMs": {{own}} } }] """).Defaults }
+			: throw new InvalidOperationException();
+		const string held = """{ "kind": "waitHeld" }""";
+		var (before, after) = (Of(held, "40"), Of($"{held}, {held}", "40"));
+		Assert.Equal(["On press: + wait the usual time (40 ms)"], Lines(Changed(before, after)));
+		Assert.Equal([("+ wait the usual time", false), (" (40 ms)", true), ("", false)], MacroStepNames.Pieces("+ wait the usual time (40 ms)"));
+
+		var macro = (MacroRouteDto)after.Routes!.Value.Single(static route => route.Id == "extra") with { Name = "Mine" };
+		var work = new Workspace("parts", 1, after with { Routes = [macro] });
+		var line = Assert.Single(Assert.Single(CardFacts.Of(work, new CardSubject.Control(new RouteText(work.Document).Line(macro).Output with { Control = macro }))).Lines);
+		Assert.Equal("wait the usual time (40 ms), wait the usual time (40 ms)", line.Text);
+		Assert.Equal([" (40 ms)", " (40 ms)"], line.Words.Where(static word => word.IsAside).Select(static word => word.Text));
+	}
+
+	[Fact]
 	public void AStepThatWasAlsoChangedHere_SaysAllThreeOutputs()
 	{
 		static ProfileDocument Of(string output) => Steps(Press(output)) is var document

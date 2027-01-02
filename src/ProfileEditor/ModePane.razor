@@ -217,7 +217,7 @@
 								else
 								{
 									<PickerButton Id="@($"{StepId(list, index)}-what")" Action="Change step…" Class="@(step.Kind == ModeStepKind.Unsupported ? "b mode-text bad" : "b mode-text")" Title="@ModeSteps.ChangeHint(step)" Of="CardSubject.OfStep(names, step.Actions[0])"
-									              Page="() => ReplaceStep(list, index, step)">@ModeSteps.Label(step)</PickerButton>
+									              Page="() => ReplaceStep(list, index, step)">@ModeSteps.Label(step)@if (step.Time is { } time) {@(" ")<span class="d">@time</span>}</PickerButton>
 								}
 								<span @onpointerdown:stopPropagation="true"><ControlLink End="names.Target(step.Actions[0])" IsIcon="true"/></span>
 								<button class="q" style="padding: 0 4px" title="Remove this step." aria-label="Remove step" @onclick="() => RemoveStep(list, index)" @onpointerdown:stopPropagation="true">×</button>
@@ -592,7 +592,7 @@
 		StepDrop.Set(null);
 	}
 
-	private ImmutableArray<ModeStep> Steps(StepList list) => Steps(Work.Document, Work.Layer, list);
+	private ImmutableArray<ModeStep> Steps(StepList list) => MacroStepNames.WithTimes(Steps(Work.Document, Work.Layer, list), Work.Document, Work.DefaultsOfThisPc, Work.Layer.Id);
 
 	private static ImmutableArray<ModeStep> Steps(ProfileDocument document, LayerDto layer, StepList list) =>
 		ModeSteps.Read(document, list == StepList.Enter ? layer.OnActivated : layer.OnDeactivated);
