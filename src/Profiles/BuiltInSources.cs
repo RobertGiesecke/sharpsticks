@@ -94,7 +94,7 @@ public static partial class BuiltInSources
 			Axis = values.Get(Settings.Axis).AxisSource<IAxisSource>(),
 			Min = values.Get(Settings.Min).Number(),
 			Max = values.Get(Settings.Max).Number(),
-			Margin = values.TryGet(Settings.Margin, out var margin) ? margin.Number() : AxisZoneState.DefaultMargin,
+			Margin = values.TryGet(Settings.Margin, out var margin) ? margin.Number() : null,
 		},
 		static (source, values) =>
 		{
@@ -102,7 +102,10 @@ public static partial class BuiltInSources
 			values.Set(Settings.Axis, values.AxisSource(zone.Axis));
 			values.Set(Settings.Min, values.Number(zone.Min));
 			values.Set(Settings.Max, values.Number(zone.Max));
-			values.Set(Settings.Margin, values.Number(zone.Margin));
+			if (zone.Margin is { } margin)
+			{
+				values.Set(Settings.Margin, values.Number(margin));
+			}
 		});
 
 	private static readonly CustomKind _ValueZone = Kind(ValueZone, "Value zone",

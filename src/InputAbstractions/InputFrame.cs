@@ -92,4 +92,10 @@ public sealed class InputFrame
 	public bool IsButtonPressed(ButtonSourceSlot slot) => _ButtonsPressed[slot.Index];
 
 	public bool IsButtonAvailable(ButtonSourceSlot slot) => _ButtonsAvailable[slot.Index];
+
+	/// <inheritdoc cref="AxesLost"/>
+	internal LossCause[]? ButtonsLost { get; init; }
+
+	/// <summary>Whether the button only reads as released because its device or its data is gone.</summary>
+	internal bool IsButtonLost(ButtonSourceSlot slot) => ButtonsLost is { } lost && lost[slot.Index] != LossCause.None;
 }

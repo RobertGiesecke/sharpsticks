@@ -97,6 +97,12 @@ public static class RuntimeBuilder
 		/// </summary>
 		public ImmutableArray<SmoothedAxisOutput> SmoothedOutputs { get; init; } = [];
 
+		/// <summary>
+		/// Where output axes are until somebody moves the input of their route: <c>AtStart = [vJoy.BindAxis(Axis.Z).StartAt(-1)]</c> for a throttle
+		/// that is closed at first, wherever the lever is.
+		/// </summary>
+		public ImmutableArray<StartAxisOutput> AtStart { get; init; } = [];
+
 		public required ImmutableArray<TInputDevice> ConnectedDevices { get; init; }
 
 		/// <summary>What happens if a route reads a device that is not among <see cref="ConnectedDevices"/>.</summary>
@@ -373,7 +379,7 @@ public static class RuntimeBuilder
 						$"AxisZoneRoute: Max ({route.Max}) must be >= Min ({route.Min}).");
 				}
 
-				if (route.Mode == AxisZoneTriggerMode.Pulse && route.PulseDuration <= TimeSpan.Zero)
+				if (route.Mode == AxisZoneTriggerMode.Pulse && route.PulseDuration is { } pulse && pulse <= TimeSpan.Zero)
 				{
 					throw new InvalidOperationException(
 						"AxisZoneRoute.PulseDuration must be positive when Mode is Pulse.");
@@ -456,6 +462,28 @@ public static class RuntimeBuilder
 			foreach (var output in options.SmoothedOutputs.IsDefault ? [] : options.SmoothedOutputs)
 			{
 				output.Smoothing.Check();
+			}
+
+			var starts = options.AtStart.IsDefault ? [] : options.AtStart;
+			foreach (var start in starts)
+			{
+				if (start.Output.OutputDeviceId < 1)
+				{
+					throw new InvalidOperationException("Output device ids are 1-based.");
+				}
+
+				if (!(start.Position is >= -1.0 and <= 1.0))
+				{
+					throw new InvalidOperationException($"{start.Output}: the position at the start is from -1 to 1.");
+				}
+
+				if (starts.Count(other => other.Output == start.Output) > 1)
+				{
+					throw new InvalidOperationException($"{start.Output} has two positions at the start.");
+				}
+
+				// Also without a route, somebody has to put it there.
+				referencedOutputDeviceIds.Add(start.Output.OutputDeviceId);
 			}
 
 			foreach (var output in auxiliaryOutputButtons)
@@ -602,9 +630,9 @@ public static class RuntimeBuilder
 						}
 					}
 
-					if (!options.SmoothedOutputs.IsDefaultOrEmpty)
+					if (!options.SmoothedOutputs.IsDefaultOrEmpty || !starts.IsEmpty)
 					{
-						runtime.UseSmoothing(options.SmoothedOutputs);
+						runtime.UseSmoothing(options.SmoothedOutputs.IsDefault ? [] : options.SmoothedOutputs, starts);
 					}
 
 					return runtime;
@@ -740,6 +768,14 @@ public static class RuntimeBuilder
 							foreach (var number in macroButtonNumbers)
 							{
 								buttonCount = Math.Max(buttonCount, (uint)number);
+							}
+						}
+
+						foreach (var start in starts)
+						{
+							if (start.Output.OutputDeviceId == deviceId && !declaredAxes.Contains(start.Output.Axis))
+							{
+								declaredAxes = declaredAxes.Add(start.Output.Axis);
 							}
 						}
 

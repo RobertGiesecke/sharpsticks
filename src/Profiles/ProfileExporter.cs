@@ -357,7 +357,7 @@ public static partial class ProfileExporter
 			Inverted = Unless(zone.Inverted, false),
 			Mode = Unless(zone.Mode, AxisZoneTriggerMode.Hold),
 			// Without pulses the duration has no effect.
-			PulseMs = zone.Mode == AxisZoneTriggerMode.Pulse ? zone.PulseDuration.TotalMilliseconds : null,
+			PulseMs = zone.Mode == AxisZoneTriggerMode.Pulse ? zone.PulseDuration?.TotalMilliseconds : null,
 		};
 
 		private FineAxisRouteDto ToFineAxis(FineAxisRoute route, string id, string layer)

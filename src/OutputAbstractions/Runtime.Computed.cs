@@ -59,8 +59,26 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		/// </summary>
 		public byte Loss;
 
-		/// <summary>The edges of a zone, and those that count while it is on.</summary>
-		public double Low, High, OuterLow, OuterHigh;
+		/// <summary>The edges of a zone, and how far past each of them it may still be on at most.</summary>
+		public double Low, High, MostBelow, MostAbove;
+
+		/// <summary>How far past an edge a zone is still on. Null if it has a margin of its own in there.</summary>
+		public FollowedSettings<ZoneSettings>? Zones;
+		public double OwnMargin;
+
+		public readonly double Margin => Zones is { } zones ? zones.Current.Margin : OwnMargin;
+
+		/// <summary>Only for a zone. What is inside is enough to come in, and it lets go only past the margin.</summary>
+		public readonly bool IsInZone(double value)
+		{
+			if (!IsOn)
+			{
+				return value >= Low && value <= High;
+			}
+
+			var margin = Margin;
+			return value >= Low - Math.Min(margin, MostBelow) && value <= High + Math.Min(margin, MostAbove);
+		}
 
 		// Only for custom ones.
 		public IRuntimeAxisSource? Axis;
@@ -273,21 +291,25 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	private int AddZone(AxisZoneState zone)
 	{
-		if (!(zone.Min <= zone.Max) || !(zone.Margin >= 0))
+		if (!(zone.Min <= zone.Max) || zone.Margin is { } own && !(own >= 0))
 		{
 			throw new InvalidOperationException($"{zone}: Max can't be below Min, and Margin can't be below 0.");
+		}
+
+		if (zone.Entry != ZoneEntry.Any)
+		{
+			return AddDirectedZone(zone);
 		}
 
 		var input = RegisterInputs(zone, () => AddAxisSource(zone.Axis)).Index;
 		return AddComputed(new()
 		{
 			Kind = ComputedKind.Zone, Slot = _ButtonSourceRegistry!.Count, Input = input, IsInverted = zone.Inverted,
-			Low = zone.Min, High = zone.Max, OuterLow = zone.Min - Margin(zone.Min - AxisArithmetic.Lowest(zone.Axis)), OuterHigh = zone.Max + Margin(1.0 - zone.Max),
+			Low = zone.Min, High = zone.Max, Zones = zone.Margin is null ? Follow(zone.Settings) : null, OwnMargin = zone.Margin ?? 0.0,
+			// An axis that can't get past the margin would stay in the zone.
+			MostBelow = ZoneSide.MostMargin(zone.Min - AxisArithmetic.Lowest(zone.Axis)), MostAbove = ZoneSide.MostMargin(1.0 - zone.Max),
 			AxisInputs = [], ButtonInputs = [],
 		}, zone);
-
-		// An axis that can't get past the margin would stay in the zone. At the end itself there is nothing to leave.
-		double Margin(double toEnd) => toEnd > 0.0 ? Math.Min(zone.Margin, toEnd / 2.0) : zone.Margin;
 	}
 
 	private int AddToggle(ToggleState toggle)
@@ -381,9 +403,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					var available = _AxisAvailable[slot.Input];
 					var value = _AxisValues[slot.Input];
 					// Once the axis is back, it has to come into the zone itself again.
-					slot.IsOn = available && (slot.IsOn
-						? value >= slot.OuterLow && value <= slot.OuterHigh
-						: value >= slot.Low && value <= slot.High);
+					slot.IsOn = available && slot.IsInZone(value);
 					buttonsPressed[slot.Slot] = available && slot.IsOn != slot.IsInverted;
 					buttonsAvailable[slot.Slot] = available;
 					break;
@@ -447,9 +467,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					var available = _AxisAvailable[slot.Input] && lost == LossCause.None;
 					var value = _AxisValues[slot.Input];
 					// Once the axis is back, it has to come into the zone itself again.
-					slot.IsOn = available && (slot.IsOn
-						? value >= slot.OuterLow && value <= slot.OuterHigh
-						: value >= slot.Low && value <= slot.High);
+					slot.IsOn = available && slot.IsInZone(value);
 					var pressed = available && slot.IsOn != slot.IsInverted;
 					if (lost != LossCause.None || slot.Loss != 0)
 					{
@@ -578,6 +596,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 
 		var lost = afterLoss ? ReadsLost(in slot) : LossCause.None;
+		if ((!available || lost != LossCause.None) && slot.Custom is ILettingGoRuntimeModifier holding)
+		{
+			holding.LetGo();
+		}
 
 		if (slot.Axis is { } axis)
 		{
@@ -626,13 +648,18 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			ref var slot = ref _ComputedSlots[index];
 			var source = _ComputedSources[index];
-			if (slot.Kind is ComputedKind.Zone or ComputedKind.Toggle or ComputedKind.Compared or ComputedKind.Combined)
+			if (slot.Kind is ComputedKind.Zone or ComputedKind.Toggle or ComputedKind.Compared or ComputedKind.Combined || slot.Button is DirectedZone)
 			{
 				for (var oldIndex = 0; oldIndex < old._ComputedSlots.Length; oldIndex++)
 				{
 					if (IsSame(source, old._ComputedSources[oldIndex]))
 					{
 						slot.IsOn = old._ComputedSlots[oldIndex].IsOn;
+						if (slot.Button is DirectedZone directed && old._ComputedSlots[oldIndex].Button is DirectedZone before)
+						{
+							directed.ContinueFrom(before);
+						}
+
 						if (slot.Kind != ComputedKind.Toggle && old._ComputedSlots[oldIndex].Loss is not 0 and var loss)
 						{
 							// Its device is still lost, or it still waits to be left once.

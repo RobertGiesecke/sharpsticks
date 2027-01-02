@@ -293,15 +293,24 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private sealed class OutputAxisToButtonRoute
 	{
 		public required AxisSourceSlot SourceSlot { get; init; }
+		public required IAxisSource Source { get; init; }
 		public required double Min { get; init; }
 		public required double Max { get; init; }
 		public required bool IncludeMax { get; init; }
 		public required bool Inverted { get; init; }
 		public required AxisZoneTriggerMode Mode { get; init; }
-		public required long PulseDurationTicks { get; init; }
+		public required TimeSpan? OwnPulse { get; init; }
+		public required FollowedSettings<ZoneSettings> Settings { get; init; }
+		public required ZoneEntry Entry { get; init; }
 		public required OutputButtonStateIndex OutputButtonStateIndex { get; init; }
 
 		public ZoneActivation Zone;
+
+		/// <summary>Only for one with an <see cref="Entry"/>.</summary>
+		public ZoneSide Side;
+
+		/// <summary>Of a pulse that begins now. It keeps this until it is over.</summary>
+		public double PulseSeconds => OwnPulse?.TotalSeconds ?? Settings.Current.PulseMs / 1000.0;
 	}
 
 	// Per-zone Hold/Pulse state, shared by vJoy-button and mouse-button zones.
@@ -315,19 +324,18 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	/// <summary>
 	/// Advances one zone's Hold/Pulse state for this frame and returns whether it is
 	/// asserting. <c>Hold</c> asserts while in range; <c>Pulse</c> asserts for
-	/// <paramref name="pulseDurationTicks"/> on entering range, then waits (cooldown)
+	/// the pulse of the route on entering range, then waits (cooldown)
 	/// until the axis leaves the zone. The earliest live pulse deadline is folded into
 	/// <paramref name="earliestDeadline"/> so the run loop can wake to end the pulse.
 	/// </summary>
-	private static bool AdvanceZoneActivation(
+	private bool AdvanceZoneActivation(
 		bool inRange,
-		AxisZoneTriggerMode mode,
-		long pulseDurationTicks,
+		OutputAxisToButtonRoute route,
 		long now,
-		ref ZoneActivation zone,
 		ref long? earliestDeadline)
 	{
-		if (mode == AxisZoneTriggerMode.Hold)
+		ref var zone = ref route.Zone;
+		if (route.Mode == AxisZoneTriggerMode.Hold)
 		{
 			zone.IsAsserting = inRange;
 			return inRange;
@@ -355,7 +363,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		else if (inRange)
 		{
 			zone.IsAsserting = true;
-			zone.PulseDeadlineTicks = now + pulseDurationTicks;
+			zone.PulseDeadlineTicks = now + (long)(route.PulseSeconds * _Time.Frequency);
 			if (earliestDeadline is null || zone.PulseDeadlineTicks < earliestDeadline)
 			{
 				earliestDeadline = zone.PulseDeadlineTicks;
@@ -601,12 +609,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			..mergedAxisZoneRoutes.Select(route => new OutputAxisToButtonRoute
 			{
 				SourceSlot = RegisterAxisSource(route.Source),
+				Source = route.Source,
 				Min = route.Min,
 				Max = route.Max,
 				IncludeMax = route.IncludeMax,
 				Inverted = route.Inverted,
 				Mode = route.Mode,
-				PulseDurationTicks = (long)(route.PulseDuration.TotalSeconds * timeSource.Frequency),
+				OwnPulse = route.PulseDuration,
+				Settings = Follow(route.Settings),
+				Entry = route.Entry,
 				OutputButtonStateIndex = _OutputStateIndexByTarget[route.Target],
 			})
 		];
@@ -739,7 +750,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_NextDevices = [.._DeviceSlots];
 		_AxisNeutral = [.._JoystickAxisSlots.Select(static slot => slot.Binding.NeutralValue)];
 		UseLacking(FindLacking(_DeviceSlots));
-		_Frame = new(_CurrentStates, _AxisValues, _AxisAvailable, _ButtonsPressed, _ButtonsAvailable) { AxesLost = _AxisLost };
+		_Frame = new(_CurrentStates, _AxisValues, _AxisAvailable, _ButtonsPressed, _ButtonsAvailable) { AxesLost = _AxisLost, ButtonsLost = _ButtonsLost };
 		_AxisSourceRegistry.Dispose();
 		_ButtonSourceRegistry.Dispose();
 		_JoystickAxisSlotBuilder.Dispose();
@@ -1129,6 +1140,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			if (_LostIsNeutral && (Array.IndexOf(_DeviceSlots, null) >= 0 || _Lacking is not null))
 			{
 				// What is missing from the start counts as let go, and the outputs say so before anything moves.
+				_DevicesChanged.Set();
+			}
+
+			if (_HasStartPositions)
+			{
 				_DevicesChanged.Set();
 			}
 
@@ -1731,18 +1747,24 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			var route = _AxisToButtonRoutes[i];
 			var inRange = false;
+			if (route.Entry != ZoneEntry.Any)
+			{
+				NoteSide(route);
+			}
+
 			if (_ActiveSelection.Zones[i] && _Frame.IsAxisAvailable(route.SourceSlot))
 			{
 				var value = _Frame.GetAxisValue(route.SourceSlot);
 				var inBand = value >= route.Min &&
-				             (route.IncludeMax ? value <= route.Max : value < route.Max);
+				             (route.IncludeMax ? value <= route.Max : value < route.Max) &&
+				             route.Side.Allows(route.Entry);
 				// Inverted asserts outside the band; a missing device stays unasserted either way.
 				inRange = route.Inverted ? !inBand : inBand;
 			}
 
 			var wasAsserting = route.Zone.IsAsserting;
 			var asserting = _ActiveSelection.Zones[i] && AdvanceZoneActivation(
-				inRange, route.Mode, route.PulseDurationTicks, now, ref route.Zone, ref earliestDeadline);
+				inRange, route, now, ref earliestDeadline);
 			if (!_ActiveSelection.Zones[i]) route.Zone = default;
 
 			if (asserting == wasAsserting)

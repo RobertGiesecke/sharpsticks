@@ -20,6 +20,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - A smoothed lever of a blend (`LeverSmoothingTimeConstant`) now arrives at its end without `Stateful` too. Before, the output could stop short of it when the lever stood still.
 - The overlay (`SharpSticks.Overlay.Integration` and what belongs to it) has its own repository now, github.com/SharpSticks/SharpSticks.Overlay, and its own version. A script that uses it needs at least `0.1.0-preview.4` of it.
 - Buttons of a vJoy device that are held when a script ends are let go. They used to stay pressed until something else wrote them.
+- `AxisZoneRoute.PulseDuration`, the same in the other kinds of zones, and `AxisZoneState.Margin` can be null now, which means the usual value. Setting them is as before. Only code that reads one of them has to expect null.
 
 ### New for scripts
 
@@ -40,6 +41,15 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Several modifiers one after the other: in `curve.Then(blend)`, the blend gets what the curve gives. It can stand wherever a modifier can, also inside another one.
 - A button can count in other ways than while it is held: `Tapped()`, `HeldFor()`, `PressedTwice()`, `PressedOnce()` and `ToggledOrHeld()` work on everything that is a button, also a hat direction, a key or a zone. `trigger.Tapped()` and `trigger.HeldFor(500)` in two routes give one button two functions.
 - `IButtonModifier` and `IRuntimeButtonModifier` are gone. Nothing ever called them.
+- A curve through any number of points, straight or rounded: `new PointsCurve { Points = [new(0, 0), new(0.5, 0.2), new(1, 1)], SameOnBothSides = true }`. A rounded one never goes beyond its points. `AxisCurve.ToPoints()` makes one from a curve with an exponent, and `PointsCurve.Deadzone` one from the four values of a deadzone.
+- `RoundDeadzone` is a deadzone in the shape of a circle for the two axes of a stick. `RoundDeadzone.ForBoth` makes the one for each axis.
+- `Trim` moves the center of an axis with buttons: hold the position of now, more, less, and back to zero.
+- `MovedAxis` is an axis that stays where it is until a small stick or two buttons move it, such as a throttle.
+- `lever.RouteSteps(...)` presses a button or a key for each step that an axis moves up, and another one for each step down.
+- A zone can count only if the axis comes from below or from above, with `Entry`.
+- Merged axes have two more modes: `FartherFromCenter` and `CloserToCenter`.
+- `BuildOptions.AtStart` puts output axes somewhere until somebody moves them: `AtStart = [vJoy.BindAxis(Axis.Z).StartAt(-1)]`.
+- `WithEnds` says where a worn axis really ends and rests. What is left of its travel is then all of it.
 - Zones, toggles and inverted buttons as inputs. `InEqualZones` divides an axis into several zones of the same width.
 - `seesaw.SplitIntoHalves(...)` is the opposite of `MergeWith`: one axis moves two outputs, each with one half of its travel. `SplitAxisOptions` says where it is split, how far around that both outputs rest, and whether each moves over its whole travel or from its center. Each half has its own modifier.
 - Hat switches: every direction can be used like a button, for example `Stick.Hats.Hat1.Up`. Up, right, down and left also count as pressed on the diagonals beside them.

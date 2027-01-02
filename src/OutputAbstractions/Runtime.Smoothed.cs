@@ -7,9 +7,12 @@ namespace SharpSticks.OutputAbstractions;
 public sealed partial class Runtime<TInputDevice, TOutputDevice>
 {
 	/// <summary>An output axis that goes to its value over time.</summary>
-	private sealed class SmoothedOutput(SmoothingFilter filter, int place) : ITunableModifier
+	private sealed class SmoothedOutput(SmoothingFilter filter, int place, StartPosition? start) : ITunableModifier
 	{
 		public SmoothingFilter Filter { get; } = filter;
+
+		/// <summary>Null without one. It can also be over.</summary>
+		public StartPosition? Start { get; } = start;
 
 		/// <summary>In <see cref="LayerRoutingTable.AxisOutputs"/>.</summary>
 		public int Place { get; } = place;
@@ -39,40 +42,60 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private long _SmoothedAt;
 
 	/// <summary>Called once by the builder, before the first frame.</summary>
-	internal void UseSmoothing(ImmutableArray<SmoothedAxisOutput> smoothed)
+	/// <param name="smoothed">What is smoothed.</param>
+	/// <param name="starts">What waits somewhere until it is moved. That is the same place, before the smoothing.</param>
+	internal void UseSmoothing(ImmutableArray<SmoothedAxisOutput> smoothed, ImmutableArray<StartAxisOutput> starts)
 	{
+		_HasStartPositions = !starts.IsEmpty;
+		_StartsWithoutRoute = FindStartsWithoutRoute(starts);
 		var outputs = _LayerTable.AxisOutputs;
 		using var found = new PooledList<SmoothedOutput>();
 		for (var place = 0; place < outputs.Length; place++)
 		{
 			var route = _AxisRoutes[outputs[place]];
+			var binding = new OutputAxisBinding(route.OutputDevice.DeviceId, route.OutputAxis);
+			Smoothing? smoothing = null;
 			foreach (var output in smoothed)
 			{
-				if (output.Output.OutputDeviceId != route.OutputDevice.DeviceId || output.Output.Axis != route.OutputAxis)
+				if (output.Output == binding)
 				{
-					continue;
+					smoothing = output.Smoothing;
+					break;
 				}
+			}
 
-				var one = new SmoothedOutput(new(output.Smoothing, Smoothing.FullAxis), place);
-				found.Add(one);
-				if (output.Smoothing.Id is { } id)
+			StartPosition? start = null;
+			foreach (var output in starts)
+			{
+				if (output.Output == binding)
 				{
-					_Tuning?.Add(id, one);
+					start = new(output.Position);
 				}
+			}
 
-				foreach (var other in _AxisRoutes)
+			if (smoothing is null && start is null)
+			{
+				continue;
+			}
+
+			// Without any time it only passes the values on.
+			var one = new SmoothedOutput(new(smoothing ?? new Smoothing { Over = TimeSpan.Zero }, Smoothing.FullAxis), place, start);
+			found.Add(one);
+			if (smoothing?.Id is { } id)
+			{
+				_Tuning?.Add(id, one);
+			}
+
+			foreach (var other in _AxisRoutes)
+			{
+				if (ReferenceEquals(other.OutputDevice, route.OutputDevice) && other.OutputAxis == route.OutputAxis)
 				{
-					if (ReferenceEquals(other.OutputDevice, route.OutputDevice) && other.OutputAxis == route.OutputAxis)
-					{
-						other.Smoothed = one;
-					}
+					other.Smoothed = one;
 				}
-
-				break;
 			}
 		}
 
-		if (found.Count == 0)
+		if (found.Count == 0 && _StartsWithoutRoute is null)
 		{
 			return;
 		}
@@ -110,8 +133,19 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var now = _Time.GetTimestamp();
 		var elapsed = (now - _SmoothedAt) / (double)_Time.Frequency;
 		_SmoothedAt = now;
+		if (_StartsWithoutRoute is { } starts)
+		{
+			_StartsWithoutRoute = null;
+			WriteStarts(starts);
+		}
+
 		foreach (var output in smoothed)
 		{
+			if (output.Start is { IsHeld: true } start && IsHeldAtStart(output, start))
+			{
+				continue;
+			}
+
 			if (double.IsNaN(output.Target))
 			{
 				continue;
@@ -171,14 +205,18 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	/// <summary>The axes stay where they are, and go on from there.</summary>
 	private void ContinueSmoothed(Runtime<TInputDevice, TOutputDevice> old)
 	{
+		// They were written long ago, or the profile has only got them now.
+		_StartsWithoutRoute = null;
 		foreach (var output in _SmoothedOutputs ?? [])
 		{
+			output.Start?.End();
 			var mine = _AxisRoutes[_LayerTable.AxisOutputs[output.Place]];
 			foreach (var before in old._SmoothedOutputs ?? [])
 			{
 				var route = old._AxisRoutes[old._LayerTable.AxisOutputs[before.Place]];
 				if (route.OutputDevice.DeviceId == mine.OutputDevice.DeviceId && route.OutputAxis == mine.OutputAxis)
 				{
+					output.Start?.ContinueFrom(before.Start);
 					output.Filter.ContinueFrom(before.Filter);
 					output.Target = before.Target;
 					_SmoothedAt = old._SmoothedAt;

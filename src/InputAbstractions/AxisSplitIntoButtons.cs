@@ -33,6 +33,8 @@ public sealed record AxisSplitIntoButtons : ICombinedRoute, IConfigurableRoute
 				Mode = o.Mode,
 				PulseDuration = o.PulseDuration,
 				Inverted = o.Inverted,
+				Entry = o.Entry,
+				Settings = o.Settings,
 			});
 		}
 
@@ -46,7 +48,14 @@ public readonly record struct AxisZoneOptions()
 {
 	public bool IncludeMax { get; init; } = true;
 	public AxisZoneTriggerMode Mode { get; init; } = AxisZoneTriggerMode.Hold;
-	public TimeSpan PulseDuration { get; init; } = TimeSpan.FromMilliseconds(50);
+	/// <summary>Only used when <see cref="Mode"/> is <see cref="AxisZoneTriggerMode.Pulse"/>. Null: that of the <see cref="Settings"/>.</summary>
+	public TimeSpan? PulseDuration { get; init; }
+
+	/// <inheritdoc cref="ZoneEntry"/>
+	public ZoneEntry Entry { get; init; }
+
+	/// <summary>Named settings that count here. Null: those of the mode, the profile or this PC.</summary>
+	public ZoneSettings? Settings { get; init; }
 
 	/// <summary>Assert while the axis is <em>outside</em> the zone instead of inside.</summary>
 	public bool Inverted { get; init; }

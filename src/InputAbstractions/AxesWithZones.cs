@@ -21,6 +21,8 @@ public sealed record AxesWithZones : ICombinedRoute, IConfigurableRoute
 				Mode = o.Mode,
 				PulseDuration = o.PulseDuration,
 				Inverted = o.Inverted,
+				Entry = o.Entry,
+				Settings = o.Settings,
 			};
 		}
 	}

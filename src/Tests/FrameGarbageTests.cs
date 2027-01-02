@@ -78,6 +78,46 @@ public sealed class FrameGarbageTests : IDisposable
 		return AllocatedBytes.Since(start);
 	}
 
+	/// <summary>Points, a round deadzone, trim, an axis that stays, steps and zones with a side, all of them moving.</summary>
+	[Fact]
+	public void EverythingThatMovesAxes()
+	{
+		var (x, y, slider) = (_Stick.BindAxis(Axis.X), _Stick.BindAxis(Axis.Y), _Stick.BindAxis(Axis.Slider1));
+		var (deadzone, other) = RoundDeadzone.ForBoth(x, y);
+		using var runtime = _Fakes.BuildRuntime(new()
+		{
+			Name = "test", ConnectedDevices = _Fakes.InputDevices, InputSynthesizer = _Synthesizer, AtStart = [_Output.BindAxis(Axis.X).StartAt(-1)],
+			Routes =
+			[
+				x.RouteTo(_Output.BindAxis(Axis.X), modifier: deadzone.Then(new PointsCurve { Points = [default, new(0.5, 0.2), new(1, 1)], Rounded = true, SameOnBothSides = true })),
+				y.RouteTo(_Output.BindAxis(Axis.Y), modifier: other.Then(new Trim { Hold = _Stick.BindButton(1), More = _Stick.BindButton(2), BackToZero = _Stick.BindButton(3) })),
+				new MovedAxis { MovedBy = slider, More = _Stick.BindButton(4) }.RouteTo(_Output.BindAxis(Axis.Rx)),
+				x.MergeWith(y, new() { OutputBinding = _Output.BindAxis(Axis.Ry), Mode = MergeMode.FartherFromCenter }),
+				slider.RouteSteps(new() { More = _Output.BindButton(1), Less = _Output.BindButton(2), PulseDuration = FromTicks(4 * TicksPerMillisecond) }),
+				slider.RouteWhenInRange(0.2, 0.6, _Output.BindButton(3), new() { Entry = ZoneEntry.FromBelow, Mode = AxisZoneTriggerMode.Pulse }),
+				slider.InZone(0.2, 0.6, entry: ZoneEntry.FromAbove).RouteTo(_Output.BindButton(4)),
+				slider.InZone(0.2, 0.6).RouteTo(_Output.BindButton(5)),
+			],
+		});
+		AssertNoGarbage(runtime, frame =>
+		{
+			_Stick.SetAxisValue(Axis.X, frame % 20 / 10.0 - 1.0);
+			_Stick.SetAxisValue(Axis.Y, frame % 14 / 7.0 - 1.0);
+			_Stick.SetAxisValue(Axis.Slider1, frame % 40 / 20.0 - 1.0);
+			for (var button = 1; button <= 4; button++)
+			{
+				if (frame % (7 * button) < 3)
+				{
+					_Stick.PressButton(button);
+				}
+				else
+				{
+					_Stick.ReleaseButton(button);
+				}
+			}
+		});
+	}
+
 	[Fact]
 	public void LayerChanges_AndWhatTheyDo()
 	{

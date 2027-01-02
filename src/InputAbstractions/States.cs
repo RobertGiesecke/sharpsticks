@@ -2,7 +2,7 @@ namespace SharpSticks.InputAbstractions;
 
 /// <summary>
 /// A button that is pressed while an axis is between two positions. Make one with
-/// <see cref="StateExtensions.InZone(IAxisSource, double, double, double)"/>. Entering the zone is the press, leaving it the release.
+/// <see cref="StateExtensions.InZone(IAxisSource, double, double, double?, ZoneEntry)"/>. Entering the zone is the press, leaving it the release.
 /// </summary>
 /// <remarks>While the axis is unavailable, the button is too, inverted or not.</remarks>
 public sealed record AxisZoneState : IButtonSource
@@ -18,11 +18,21 @@ public sealed record AxisZoneState : IButtonSource
 	/// <summary>The upper edge, which belongs to the zone.</summary>
 	public required double Max { get; init; }
 
-	/// <summary>How far outside the axis has to be before the button lets go, so that it doesn't flicker at an edge. At most half the way to the end of the axis.</summary>
-	public double Margin { get; init; } = DefaultMargin;
+	/// <summary>
+	/// How far outside the axis has to be before the button lets go, so that it doesn't flicker at an edge. At most half the way to the end of the axis.
+	/// Null: that of the <see cref="Settings"/>.
+	/// </summary>
+	[InPlaceOf(nameof(Settings), nameof(ZoneSettings.Margin))]
+	public double? Margin { get; init; }
 
-	/// <summary>Pressed outside of the zone instead.</summary>
+	/// <summary>Named settings that count here. Null: those of the mode, the profile or this PC.</summary>
+	public ZoneSettings? Settings { get; init; }
+
+	/// <summary>Pressed outside of the zone instead. With an <see cref="Entry"/>, also in the zone if the axis has come from the other side.</summary>
 	public bool Inverted { get; init; }
+
+	/// <inheritdoc cref="ZoneEntry"/>
+	public ZoneEntry Entry { get; init; }
 
 	public void FillDevices(ICollection<int> deviceIds) => Axis.FillDevices(deviceIds);
 }
@@ -70,8 +80,9 @@ public static class StateExtensions
 	/// <param name="min">The lower edge.</param>
 	/// <param name="max">The upper edge.</param>
 	/// <param name="margin">See <see cref="AxisZoneState.Margin"/>.</param>
-	public static AxisZoneState InZone(this IAxisSource axis, double min, double max, double margin = AxisZoneState.DefaultMargin) =>
-		new() { Axis = axis, Min = min, Max = max, Margin = margin };
+	/// <param name="entry">From which side it has to come.</param>
+	public static AxisZoneState InZone(this IAxisSource axis, double min, double max, double? margin = null, ZoneEntry entry = ZoneEntry.Any) =>
+		new() { Axis = axis, Min = min, Max = max, Margin = margin, Entry = entry };
 
 	/// <summary>Pressed while the value is from <paramref name="min"/> to <paramref name="max"/>, in its own unit. Both belong to the zone.</summary>
 	/// <remarks>It lets go a little outside, see <see cref="ComparedState.ValueMargin"/>. Whole numbers need no such margin.</remarks>
@@ -107,7 +118,7 @@ public static class StateExtensions
 	/// <param name="to">Where the last one ends.</param>
 	/// <param name="margin">See <see cref="AxisZoneState.Margin"/>.</param>
 	/// <returns>From the lowest to the highest.</returns>
-	public static ImmutableArray<AxisZoneState> InEqualZones(this IAxisSource axis, int count, double? from = null, double to = 1.0, double margin = AxisZoneState.DefaultMargin)
+	public static ImmutableArray<AxisZoneState> InEqualZones(this IAxisSource axis, int count, double? from = null, double to = 1.0, double? margin = null)
 	{
 		ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
 		var start = from ?? AxisArithmetic.Lowest(axis);

@@ -283,6 +283,8 @@ public static class BindingExtensions
 			Mode = o.Mode,
 			PulseDuration = o.PulseDuration,
 			Inverted = o.Inverted,
+			Entry = o.Entry,
+			Settings = o.Settings,
 		};
 	}
 
@@ -304,6 +306,8 @@ public static class BindingExtensions
 			Mode = o.Mode,
 			PulseDuration = o.PulseDuration,
 			Inverted = o.Inverted,
+			Entry = o.Entry,
+			Settings = o.Settings,
 		};
 	}
 
@@ -325,6 +329,8 @@ public static class BindingExtensions
 				Mode = o.Mode,
 				PulseDuration = o.PulseDuration,
 				Inverted = o.Inverted,
+				Entry = o.Entry,
+				Settings = o.Settings,
 			};
 		}
 	}

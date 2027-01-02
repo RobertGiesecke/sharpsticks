@@ -20,6 +20,9 @@ internal readonly record struct AxisSourceEvent(int DeviceId, Axis Axis)
 		ComputedAxisBinding computed => computed.Source,
 		_ => source,
 	};
+
+	/// <summary>The steps of an axis are the axis, also if they are something else for the frame loop.</summary>
+	public static object? KeyOf(IButtonSource? source) => source is ComparedState { Value: StepPresses steps } ? KeyOf(steps.Axis) : source;
 }
 internal readonly record struct MouseTargetEvent(MouseDirection Direction);
 internal readonly record struct ScrollTargetEvent(ScrollAxis Axis, MouseScrollUnit Unit);
@@ -138,7 +141,7 @@ public sealed class LayerRoutingTable
 		var infos = new LayerRouteInfo[buttons.Length + axes.Length + macros.Length + zones.Length + mouse.Length + scroll.Length];
 		var offset = 0;
 		foreach (var entry in buttons)
-			infos[offset++] = new(entry.LayerId, entry.Route.Source, entry.Route.Target, entry.Origins);
+			infos[offset++] = new(entry.LayerId, AxisSourceEvent.KeyOf(entry.Route.Source), entry.Route.Target, entry.Origins);
 		foreach (var entry in axes)
 			infos[offset++] = new(entry.LayerId, AxisSourceEvent.KeyOf(entry.Route.Source), entry.Route.OutputBinding, entry.Origins, true);
 		foreach (var entry in macros)

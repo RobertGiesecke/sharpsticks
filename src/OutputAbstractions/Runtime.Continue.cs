@@ -248,6 +248,19 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			{
 				positions[NameOfSmoothed(output)] = output.Filter.Value;
 			}
+
+			if (output.Start is { IsHeld: true } start)
+			{
+				positions[NameOfStart(output)] = start.Position;
+			}
+		}
+
+		foreach (var axis in MovedAxes)
+		{
+			if (axis.Axis.Id is { } id)
+			{
+				positions[NameOfMoved(id)] = axis.Position;
+			}
 		}
 
 		var layerNames = ((ITraceableRuntime)this).LayerNames;
@@ -342,6 +355,24 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			if (!handover.OutputsWereShared && handover.Positions.TryGetValue(NameOfSmoothed(output), out var position))
 			{
 				output.Put(position);
+			}
+
+			if (!handover.Positions.ContainsKey(NameOfStart(output)))
+			{
+				output.Start?.End();
+			}
+		}
+
+		if (!handover.OutputsWereShared)
+		{
+			_StartsWithoutRoute = null;
+		}
+
+		foreach (var axis in MovedAxes)
+		{
+			if (axis.Axis.Id is { } id && handover.Positions.TryGetValue(NameOfMoved(id), out var position))
+			{
+				axis.PutTo(position);
 			}
 		}
 
@@ -601,6 +632,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 
 		ContinueStates(old);
 		ContinueMouseSticks(old);
+		ContinueMovedAxes(old);
+		ContinueZoneSides(old);
 		ContinueModifiers(old);
 		ContinueModifierStates(old);
 		ContinueSmoothed(old);

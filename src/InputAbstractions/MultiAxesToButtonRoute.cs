@@ -16,8 +16,14 @@ public sealed record MultiAxesToButtonRoute : ICombinedRoute, IConfigurableRoute
 
 	public AxisZoneTriggerMode Mode { get; init; } = AxisZoneTriggerMode.Hold;
 
-	/// <summary>Only used when <see cref="Mode"/> is <see cref="AxisZoneTriggerMode.Pulse"/>.</summary>
-	public TimeSpan PulseDuration { get; init; } = TimeSpan.FromMilliseconds(50);
+	/// <summary>Only used when <see cref="Mode"/> is <see cref="AxisZoneTriggerMode.Pulse"/>. Null: that of the <see cref="Settings"/>.</summary>
+	public TimeSpan? PulseDuration { get; init; }
+
+	/// <inheritdoc cref="ZoneEntry"/>
+	public ZoneEntry Entry { get; init; }
+
+	/// <summary>Named settings that count here. Null: those of the mode, the profile or this PC.</summary>
+	public ZoneSettings? Settings { get; init; }
 
 	/// <summary>Assert while an axis is <em>outside</em> the zone instead of inside.</summary>
 	public bool Inverted { get; init; }
@@ -34,6 +40,8 @@ public sealed record MultiAxesToButtonRoute : ICombinedRoute, IConfigurableRoute
 			Mode = Mode,
 			PulseDuration = PulseDuration,
 			Inverted = Inverted,
+			Entry = Entry,
+			Settings = Settings,
 		});
 	}
 }

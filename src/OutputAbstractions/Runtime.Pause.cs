@@ -114,6 +114,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				continue;
 			}
 
+			if (target.Smoothed?.Start is { IsHeld: true } start)
+			{
+				WriteAtOnce(target, start.Position);
+				continue;
+			}
+
 			if (state.Route < 0)
 			{
 				continue;
