@@ -219,7 +219,7 @@ public sealed class DevicesPageTests
 		Assert.DoesNotContain("Unknown output", page.Text(".ss"), StringComparison.Ordinal);
 		await page.ClickAsync("#tab-devices");
 		Assert.Contains("Virtual stick 1", Row(page, "output/vjoy"), StringComparison.Ordinal);
-		Assert.Contains("vJoy device 1", Row(page, "output/vjoy"), StringComparison.Ordinal);
+		Assert.Contains(OperatingSystem.IsLinux() ? "SharpSticks Virtual Joystick 1" : "vJoy device 1", Row(page, "output/vjoy"), StringComparison.Ordinal);
 	}
 
 	[Fact]

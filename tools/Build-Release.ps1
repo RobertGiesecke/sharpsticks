@@ -35,7 +35,12 @@ try {
         }
     }
     Invoke-DotNet build src/Tests/Tests.csproj --no-restore @properties
-    Invoke-DotNet test src/Tests/Tests.csproj --no-build --no-restore @properties
+    # On GitHub, each failed test is named on the page of the run. Its log can only be read after a login.
+    & dotnet test src/Tests/Tests.csproj --no-build --no-restore @properties | ForEach-Object {
+        $_
+        if ($env:GITHUB_ACTIONS -and "$_" -match '^\s*(\[xUnit.*\]\s+)?(?<name>SharpSticks\.\S.*?)\s+\[FAIL\]') { "::error title=Failed test::$($Matches.name)" }
+    }
+    if ($LASTEXITCODE -ne 0) { throw "The tests failed ($LASTEXITCODE)" }
     if ($TestOnly) { return }
     Invoke-DotNet pack SharpSticks.slnx --no-restore @properties -o artifacts/release
 
