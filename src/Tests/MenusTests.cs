@@ -176,7 +176,7 @@ public sealed partial class MenusTests
 	[Fact]
 	public void EveryEntry_StandsForAControlOfThePage()
 	{
-		var names = Menus.Kinds.SelectMany(Menus.NamesOf).Where(static name => name != Menus.RenameControl).Order().Distinct();
+		var names = Menus.Kinds.SelectMany(Menus.NamesOf).Where(static name => name is not (Menus.RenameControl or Menus.GoToUse)).Order().Distinct();
 		var kinds = Menus.Kinds.Order();
 		var page = string.Concat(Directory.GetFiles(Path.Combine(RepositoryFolder.Path, "src", "ProfileEditor"), "*.razor").Select(File.ReadAllText));
 

@@ -1,7 +1,6 @@
-@* Below a modifier: which routes share it, as links, and the shared modifiers that nothing uses. *@
+@* Below a modifier: which routes share it, as links. *@
 @{
 	var modifierUses = Id is null ? 0 : DetailsCurves.Uses(Work.Document, Id);
-	var unused = IsInner || IsPart ? 0 : Entries.Count(static entry => entry.IsUnused);
 	var start = IsInner ? "This curve is shared, used" : "Shared, used";
 }
 @if (!IsPart || modifierUses > 1)
@@ -12,16 +11,16 @@
 			{
 				<button class="q" id="@(ElementId)-show" aria-expanded="@(_Shown == Id ? "true" : "false")" title="Show these routes." data-action="@($"{(_Shown == Id ? "Hide" : "List")} the routes that share {(IsInner ? "this curve" : "this modifier")}")" @onclick="() => { _Shown = _Shown == Id ? null : Id; }">@($"{start} by {modifierUses} routes")</button>@(". Changes here apply to all of them.")
 			}
+			else if (RouteId is null)
+			{
+				@($"This modifier is shared. {SharedReferences.Of(Work.Document, Id!).Sentence}")
+			}
 			else
 			{
 				@(Id is null ? "Used only by this route." : $"{start} only by this route.")
 			}
 			@(Origin is null ? null : $" {Origin}")
 		</span>
-		@if (unused > 0)
-		{
-			<PickerButton Id="unused-shared" Class="q" Action="Remove an unused shared modifier…" Title="Shared modifiers that nothing uses. Choose one to remove it. To use one again, pick it in the list above." Page="Unused">@($"{unused} not used…")</PickerButton>
-		}
 	</div>
 }
 @if (_Shown is { } shown && shown == Id)
@@ -55,10 +54,9 @@
 	[CascadingParameter] public ControlCards? Cards { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
-	[Parameter, EditorRequired] public string RouteId { get; set; } = null!;
 
-	/// <summary>All shared modifiers.</summary>
-	[Parameter, EditorRequired] public ImmutableArray<SharedModifier> Entries { get; set; }
+	/// <summary>The route that is shown. Null where it is a part of a shared modifier by itself.</summary>
+	[Parameter] public string? RouteId { get; set; }
 
 	/// <summary>The shared modifier that is shown. Null for the route's own.</summary>
 	[Parameter] public string? Id { get; set; }
@@ -80,24 +78,4 @@
 		Work.SelectRoute(route.Id);
 		return Task.CompletedTask;
 	}
-
-	private PickerPage Unused() => new()
-	{
-		Title = "Remove a shared modifier that nothing uses",
-		Items =
-		[
-			..SharedModifiers.Of(Work.Document).Where(static entry => entry.IsUnused).Select(entry => new PickerItem
-			{
-				Text = entry.Name,
-				Sub = SearchItems.Describe(entry.Modifier),
-				Category = "Remove",
-				Of = new CardSubject.Modifier(entry.Id),
-				Choose = () =>
-				{
-					Work.Edit(document => SharedModifiers.Remove(document, entry.Id));
-					return null;
-				},
-			}),
-		],
-	};
 }

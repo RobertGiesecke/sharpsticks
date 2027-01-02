@@ -203,10 +203,11 @@ public partial class Editor
 			Tab = tab,
 			Mode = work.Layer.Id,
 			Route = work.RouteId,
-			Stage = work.RouteId is not null && PaneSelection.Of(work).ShowsPrecision ? ModifierSlots.Precision : null,
+			Stage = (tab == EditorTab.Modifiers ? selection.Modifier : work.RouteId) is not null && selection.ShowsPrecision ? ModifierSlots.Precision : null,
 			Group = controls?.Group,
 			Origin = controls?.Origin,
 			Zone = controls?.Zone,
+			Modifier = tab == EditorTab.Modifiers ? selection.Modifier : null,
 			Device = tab == EditorTab.Devices ? selection.Device : null,
 			Version = tab == EditorTab.Profile ? selection.Version : null,
 			Extension = tab == EditorTab.Profile ? selection.Extension : null,
@@ -265,6 +266,7 @@ public partial class Editor
 	private void FocusList() => ModeDom.Focus(Js, _OldDraft is not null ? "draft-keep" : _Tab switch
 	{
 		EditorTab.Routes => "routes-list",
+		EditorTab.Modifiers => "modifiers-list",
 		EditorTab.Devices => "devices-list",
 		EditorTab.Profile => _Work is { } work && PaneSelection.Of(work).Extension is not null ? "pf-extensions" : "pf-versions",
 		_ => "controls",
@@ -302,8 +304,12 @@ public partial class Editor
 				place = SelectControl(work, place);
 			}
 
-			work.SelectRoute(place.Route, place.Stage);
-			if (place.Tab == EditorTab.Devices)
+			work.SelectRoute(place.Route, place.Tab == EditorTab.Modifiers ? null : place.Stage);
+			if (place.Tab == EditorTab.Modifiers)
+			{
+				PaneSelection.Of(work).SelectModifier(place.Modifier, place.Stage);
+			}
+			else if (place.Tab == EditorTab.Devices)
 			{
 				PaneSelection.Of(work).SelectDevice(place.Device);
 			}
@@ -660,6 +666,11 @@ public partial class Editor
 				ModeDom.PreventDefault(Js);
 				AddState();
 			}
+			else if (_Tab == EditorTab.Modifiers && !IsFocused("[role=dialog] *, input, textarea"))
+			{
+				ModeDom.PreventDefault(Js);
+				AddModifier();
+			}
 
 			return;
 		}
@@ -723,7 +734,8 @@ public partial class Editor
 	}
 
 	/// <summary>Whether Ctrl+F opens the search of the page: the list of routes can be too long to be there as a whole.</summary>
-	private bool SearchesForBrowser => _Tab == EditorTab.Routes && _Work?.Document.Routes.OrEmpty().Length > RowWindow.AllRows;
+	private bool SearchesForBrowser => _Tab == EditorTab.Routes && _Work?.Document.Routes.OrEmpty().Length > RowWindow.AllRows
+		|| _Tab == EditorTab.Modifiers && _Work?.Document.Curves?.Count > RowWindow.AllRows;
 
 	private IJSInProcessObjectReference? Focused() =>
 		((IJSInProcessRuntime)Js).GetValue<IJSInProcessObjectReference?>("document.activeElement");
@@ -1062,6 +1074,11 @@ public partial class Editor
 			}
 		}
 
+		foreach (var ofModifier in ModifierActions(work))
+		{
+			yield return ofModifier;
+		}
+
 		yield return Do("Add route…", $"to {ModeTree.Name(work.Layer)}", AddRoute, "Insert");
 		yield return Do(_ShowSettings ? "Close the settings" : "Settings", "of SharpSticks, for all profiles: which profile goes first", _ShowSettings ? CloseSettings : ShowSettings);
 		yield return Do("Settings: sound", "when two profiles want to run and one has to be chosen", () => ShowSettingsAt("settings-order"));
@@ -1213,7 +1230,7 @@ public partial class Editor
 		if (work.Route is { } route && ProfileIds.Comparer.Equals(route.Layer, work.Layer.Id) && RouteModifier.Has(route)
 		    && RouteModifier.Curve(work.Document, RouteModifier.Get(route)) is not null)
 		{
-			yield return new(SearchGroup.Curves, $"New curve{quoted}", "for the selected route")
+			yield return new(SearchGroup.Modifiers, $"New curve{quoted}", "for the selected route")
 			{
 				IsNew = true,
 				Run = () =>

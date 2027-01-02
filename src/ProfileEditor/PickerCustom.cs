@@ -38,6 +38,11 @@ public static class PickerCustom
 		}
 	}
 
+	/// <summary>The custom modifiers, and a new one.</summary>
+	/// <param name="done">Gets the modifier that was picked and the name of its type. Returns the next question or null.</param>
+	public static IEnumerable<PickerItem> Modifiers(Workspace work, Func<ModifierDto, string, PickerPage?> done) =>
+		Items(work, CustomCategories.Modifier, offer => done(NewModifier(work.Document, offer), CustomText.Name(offer.Schema)));
+
 	public static bool CanCreate(Workspace work) => work.Code is { Extensions: { Rows: not null, IsUnavailable: false } };
 
 	private static string What(string category) => category switch

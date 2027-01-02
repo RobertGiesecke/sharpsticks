@@ -116,6 +116,35 @@ public sealed class LiveFlow
 		}, 0, steps.Length);
 	}
 
+	/// <summary>For a modifier that nothing live goes into. Only the simulated values are shown.</summary>
+	public static LiveFlow Simulated(Workspace work, ModifierDto? modifier)
+	{
+		var steps = ModifierChains.StepsThatRun(work.Document, modifier);
+		return new(new() { Document = work.Document, Kinds = work.Kinds, Modifier = modifier, Steps = steps, Input = static _ => null, IsOff = true }, 0, steps.Length);
+	}
+
+	/// <summary>For a shared modifier where a route has it, also inside of others.</summary>
+	/// <returns>Null if the route doesn't have it, or has it where the page can't follow a value to, such as in the lever of a blend.</returns>
+	public static LiveFlow? OfShared(Workspace work, RouteDto route, string sharedId, LiveValues? values)
+	{
+		var document = work.Document;
+		return ModifierSlots.Of(route).Select(entry => Find(For(work, route, entry.Slot, values, idle: null), entry.Modifier, 0)).FirstOrDefault(static found => found is not null);
+
+		LiveFlow? Find(LiveFlow flow, ModifierDto? modifier, int depth)
+		{
+			return depth > 8 ? null : modifier switch
+			{
+				CurveReferenceDto reference when ProfileIds.Comparer.Equals(reference.Curve, sharedId) => flow,
+				CurveReferenceDto reference => Find(flow, document.Curves?.GetValueOrDefault(reference.Curve), depth + 1),
+				BlendedCurveDto blend => Find(flow.Inside(blend.Normal), blend.Normal, depth + 1) ?? Find(flow.Inside(blend.Precision), blend.Precision, depth + 1),
+				WhenPressedDto pressed => Find(flow.Inside(pressed.NotPressed), pressed.NotPressed, depth + 1) ?? Find(flow.Inside(pressed.Pressed), pressed.Pressed, depth + 1),
+				AxisValueDto other => Find(flow.Apart(other.Modifier), other.Modifier, depth + 1),
+				ModifierChainDto chain => chain.Steps.OrEmpty().Select((step, index) => Find(flow.Step(chain.Steps, index), step, depth + 1)).FirstOrDefault(static found => found is not null),
+				_ => null,
+			};
+		}
+	}
+
 	/// <summary>How a route makes what goes into its modifier from where its input is.</summary>
 	private sealed record Reading(AxisSourceDto? Source, double Scale, double Offset)
 	{

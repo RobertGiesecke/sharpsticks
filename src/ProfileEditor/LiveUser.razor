@@ -1,0 +1,57 @@
+@* Shows nothing. Says which of several routes is live, and whether there are more, so that what they share can follow the one. *@
+@inherits LivePart
+@implements IDisposable
+
+@code {
+	private Now _Now = new(null, false);
+	private LiveValues? _AskedBy;
+	private ImmutableArray<string> _Asked = [];
+
+	/// <summary>The one route that is live, or that several are.</summary>
+	/// <param name="RouteId">Null if none is, and if several are.</param>
+	public readonly record struct Now(string? RouteId, bool IsSeveral);
+
+	/// <summary>The ids of the routes.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<string> Routes { get; set; } = [];
+
+	[Parameter, EditorRequired] public EventCallback<Now> OnChange { get; set; }
+
+	protected override ImmutableArray<string> MoreKeys => Routes;
+
+	protected override void OnParametersSet()
+	{
+		if (_AskedBy != Values)
+		{
+			_AskedBy?.Remove(this);
+			_AskedBy = Values;
+			_AskedBy?.Add(this);
+		}
+		else if (!_Asked.AsSpan().SequenceEqual(Routes.AsSpan()))
+		{
+			_AskedBy?.SubscribeSoon();
+		}
+
+		_Asked = Routes;
+		base.OnParametersSet();
+	}
+
+	public new void Dispose()
+	{
+		_AskedBy?.Remove(this);
+		_AskedBy = null;
+		base.Dispose();
+	}
+
+	protected override bool Update()
+	{
+		var live = Routes.Where(route => Values?.Of(route) is { IsLive: true }).Take(2).ToArray();
+		var now = new Now(live is [var only] ? only : null, live.Length > 1);
+		if (now != _Now)
+		{
+			_Now = now;
+			_ = OnChange.InvokeAsync(now);
+		}
+
+		return false;
+	}
+}

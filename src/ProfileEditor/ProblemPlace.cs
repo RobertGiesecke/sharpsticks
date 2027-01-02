@@ -22,8 +22,7 @@ public static class ProblemPlace
 	internal const string OutputPrefix = "output/";
 
 	/// <summary>
-	/// Where a problem can be fixed. Null if no part of the page shows it: a shared curve that no
-	/// route uses.
+	/// Where a problem can be fixed. Null if no part of the page shows it.
 	/// </summary>
 	public static Place? Target(Workspace work, ProfileProblem problem)
 	{
@@ -53,10 +52,8 @@ public static class ProblemPlace
 					_ => null,
 				};
 				return place with { Mode = mode ?? LayerDto.MainId };
-			case "curves" when id is not null:
-				return OfCurve(work, id) is { } shown
-					? shown with { Stage = shown.Stage ?? StagePlace.In(document, document.Curves?.GetValueOrDefault(id), StagePlace.Names(Split(problem.Path).Skip(2)))?.Stage }
-					: null;
+			case "curves" when id is not null && document.Curves?.GetValueOrDefault(id) is { } shared:
+				return PlaceText.OfModifier(work, id) with { Stage = StagePlace.In(document, shared, StagePlace.Names(Split(problem.Path).Skip(2)))?.Stage };
 			case ComputedInputs.Group when DirectSources.IsDirect(id):
 				return DirectOffers.ReaderOf(work, id!) ?? place with { Tab = EditorTab.Profile };
 			case ComputedInputs.Group when States.Find(document, id) is not null:

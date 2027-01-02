@@ -183,6 +183,11 @@ public partial class Editor
 		{
 			yield return new(Menus.RenameRoute, elsewhere.Title) { Keys = elsewhere.Keys };
 		}
+
+		if (kind == "modifier" && _Work is { } work && ShownModifier(work) is { } modifier)
+		{
+			yield return new(Menus.GoToUse, "Go to a route that uses it") { Why = ModifierUses.RouteOf(work, modifier) is null ? "no route uses it" : null };
+		}
 	}
 
 	private void CloseMenu()
@@ -207,6 +212,10 @@ public partial class Editor
 		else if (entry.Control.Name == Menus.RenameRoute && RenameElsewhere()?.Run is { } rename)
 		{
 			await rename();
+		}
+		else if (entry.Control.Name == Menus.GoToUse && _Work is { } work && ShownModifier(work) is { } modifier && ModifierUses.RouteOf(work, modifier) is { } route)
+		{
+			await GoAsync(ModifierUses.PlaceOf(work, route, modifier));
 		}
 		else
 		{

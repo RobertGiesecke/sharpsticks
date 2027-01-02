@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Text.Json;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
@@ -19,11 +18,14 @@ public sealed record SharedModifier
 	public required string Name { get; init; }
 	public required ModifierDto Modifier { get; init; }
 
-	/// <summary>How many routes use it.</summary>
+	/// <summary>How many routes use it, also through another shared one.</summary>
 	public required int Uses { get; init; }
 
+	/// <summary>What has it itself.</summary>
+	public required SharedUses Used { get; init; }
+
 	/// <summary>Nothing refers to it, also no other shared modifier and no setting of a custom type.</summary>
-	public required bool IsUnused { get; init; }
+	public bool IsUnused => Used.IsNone;
 
 	/// <summary>Only a plain curve can be one side of a blend here.</summary>
 	public bool IsCurve => Modifier is CurveDto;
@@ -45,21 +47,14 @@ public static class SharedModifiers
 			return [];
 		}
 
-		var found = curves.Select(entry => new SharedModifier
+		return [..curves.Select(entry => new SharedModifier
 		{
 			Id = entry.Key,
 			Name = Name(document, entry.Value),
 			Modifier = entry.Value,
 			Uses = DetailsCurves.Uses(document, entry.Key),
-			IsUnused = false,
-		}).ToList();
-		if (found.Exists(static entry => entry.Uses == 0))
-		{
-			var referred = Referred(document);
-			found = found.ConvertAll(entry => entry with { IsUnused = entry.Uses == 0 && !referred.Contains(entry.Id) });
-		}
-
-		return [..found.OrderBy(static entry => entry.Name, StringComparer.CurrentCultureIgnoreCase)];
+			Used = SharedReferences.Of(document, entry.Key),
+		}).OrderBy(static entry => entry.Name, StringComparer.CurrentCultureIgnoreCase)];
 	}
 
 	public static string Name(ProfileDocument document, ModifierDto modifier) => modifier.Name ?? RouteModifier.Shape(document, modifier);
@@ -88,101 +83,30 @@ public static class SharedModifiers
 		return free;
 	}
 
-	/// <summary>The modifier a part of the route has of its own. Null if it is shared already, or can't be shared.</summary>
-	public static ModifierDto? Own(ProfileDocument document, RouteDto route, ModifierPart part)
-	{
-		if (!RouteModifier.Has(route))
-		{
-			return null;
-		}
-
-		var modifier = RouteModifier.Get(route);
-		if (part != ModifierPart.Whole)
-		{
-			if (Resolve(document, modifier) is not BlendedCurveDto blend)
-			{
-				return null;
-			}
-
-			modifier = part == ModifierPart.Precision ? blend.Precision : blend.Normal;
-		}
-
-		return modifier is CurveReferenceDto or IUnsupportedDto ? null : modifier ?? new CurveDto();
-	}
-
-	/// <summary>Moves a modifier of the route to the shared ones. What the route does stays the same.</summary>
-	public static ProfileDocument Share(ProfileDocument document, string routeId, ModifierPart part, string id, string name)
-	{
-		if (document.Routes.OrEmpty().FirstOrDefault(route => route.Id == routeId) is not { } route || Own(document, route, part) is not { } own)
-		{
-			return document;
-		}
-
-		document = With(document, id, own, name);
-		var reference = new CurveReferenceDto { Curve = id };
-		if (part == ModifierPart.Whole)
-		{
-			return WithModifier(document, routeId, reference);
-		}
-
-		var modifier = RouteModifier.Get(route);
-		return WithBlend(document, routeId, modifier, DetailsCurves.WithSide((BlendedCurveDto)Resolve(document, modifier)!, part == ModifierPart.Precision, reference));
-	}
-
 	/// <summary>One more shared modifier, which nothing uses yet.</summary>
 	public static ProfileDocument With(ProfileDocument document, string id, ModifierDto modifier, string name) => document with
 	{
 		Curves = (document.Curves ?? ImmutableSortedDictionary<string, ModifierDto>.Empty).Add(id, modifier with { Name = name.Trim(), AutoName = null }),
 	};
 
-	// The blend can be a shared one itself. Then it changes for all of its routes.
-	private static ProfileDocument WithBlend(ProfileDocument document, string routeId, ModifierDto? before, BlendedCurveDto changed) =>
-		before is CurveReferenceDto shared ? DetailsCurves.WithShared(document, shared.Curve, changed) : WithModifier(document, routeId, changed);
-
 	public static ProfileDocument Rename(ProfileDocument document, string id, string name) =>
 		document.Curves?.GetValueOrDefault(id) is { } modifier && modifier.Name != name.Trim()
 			? DetailsCurves.WithShared(document, id, modifier with { Name = name.Trim(), AutoName = null })
 			: document;
 
-	/// <summary>
-	/// Gives the route its own copy of what it shares, or the blend its own copy of a shared curve. A blend
-	/// that is shared itself stays shared then, so the copy counts for all of its routes, like every other
-	/// change inside it.
-	/// </summary>
+	/// <summary>A copy of a shared modifier for one place alone. Shared ones inside of it stay shared.</summary>
 	/// <param name="document">The profile.</param>
-	/// <param name="routeId">The route.</param>
-	/// <param name="part">What is copied. Shared curves inside a copied blend stay shared.</param>
-	/// <param name="input">The name of the route's input. It tells the copy from the shared one.</param>
-	public static ProfileDocument MakeUnique(ProfileDocument document, string routeId, ModifierPart part, string input)
-	{
-		if (document.Routes.OrEmpty().FirstOrDefault(route => route.Id == routeId) is not { } route)
-		{
-			return document;
-		}
-
-		var modifier = RouteModifier.Get(route);
-		if (part == ModifierPart.Whole)
-		{
-			return Copy(modifier) is { } copy ? WithModifier(document, routeId, copy) : document;
-		}
-
-		if (Resolve(document, modifier) is not BlendedCurveDto blend)
-		{
-			return document;
-		}
-
-		var isPrecision = part == ModifierPart.Precision;
-		return WithBlend(document, routeId, modifier, DetailsCurves.WithSide(blend, isPrecision, Copy(isPrecision ? blend.Precision : blend.Normal)));
-
-		ModifierDto? Copy(ModifierDto? modifier) => modifier is CurveReferenceDto && Resolve(document, modifier) is { } shared
-			? shared with { Name = shared.Name is { } name ? $"{name} ({input})" : null, AutoName = null }
-			: modifier;
-	}
+	/// <param name="modifier">What is in that place now.</param>
+	/// <param name="name">Tells the copy from the shared one, such as the name of the route's input.</param>
+	/// <returns>The same modifier if it is no shared one.</returns>
+	public static ModifierDto? Copy(ProfileDocument document, ModifierDto? modifier, string name) => modifier is CurveReferenceDto && Resolve(document, modifier) is { } shared
+		? shared with { Name = shared.Name is { } before ? $"{before} ({name})" : null, AutoName = null }
+		: modifier;
 
 	/// <summary>Removes a shared modifier. One that something still refers to stays.</summary>
 	public static ProfileDocument Remove(ProfileDocument document, string id)
 	{
-		if (document.Curves?.ContainsKey(id) != true || Referred(document).Contains(id))
+		if (document.Curves?.ContainsKey(id) != true || !SharedReferences.Of(document, id).IsNone)
 		{
 			return document;
 		}
@@ -203,43 +127,27 @@ public static class SharedModifiers
 		return modifier;
 	}
 
-	private static ProfileDocument WithModifier(ProfileDocument document, string routeId, ModifierDto modifier) =>
-		RouteModifier.Replace(document, routeId, route => RouteModifier.Set(route, modifier));
-
 	private static bool IsTaken(ProfileDocument document, string name, string? id) => document.Curves?.Any(entry =>
 		!ProfileIds.Comparer.Equals(entry.Key, id) && string.Equals(Name(document, entry.Value), name, StringComparison.CurrentCultureIgnoreCase)) == true;
 
-	/// <summary>Everything a reference names. They can be anywhere, also in the settings of custom types, and the text has them all.</summary>
-	private static HashSet<string> Referred(ProfileDocument document)
-	{
-		var found = new HashSet<string>(ProfileIds.Comparer);
-		using var json = JsonDocument.Parse(ProfileJson.Write(document with { Devices = null, Outputs = null, Ui = null }));
-		Collect(json.RootElement);
-		return found;
+	/// <summary>A copy with the same values, which nothing uses yet.</summary>
+	/// <param name="document">The profile.</param>
+	/// <param name="id">The one to copy.</param>
+	/// <param name="copyId">The id of the copy.</param>
+	public static ProfileDocument Duplicate(ProfileDocument document, string id, string copyId) =>
+		document.Curves?.GetValueOrDefault(id) is { } modifier ? With(document, copyId, modifier, FreeName(document, Name(document, modifier))) : document;
 
-		void Collect(JsonElement element)
+	/// <summary>Exchanges what a shared modifier is, for everything that uses it. Its name stays.</summary>
+	/// <param name="modifier">Null is a straight line.</param>
+	public static ProfileDocument Put(ProfileDocument document, string id, ModifierDto? modifier)
+	{
+		if (document.Curves?.GetValueOrDefault(id) is not { } before)
 		{
-			if (element.ValueKind == JsonValueKind.Array)
-			{
-				foreach (var item in element.EnumerateArray())
-				{
-					Collect(item);
-				}
-			}
-			else if (element.ValueKind == JsonValueKind.Object)
-			{
-				foreach (var property in element.EnumerateObject())
-				{
-					if (property.Value.ValueKind == JsonValueKind.String && property.NameEquals("curve"))
-					{
-						found.Add(property.Value.GetString()!);
-					}
-					else
-					{
-						Collect(property.Value);
-					}
-				}
-			}
+			return document;
 		}
+
+		// A name for another one would be no modifier of its own, so it gets a copy.
+		var own = Resolve(document, modifier) ?? new CurveDto();
+		return DetailsCurves.WithShared(document, id, own with { Name = before.Name, AutoName = before.AutoName });
 	}
 }

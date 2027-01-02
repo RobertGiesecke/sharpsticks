@@ -145,10 +145,10 @@ public sealed class ModifierChainProfileTests
 	public void AWholeList_CanBeShared()
 	{
 		var before = Parse(Chain(Half, Blend));
-		var after = SharedModifiers.Share(before, "roll", ModifierPart.Whole, "c-1", "Aim");
+		var after = SharedModifiersTests.Share(before, "roll", "c-1", "Aim");
 		Assert.Equal(new CurveReferenceDto { Curve = "c-1" }, RouteModifier.Get(after.Routes!.Value[0]));
 		Assert.Equal("Aim", Assert.IsType<ModifierChainDto>(after.Curves!["c-1"]).Name);
-		Assert.Equal(2, Assert.IsType<ModifierChainDto>(RouteModifier.Get(SharedModifiers.MakeUnique(after, "roll", ModifierPart.Whole, "Roll").Routes!.Value[0])).Steps.Length);
+		Assert.Equal(2, Assert.IsType<ModifierChainDto>(RouteModifier.Get(SharedModifiersTests.MakeUnique(after, "roll", "Roll").Routes!.Value[0])).Steps.Length);
 		Assert.Equal(("Aim", "2 steps"), (RouteModifier.Shape(after, RouteModifier.Get(after.Routes.Value[0])), SearchItems.Describe(after.Curves["c-1"])));
 	}
 

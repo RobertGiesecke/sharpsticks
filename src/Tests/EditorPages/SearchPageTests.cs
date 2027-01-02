@@ -7,7 +7,7 @@ namespace SharpSticks.Tests.EditorPages;
 /// <summary>The search over everything.</summary>
 public sealed class SearchPageTests
 {
-	private static readonly string[] _Groups = ["All", "Inputs", "Outputs", "Routes", "Modes", "Macros", "Curves", "Devices", "Extensions", "Profiles", "Actions"];
+	private static readonly string[] _Groups = ["All", "Inputs", "Outputs", "Routes", "Modes", "Macros", "Modifiers", "Devices", "Extensions", "Profiles", "Actions"];
 
 	private static Task<EditorPage> OpenAsync() => EditorPage.OpenAsync(new EditorHost(Flight, Change("Scroll")).With(Connected));
 
@@ -127,7 +127,7 @@ public sealed class SearchPageTests
 	}
 
 	[Fact]
-	public async Task ModesMacrosAndCurves_AreFoundInRoutes()
+	public async Task ModesMacrosAndModifiers_AreFoundWhereTheyAre()
 	{
 		await using var page = await OpenAsync();
 
@@ -141,10 +141,10 @@ public sealed class SearchPageTests
 		Assert.Equal("Routes", OpenTab(page));
 		Assert.Equal("Landing", Mode(page));
 
-		await SearchAsync(page, "", "Curves");
+		await SearchAsync(page, "", "Modifiers");
 		await page.PressAsync("Enter");
-		Assert.True(page.Has(".rt-row.on"));
-		Assert.True(page.Has("#curve-select"));
+		Assert.Equal("Modifiers", OpenTab(page));
+		Assert.Equal("Precision", page.One("#shared-name").Value);
 	}
 
 	[Fact]
@@ -181,7 +181,7 @@ public sealed class SearchPageTests
 
 	[Theory]
 	[InlineData("Test mode", "Modes", "#mode-tree .row.on .nm")]
-	[InlineData("My curve", "Curves", "#curve-select")]
+	[InlineData("My curve", "Modifiers", "#curve-select")]
 	public async Task ANameThatIsNotThere_CanBeMade_AndUndone(string name, string group, string where)
 	{
 		await using var page = await OpenAsync();
@@ -243,7 +243,7 @@ public sealed class SearchPageTests
 			}
 
 			await page.ClickAsync(page.All(".problem").First(problem => problem["data-path"] == path));
-			Assert.Equal(path.StartsWith("outputs", StringComparison.Ordinal) ? "Devices" : "Routes", OpenTab(page));
+			Assert.Equal(path.StartsWith("outputs", StringComparison.Ordinal) ? "Devices" : path.StartsWith("curves", StringComparison.Ordinal) ? "Modifiers" : "Routes", OpenTab(page));
 		}
 	}
 }

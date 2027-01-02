@@ -17,7 +17,7 @@ public static class ProblemField
 	/// <param name="document">The profile.</param>
 	/// <param name="problem">The problem.</param>
 	/// <param name="modeId">The mode that is shown. A button that cycles through modes is in the setup of each of them.</param>
-	/// <param name="route">The route that is shown, for the problems of a shared curve.</param>
+	/// <param name="route">The route that is shown, for the problems of a shared curve. Null if the tab Modifiers shows it.</param>
 	public static string? Of(ProfileDocument document, ProfileProblem problem, string modeId, RouteDto? route = null)
 	{
 		var parts = ProblemPlace.Split(problem.Path);
@@ -73,8 +73,8 @@ public static class ProblemField
 	/// <summary>Which side of a route's blend has the problem, because the details show one of them: true for the precision curve. Null if it isn't in one.</summary>
 	public static bool? IsPrecision(ProfileProblem problem) => ProblemPlace.Split(problem.Path) switch
 	{
-		[{ Name: "routes" }, { Name: "modifier" }, { Name: "normal" }, ..] => false,
-		[{ Name: "routes" }, { Name: "modifier" }, { Name: "precision" }, ..] => true,
+		[{ Name: "routes" }, { Name: "modifier" }, { Name: "normal" }, ..] or [{ Name: "curves" }, _, { Name: "normal" }, ..] => false,
+		[{ Name: "routes" }, { Name: "modifier" }, { Name: "precision" }, ..] or [{ Name: "curves" }, _, { Name: "precision" }, ..] => true,
 		_ => null,
 	};
 
@@ -164,10 +164,11 @@ public static class ProblemField
 		_ => null,
 	};
 
-	/// <summary>A shared curve has its fields in the details of a route, if that route uses it for its whole modifier.</summary>
+	/// <summary>A shared curve has its fields in its own details, and in those of a route that uses it for its whole modifier.</summary>
 	private static string? OfCurve(ProfileDocument document, string id, List<ProblemPlace.Part> rest, RouteDto? route) =>
-		route is not null && RouteModifier.Get(route) is CurveReferenceDto { Curve: var used } shared && ProfileIds.Comparer.Equals(used, id) ? StagePlace.In(document, shared, StagePlace.Names(rest))?.Field ?? OfModifier(rest)
-		: route is not null && DetailsCurves.IsUsedBy(document, route, id) ? Modifier
+		route is null ? StagePlace.In(document, new CurveReferenceDto { Curve = id }, StagePlace.Names(rest))?.Field ?? (OfModifier(rest) is var field && field == Modifier ? "shared-name" : field)
+		: RouteModifier.Get(route) is CurveReferenceDto { Curve: var used } shared && ProfileIds.Comparer.Equals(used, id) ? StagePlace.In(document, shared, StagePlace.Names(rest))?.Field ?? OfModifier(rest)
+		: DetailsCurves.IsUsedBy(document, route, id) ? Modifier
 		: null;
 
 	private static string OfModifier(List<ProblemPlace.Part> rest) => rest switch
@@ -192,9 +193,10 @@ public static class ProblemField
 /// The fields on the page that have a problem now. A field asks for its own id while it is drawn, so the answer is kept
 /// until something it depends on has changed.
 /// </summary>
-public sealed class ProblemFields(Func<Workspace?> work, Func<Workspace, string?> device, Func<Workspace, bool> showsPrecision)
+/// <param name="modifier">The selected shared modifier while the tab of those is open, which shows no route.</param>
+public sealed class ProblemFields(Func<Workspace?> work, Func<Workspace, string?> device, Func<Workspace, bool> showsPrecision, Func<Workspace, string?>? modifier = null)
 {
-	private readonly record struct State(ProfileDocument Document, ImmutableArray<ProfileProblem> Problems, string Mode, string? Route, string? Device, bool ShowsPrecision);
+	private readonly record struct State(ProfileDocument Document, ImmutableArray<ProfileProblem> Problems, string Mode, string? Route, string? Device, bool ShowsPrecision, string? Modifier);
 
 	private State _State;
 	private HashSet<string> _Ids = [];
@@ -207,7 +209,7 @@ public sealed class ProblemFields(Func<Workspace?> work, Func<Workspace, string?
 			return null;
 		}
 
-		var state = new State(shown.Document, shown.Problems, shown.LayerId, shown.RouteId, device(shown), showsPrecision(shown));
+		var state = new State(shown.Document, shown.Problems, shown.LayerId, shown.RouteId, device(shown), showsPrecision(shown), modifier?.Invoke(shown));
 		if (state != _State)
 		{
 			(_State, _Ids) = (state, Find(shown, state));
@@ -229,14 +231,16 @@ public sealed class ProblemFields(Func<Workspace?> work, Func<Workspace, string?
 
 			var isShown = ProblemPlace.Split(problem.Path) switch
 			{
+				[{ Name: "curves" }, { Name: var id }, ..] when state.Modifier is not null => ProfileIds.Comparer.Equals(id, state.Modifier),
+				[{ Name: "routes" }, ..] when state.Modifier is not null => false,
 				[{ Name: "routes" }, ..] => problem.Ids is { IsDefaultOrEmpty: false } own && own[0] == state.Route,
 				[{ Name: "layers" }, ..] => problem.Ids is { IsDefaultOrEmpty: false } own && ProfileIds.Comparer.Equals(own[0], state.Mode),
 				[{ Name: "devices" or "outputs" }, ..] => ProblemPlace.Target(work, problem)?.Device == state.Device,
 				_ => true,
 			};
-			if (isShown && ProblemField.Of(state.Document, problem, state.Mode, work.Route) is { } id)
+			if (isShown && ProblemField.Of(state.Document, problem, state.Mode, state.Modifier is null ? work.Route : null) is { } field)
 			{
-				ids.Add(id);
+				ids.Add(field);
 			}
 		}
 

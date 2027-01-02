@@ -1,0 +1,317 @@
+@* The Modifiers tab: everything with a name that several routes can use. The details are in ModifierDetails. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@{
+	var selection = PaneSelection.Of(Work);
+	if (_SelectedId != selection.Modifier)
+	{
+		(_SelectedId, _Reveals) = (selection.Modifier, true);
+	}
+
+	if (_Reveals && _Window.IsPart)
+	{
+		_Window.Show(SelectedIndex);
+	}
+
+	var isPart = _Window.IsPart;
+	var first = _Window.First;
+	var rows = isPart ? _Found.GetRange(first, _Window.End - first) : _Found;
+}
+<div class="h">
+	@Tabs
+	<span style="margin-left: auto"></span>
+	<button class="q" id="modifier-add" data-action="New modifier…" data-about="a curve, a blend or another one with a name" title="Choose what kind it is, then give it a name. (Insert)" aria-keyshortcuts="Insert" @onclick="OnAdd">New modifier</button>
+</div>
+<div class="h ctl-scopes">
+	<span class="d">Show</span>
+	@foreach (var scope in Scopes())
+	{
+		<button class="b @(scope.Value == View.Scope ? "on" : null)" data-scope="@scope.Value" title="@scope.Tip" data-action="@(scope.Value == View.Scope ? "" : scope.Action)" aria-pressed="@(scope.Value == View.Scope ? "true" : "false")"
+		        @onclick="() => SelectScope(scope.Value)">@scope.Name <span class="m">@_Rows.Count(row => IsIn(row, scope.Value))</span></button>
+	}
+	@if (_Filter.Length > 0)
+	{
+		<span class="m nm live ctl-filter" id="modifiers-filter">Filter: @_Filter</span>
+	}
+</div>
+@* The outer element has the focus and the inner one scrolls. So the browser doesn't scroll on the arrow keys by itself. *@
+<div class="ctl-keys" id="modifiers-list" @ref="_List" tabindex="0" role="grid" aria-rowcount="@(isPart ? _Found.Count : null)" @onkeydown="OnKeyAsync" @onclick="FocusListAsync"
+     aria-label="Modifiers. Type to filter, arrows to move, Enter for the details, F2 to rename, Delete to remove.">
+	<LiveScreen class="@(isPart ? "ctl-list rt-even" : "ctl-list")" role="rowgroup" Id="modifiers-scroll" tabindex="-1" style="@_Weights" Scrolled="OnScrolled" Routes="[]">
+		@if (isPart)
+		{
+			<div style="height: @(_Window.Above)px" aria-hidden="true"></div>
+		}
+		@foreach (var (index, found) in rows.Index())
+		{
+			var row = found.Row;
+			var isOn = row.Id == selection.Modifier;
+			<div class="row mods @(isOn ? "on" : null)" @key="row.Id" role="row" data-menu-of="modifier" aria-rowindex="@(isPart ? first + index + 1 : null)" aria-selected="@(isOn ? "true" : "false")" id="@(isOn ? "modifier-selected" : null)" data-modifier="@row.Id"
+			     @onclick="() => Select(row.Id)" @ondblclick="ShowDetails">
+				<span class="mods-pic">@if (row.Spark is not null)
+					{
+						<svg class="d" width="26" height="18" viewBox="0 0 26 18" aria-hidden="true"><path d="@row.Spark" fill="none" stroke="currentColor" stroke-width="1.3"></path></svg>
+					}</span>
+				<span class="nm" role="gridcell"><CardText Of="new CardSubject.Modifier(row.Id)">@Cut(row.Shared.Name, found.NameHits)</CardText></span>
+				<span class="nm small" role="gridcell" title="@row.Kind">@ControlsFilter.Marked(row.Kind, found.KindHits)</span>
+				<span class="nm small" role="gridcell" title="@row.About">@ControlsFilter.Marked(row.About, found.AboutHits)</span>
+				@if (HasProblem(row.Id) is { } why)
+				{
+					<span class="nm small right bad" role="gridcell" title="@why">to fix</span>
+				}
+				else
+				{
+					<span class="nm small right @(row.Shared.IsUnused ? "d" : null)" role="gridcell" title="@row.Shared.Used.Sentence">@row.Uses</span>
+				}
+			</div>
+		}
+		@if (isPart)
+		{
+			<div style="height: @(_Window.Below)px" aria-hidden="true"></div>
+		}
+		@if (_Found.Count == 0)
+		{
+			<p class="d ctl-empty" id="modifiers-empty">@EmptyText</p>
+		}
+	</LiveScreen>
+</div>
+
+@code {
+	private const int PageRows = 15;
+
+	private sealed record ScopeButton(ModifierScope Value, string Name, string Action, string Tip);
+
+	private sealed record Found(ModifierRow Row, int[]? NameHits, int[]? KindHits, int[]? AboutHits);
+
+	private readonly RowWindow _Window = new();
+	private ElementReference _List;
+	private ImmutableArray<ModifierRow> _Rows = [];
+	private HashSet<string> _OfMode = [];
+	private List<Found> _Found = [];
+	private NameCuts _Cuts = NameCuts.None;
+	private string _Filter = string.Empty;
+	private string _Weights = string.Empty;
+	private ProfileDocument? _Document;
+	private ImmutableArray<ProfileProblem> _Problems;
+	private CustomKinds? _Kinds;
+	private string? _LayerId;
+
+	// The list scrolls to the selected row when that or the rows changed, but not while the user scrolls away from it.
+	private string? _SelectedId;
+	private bool _Reveals = true;
+	private bool _TakesFocusBack;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public RenderFragment? Tabs { get; set; }
+
+	/// <summary>Asks for a new one. The page does these three, because they can be done from every tab or from the details.</summary>
+	[Parameter] public EventCallback OnAdd { get; set; }
+
+	/// <summary>Gets the id of the one to remove.</summary>
+	[Parameter] public EventCallback<string> OnRemove { get; set; }
+
+	/// <summary>False if a field in the details gets the focus, because a call from here could come after that.</summary>
+	[Parameter] public bool TakesFocus { get; set; } = true;
+
+	private ModifiersView View => ModifiersView.Of(Work);
+	private int SelectedIndex => _Found.FindIndex(found => found.Row.Id == PaneSelection.Of(Work).Modifier);
+
+	private string EmptyText => _Filter.Length > 0 ? $"Nothing contains “{_Filter}”. Esc clears the filter."
+		: _Rows.IsEmpty ? "No modifiers with a name yet. Make one with New modifier, or give the one of a route a name with Share there. Then several routes can use it."
+		: View.Scope == ModifierScope.Unused ? "All of them are used."
+		: "No route of this mode uses one.";
+
+	protected override void OnParametersSet()
+	{
+		if (ReferenceEquals(_Document, Work.Document) && _Problems == Work.Problems && _LayerId == Work.Layer.Id && _Kinds == Work.Kinds)
+		{
+			return;
+		}
+
+		(_Document, _Problems, _LayerId, _Kinds) = (Work.Document, Work.Problems, Work.Layer.Id, Work.Kinds);
+		_Rows = View.Rows(Work);
+		_OfMode = ModifiersView.OfMode(Work);
+
+		// Of all rows, not of those that the filter leaves, so that nothing moves while somebody types.
+		_Weights = TextWidth.Weights(_Rows.Select(static row => row.Widths));
+		_Cuts = new(_Rows.Select(static row => row.Shared.Name), TextWidth.Plain);
+		Find();
+	}
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (_Reveals)
+		{
+			_Reveals = false;
+			ModeDom.Reveal(Js, "modifier-selected");
+		}
+
+		// The list takes the keys as soon as its tab is opened.
+		if (firstRender && TakesFocus || _TakesFocusBack)
+		{
+			_TakesFocusBack = false;
+			await FocusListAsync();
+		}
+	}
+
+	private RenderFragment Cut(string name, int[]? hits) => _Cuts[name]?.Marked(name, hits) ?? ControlsFilter.Marked(name, hits);
+
+	private ScopeButton[] Scopes()
+	{
+		var mode = ControlsModel.ModeName(Work.Layer);
+		return
+		[
+			new(ModifierScope.All, "All", "Show all modifiers", "Every modifier with a name in this profile. (Alt+1)"),
+			new(ModifierScope.Mode, ProfileIds.IsMain(Work.Layer.Id) ? $"Used in {mode}" : $"Used in {mode} or inherited", $"Show only modifiers used in {mode}", "Those that a route of this mode uses, also an inherited one. (Alt+2)"),
+			new(ModifierScope.Unused, "Not used", "Show only modifiers that are not used", "Those that nothing in this profile uses. (Alt+3)"),
+		];
+	}
+
+	private bool IsIn(ModifierRow row, ModifierScope scope) => scope switch
+	{
+		ModifierScope.Mode => _OfMode.Contains(row.Id),
+		ModifierScope.Unused => row.Shared.IsUnused,
+		_ => true,
+	};
+
+	/// <summary>What is wrong with it itself. Null if nothing is.</summary>
+	private string? HasProblem(string id) =>
+		Work.Problems.FirstOrDefault(problem => problem.Severity == ProblemSeverity.Error && ProblemPlace.Split(problem.Path) is [{ Name: "curves" }, { Name: var named }, ..] && ProfileIds.Comparer.Equals(named, id)) is { } problem
+			? ProblemText.Message(Work, problem)
+			: null;
+
+	private void Find()
+	{
+		_Found = [];
+		foreach (var row in _Rows)
+		{
+			if (!IsIn(row, View.Scope))
+			{
+				continue;
+			}
+
+			var (name, kind, about) = (ControlsFilter.Match(row.Shared.Name, _Filter), ControlsFilter.Match(row.Kind, _Filter), ControlsFilter.Match(row.About, _Filter));
+			if (name is not null || kind is not null || about is not null)
+			{
+				_Found.Add(new(row, name, kind, about));
+			}
+		}
+
+		_Window.Height = ModeDom.ScreenHeight(Js);
+		_Window.Measure([.._Found.Select(static _ => 0)]);
+		_Reveals = true;
+	}
+
+	private void OnScrolled()
+	{
+		if (!_Window.Scroll(ModeDom.ScrollTop(Js, "modifiers-scroll")))
+		{
+			return;
+		}
+
+		// Something in the selected row could have the focus and goes with the row. Without this, the keys would go nowhere.
+		var selected = SelectedIndex;
+		_TakesFocusBack = (selected < _Window.First || selected >= _Window.End) && ModeDom.Matches(Js, "modifiers-scroll", ":has(.row :focus)");
+		StateHasChanged();
+	}
+
+	private Task FocusListAsync() => _List.FocusAsync(preventScroll: true).AsTask();
+
+	private void SetFilter(string filter)
+	{
+		if (_Filter != filter)
+		{
+			_Filter = filter;
+			Find();
+		}
+	}
+
+	private void SelectScope(ModifierScope scope)
+	{
+		View.Scope = scope;
+		Find();
+	}
+
+	private void Select(string id) => PaneSelection.Of(Work).SelectModifier(id);
+
+	private void ShowDetails() => ModeDom.Focus(Js, "shared-name");
+
+	private async Task OnKeyAsync(KeyboardEventArgs args)
+	{
+		if (args.CtrlKey || args.MetaKey || Cards?.TakeKey(args.Key) == true)
+		{
+			return;
+		}
+
+		if (args.AltKey)
+		{
+			if (args.Key is [>= '1' and <= '9' and var digit] && digit - '1' <= (int)ModifierScope.Unused)
+			{
+				SelectScope((ModifierScope)(digit - '1'));
+			}
+
+			return;
+		}
+
+		var selected = SelectedIndex;
+		switch (args.Key)
+		{
+			case "ArrowDown":
+				Move(selected < 0 ? 0 : (selected + 1) % Math.Max(_Found.Count, 1));
+				break;
+			case "ArrowUp":
+				Move(selected <= 0 ? _Found.Count - 1 : selected - 1);
+				break;
+			case "Home":
+				Move(0);
+				break;
+			case "End":
+				Move(_Found.Count - 1);
+				break;
+			case "PageDown":
+				Move(Math.Min(selected + PageRows, _Found.Count - 1));
+				break;
+			case "PageUp":
+				Move(Math.Max(selected - PageRows, 0));
+				break;
+			case "Enter" when _Found.Count > 0:
+				// The key would also press a button that gets the focus.
+				ModeDom.PreventDefault(Js);
+				if (selected < 0)
+				{
+					Move(0);
+					await Task.Yield();
+				}
+
+				ShowDetails();
+				break;
+			case "F2" when selected >= 0:
+				ModeDom.PreventDefault(Js);
+				ModeDom.Focus(Js, "shared-name", select: true);
+				break;
+			case "Delete" when selected >= 0:
+				await OnRemove.InvokeAsync(_Found[selected].Row.Id);
+				break;
+			case "Escape":
+				SetFilter(string.Empty);
+				break;
+			case "Backspace" when _Filter.Length > 0:
+				SetFilter(_Filter[..^1]);
+				break;
+			case { Length: 1 } letter when letter != " " || _Filter.Length > 0:
+				SetFilter(_Filter + letter);
+				break;
+		}
+	}
+
+	private void Move(int index)
+	{
+		if (index >= 0 && index < _Found.Count)
+		{
+			_Reveals = true;
+			Select(_Found[index].Row.Id);
+		}
+	}
+}

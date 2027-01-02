@@ -1,0 +1,171 @@
+@* The shared modifier selected in the tab Modifiers: its name, the same editor as in a route, and what uses it. *@
+@implements IDisposable
+@inject TimeProvider Clock
+@{
+	var document = Work.Document;
+	var id = PaneSelection.Of(Work).Modifier;
+}
+@if (id is null || document.Curves?.GetValueOrDefault(id) is not { } modifier)
+{
+	<p class="d nothing-selected" id="no-modifier">@(document.Curves is { IsEmpty: false } ? "No modifier selected. Pick one from the list." : "A modifier with a name can be used by several routes.")</p>
+	return;
+}
+@{
+	var home = ModifierHome.OfShared(document, id);
+	var reference = home.Get(document);
+	var shape = DetailsShape.Of(document, reference);
+	var entries = SharedModifiers.Of(document);
+	var uses = ModifierUses.Of(Work, id);
+	var (blended, liveBlended) = shape?.Blend is { } runs ? _Controls.Blends(id, runs) : default;
+	var lever = shape?.Blend is { } withLever ? _Controls.Lever(id, withLever) : 0.0;
+	var curved = blended?.Move(_Input, lever) ?? shape?.Apply(_Input, shape.Share(document, lever)) ?? double.NaN;
+	var share = blended is null ? shape?.Share(document, lever) : blended.Share;
+	// Several routes have it in several places at once, so there is no single point on its curve.
+	var (input, output) = _Live.IsSeveral ? (double.NaN, double.NaN) : (_Input, Math.Clamp(curved, -1.0, 1.0));
+	var route = _Live.RouteId is { } live ? document.Routes.OrEmpty().FirstOrDefault(other => other.Id == live) : null;
+	// A route that has nothing else in front of it or behind it shows the same as in its own details.
+	var isWhole = route is AxisRouteDto or AxisToMouseRouteDto or AxisToScrollRouteDto && RouteModifier.Get(route) is CurveReferenceDto whole && ProfileIds.Comparer.Equals(whole.Curve, id);
+	var preview = route is not null && isWhole && shape is not null ? LivePreview.For(Work, route, Values, shape, share, liveBlended) : null;
+	var flow = route is null ? null : LiveFlow.OfShared(Work, route, id, Values);
+	var liveId = flow is null ? null : route!.Id;
+	var kind = modifier is CustomModifierDto custom ? Work.Kinds.Find(custom.Type, custom.Package) : null;
+}
+<DetailsShareName @key="(Work, id)" FieldId="shared-name" Menu="modifier-rename" Work="Work" Id="@id" Name="@SharedModifiers.Name(document, modifier)" Action="Rename modifier…" Tip="Your name for this modifier. Everything that uses it shows this name. (F2)" Of="new CardSubject.Modifier(id)"/>
+<div class="picker modifier-kind">
+	<span class="d nm" id="modifier-kind">@ModifierWords.Kind(Work, modifier)@(kind is null ? null : $", from {CustomText.Origin(kind.Schema)}")</span>
+	<div class="pick-more">
+		@if (shape is { Blend: null })
+		{
+			<PickerButton Id="add-blend" Action="Add blend… (precision curve with a lever)" Title="Add a second curve and use a lever to move between the two." Page="() => PickerBlend.Add(Work, home, shape.Normal)">Blend…</PickerButton>
+		}
+		@* A list has its own button for that. *@
+		@if (modifier is not (ModifierChainDto or IUnsupportedDto or CurveReferenceDto))
+		{
+			<button class="b" id="add-step" title="@StepEdits.AddTip" @onclick="() => AddStep(home)">Add step</button>
+		}
+	</div>
+</div>
+@if (ModifierWords.Changes(document, id) is { } changes)
+{
+	<p class="d small modifier-changes" id="modifier-changes">@changes</p>
+}
+@if (modifier is CurveReferenceDto)
+{
+	<p class="d note" id="modifier-note">This is only another name for a modifier. Use that one, and remove this.</p>
+}
+else if (shape is not null)
+{
+	<ModifierEditor @key="id" Work="Work" Home="home" Shape="shape" Entries="entries" View="View" LiveId="@liveId" Preview="preview" Flow="@(isWhole ? null : flow)" Input="input" Output="output" Share="share"
+	                Blended="blended" LiveBlended="@(isWhole ? liveBlended : null)" Lever="lever" OnLever="value => _Controls.Pull(id, shape.Blend!, value)" OnInput="OnInput"/>
+}
+else
+{
+	<DetailsStage @key="id" Work="Work" RouteId="@liveId" OwnerId="@id" View="View" Flow="flow ?? LiveFlow.Simulated(Work, reference)" IsInList="true" HasSelect="false" Input="input" OnView="StateHasChanged"
+	              Modifier="reference" Path="@home.Path" OnInput="OnInput" Get="home.Get" Put="home.Put"/>
+	@if (Values is { IsRunning: true } tuned && ModifierStages.CanTune(document, modifier))
+	{
+		<TuneSwitch Tuning="tuned.Tuning"/>
+	}
+}
+<LeverReads Work="Work" Uses="RouteReading.InnerUses(document, id)" Blend="shape?.Blend"/>
+@if (_Live.IsSeveral)
+{
+	<div class="simulate live-note" id="modifier-several" title="Each of them is at another point of the curve. Use the details of a route to see its own."><span>Input</span><span class="d small">Several routes use it now, so no point is shown.</span></div>
+}
+else
+{
+	<BlendSliders Work="Work" RouteId="@liveId" Preview="preview" Modifier="modifier" Value="_Input" OnValue="value => { _Input = value; }"
+	              Raw="_Controls.Raw" OnRaw="(moved, value) => { _Controls.Move(moved, value); StateHasChanged(); }"
+	              Holds="blended is not null" Factor="lever" OnFactor="@(shape?.Blend is null ? null : value => { _Controls.MoveLever(id, value); StateHasChanged(); })"/>
+}
+<LiveUser @key="@(("live", Work, id))" Routes="[..document.Routes.OrEmpty().Where(other => DetailsCurves.IsUsedBy(document, other, id)).Select(static other => other.Id)]" OnChange="now => { _Live = now; }"/>
+<div class="modifier-uses" id="modifier-uses">
+	<span class="d small">@(uses.Count == 0 ? "Not used yet. Pick it in a route, in the list of modifiers there." : "Used by")</span>
+	@if (uses.Count > 0)
+	{
+		<div><ControlUses Work="Work" Uses="uses" Prefix="modifier-use" OnShowRoute="ShowRouteAsync" OnGo="OnGo"/></div>
+	}
+</div>
+<div class="modifier-buttons">
+	<button class="b" id="modifier-duplicate" data-menu="modifier-duplicate" data-action="Duplicate modifier" data-about="@home.Name" title="Make another one with the same values. Nothing uses it yet." @onclick="() => OnDuplicate.InvokeAsync(id)">Duplicate</button>
+	<button class="b" id="modifier-remove" data-menu="modifier-remove" data-action="@(uses.Count == 0 ? "Remove modifier" : "Remove modifier…")" data-about="@home.Name" title="@(uses.Count == 0 ? "Nothing uses it. (Delete)" : "Asks first what those that use it get instead. (Delete)")" @onclick="() => OnRemove.InvokeAsync(id)">@(uses.Count == 0 ? "Remove" : "Remove…")</button>
+</div>
+
+@code {
+	// Where the details pretend that the controls inside are, such as the lever of a blend, and the input itself from -1 to 1.
+	private PretendedControls _Controls = null!;
+	private double _Input;
+	private (Workspace? Work, string? Id) _Shown;
+	private LiveUser.Now _Live;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+
+	/// <summary>Gets the id of the one to copy. The page does it, because it goes to the copy then.</summary>
+	[Parameter] public EventCallback<string> OnDuplicate { get; set; }
+
+	/// <summary>Gets the id of the one to remove.</summary>
+	[Parameter] public EventCallback<string> OnRemove { get; set; }
+
+	private StageView View => _Controls.View;
+
+	protected override void OnInitialized()
+	{
+		_Controls = new(Clock);
+		if (Values is not null)
+		{
+			Values.RestSeen += OnRestSeen;
+		}
+	}
+
+	protected override void OnParametersSet()
+	{
+		_Controls.Follow(Work, Values);
+		var selection = PaneSelection.Of(Work);
+		if (_Shown != (Work, selection.Modifier))
+		{
+			_Shown = (Work, selection.Modifier);
+			_Live = default;
+			selection.ShowsPrecision = false;
+			_Controls.Begin();
+		}
+
+		// A link to one of its parts opens that one.
+		if (selection is { ModifierStage: { } stage, Modifier: { } id } && Work.Document.Curves?.GetValueOrDefault(id) is { } modifier)
+		{
+			selection.ModifierStage = null;
+			var parts = stage.Split('/');
+			selection.ShowsPrecision = parts.Contains(ModifierSlots.Precision);
+			View.Open(Work.Document, modifier, parts);
+		}
+	}
+
+	private void OnRestSeen()
+	{
+		if (_Controls.SeeRest())
+		{
+			StateHasChanged();
+		}
+	}
+
+	public void Dispose()
+	{
+		if (Values is not null)
+		{
+			Values.RestSeen -= OnRestSeen;
+		}
+	}
+
+	private void OnInput((double Value, bool Fine) change) => _Input = Math.Round(Math.Clamp(change.Value, -1.0, 1.0), change.Fine ? 3 : 2);
+
+	private void AddStep(ModifierHome home)
+	{
+		View.SelectStep(string.Empty, 1);
+		View.AllSteps.Remove(string.Empty);
+		Work.Edit(document => home.Put(document, StepEdits.Start(home.GetAsPart(document))));
+	}
+
+	private Task ShowRouteAsync(RouteDto route) => OnGo.InvokeAsync(ModifierUses.PlaceOf(Work, route, PaneSelection.Of(Work).Modifier!));
+}

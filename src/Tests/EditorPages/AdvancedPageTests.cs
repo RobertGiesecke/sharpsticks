@@ -326,8 +326,9 @@ public sealed class AdvancedPageTests
 		Assert.DoesNotContain("custom-", page.FocusedId ?? string.Empty, StringComparison.Ordinal);
 
 		// It isn't remembered.
-		await page.ClickAsync("main [data-route=other]");
-		await page.ClickAsync("main [data-route=first]");
+		var (other, first) = changed == "shared" ? ("main [data-modifier=early]", "main [data-modifier=both]") : ("main [data-route=other]", "main [data-route=first]");
+		await page.ClickAsync(other);
+		await page.ClickAsync(first);
 		Assert.Equal("false", page.One(line)["aria-expanded"]);
 
 		ProfileDocument State(bool isAfter)

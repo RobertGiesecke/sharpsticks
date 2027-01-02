@@ -16,7 +16,7 @@
 	private DetailsRect? _Rect;
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
-	[Parameter, EditorRequired] public string RouteId { get; set; } = null!;
+	[Parameter] public string? RouteId { get; set; }
 
 	/// <summary>The list.</summary>
 	[Parameter, EditorRequired] public ModifierDto Modifier { get; set; } = null!;

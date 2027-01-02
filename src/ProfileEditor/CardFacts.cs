@@ -80,6 +80,8 @@ public abstract record CardSubject
 			case EditorTab.Inputs or EditorTab.Outputs:
 				return (place.Tab == EditorTab.Outputs ? ControlsModel.Outputs(work) : ReportedThings.WithInputs(work))
 					.FirstOrDefault(group => group.Id == place.Group)?.Listed.FirstOrDefault(line => line.Is(place.Origin))?.End;
+			case EditorTab.Modifiers:
+				return place.Modifier is { } modifier ? new Modifier(modifier) : null;
 			case EditorTab.Devices:
 				return place.Device is { } key ? new Device(key) : null;
 			default:
@@ -290,7 +292,7 @@ public sealed record CardFacts
 		CardSubject.Light light => PictureLights.Find(work.Document, light.Alias, light.Shown, work.Kinds) is { } output ? PictureLights.PlaceOf(work, output.Id) : null,
 		CardSubject.Device device => ToDevice(work, device.Key).Place,
 		CardSubject.Modifier { RouteId: { } route } => new() { Profile = work.ProfileId, Mode = work.Layer.Id, Route = route },
-		CardSubject.Modifier { SharedId: { } shared } => PlaceText.OfCurve(work, shared),
+		CardSubject.Modifier { SharedId: { } shared } => PlaceText.OfModifier(work, shared),
 		CardSubject.Mode mode => ToMode(work, mode.Id).Place,
 		CardSubject.PackageOf package => ToExtension(work, package.Id)?.Place,
 		_ => null,
@@ -750,23 +752,18 @@ public sealed record CardFacts
 		var text = new RouteText(document);
 		var users = subject.SharedId is { } id ? document.Routes.OrEmpty().Where(user => DetailsCurves.IsUsedBy(document, user, id)).ToImmutableArray() : [];
 
-		// The route it is shown at, or the first one that has it, because its details show the modifier.
-		var home = route is not null ? new Place { Profile = work.ProfileId, Mode = work.Layer.Id, Route = route.Id }
-			: users is [var first, ..] ? RoutePlace(first)
-			: null;
-
-		// The name has a field only where the whole modifier is this one, and only in the route's own mode.
-		var namedAt = subject.Part != ModifierPart.Whole ? route
-			: users.OrderByDescending(user => user.Id == subject.RouteId).FirstOrDefault(user => RouteModifier.Get(user) is CurveReferenceDto { Curve: var used } && used == subject.SharedId);
+		// The route it is shown at, or the list of the shared ones.
+		var home = route is not null ? new Place { Profile = work.ProfileId, Mode = work.Layer.Id, Route = route.Id } : PlaceText.OfModifier(work, subject.SharedId!);
+		var used = subject.SharedId is { } sharedOne ? SharedReferences.Of(document, sharedOne) : SharedUses.None;
 		var custom = modifier as CustomModifierDto;
 		return new()
 		{
 			Name = modifier is null ? "Linear" : SharedModifiers.Name(document, modifier),
-			Go = home is null ? null : new(home, CardField.Modifier),
+			Go = new(home, route is null ? CardField.None : CardField.Modifier),
 			Lines = [..Describe(work, text, modifier)],
 			About = custom is null ? null : work.Kinds.Find(custom.Type, custom.Package)?.Schema.Description,
 			UsesTitle = subject.SharedId is null ? null
-				: users.Length switch { 0 => "Shared, not used by any route.", 1 => "Shared, used by 1 route", var count => $"Shared, used by {count.ToString(CultureInfo.InvariantCulture)} routes" },
+				: users.Length switch { 0 when !used.Modifiers.IsEmpty => "Shared, used by other modifiers only.", 0 when !used.IsNone => "Shared, used by settings of extensions only.", 0 => "Shared, not used.", 1 => "Shared, used by 1 route", var count => $"Shared, used by {count.ToString(CultureInfo.InvariantCulture)} routes" },
 			Uses =
 			[
 				..users.Select(user =>
@@ -775,8 +772,7 @@ public sealed record CardFacts
 					return new CardUse(user.Id, line, new(RoutePlace(user)), new CardSubject.Mode(user.Layer)) { Tip = text.WithAll(line, user) };
 				}),
 			],
-			Rename = subject.SharedId is null || namedAt is null ? null
-				: new(RoutePlace(namedAt), subject.Part == ModifierPart.Whole ? CardField.SharedName : CardField.SideName),
+			Rename = subject.SharedId is null ? null : new(PlaceText.OfModifier(work, subject.SharedId), CardField.SharedName),
 		};
 
 		Place RoutePlace(RouteDto of) => new() { Profile = work.ProfileId, Mode = of.Layer, Route = of.Id };

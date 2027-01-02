@@ -127,7 +127,7 @@ public sealed class ModifierStagesPageTests
 		Assert.False(page.Has("#stage-blend"));
 	}
 
-	/// <summary>The search leads to a curve where it is used first, and that can be the other side of a blend.</summary>
+	/// <summary>The search leads to a curve in its tab, and from there to where it is used. That can be the other side of a blend.</summary>
 	[Fact]
 	public async Task ACurveOnThePrecisionSide_IsShownThere_AndTheAddressSaysSo()
 	{
@@ -138,6 +138,8 @@ public sealed class ModifierStagesPageTests
 		await page.PressAsync("Ctrl+k");
 		await page.FillAsync("#search-text", "Precision");
 		await page.ClickAsync(page.All("#search-list .row").First(static row => row.Text.StartsWith("Precision", StringComparison.Ordinal)));
+		Assert.Equal("Precision", page.One("#shared-name").Value);
+		await page.ClickAsync("#modifier-uses [data-use=blend]");
 
 		Assert.Equal("blend", page.One("main [data-route].on")["data-route"]);
 		Assert.True(page.One("#tab-precision").HasClass("on"));

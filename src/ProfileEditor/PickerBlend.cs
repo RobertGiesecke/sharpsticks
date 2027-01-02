@@ -6,31 +6,26 @@ namespace SharpSticks.ProfileEditor;
 /// <summary>Gives a route a second curve and a lever that moves between the two.</summary>
 public static class PickerBlend
 {
-	public static PickerPage Add(Workspace work, string routeId, CurveDto normal) =>
+	/// <param name="work">The profile.</param>
+	/// <param name="home">Where the one curve is that becomes the normal side.</param>
+	/// <param name="normal">That curve.</param>
+	public static PickerPage Add(Workspace work, ModifierHome home, CurveDto normal) =>
 		Lever(work, lever =>
 			PickerControls.Curve(work, "Curve for when the lever is fully pulled", Precision(normal), "half as strong as the normal one", precision =>
 			{
-				work.Edit(document => RouteModifier.Replace(precision.Apply(lever.Apply(document)), routeId, route => RouteModifier.Set(route, new BlendedCurveDto
+				work.Edit(document =>
 				{
-					Normal = RouteModifier.Get(route) ?? new CurveDto(),
-					Precision = precision.Value,
-					Factors = [lever.Value],
-				})));
+					document = precision.Apply(lever.Apply(document));
+					return home.Put(document, new BlendedCurveDto { Normal = home.GetAsPart(document) ?? new CurveDto(), Precision = precision.Value, Factors = [lever.Value] });
+				});
 				return null;
 			}));
 
 	/// <summary>Another lever for a blend. A shared one changes for every route that uses it.</summary>
-	public static PickerPage ChangeLever(Workspace work, string routeId, DetailsShape shape) =>
+	public static PickerPage ChangeLever(Workspace work, ModifierHome home, DetailsShape shape) =>
 		Lever(work, lever =>
 		{
-			work.Edit(document =>
-			{
-				var changed = shape.Blend! with { Factors = [lever.Value] };
-				document = lever.Apply(document);
-				return shape.BlendId is { } id
-					? DetailsCurves.WithShared(document, id, changed)
-					: RouteModifier.Replace(document, routeId, route => RouteModifier.Set(route, changed));
-			});
+			work.Edit(document => home.WithBlend(lever.Apply(document), shape, shape.Blend! with { Factors = [lever.Value] }));
 			return null;
 		}) with { InUse = PickerExpressions.InUse(work.Document, RouteReading.Lever(work.Document, shape.Blend!)) };
 

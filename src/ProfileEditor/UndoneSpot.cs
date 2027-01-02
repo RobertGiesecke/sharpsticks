@@ -76,6 +76,7 @@ public sealed record UndoneSpot
 		{
 			EditorTab.Routes => ProfileIds.Comparer.Equals(shown.Mode, place.Mode),
 			EditorTab.Inputs or EditorTab.Outputs => shown.Group == place.Group && shown.Origin == place.Origin,
+			EditorTab.Modifiers => shown.Modifier == place.Modifier,
 			EditorTab.Devices => shown.Device == place.Device,
 			_ => place.Extension is null || shown.Extension == place.Extension,
 		});
@@ -199,12 +200,22 @@ public sealed record UndoneSpot
 		{
 			if (_Now.Curves?.ContainsKey(id) != true)
 			{
-				// Where it was, if the route is still there. A curve has no list of its own.
-				return new() { Place = before.Routes.OrEmpty().FirstOrDefault(route => DetailsCurves.IsUsedBy(before, route, id) && Route(_Now, route.Id) is not null) is { } user ? _Blank with { Mode = user.Layer, Route = user.Id } : null, IsGone = true };
+				if (here.Tab == EditorTab.Modifiers)
+				{
+					return new() { Place = InTab(), IsGone = true };
+				}
+
+				// Where it was, if the route is still there.
+				return new() { Place = before.Routes.OrEmpty().FirstOrDefault(route => DetailsCurves.IsUsedBy(before, route, id) && Route(_Now, route.Id) is not null) is { } user ? _Blank with { Mode = user.Layer, Route = user.Id } : InTab(), IsGone = true };
 			}
 
 			// The details of any route that uses it show it. The one that is open comes first.
-			var isOpen = work.Route is { } open && DetailsCurves.IsUsedBy(_Now, open, id);
+			var isOpen = here.Tab != EditorTab.Modifiers && work.Route is { } open && DetailsCurves.IsUsedBy(_Now, open, id);
+			if (here.Tab == EditorTab.Modifiers || !isOpen && ProblemPlace.OfCurve(work, id) is null)
+			{
+				return OfTab(id, rest);
+			}
+
 			var place = isOpen ? _Blank with { Route = work.RouteId, Stage = DetailsCurves.StageOf(_Now, work.Route!, id) } : ProblemPlace.OfCurve(work, id) is { } first ? first with { Branch = here.Branch } : null;
 			if (place is null || Route(_Now, place.Route!) is not { } route)
 			{
@@ -228,6 +239,23 @@ public sealed record UndoneSpot
 			};
 
 			bool Is(ModifierDto? other) => other is CurveReferenceDto reference && ProfileIds.Comparer.Equals(reference.Curve, id);
+
+			Place InTab() => _Blank with { Tab = EditorTab.Modifiers, Modifier = id };
+		}
+
+		/// <summary>A shared modifier in the tab that lists them.</summary>
+		private UndoneSpot OfTab(string id, ImmutableArray<string> rest)
+		{
+			var place = _Blank with { Tab = EditorTab.Modifiers, Modifier = id };
+			var row = ImmutableArray.Create($"#modifiers-scroll {By("data-modifier", id)}");
+			return rest switch
+			{
+				[] => new() { Place = place, IsWhole = true, Elsewhere = row },
+				["name"] => new() { Place = place, Field = "shared-name", Elsewhere = row },
+				["values", var setting, ..] when OfValue($"curves.{id}.values.{setting}", rest) is var field => new() { Place = place, Elsewhere = [ById(field)], Field = field },
+				_ when StagePlace.In(_Now, new CurveReferenceDto { Curve = id }, rest) is { } found => new() { Place = place with { Stage = found.Stage }, Field = found.Field },
+				_ => OfModifier(place, rest),
+			};
 		}
 
 		private UndoneSpot OfMode(string id, ImmutableArray<string> rest)

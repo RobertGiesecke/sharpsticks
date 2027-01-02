@@ -182,7 +182,7 @@ public sealed class ProblemPlaceTests
 	[InlineData("computed.pull.settings.limit", "pull", "tab=Inputs, group=computed, origin=PULL")]
 	[InlineData("devices.stick.axes.z", "stick", "tab=Devices, device=device/stick")]
 	[InlineData("outputs.vjoy.buttonCount", "vjoy", "tab=Devices, device=output/vjoy")]
-	[InlineData("curves.slow.max", "slow", "mode=main, route=roll")]
+	[InlineData("curves.slow.max", "slow", "tab=Modifiers, modifier=slow")]
 	[InlineData("layerControls[0].source", "hold", "mode=landing")]
 	[InlineData("activation.programs[0]", null, "tab=Profile")]
 	[InlineData("packages[0].version", null, "tab=Profile")]
@@ -196,18 +196,18 @@ public sealed class ProblemPlaceTests
 		string?[] parts =
 		[
 			at.Tab == EditorTab.Routes ? $"mode={at.Mode}" : $"tab={at.Tab}", at.Route is null ? null : $"route={at.Route}", at.Group is null ? null : $"group={at.Group}",
-			at.Origin is null ? null : $"origin={at.Origin}", at.Device is null ? null : $"device={at.Device}",
+			at.Origin is null ? null : $"origin={at.Origin}", at.Device is null ? null : $"device={at.Device}", at.Modifier is null ? null : $"modifier={at.Modifier}",
 		];
 		Assert.Equal(place, string.Join(", ", parts.OfType<string>()));
 	}
 
 	[Fact]
-	public void ACurveThatNoRouteUses_HasWordsButNoPlace()
+	public void ACurveThatNoRouteUses_HasItsPlaceToo()
 	{
 		var document = ProfileJson.Parse(Json(AxisRoute("roll"), curves: """ "spare": { "kind": "curve", "name": "Spare", "max": 0.3 } """));
 		var found = ProblemPlace.Of(new Workspace("test", 1, document), new() { Severity = ProblemSeverity.Error, Code = "test", Path = "curves.spare.max", Message = "Wrong.", Ids = ["spare"] });
 		Assert.Equal("Curve Spare, max", found.Words);
-		Assert.Null(found.Place);
+		Assert.Equal("spare", found.Place?.Modifier);
 	}
 
 	/// <summary>Several buttons that are one control on the device.</summary>

@@ -44,6 +44,10 @@ public sealed partial class KeysPageTests
 		("ControlsList.razor", "F2", "inputs", "aside input[data-action^='Rename input']", "(F2)"),
 		("ControlsList.razor", "Alt+1", "inputs", "[data-scope]", "(Alt+1)"),
 		("ControlsList.razor", "Shift+Alt+ArrowLeft", "inputs", "#frame main [draggable=true]", "Shift+Alt+Left"),
+		("PlacesEditor.cs", "Insert", "shared", "#modifier-add", "(Insert)"),
+		("ModifiersPane.razor", "F2", "shared", "#shared-name", "(F2)"),
+		("ModifiersPane.razor", "Delete", "shared", "#modifier-remove", "(Delete)"),
+		("ModifiersPane.razor", "Alt+1", "shared", "[data-scope]", "(Alt+1)"),
 		("DevicesPane.razor", "F2", "devices", "aside input[data-action^='Rename']", "(F2)"),
 		("ProfilePane.razor", "F2", "version", "#ver-name", "(F2)"),
 		("ProfilePane.razor", "c", "version", "#ver-compare", "C switches"),
@@ -92,6 +96,10 @@ public sealed partial class KeysPageTests
 			case "modifiers":
 				await page.ClickAsync("main [data-route=roll]");
 				await page.ClickAsync("#add-step");
+				break;
+			case "shared":
+				await page.ClickAsync("#tab-modifiers");
+				await page.ClickAsync("main .row.mods");
 				break;
 			case "zones":
 				await page.ClickAsync("[data-mode=gimbals]");
@@ -217,6 +225,7 @@ public sealed partial class KeysPageTests
 	[InlineData("routes")]
 	[InlineData("inputs")]
 	[InlineData("outputs")]
+	[InlineData("modifiers")]
 	[InlineData("devices")]
 	[InlineData("profile")]
 	public async Task TheSearch_FindsTheseActionsOnEveryTab(string tab)

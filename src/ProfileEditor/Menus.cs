@@ -76,6 +76,9 @@ public static class Menus
 	/// <summary>The name of a macro in the details. An inherited one has it in the mode where it is set, so there the entry goes to that instead.</summary>
 	public const string RenameRoute = "route-rename";
 
+	/// <summary>A route that has the selected shared modifier. The details have a line for each of them instead.</summary>
+	public const string GoToUse = "modifier-go-route";
+
 	/// <param name="Name">The <c>data-menu</c> of the control.</param>
 	/// <param name="Title">What the entry says. {0} is the part, or what the control says. Null: just that.</param>
 	private sealed record Item(string Name, string? Title = null)
@@ -202,6 +205,13 @@ public static class Menus
 		[
 			[new("labels-merge"), new("labels-split"), new("label-free", "Let it place itself"), new("labels-arrange")],
 			[new("labels-shown") { Mark = MenuMark.Radio }],
+		],
+		// One with a name, in its tab.
+		["modifier"] =
+		[
+			[new("modifier-rename", "Rename")],
+			[new("modifier-duplicate"), new(GoToUse, "Go to a route that uses it")],
+			[new("modifier-remove")],
 		],
 		// One of several modifiers after each other.
 		["step"] =

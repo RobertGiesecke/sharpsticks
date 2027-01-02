@@ -13,7 +13,7 @@ public enum SearchGroup
 	Routes,
 	Modes,
 	Macros,
-	Curves,
+	Modifiers,
 	Devices,
 	Extensions,
 	Profiles,
@@ -160,11 +160,7 @@ public static class SearchItems
 
 		foreach (var (id, curve) in document.Curves ?? ImmutableSortedDictionary<string, ModifierDto>.Empty)
 		{
-			// One that no route uses has no place to go to. The select in the details of a route lists those.
-			if (PlaceText.OfCurve(work, id) is { } place)
-			{
-				items.Add(new(SearchGroup.Curves, SharedModifiers.Name(document, curve), Describe(curve)) { Place = place, Of = new CardSubject.Modifier(id) });
-			}
+			items.Add(new(SearchGroup.Modifiers, SharedModifiers.Name(document, curve), Describe(curve)) { Place = PlaceText.OfModifier(work, id), Of = new CardSubject.Modifier(id) });
 		}
 
 		foreach (var (alias, device) in document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)

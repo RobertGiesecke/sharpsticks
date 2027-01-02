@@ -415,7 +415,7 @@ public partial class Editor
 
 		_ContestedFor = (change.Serial, work.Document, id);
 		var theirs = change.Draft ?? change.Stored?.Document ?? work.Applied;
-		var typed = EditedValue.PathOf(work, id, PaneSelection.Of(work).ShowsPrecision);
+		var typed = EditedValue.PathOf(work, id, PaneSelection.Of(work).ShowsPrecision, ShownModifier(work));
 		var next = typed.IsEmpty ? null
 			: ProfileDiff.Compare(synced.Document, theirs).FirstOrDefault(other => other.IsAt(typed.AsSpan()) || typed.AsSpan().StartsWith(other.Path.AsSpan()));
 

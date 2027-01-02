@@ -74,6 +74,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Listen and the lists for choosing an input also take a key you press in the editor itself, and the right and middle mouse buttons. Tab, Enter, Escape, the arrows, F2, anything with Ctrl or Alt, and the left, back and forward mouse buttons keep what they do in the editor: press those while another window is in front.
 - Every list of outputs begins with the next free one: the one after the output that you used last, and the lowest free one. A new route is Insert, the button, and Enter.
 - Routes that merge two axes, make an axis finer, or turn a relative axis into an absolute one. Stages that are active only while a button is held.
+- A tab for everything with a name that several routes can use: curves, blends, smoothing, lists of steps and the modifiers of extensions. It shows what uses each of them, and you edit one there as in a route. If you remove one that is used, each route gets its own copy, or another one that you choose.
 - All settings of a blend have a field. Those that most people never need, such as a curve for the lever, are below "Advanced".
 - Several modifiers one after the other, as a list of steps that you drag, also from one list to another. Hold Ctrl to copy. The graph shows one step or all of them.
 - States: a part of an axis, a running program or another button can be used like a button, in routes, macros and modes. An extension can add states of its own, such as what a game reports, and says there why it has no data.
@@ -91,4 +92,4 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Extensions: packages with your own code, for one profile or for all. Your code opens in Rider, VS Code, Passenger, Zed or another program that you choose on the Settings page.
 - A profile with your own code gets a program of its own for each applied version, so it starts faster. For other profiles you can have one made. The Settings page lists these programs with their size, and you choose there how many programs and versions are kept.
 - Scripts can be imported as profiles, also ones for an older version. The app builds them with its package `SharpSticks.ScriptExport`, which writes the setup instead of running it. Nothing of this is in the programs that you publish yourself.
-- A search for every input, output, route, mode, curve and action (Ctrl+K).
+- A search for every input, output, route, mode, modifier and action (Ctrl+K).

@@ -72,10 +72,11 @@
 		{
 			<button class="b" id="@($"stage-unique{Key}")" data-action="@($"Make the modifier{of} unique")" title="Copy this shared modifier to here. Changes then no longer affect the others that use it." disabled="@ReadOnly"
 			        @onclick="() => Replace(node with { Name = null, AutoName = null })">Make unique</button>
+			<SharedLink Work="Work" Id="@sharedId"/>
 		}
 		else if (sharedId is null && !isMissing && node is not IUnsupportedDto)
 		{
-			<DetailsShare @key="(Work, RouteId, Key)" Id="@($"stage-make-shared{Key}")" Work="Work" RouteId="@RouteId" Own="@(node ?? new CurveDto())" FocusAfter="@selectId" Disabled="ReadOnly" Action="@($"Share the modifier{of}…")"
+			<DetailsShare @key="(Work, Owner, Key)" Id="@($"stage-make-shared{Key}")" Work="Work" Own="@(node ?? new CurveDto())" FocusAfter="@selectId" Disabled="ReadOnly" Action="@($"Share the modifier{of}…")"
 			              Input="@(document.Routes.OrEmpty().FirstOrDefault(route => route.Id == RouteId) is { } named ? text.Line(named).Input.Name : "Modifier")" OnShare="Put"/>
 		}
 		</div>
@@ -86,7 +87,7 @@
 	</div>
 	@if (sharedId is not null && node is not null)
 	{
-		<DetailsUses Work="Work" RouteId="@RouteId" Entries="entries" Id="@sharedId" ElementId="@($"stage-uses{Key}")" IsPart="true"/>
+		<DetailsUses Work="Work" RouteId="@RouteId" Id="@sharedId" ElementId="@($"stage-uses{Key}")" IsPart="true"/>
 	}
 }
 @switch (node)
@@ -126,10 +127,10 @@
 			<span class="m small at-end" id="@($"stage-share{Key}")" title="How much of the precision side applies where the lever is now.">@* The running profile tells the share of a blend only if it is no part of another modifier. *@<LiveShare RouteId="@(Key.Length == 0 || IsInList ? RouteId : null)" Flow="FlowOfStep" Simulated="share"/></span>
 		</div>
 		<BlendHold Work="Work" Blend="blend" Path="@basePath" Key="@Key" Of="@of" ReadOnly="ReadOnly" OnDone="Work.EndStep"
-		           OnChange="edit => Work.Edit(document => PutNode(document, sharedId, edit.Blend), edit.UndoKey(sharedId ?? RouteId + Key))"
+		           OnChange="edit => Work.Edit(document => PutNode(document, sharedId, edit.Blend), edit.UndoKey(sharedId ?? Owner + Key))"
 		           RouteId="@(Flow is { IsOff: true } ? null : RouteId)" Lever="@(blend.FactorCurve is CurveDto ? BlendLever.AtRest(document, blend, Work.Kinds, View.Raw) : double.NaN)" OnLever="value => { View.Pull(blend, value); Changed(); }"/>
 		<div class="blend-inside">
-			<DetailsStage @key="isPrecision" Work="Work" RouteId="@RouteId" View="View" Flow="Flow?.Inside(isPrecision ? blend.Precision : blend.Normal)" IsInList="IsInList" HidesGraph="HidesGraph" ReadOnly="ReadOnly" Input="Input" IsUnsigned="IsUnsigned" OnInput="OnInput" OnView="Changed" Depth="Depth + 1"
+			<DetailsStage @key="isPrecision" Work="Work" RouteId="@RouteId" OwnerId="@OwnerId" View="View" Flow="Flow?.Inside(isPrecision ? blend.Precision : blend.Normal)" IsInList="IsInList" HidesGraph="HidesGraph" ReadOnly="ReadOnly" Input="Input" IsUnsigned="IsUnsigned" OnInput="OnInput" OnView="Changed" Depth="Depth + 1"
 			              Modifier="@(isPrecision ? blend.Precision : blend.Normal)" Path="@($"{basePath}.{(isPrecision ? "precision" : "normal")}")" Key="@(Key + (isPrecision ? ModifierStages.PrecisionKey : ModifierStages.NormalKey))"
 			              Label="@(isPrecision ? "Precision" : "Normal")" Where="@($"of the {(isPrecision ? "precision" : "normal")} side{of}")"
 			              Get="Inside<BlendedCurveDto>(now => isPrecision ? now.Precision : now.Normal)" Put="(changed, side) => PutNode(changed, sharedId, ModifierStages.WithSide(blend, isPrecision, side))"/>
@@ -183,7 +184,7 @@
 				<button class="b @(isHeld ? "on" : null)" id="@($"stage-tab-held{Key}")" data-action="@(isHeld ? "" : $"Show what applies while the button is held{of}")" title="What applies while the button is held. The values the page works out below count it as held. A running profile is not affected." @onclick="() => { View.Hold(pressed, true); Changed(); }">@SettingFields.WhileHeld</button>
 				<button class="b @(isHeld ? null : "on")" id="@($"stage-tab-else{Key}")" data-action="@(isHeld ? $"Show what applies while the button is not held{of}" : "")" title="What applies while the button is not held." @onclick="() => { View.Hold(pressed, false); Changed(); }">@SettingFields.WhileNotHeld</button>
 			</div>
-			<DetailsStage @key="isHeld" Work="Work" RouteId="@RouteId" View="View" Flow="Flow?.Inside(isHeld ? ModifierStages.WhenHeld(pressed) : pressed.NotPressed)" IsInList="IsInList" HidesGraph="HidesGraph" ReadOnly="ReadOnly" Input="Input" IsUnsigned="IsUnsigned" OnInput="OnInput" OnView="Changed" Depth="Depth + 1"
+			<DetailsStage @key="isHeld" Work="Work" RouteId="@RouteId" OwnerId="@OwnerId" View="View" Flow="Flow?.Inside(isHeld ? ModifierStages.WhenHeld(pressed) : pressed.NotPressed)" IsInList="IsInList" HidesGraph="HidesGraph" ReadOnly="ReadOnly" Input="Input" IsUnsigned="IsUnsigned" OnInput="OnInput" OnView="Changed" Depth="Depth + 1"
 			              Modifier="@(isHeld ? ModifierStages.WhenHeld(pressed) : pressed.NotPressed)" Path="@($"{basePath}.{(isHeld && pressed.Pressed is not null ? "pressed" : "notPressed")}")" Key="@(Key + (isHeld ? ModifierStages.HeldKey : ModifierStages.ElseKey))"
 			              Label="@(isHeld ? SettingFields.WhileHeld : SettingFields.WhileNotHeld)" Where="@($"while the button is {(isHeld ? null : "not ")}held{of}")"
 			              Get="Inside<WhenPressedDto>(now => isHeld ? ModifierStages.WhenHeld(now) : now.NotPressed)" Put="(changed, side) => PutNode(changed, sharedId, ModifierStages.WithSide(pressed, isHeld, side))"/>
@@ -206,7 +207,7 @@
 			<button class="b" id="@($"stage-remove{Key}")" data-action="@($"Remove “value of another axis”{of}")" title="What comes in here is used again, with the modifier below." disabled="@ReadOnly" @onclick="() => Replace(other.Modifier)">Remove</button>
 		</div>
 		<div class="blend-inside">
-			<DetailsStage Work="Work" RouteId="@RouteId" View="View" Flow="Flow?.Apart(other.Modifier)" IsInList="IsInList" HidesGraph="HidesGraph" ReadOnly="ReadOnly" Input="read" IsUnsigned="isHalf" OnView="Changed" Depth="Depth + 1"
+			<DetailsStage Work="Work" RouteId="@RouteId" OwnerId="@OwnerId" View="View" Flow="Flow?.Apart(other.Modifier)" IsInList="IsInList" HidesGraph="HidesGraph" ReadOnly="ReadOnly" Input="read" IsUnsigned="isHalf" OnView="Changed" Depth="Depth + 1"
 			              Modifier="other.Modifier" Path="@($"{basePath}.modifier")" Key="@(Key + ModifierStages.AxisKey)"
 			              Label="Then" Where="@($"of the value of {from.Name}{of}")"
 			              Get="Inside<AxisValueDto>(static now => now.Modifier)" Put="(changed, inner) => PutNode(changed, sharedId, other with { Modifier = inner })"/>
@@ -236,7 +237,7 @@
 						<StepsGraph Work="Work" RouteId="@RouteId" Modifier="chain" Flow="Flow" Inputs="View.Inputs" Input="Input" Output="outputs[^1]" OnInput="OnInput"/>
 					}
 				}
-				<DetailsStage @key="chosen" Work="Work" RouteId="@RouteId" View="View" Flow="Flow!.Step(steps, chosen)" IsInList="true" IsStep="true" HidesGraph="HidesGraph || isAll" ReadOnly="ReadOnly"
+				<DetailsStage @key="chosen" Work="Work" RouteId="@RouteId" OwnerId="@OwnerId" View="View" Flow="Flow!.Step(steps, chosen)" IsInList="true" IsStep="true" HidesGraph="HidesGraph || isAll" ReadOnly="ReadOnly"
 				              Input="@(chosen == 0 ? Input : outputs[chosen - 1])" IsUnsigned="IsUnsigned && chosen == 0" OnInput="@(chosen == 0 ? OnInput : default)" OnView="Changed" Depth="Depth + 1"
 				              Modifier="steps[chosen]" Path="@($"{basePath}.steps[{chosen.ToString(CultureInfo.InvariantCulture)}]")" Key="@ModifierStages.KeyOfStep(Key, chosen)"
 				              Label="@($"Step {stepNumber}")" Where="@($"of step {stepNumber}{of}")"
@@ -245,7 +246,7 @@
 		</div>
 		break;
 	case SmoothingDto smoothing:
-		<SmoothingEditor @key="(RouteId, Key)" Work="Work" Smoothing="smoothing" Key="@Key" Of="@of" ReadOnly="ReadOnly" Follow="[RouteId]" Read="ComesIn"
+		<SmoothingEditor @key="(Owner, Key)" Work="Work" Smoothing="smoothing" Key="@Key" Of="@of" ReadOnly="ReadOnly" Follow="@(RouteId is null ? [] : [RouteId])" Read="ComesIn"
 		                 TuneId="@(LiveTuning.IdAt(document, basePath) is { } tuneId ? [tuneId] : null)"
 		                 OnChange="change => Work.Edit(profile => PutNode(profile, sharedId, change.Smoothing), SmoothingKey(change.Setting, sharedId))"/>
 		break;
@@ -260,7 +261,7 @@
 			<p class="d note">@description</p>
 		}
 		<CascadingValue Value="@(new InputNow(Input))">
-			<CustomForm @key="@($"{RouteId} {Key} {custom.Type}")" Work="Work" Type="@custom.Type" Package="@custom.Package" Category="@CustomCategories.Modifier" Values="custom.Values" Path="@basePath" ReadOnly="ReadOnly"
+			<CustomForm @key="@($"{Owner} {Key} {custom.Type}")" Work="Work" Type="@custom.Type" Package="@custom.Package" Category="@CustomCategories.Modifier" Values="custom.Values" Path="@basePath" ReadOnly="ReadOnly"
 		            OnChange="(changed, edit) => Work.Edit(profile => PutNode(edit.Prepare?.Invoke(profile) ?? profile, sharedId, custom with { Values = changed }), edit.Key)"/>
 		</CascadingValue>
 		break;
@@ -290,7 +291,14 @@
 	[CascadingParameter] public LiveValues? Values { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
-	[Parameter, EditorRequired] public string RouteId { get; set; } = null!;
+
+	/// <summary>The route it is in, whose live values are shown. Null for a shared modifier by itself that no single route uses now.</summary>
+	[Parameter] public string? RouteId { get; set; }
+
+	/// <summary>The id of what it is a part of, see <see cref="ModifierHome.Owner"/>. Not set if that is the route.</summary>
+	[Parameter] public string? OwnerId { get; set; }
+
+	private string Owner => OwnerId ?? RouteId ?? string.Empty;
 
 	/// <summary>As it is in its place: a reference for a shared one, null for a straight line.</summary>
 	[Parameter] public ModifierDto? Modifier { get; set; }
@@ -433,13 +441,13 @@
 		else
 		{
 			// A curve that says nothing is a straight line, and that is no modifier.
-			Work.Edit(document => Put(document, curve == new CurveDto() ? null : curve), $"{key}:{RouteId}:{Key}");
+			Work.Edit(document => Put(document, curve == new CurveDto() ? null : curve), $"{key}:{Owner}:{Key}");
 		}
 	}
 
 	private double? ComesIn(LiveValues values) => Flow?.At(values.Of(RouteId)) is { } now && double.IsFinite(now.Input) ? (now.Input + 1.0) / 2.0 : null;
 
-	private string SmoothingKey(string setting, string? sharedId) => $"smoothing.{setting}:{sharedId ?? $"{RouteId}:{Key}"}";
+	private string SmoothingKey(string setting, string? sharedId) => $"smoothing.{setting}:{sharedId ?? $"{Owner}:{Key}"}";
 
 	private AxisSourceDto Ranged(AxisSourceDto source) =>
 		source is DeviceAxisSourceDto axis && RouteReading.KnownRange(Work.Document, axis) is { } known ? known : source;

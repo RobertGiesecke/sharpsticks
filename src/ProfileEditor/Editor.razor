@@ -99,7 +99,7 @@ else
 			{
 				<span class="d nm" id="others" title="Changes in one window show in the other at once.">Also open in another window</span>
 			}
-			<button class="b search-open" id="search-open" data-action="" title="Find any input, output, route, mode, curve or action. Tab switches the category. (Shift twice or @(SearchesForBrowser ? "Ctrl+K or Ctrl+F" : "Ctrl+K"))" @onclick="OpenSearch">Search<span class="search-rest"> everything</span> <span class="m">Shift Shift</span></button>
+			<button class="b search-open" id="search-open" data-action="" title="Find any input, output, route, mode, modifier or action. Tab switches the category. (Shift twice or @(SearchesForBrowser ? "Ctrl+K or Ctrl+F" : "Ctrl+K"))" @onclick="OpenSearch">Search<span class="search-rest"> everything</span> <span class="m">Shift Shift</span></button>
 			<button class="b" id="listen" data-action="Listen for input" title="Press or move something on your device to find its route." @onclick="Listen">Listen</button>
 			<button class="b" id="undo" data-action="@work.UndoText" data-why="there is nothing to undo" data-tip-late="undo" title="@($"{work.UndoText} (Ctrl+Z)")" disabled="@(!work.CanUndo)" @onclick="work.Undo">Undo</button>
 			<button class="b" id="redo" data-action="@(work.RedoText == "Redo" ? "Redo the last undone change" : work.RedoText)" data-why="there is nothing to redo" data-tip-late="redo" title="@($"{work.RedoText} (Ctrl+Y or Ctrl+Shift+Z)")" disabled="@(!work.CanRedo)" @onclick="work.Redo">Redo</button>
@@ -167,6 +167,9 @@ else
 					case Tab.Outputs:
 						<OutputsPane @key="_ListKey" Work="work" Tabs="Tabs" OnShowRoute="ShowRouteHere"/>
 						break;
+					case Tab.Modifiers:
+						<ModifiersPane @key="_ListKey" Work="work" Tabs="Tabs" TakesFocus="_FieldToFocus is null" OnAdd="AddModifier" OnRemove="RemoveModifier"/>
+						break;
 					case Tab.Devices:
 						<DevicesPane Work="work" Tabs="Tabs" Host="_Host" OnShowInputs="() => Show(Tab.Inputs)" OnShowOutputs="() => Show(Tab.Outputs)" OnLibraryMade="() => FollowDevicesAsync()" OnJoined="ShowJoinedAsync" SaveAll="SaveAllAsync"/>
 						break;
@@ -220,6 +223,10 @@ else
 						<ImportSummary Work="work" OnGo="GoToAsync"/>
 					}
 					<VersionDetails Work="work" Host="_Host!" Profile="OpenProfile" IsRunning="IsRunning && ShowsRunning" IsPaused="@(Word == "paused")" Flush="SaveDraftAsync" OnTake="TakeOverAsync" OnGo="GoAsync" OnWentBack="SayOwnDevices"/>
+				}
+				else if (_Tab == Tab.Modifiers)
+				{
+					<ModifierDetails Work="work" OnGo="GoAsync" OnDuplicate="DuplicateModifier" OnRemove="RemoveModifier"/>
 				}
 				else if (_Tab == Tab.Devices)
 				{
@@ -461,6 +468,7 @@ else
 		@TabButton(Tab.Inputs, "Every button and axis of a device, with or without a route.")
 		<button class="b @(ShowsStates ? "on" : null)" id="tab-states" data-action="@(ShowsStates ? "" : "Show States")" data-anywhere title="Things that are true or false and can be used like a button: an axis inside a zone, a program that runs or is in front." @onclick="ShowStates">States</button>
 		@TabButton(Tab.Outputs, "Every button and axis of a virtual stick, mouse action and key a profile can send.")
+		@TabButton(Tab.Modifiers, "Curves, blends and everything else with a name that several routes can use.")
 		@TabButton(Tab.Devices, "The sticks, pedals and virtual devices this profile uses, and what is connected.")
 		@TabButton(Tab.Profile, "When this profile runs, and its saved versions.")
 	</text>;
@@ -492,7 +500,7 @@ else
 
 	protected override async Task OnInitializedAsync()
 	{
-		_ProblemFields = new(() => _Work, static work => PaneSelection.Of(work).Device, static work => PaneSelection.Of(work).ShowsPrecision);
+		_ProblemFields = new(() => _Work, static work => PaneSelection.Of(work).Device, static work => PaneSelection.Of(work).ShowsPrecision, ShownModifier);
 		_Advanced = new(Js);
 		_Notices = new(Clock);
 		_TypedNumber = new(Clock);

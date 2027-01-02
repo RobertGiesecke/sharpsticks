@@ -15,7 +15,8 @@ public static class EditedValue
 
 	/// <summary>The path as in <see cref="ProfileChange.Path"/>. Empty for a field that isn't known here.</summary>
 	/// <param name="isPrecision">The fields of a blend show its precision curve and not the normal one.</param>
-	public static ImmutableArray<string> PathOf(Workspace work, string? elementId, bool isPrecision = false)
+	/// <param name="modifier">The shared modifier whose details are shown. Null if they are those of a route.</param>
+	public static ImmutableArray<string> PathOf(Workspace work, string? elementId, bool isPrecision = false, string? modifier = null)
 	{
 		if (elementId is null)
 		{
@@ -47,6 +48,19 @@ public static class EditedValue
 		if (work.Step is { } step && elementId.StartsWith(CustomText.FieldId(CustomSteps.Path(document, step)), StringComparison.Ordinal))
 		{
 			return [step.IsOfMode ? "layers" : "routes", step.Owner, CustomSteps.NameOf(step.List)];
+		}
+
+		if (modifier is not null)
+		{
+			var path = SideOf(new CurveReferenceDto { Curve = modifier }, ["curves", modifier], isPrecision);
+			return elementId switch
+			{
+				"shared-name" => ["curves", modifier, "name"],
+				"side-name" => path is ["curves", var side] && !ProfileIds.Comparer.Equals(side, modifier) ? [..path, "name"] : [],
+				_ when CurveSetting(elementId) is { } setting => [..path, setting],
+				_ when elementId.Contains(ModifierStages.StepKey, StringComparison.Ordinal) => ["curves", modifier, "steps"],
+				_ => [],
+			};
 		}
 
 		if (work.Route is not { } route)
@@ -84,10 +98,7 @@ public static class EditedValue
 
 		return elementId switch
 		{
-			"p-max" => Curve("max"),
-			"p-exponent" => Curve("exponent"),
-			"p-linear" => Curve("linearShare"),
-			"p-saturation" => Curve("saturation"),
+			_ when CurveSetting(elementId) is { } ofCurve => Curve(ofCurve),
 			"shared-name" => Modifier(route) is ["curves", ..] shared ? [..shared, "name"] : [],
 			"side-name" => Side(route, isPrecision) is ["curves", _] shared ? [..shared, "name"] : [],
 			"p-deadzone" => ["routes", route.Id, "source", "deadzone"],
@@ -115,20 +126,22 @@ public static class EditedValue
 		}
 
 		// The curve that the fields show: the route's modifier, or one side of it if it is a blend.
-		ImmutableArray<string> Side(RouteDto of, bool precision)
-		{
-			var path = Modifier(of);
-			var modifier = RouteModifier.Get(of);
-			if (modifier is CurveReferenceDto shared)
-			{
-				modifier = document.Curves?.GetValueOrDefault(shared.Curve);
-			}
+		ImmutableArray<string> Side(RouteDto of, bool precision) => SideOf(RouteModifier.Get(of), Modifier(of), precision);
 
-			return modifier is not BlendedCurveDto blend ? path
-				: (precision ? blend.Precision : blend.Normal) is CurveReferenceDto side ? ["curves", side.Curve]
-				: [..path, precision ? "precision" : "normal"];
-		}
+		ImmutableArray<string> SideOf(ModifierDto? whole, ImmutableArray<string> path, bool precision) =>
+			(whole is CurveReferenceDto shared ? document.Curves?.GetValueOrDefault(shared.Curve) : whole) is not BlendedCurveDto blend ? path
+			: (precision ? blend.Precision : blend.Normal) is CurveReferenceDto side ? ["curves", side.Curve]
+			: [..path, precision ? "precision" : "normal"];
 	}
+
+	private static string? CurveSetting(string elementId) => elementId switch
+	{
+		"p-max" => "max",
+		"p-exponent" => "exponent",
+		"p-linear" => "linearShare",
+		"p-saturation" => "saturation",
+		_ => null,
+	};
 
 	private static ImmutableArray<string> Modifier(RouteDto route) => !RouteModifier.Has(route) ? []
 		: RouteModifier.Get(route) is CurveReferenceDto shared ? ["curves", shared.Curve]

@@ -1,0 +1,13 @@
+@* The arrow from a shared modifier in a route to the tab that lists them. *@
+<CardLink Of="new CardSubject.Modifier(Id)" Class="go" Action="@($"Go to modifier {Name}")" Title="Show it in the tab Modifiers, with everything that uses it.">
+	<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9L9 3M4 3H9V8" stroke="currentColor" stroke-width="1.5" fill="none"></path></svg>
+</CardLink>
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The id of the shared modifier.</summary>
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	private string Name => Work.Document.Curves?.GetValueOrDefault(Id) is { } modifier ? SharedModifiers.Name(Work.Document, modifier) : "that is missing";
+}

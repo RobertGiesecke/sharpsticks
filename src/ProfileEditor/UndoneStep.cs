@@ -117,7 +117,7 @@ public sealed record UndoneText(string Text, ImmutableArray<ChangedSetting> Chan
 		{
 			_ when item.Key.Id.Length == 0 => null,
 			"routes" => "route",
-			"curves" => "curve",
+			"curves" => "modifier",
 			"computed" => (ComputedInputs.Find(step.After, item.Key.Id) ?? ComputedInputs.Find(step.Before, item.Key.Id)) is { } source && (States.Is(source) || ComputedInputs.IsButton(work.Kinds, source)) ? "state" : "computed input",
 			"layers" => "mode",
 			"layerControls" => "mode switch",

@@ -22,6 +22,12 @@ public sealed class PaneSelection
 	/// </summary>
 	public string? Device { get; private set; }
 
+	/// <summary>The id of the shared modifier that is selected in the tab Modifiers.</summary>
+	public string? Modifier { get; private set; }
+
+	/// <summary>The part of it that its details have to open, see <see cref="Place.Stage"/>. They take it once.</summary>
+	public string? ModifierStage { get; set; }
+
 	/// <summary>The name of a kept version, or another branch as in <see cref="VersionsView.KeyOf"/>. Null for the line "Now".</summary>
 	public string? Version { get; private set; }
 
@@ -41,6 +47,15 @@ public sealed class PaneSelection
 		if (Device != device)
 		{
 			Device = device;
+			Changed?.Invoke();
+		}
+	}
+
+	public void SelectModifier(string? modifier, string? stage = null)
+	{
+		if (Modifier != modifier || stage is not null)
+		{
+			(Modifier, ModifierStage) = (modifier, stage);
 			Changed?.Invoke();
 		}
 	}
@@ -89,6 +104,9 @@ public static class PlaceText
 		{
 			EditorTab.Routes => Route(work, place, mode),
 			EditorTab.Inputs or EditorTab.Outputs => Control(work, place),
+			EditorTab.Modifiers => place.Modifier is not { } modifier ? "Modifiers"
+				: document.Curves?.GetValueOrDefault(modifier) is { } shared ? $"Modifier {SharedModifiers.Name(document, shared)}"
+				: null,
 			EditorTab.Devices => Device(document, place.Device),
 			_ => place.Extension is { } extension ? $"Extension {extension}"
 				: VersionsView.Of(work).Branches.FirstOrDefault(branch => VersionsView.KeyOf(branch.Id) == place.Version) is { } branch ? $"Branch {branch.Name}"
@@ -123,6 +141,11 @@ public static class PlaceText
 			place = place with { Origin = null };
 		}
 
+		if (place.Modifier is not null && work.Document.Curves?.ContainsKey(place.Modifier) != true)
+		{
+			place = place with { Modifier = null };
+		}
+
 		if (place.Zone is not null && States.Find(work.Document, place.Zone) is null)
 		{
 			place = place with { Zone = null };
@@ -132,8 +155,7 @@ public static class PlaceText
 	}
 
 	/// <summary>
-	/// Where a problem can be fixed. Null if no part of the page shows it: a shared curve that no
-	/// route uses.
+	/// Where a problem can be fixed. Null if no part of the page shows it.
 	/// </summary>
 	public static Place? Of(Workspace work, ProfileProblem problem) => ProblemPlace.Target(work, problem);
 
@@ -163,7 +185,7 @@ public static class PlaceText
 			case "layers" when document.Layers.OrEmpty() is var layers && index >= 0 && index < layers.Length:
 				return ($"Steps of {ModeTree.Name(layers[index])}", Of(work, problem with { Ids = [layers[index].Id] }));
 			case "curves" when document.Curves?.GetValueOrDefault(name) is { } curve:
-				return ($"Shared modifier {SharedModifiers.Name(document, curve)}", OfCurve(work, name));
+				return ($"Shared modifier {SharedModifiers.Name(document, curve)}", OfModifier(work, name));
 			case ComputedInputs.Group when DirectSources.IsDirect(name) && ControlsModel.Uses(work, ComputedInputs.Group, ComputedInputs.Origin(name)) is [var reader, ..]:
 				return (reader.Text, reader.Place);
 			case ComputedInputs.Group when document.Computed?.GetValueOrDefault(name) is { } source:
@@ -189,11 +211,8 @@ public static class PlaceText
 		InOrder.OfPlaces(uses.Select(use => (use.Path, Found: OfPath(work, use.Path) ?? ("Somewhere in the profile", null))), static use => use.Path, static use => use.Found.Item1)
 			.Select(static use => use.Found).DistinctBy(static use => use.Item1);
 
-	/// <summary>
-	/// The first route that uses a shared curve: the details show the curve of a route. With the part of its
-	/// modifier that has the curve, if that is not what the details show first.
-	/// </summary>
-	public static Place? OfCurve(Workspace work, string id) => ProblemPlace.OfCurve(work, id);
+	/// <summary>A shared modifier in the tab that lists them.</summary>
+	public static Place OfModifier(Workspace work, string id) => new() { Profile = work.ProfileId, Mode = work.Layer.Id, Tab = EditorTab.Modifiers, Modifier = id };
 
 	private static bool HasRoute(Workspace work, string routeId, string modeId) =>
 		ModeTree.Find(work.Layers, modeId) is { } mode

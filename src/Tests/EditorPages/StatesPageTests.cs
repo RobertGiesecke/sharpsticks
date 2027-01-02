@@ -76,7 +76,7 @@ public sealed class StatesPageTests
 	{
 		await using var page = await OpenAsync();
 
-		Assert.Equal(["Routes", "Inputs", "States", "Outputs", "Devices", "Profile"], page.All("button[id^=tab-]").Select(static tab => tab.Text));
+		Assert.Equal(["Routes", "Inputs", "States", "Outputs", "Modifiers", "Devices", "Profile"], page.All("button[id^=tab-]").Select(static tab => tab.Text));
 		Assert.StartsWith("No states yet. A state is true or false:", page.Text("#controls-empty"), StringComparison.Ordinal);
 		Assert.Equal(["States"], OpenTabs(page));
 		Assert.False(page.Has("main [data-device]"));

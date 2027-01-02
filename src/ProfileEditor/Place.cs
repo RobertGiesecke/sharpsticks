@@ -9,6 +9,7 @@ public enum EditorTab
 	Routes,
 	Inputs,
 	Outputs,
+	Modifiers,
 	Devices,
 	Profile,
 }
@@ -43,6 +44,9 @@ public sealed record Place
 	/// </summary>
 	public string? Zone { get; init; }
 
+	/// <summary>The id of the shared modifier that is selected in the tab Modifiers. <see cref="Stage"/> counts for it too.</summary>
+	public string? Modifier { get; init; }
+
 	public string? Device { get; init; }
 	public string? Version { get; init; }
 
@@ -55,6 +59,7 @@ public sealed record Place
 	{
 		EditorTab.Routes => Route,
 		EditorTab.Inputs or EditorTab.Outputs => Origin,
+		EditorTab.Modifiers => Modifier,
 		EditorTab.Devices => Device,
 		_ => Extension ?? Version,
 	};

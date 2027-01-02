@@ -135,17 +135,10 @@ public sealed class SharedModifiersPageTests
 	}
 
 	[Fact]
-	public async Task OneThatNothingUses_CanBeRemoved_OrPicked()
+	public async Task OneThatNothingUses_CanBePicked()
 	{
 		await using var page = await OpenAsync(Profile("""  "stick": { "kind": "curve", "name": "Stick" }, "old": { "kind": "curve", "name": "Pedals" } """, Ref("stick"), ""));
 		await ShowAsync(page, "b");
-
-		await page.ClickAsync("#unused-shared");
-		Assert.Equal(["Pedals"], page.All(".pick-row").Select(static row => row.One(".nm").Text));
-		await page.PressAsync("Enter");
-		Assert.False(page.Has("#unused-shared"));
-		Assert.Empty(Unused(page));
-		await page.ClickAsync("#undo");
 		Assert.Equal(["Pedals"], Unused(page));
 
 		await page.FocusAsync(Select);

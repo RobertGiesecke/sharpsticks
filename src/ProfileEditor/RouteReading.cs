@@ -79,6 +79,13 @@ public static class RouteReading
 		..(document.Curves?.Keys ?? []).Where(id => DetailsCurves.IsUsedBy(document, route, id)).SelectMany(id => SharedInnerUses(document, id)),
 	];
 
+	/// <summary>The same for a shared modifier by itself, with the other shared ones that it uses.</summary>
+	public static ImmutableArray<AxisUse> InnerUses(ProfileDocument document, string sharedId) => document.Curves?.GetValueOrDefault(sharedId) is not { } modifier ? [] :
+	[
+		..SharedInnerUses(document, sharedId),
+		..document.Curves.Keys.Where(id => !ProfileIds.Comparer.Equals(id, sharedId) && DetailsCurves.IsUsedBy(document, modifier, id)).SelectMany(id => SharedInnerUses(document, id)),
+	];
+
 	private static List<AxisUse> OwnInnerUses(ProfileDocument document, RouteDto route)
 	{
 		var found = new List<AxisUse>();

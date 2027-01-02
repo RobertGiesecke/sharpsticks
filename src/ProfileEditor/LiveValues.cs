@@ -195,6 +195,7 @@ public sealed class LiveValues : IDisposable
 	private readonly Dictionary<string, LiveSample> _Samples = [];
 	private readonly Dictionary<string, List<LivePart>> _Parts = [];
 	private readonly List<LiveScreen> _Screens = [];
+	private readonly List<LiveUser> _Users = [];
 	private List<LivePart> _ToDraw = [];
 
 	/// <summary>The list that was drawn last, for the next message. Null while it is being drawn.</summary>
@@ -745,6 +746,18 @@ public sealed class LiveValues : IDisposable
 		SubscribeSoon();
 	}
 
+	internal void Add(LiveUser user)
+	{
+		_Users.Add(user);
+		SubscribeSoon();
+	}
+
+	internal void Remove(LiveUser user)
+	{
+		_Users.Remove(user);
+		SubscribeSoon();
+	}
+
 	/// <summary>The rows on screen may be others now.</summary>
 	internal async void SubscribeSoon()
 	{
@@ -790,6 +803,11 @@ public sealed class LiveValues : IDisposable
 		foreach (var screen in _Screens)
 		{
 			wanted.UnionWith(screen.Visible());
+		}
+
+		foreach (var user in _Users)
+		{
+			wanted.UnionWith(user.Routes);
 		}
 
 		if (work.RouteId is { } selected)

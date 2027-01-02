@@ -1,0 +1,208 @@
+@* A curve, or a blend of two with its lever, sides and settings: the graph and the numbers below it. In the details of a route as in those of a shared modifier. All other kinds have DetailsStage. *@
+@{
+	var document = Work.Document;
+	var text = new RouteText(document);
+	var isPrecision = PaneSelection.Of(Work).ShowsPrecision && Shape.Blend is not null;
+	var curve = isPrecision ? Shape.Precision! : Shape.Normal;
+	var curveId = isPrecision ? Shape.PrecisionId : Shape.NormalId;
+}
+@if (Shape.Blend is { } blend)
+{
+	<div class="picker stage-head" id="blend-curves">
+		<span class="d small">Blend</span>
+		<span class="joined">
+		<button class="b @(isPrecision ? null : "on")" id="tab-normal" data-action="@(isPrecision ? "Show the normal curve" : "")" title="Edit the curve used when the lever is released." @onclick="() => { PaneSelection.Of(Work).ShowsPrecision = false; }">Normal</button>
+		<button class="b @(isPrecision ? "on" : null)" id="tab-precision" data-action="@(isPrecision ? "" : "Show the precision curve")" title="Edit the curve used when the lever is fully pulled." @onclick="() => { PaneSelection.Of(Work).ShowsPrecision = true; }">Precision</button>
+		</span>
+		<button class="b at-end" id="remove-blend" title="@(Home.RouteId is null ? "Only the normal curve stays, for everything that uses this blend." : "This route keeps only the normal curve. Other routes that share the blend keep it.")" disabled="@ReadOnly" @onclick="RemoveBlend">Remove blend</button>
+	</div>
+	<div class="picker stage-lever" id="blend-lever-line">
+		<span class="d small">Lever</span>
+		<span class="with-links" id="lever-links">
+			<PickerButton Id="blend-lever" Action="Change the lever of the blend…" Class="b pick-what" Title="Choose another lever." Of="Levers(text, blend)" Disabled="ReadOnly" Page="() => PickerBlend.ChangeLever(Work, Home, Shape)">@ModifierStages.LeverNames(blend.Factors.OrEmpty(), text)</PickerButton>
+			<ControlLink End="Levers(text, blend)" IsIcon="true"/>
+		</span>
+		<span class="m small at-end" id="blend-share" title="How much of the precision curve applies where the lever is now.">
+			@if (Flow is null)
+			{
+				<LiveLever RouteId="@LiveId" Preview="Preview">blend @(Share is { } applies ? $"{Math.Round(applies * 100.0).ToString(CultureInfo.InvariantCulture)}%" : "–")</LiveLever>
+			}
+			else
+			{
+				<LiveShare RouteId="@LiveId" Flow="Flow" Simulated="Share ?? double.NaN"/>
+			}
+		</span>
+	</div>
+	<BlendHold Work="Work" Blend="blend" Path="@(Shape.BlendId is { } blendId ? $"curves.{blendId}" : Home.Path)" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+	           OnChange="SetBlend" RouteId="@LiveId" Lever="Lever" OnLever="OnLever"/>
+}
+@* What follows is a part of the blend, also when other routes share it. *@
+<div class="@(Shape.Blend is null ? null : "blend-inside")">
+@if (Shape.Blend is { } around)
+{
+	var side = isPrecision ? ModifierPart.Precision : ModifierPart.Normal;
+	var modifier = isPrecision ? around.Precision : around.Normal;
+	var picked = ModifierSelect.KeyOf(curve, curveId);
+	<div class="picker">
+		<div class="pick-main">
+		<label class="d small" for="side-select">@(isPrecision ? "Precision" : "Normal")</label>
+		<ModifierSelect Id="side-select" Work="Work" Entries="[..Entries.Where(static entry => entry.IsCurve)]" Label="@(isPrecision ? "Precision curve" : "Normal curve")" ReadOnly="ReadOnly" OnPicked="id => { _Picked = id; }"
+		                Title="@($"{ModifierStages.Name(document, modifier, text)}. The curve on this side of the blend. It can be a shared one too.")" Of="new CardSubject.Modifier(curveId, Home.RouteId, side)"
+		                Value="@picked" OwnText="@(picked == ModifierSelect.Own ? curve.Name ?? "Own curve" : null)" Modifier="modifier" Put="(now, other) => Home.WithSide(now, Shape, isPrecision, other)"
+		                View="View" Key="@(isPrecision ? ModifierStages.PrecisionKey : ModifierStages.NormalKey)"/>
+		@if (curveId is null)
+		{
+			<DetailsShare @key="(Work, Home.Owner, side)" Id="share-side" Work="Work" Own="modifier" FocusAfter="side-select" OnShare="(now, other) => Home.WithSide(now, Shape, isPrecision, other)" Input="@Home.Name" Disabled="ReadOnly" Text="Share…" Action="@(isPrecision ? "Share precision curve…" : "Share normal curve…")"
+			              Title="Give only this curve a name so other routes and blends can use the same one. A change then applies to all of them."/>
+		}
+		else
+		{
+			<button class="b" id="make-side-unique" data-action="@(isPrecision ? "Make precision curve unique" : "Make normal curve unique")" title="@(Shape.BlendId is null ? "Copy this shared curve into the blend. Changes then no longer affect the others that use it." : "Copy this shared curve into the blend. The blend stays shared, so its routes all get the copy.")" disabled="@ReadOnly"
+			        @onclick="() => Work.Edit(now => Home.WithSide(now, Shape, isPrecision, SharedModifiers.Copy(now, modifier, Home.Name)))">Make unique</button>
+		}
+		</div>
+		<div class="pick-more"><button class="b" id="add-side-step" data-action="@(isPrecision ? "Add step to the precision curve" : "Add step to the normal curve")" title="@StepEdits.AddTip" disabled="@ReadOnly" @onclick="() => AddStep(isPrecision)">Add step</button></div>
+		@if (curveId is not null)
+		{
+			<DetailsShareName @key="(Work, curveId)" FieldId="side-name" Work="Work" Id="@curveId" Name="@SharedModifiers.Name(document, curve)" ReadOnly="ReadOnly" HasLink="true" Label="Curve name" Action="Rename shared curve…" Of="new CardSubject.Modifier(curveId, Home.RouteId, side)"/>
+		}
+	</div>
+	@if (curveId is not null)
+	{
+		<DetailsUses Work="Work" RouteId="@Home.RouteId" Id="@curveId" ElementId="side-uses" IsInner="true"/>
+	}
+}
+<CurveEditor RouteId="@LiveId" Preview="Preview" Idle="Idle" Flow="Flow" Curve="curve" Other="@(Shape.Blend is null ? null : isPrecision ? Shape.Normal : Shape.Precision)" Share="Share" IsPrecision="isPrecision"
+             Input="Input" Output="Output" ReadOnly="ReadOnly" OnStepEnded="Work.EndStep"
+             Blend="Blended" LiveBlend="LiveBlended" LeverKey="@LeverKey"
+             OnChange="change => SetCurve(isPrecision, change.Curve, change.Key)" OnInput="OnInput"/>
+<CurveNumbers Curve="curve" Key="" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="change => SetCurve(isPrecision, change.Curve, change.Key)"/>
+@if (Values is { IsRunning: true } running && !ReadOnly)
+{
+	<TuneSwitch Tuning="running.Tuning"/>
+}
+</div>
+@ChildContent
+
+@code {
+	private string? _Picked;
+
+	[Inject] private Microsoft.JSInterop.IJSRuntime Js { get; set; } = null!;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ModifierHome Home { get; set; } = null!;
+
+	/// <summary>The curves of what is there.</summary>
+	[Parameter, EditorRequired] public DetailsShape Shape { get; set; } = null!;
+
+	/// <summary>All shared modifiers.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<SharedModifier> Entries { get; set; }
+
+	[Parameter, EditorRequired] public StageView View { get; set; } = null!;
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>The route whose live values are shown. Null if nothing is live.</summary>
+	[Parameter] public string? LiveId { get; set; }
+
+	/// <summary>Set if that route has changes that are not applied.</summary>
+	[Parameter] public LivePreview? Preview { get; set; }
+
+	[Parameter] public LiveIdle? Idle { get; set; }
+
+	/// <summary>Set if this is only a part of the modifier of that route.</summary>
+	[Parameter] public LiveFlow? Flow { get; set; }
+
+	/// <summary>What goes into it for the simulated input, and what comes out.</summary>
+	[Parameter] public double Input { get; set; }
+
+	[Parameter] public double Output { get; set; }
+
+	/// <summary>The share of the precision curve at the simulated lever. Null if it isn't known.</summary>
+	[Parameter] public double? Share { get; set; }
+
+	/// <summary>From <see cref="PretendedControls.Blends"/>.</summary>
+	[Parameter] public BlendSimulation? Blended { get; set; }
+
+	[Parameter] public BlendSimulation? LiveBlended { get; set; }
+
+	/// <summary>What the blend reads from the simulated lever.</summary>
+	[Parameter] public double Lever { get; set; }
+
+	/// <summary>The simulated lever was moved in the graph of its curve, to where the blend reads this from it.</summary>
+	[Parameter] public EventCallback<double> OnLever { get; set; }
+
+	/// <summary>The graph was used to say where the input is.</summary>
+	[Parameter] public EventCallback<(double Value, bool Fine)> OnInput { get; set; }
+
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	// The lever's own control. A graph is drawn again when only that moves.
+	private string? LeverKey => Shape.Blend is { } blend && RouteReading.Lever(Work.Document, blend) is DeviceAxisSourceDto axis
+		? LiveControl.KeyOf(ControlsModel.DeviceGroup(axis.Device), ControlsModel.Label(axis.Axis))
+		: null;
+
+	private static Endpoint Levers(RouteText text, BlendedCurveDto blend) =>
+		Endpoint.Join(blend.Factors.OrEmpty().OfType<AxisValueDto>().Select(axis => text.Source(axis.Source)), " / ");
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_Picked is { } id)
+		{
+			_Picked = null;
+			ModeDom.Focus(Js, id);
+		}
+	}
+
+	private void RemoveBlend()
+	{
+		var normal = Shape.Blend!.Normal;
+		Work.Edit(document => Home.Put(document, normal));
+	}
+
+	/// <summary>The blend is shown in another way then, with the same side open.</summary>
+	private void AddStep(bool precision)
+	{
+		var key = precision ? ModifierStages.PrecisionKey : ModifierStages.NormalKey;
+		_ = precision ? View.Precision.Add(string.Empty) : View.Precision.Remove(string.Empty);
+		View.SelectStep(key, 1);
+		View.AllSteps.Remove(key);
+		var (home, shape) = (Home, Shape);
+		Work.Edit(document => home.WithSide(document, shape, precision, StepEdits.Start(precision ? shape.Blend!.Precision : shape.Blend!.Normal)));
+	}
+
+	private void SetCurve(bool precision, CurveDto curve, string key)
+	{
+		var (home, shape) = (Home, Shape);
+
+		// "Tune while running": the game gets the numbers now, and the profile with the next Apply.
+		if (Values is { IsRunning: true, Tuning: { IsOn: true } tuning })
+		{
+			tuning.Send(Work.ProfileId, Work.Revision, LiveTuning.IdOf(home.Owner, shape, precision), curve);
+		}
+
+		if ((precision ? shape.PrecisionId : shape.NormalId) is { } id)
+		{
+			// A shared curve changes for every route that uses it.
+			Work.Edit(document => DetailsCurves.WithShared(document, id, curve), $"{key}:{id}");
+		}
+		else
+		{
+			// A curve that says nothing is a straight line, and that is no modifier.
+			var modifier = curve == new CurveDto() ? null : curve;
+			Work.Edit(document => home.WithSide(document, shape, precision, modifier), $"{key}:{home.Owner}:{precision}");
+		}
+	}
+
+	private void SetBlend(BlendEdit edit)
+	{
+		var (home, shape) = (Home, Shape);
+		if (Values is { IsRunning: true, Tuning: { IsOn: true } tuning })
+		{
+			tuning.Send(Work.ProfileId, Work.Revision, LiveTuning.IdOf(home.Owner, shape), edit);
+		}
+
+		Work.Edit(document => home.WithBlend(document, shape, edit.Blend), edit.UndoKey(shape.BlendId ?? home.Owner));
+	}
+}

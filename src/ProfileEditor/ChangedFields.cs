@@ -36,10 +36,15 @@ internal static class ChangedFields
 			["curves", var id, .. var rest] =>
 			[
 				..Own($"curves.{id}", rest),
-				..shown is not null && Find(document, shown, id) is { } used && StagePlace.Of(document, shown, [..used, ..Names(rest)]) is { } found ? [found.Field] : ImmutableArray<string>.Empty,
+				..InShared(id, Names(rest)) is { } found ? [found.Field] : ImmutableArray<string>.Empty,
 			],
 			_ => [],
 		};
+
+		// In the tab Modifiers it stands for itself, and in a route it is where that uses it.
+		StagePlace? InShared(string id, ImmutableArray<string> inside) =>
+			ProfileIds.Comparer.Equals(place.Modifier, id) ? StagePlace.In(document, document.Curves?.GetValueOrDefault(id), inside)
+			: shown is not null && Find(document, shown, id) is { } used ? StagePlace.Of(document, shown, [..used, ..inside]) : null;
 	}
 
 	/// <summary>The settings of own code on the way: a setting can be own code with settings again.</summary>

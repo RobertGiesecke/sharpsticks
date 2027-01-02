@@ -1,0 +1,40 @@
+@* How the axes inside the modifiers are read, such as the lever of a blend, where there is something to choose. *@
+@{
+	var text = new RouteText(Work.Document);
+}
+@if (Blend is not null && RouteReading.Pull(Work.Document, Blend)?.Dead is var (deadFrom, _) && Uses.FirstOrDefault(static use => use.Reading.DeadPartOfLever is not null) is { } dead)
+{
+	<p class="small lever-dead" id="lever-dead">Reads −1 to 1: the @(deadFrom == 0.0 ? "first" : "second") half of the pull does nothing.
+		<button class="q" id="lever-follow" data-action="Use the whole pull of the lever" title="Read the lever from 0 to 1, from its rest to its end." disabled="@ReadOnly" @onclick="() => Choose(dead, AxisBase.Axis)">Switch to “Relative to the axis”</button> to use the whole pull.</p>
+}
+@if (Uses.Any(static use => use.HasChoice))
+{
+	<div class="four settings" id="lever-reads">
+		@foreach (var use in Uses.Where(static use => use.HasChoice))
+		{
+			<RouteReads @key="use.Input.Path" Work="Work" RouteId="@RouteId" Use="use" ReadOnly="ReadOnly" Label="@($"Lever {text.Source(use.Input.Source).Name} reads")" Of="text.Source(use.Input.Source)"
+			            OnChoose="choice => Choose(use, choice)"/>
+		}
+	</div>
+}
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The route whose modifiers these are. Empty for a shared one by itself.</summary>
+	[Parameter] public string RouteId { get; set; } = string.Empty;
+
+	/// <summary>From <c>RouteReading.InnerUses</c>.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<AxisUse> Uses { get; set; }
+
+	/// <summary>The blend that is shown, to say if a part of the pull of its lever does nothing.</summary>
+	[Parameter] public BlendedCurveDto? Blend { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	private void Choose(AxisUse use, AxisBase choice)
+	{
+		Work.EndStep();
+		Work.Edit(document => RouteReading.ChooseInner(document, RouteId, use.Input.Path, choice));
+	}
+}

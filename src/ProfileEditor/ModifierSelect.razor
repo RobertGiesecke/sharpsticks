@@ -1,0 +1,168 @@
+@* Which modifier is in a place: a straight line, one of its own, a shared one, or one of those that ask for more first. *@
+@* An option that goes to another group is a new element, and the browser then selects the first one of the list. So the select is a new one too when that happens. *@
+<select @key="@string.Join('|', Entries.Where(static entry => entry.IsUnused).Select(static entry => entry.Id))" class="f" id="@Id" aria-invalid="@Fields?.Invalid(Id)" aria-label="@Label" title="@Title" disabled="@ReadOnly"
+        @attributes="@(Cards?.On(Id, Of, CardOn.Field))" @bind:get="Value" @bind:set="Pick">
+	<option value="@Line">Linear</option>
+	@if (OwnText is not null)
+	{
+		<option value="@Value">@OwnText</option>
+	}
+	@foreach (var entry in Entries.Where(static entry => !entry.IsUnused))
+	{
+		<option value="@KeyOf(entry.Id)" title="@entry.UsesText">@entry.Name</option>
+	}
+	@if (HasSmoothing)
+	{
+		<option value="@ModifierStages.AddSmoothing" title="@SmoothingFields.Tip">@SmoothingFields.Name</option>
+	}
+	@* These put a modifier around the one that is there. *@
+	<optgroup label="With a modifier inside">
+		<option value="@AddWhile" title="Another modifier applies while a button is held. This one stays for when it isn't.">Only while a button is held…</option>
+		<option value="@AddAxis" title="The value of another axis takes the place of what comes in here.">Value of another axis…</option>
+	</optgroup>
+	@* An entry of a select has only one line, so the package follows the name. *@
+	@if (PickerCustom.Schemas(Work, CustomCategories.Modifier).ToList() is { Count: > 0 } schemas)
+	{
+		<optgroup label="Custom modifiers">
+			@foreach (var schema in schemas)
+			{
+				<option value="@KeyOf(schema.Type, schema.Package)" title="@schema.Description">@CustomText.Name(schema), @CustomText.Origin(schema)</option>
+			}
+		</optgroup>
+	}
+	@if (PickerCustom.CanCreate(Work))
+	{
+		<option value="@NewCustom">@PickerCustom.NewText(CustomCategories.Modifier)</option>
+		<option value="@AddExtension">Add an extension…</option>
+	}
+	@if (Entries.Any(static entry => entry.IsUnused))
+	{
+		<optgroup label="Not used">
+			@foreach (var entry in Entries.Where(static entry => entry.IsUnused))
+			{
+				<option value="@KeyOf(entry.Id)" title="@entry.UsesText">@entry.Name</option>
+			}
+		</optgroup>
+	}
+</select>
+<PickerDialog @ref="_Dialog"/>
+
+@code {
+	/// <summary>A straight line.</summary>
+	public const string Line = "line";
+
+	/// <summary>A modifier that only this place has.</summary>
+	public const string Own = "own";
+
+	private const string Shared = "shared:";
+	private const string Custom = "custom:";
+	private const string NewCustom = "new custom";
+	private const string AddExtension = "ext";
+	private const string AddWhile = "+while";
+	private const string AddAxis = "+axis";
+
+	private PickerDialog _Dialog = null!;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public string Label { get; set; } = null!;
+	[Parameter] public string? Title { get; set; }
+
+	/// <summary>What the card of the select is about.</summary>
+	[Parameter] public CardSubject? Of { get; set; }
+
+	/// <summary>All shared modifiers that can be chosen.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<SharedModifier> Entries { get; set; }
+
+	/// <summary>The entry that is selected: <see cref="Line"/>, <see cref="Own"/> or one of <c>KeyOf</c>.</summary>
+	[Parameter, EditorRequired] public string Value { get; set; } = null!;
+
+	/// <summary>What the selected entry is called if the list doesn't have it.</summary>
+	[Parameter] public string? OwnText { get; set; }
+
+	/// <summary>False if the place has one of its own already.</summary>
+	[Parameter] public bool HasSmoothing { get; set; } = true;
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>What is in the place now.</summary>
+	[Parameter] public ModifierDto? Modifier { get; set; }
+
+	/// <summary>Puts another modifier in the place.</summary>
+	[Parameter, EditorRequired] public Func<ProfileDocument, ModifierDto?, ProfileDocument> Put { get; set; } = null!;
+
+	[Parameter, EditorRequired] public StageView View { get; set; } = null!;
+
+	/// <summary>The place, as <see cref="View"/> knows it.</summary>
+	[Parameter] public string Key { get; set; } = string.Empty;
+
+	/// <summary>A straight line or a shared one is chosen. The select can be another element then, so whoever has it gives that the focus, for the arrow keys.</summary>
+	[Parameter] public EventCallback<string> OnPicked { get; set; }
+
+	/// <summary>The entry of a shared modifier.</summary>
+	public static string KeyOf(string sharedId) => Shared + sharedId;
+
+	/// <summary>The entry of a custom type.</summary>
+	public static string KeyOf(string type, string? package) => $"{Custom}{package}|{type}";
+
+	/// <summary>The entry of a curve.</summary>
+	public static string KeyOf(CurveDto curve, string? id) => id is not null ? KeyOf(id) : curve == new CurveDto() ? Line : Own;
+
+	private async Task Pick(string? value)
+	{
+		switch (value)
+		{
+			case null or Own:
+				break;
+			case ModifierStages.AddSmoothing:
+				var (smoothed, step) = ModifierStages.Smoothed(Modifier);
+				if (step > 0)
+				{
+					View.SelectStep(Key, step);
+					View.AllSteps.Remove(Key);
+				}
+
+				Set(smoothed);
+				break;
+			case AddWhile:
+				_Dialog.Open(PickerStep.While(Work, (button, prepare) => Set(ModifierStages.WhileHeld(Modifier, button), prepare)));
+				break;
+			case AddAxis:
+				_Dialog.Open(PickerStep.ValueOf(Work, Set));
+				break;
+			case NewCustom:
+				_Dialog.Open(PickerCustom.New(Work, CustomCategories.Modifier));
+				break;
+			case AddExtension:
+				// The modifier stays: the types of the extension are in this list once it is added.
+				_Dialog.Open(ExtensionPages.Add(Work));
+				break;
+			case Line:
+				await OnPicked.InvokeAsync(Id);
+				Set(null);
+				break;
+			case not null when value.StartsWith(Shared, StringComparison.Ordinal):
+				await OnPicked.InvokeAsync(Id);
+				Set(new CurveReferenceDto { Curve = value[Shared.Length..] });
+				break;
+			default:
+				if (PickerCustom.Schemas(Work, CustomCategories.Modifier).FirstOrDefault(schema => KeyOf(schema.Type, schema.Package) == value) is { } picked)
+				{
+					Set(PickerCustom.NewModifier(picked));
+				}
+
+				break;
+		}
+	}
+
+	private void Set(ModifierDto? modifier) => Set(modifier, null);
+
+	private void Set(ModifierDto? modifier, Func<ProfileDocument, ProfileDocument>? prepare)
+	{
+		var put = Put;
+		Work.Edit(document => put(prepare?.Invoke(document) ?? document, modifier));
+	}
+}

@@ -32,6 +32,10 @@ public static class PlaceUrl
 				Add("origin", place.Origin);
 				Add("zone", place.Origin is null ? null : place.Zone);
 				break;
+			case EditorTab.Modifiers:
+				Add("modifier", place.Modifier);
+				Add("stage", place.Modifier is null ? null : place.Stage);
+				break;
 			case EditorTab.Devices:
 				Add("device", place.Device);
 				break;
@@ -86,6 +90,7 @@ public static class PlaceUrl
 			Group = values.GetValueOrDefault("group"),
 			Origin = values.GetValueOrDefault("origin"),
 			Zone = values.GetValueOrDefault("zone"),
+			Modifier = values.GetValueOrDefault("modifier"),
 			Device = values.GetValueOrDefault("device"),
 			Version = values.GetValueOrDefault("version"),
 			Extension = values.GetValueOrDefault("extension"),

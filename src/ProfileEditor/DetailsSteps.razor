@@ -73,7 +73,8 @@
 	[CascadingParameter] public ProblemFields? Fields { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
-	[Parameter, EditorRequired] public string RouteId { get; set; } = null!;
+	/// <summary>The route whose live values are shown. Null if nothing is live.</summary>
+	[Parameter] public string? RouteId { get; set; }
 	[Parameter, EditorRequired] public ImmutableArray<ModifierDto> Steps { get; set; }
 
 	/// <summary>What comes out of each step for the simulated input.</summary>
