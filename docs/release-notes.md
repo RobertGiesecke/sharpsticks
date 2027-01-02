@@ -35,6 +35,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - `[AdvancedSetting]` on a setting of your own class is for what most people never need to change: the editor shows it only after a click on "Advanced".
 - Several modifiers one after the other: in `curve.Then(blend)`, the blend gets what the curve gives. It can stand wherever a modifier can, also inside another one.
 - Zones, toggles and inverted buttons as inputs. `InEqualZones` divides an axis into several zones of the same width.
+- `seesaw.SplitIntoHalves(...)` is the opposite of `MergeWith`: one axis moves two outputs, each with one half of its travel. `SplitAxisOptions` says where it is split, how far around that both outputs rest, and whether each moves over its whole travel or from its center. Each half has its own modifier.
 - Hat switches: every direction can be used like a button, for example `Stick.Hats.Hat1.Up`. Up, right, down and left also count as pressed on the diagonals beside them.
 - A layer can replace or block a single inherited route.
 - Curves of a running setup can be changed without building it again, with `BuildOptions.EnableLiveTuning`.
@@ -73,7 +74,9 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Listen: press or move a control and the editor finds it, also on a device the profile doesn't have yet or that you plug in just then. Where a key or a mouse button fits, it finds those too.
 - Listen and the lists for choosing an input also take a key you press in the editor itself, and the right and middle mouse buttons. Tab, Enter, Escape, the arrows, F2, anything with Ctrl or Alt, and the left, back and forward mouse buttons keep what they do in the editor: press those while another window is in front.
 - Every list of outputs begins with the next free one: the one after the output that you used last, and the lowest free one. A new route is Insert, the button, and Enter.
-- Routes that merge two axes, make an axis finer, or turn a relative axis into an absolute one. Stages that are active only while a button is held.
+- Routes that merge two axes, split one into two halves, make an axis finer, or turn a relative axis into an absolute one. "Add route" has them under "More than one input or output" once you have chosen an axis, and merging and splitting are also in the menu of a right-click on an axis and in the search. After the second axis of a merge, you choose what should come out: one goes left and the other right, the one that is pushed further counts, or both add up. The details show both inputs and the result.
+- An axis that is split, such as one seesaw for two brakes, has both halves in one graph. An older version doesn't open a profile with one.
+- Stages that are active only while a button is held.
 - A tab for everything with a name that several routes can use: curves, blends, smoothing, lists of steps and the modifiers of extensions. It shows what uses each of them, and you edit one there as in a route. If you remove one that is used, each route gets its own copy, or another one that you choose.
 - All settings of a blend have a field. Those that most people never need, such as a curve for the lever, are below "Advanced".
 - Several modifiers one after the other, as a list of steps that you drag, also from one list to another. "Add step" asks what the step should do: a curve, smoothing, a blend, or one that has a name already. Hold Ctrl to copy. The graph shows one step or all of them.

@@ -131,7 +131,7 @@ public static class Menus
 		["control"] =
 		[
 			[
-				new("control-add"),
+				new("control-add"), new("control-merge"), new("control-split"),
 				new(RenameControl, "Rename"),
 			],
 			[

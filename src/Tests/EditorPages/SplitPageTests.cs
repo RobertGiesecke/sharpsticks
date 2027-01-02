@@ -158,6 +158,24 @@ public sealed class SplitPageTests
 		Assert.Equal(3, page.All("#merge-inputs .live-bar i").Count);
 	}
 
+	[Theory]
+	[InlineData("Merge with another axis…", "Merge with which axis?")]
+	[InlineData("Split into two halves…", "Which output gets the lower half?")]
+	public async Task ARightClick_AndTheSearch_StartThemToo(string entry, string question)
+	{
+		await using var page = await EditorPage.OpenAsync(Flight);
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device=Pedals]");
+		var line = page.All("main .row").First(static row => row.Text.Contains("Left toe", StringComparison.Ordinal));
+		Assert.Contains(entry, await page.MenuAsync(line));
+		await page.ChooseInMenuAsync(entry);
+		Assert.Equal(question, page.Question());
+		await page.PressAsync("Escape");
+
+		await page.DoAsync(entry);
+		Assert.Equal(question, page.Question());
+	}
+
 	[Fact]
 	public async Task TheDetails_ShowBothHalves_AndTheirSettings()
 	{

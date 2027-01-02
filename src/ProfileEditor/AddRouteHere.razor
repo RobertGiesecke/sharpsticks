@@ -2,9 +2,20 @@
 @if (Control is not null && OutsideInputs.WhyNotInput(Work, Control) is null)
 {
 	<button class="b nm" id="control-add" data-menu="control-add" data-action="" title="@Tip" @onclick="() => OnAdd.InvokeAsync(Control)">Add route in @ModeTree.Name(Work.Layer)</button>
+	@if (Control is AxisSourceDto axis)
+	{
+		@* What its picker has too, for the menu of the input. *@
+		<button hidden data-menu="control-merge" @onclick="@(() => _Dialog.Open(PickerRoutes.Merge(Work, axis), "controls"))">@PickerRoutes.MergeText</button>
+		<button hidden data-menu="control-split" disabled="@(Why is not null)" data-why="@Why" @onclick="@(() => _Dialog.Open(PickerRoutes.Split(Work, axis), "controls"))">@PickerRoutes.SplitText</button>
+		<PickerDialog @ref="_Dialog"/>
+	}
 }
 
 @code {
+	private PickerDialog _Dialog = null!;
+
+	private string? Why => Control is AxisSourceDto axis && RouteKinds.WhyNot(axis, RouteKind.Split) is { } why ? $"the input {why}" : null;
+
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 
 	/// <summary>What a route has as its source or target for the control, see <see cref="ControlLine.Control"/>.</summary>

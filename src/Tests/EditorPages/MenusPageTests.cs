@@ -169,7 +169,7 @@ public sealed class MenusPageTests
 		await page.ClickAsync("#tab-inputs");
 		await page.ClickAsync(".ctl-devices [data-device='Right stick']");
 
-		Assert.Equal(["Add route in Main", "Rename [F2]", "/ Part of a stick…", "Add zones"], await page.MenuAsync(Control("Twist")));
+		Assert.Equal(["Add route in Main", "Merge with another axis…", "Split into two halves…", "Rename [F2]", "/ Part of a stick…", "Add zones"], await page.MenuAsync(Control("Twist")));
 		await page.ChooseInMenuAsync("Rename");
 		Assert.Equal("control-name", page.FocusedId);
 		await page.PressAsync("Escape");

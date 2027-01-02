@@ -1066,6 +1066,15 @@ public partial class Editor
 			yield return Do($"Add route with this {(_Tab == EditorTab.Outputs ? "output" : "input")}…", line.End.Full, () => _Asker.Open(PickerRoutes.AddWith(work, control), "controls"), "Enter") with { IsHere = true };
 		}
 
+		if (_Tab == EditorTab.Inputs && line?.Control is AxisSourceDto axis && OutsideInputs.WhyNotInput(work, axis) is null)
+		{
+			yield return Do(PickerRoutes.MergeText, line.End.Full, () => _Asker.Open(PickerRoutes.Merge(work, axis), "controls")) with { IsHere = true };
+			if (RouteKinds.WhyNot(axis, RouteKind.Split) is null)
+			{
+				yield return Do(PickerRoutes.SplitText, line.End.Full, () => _Asker.Open(PickerRoutes.Split(work, axis), "controls")) with { IsHere = true };
+			}
+		}
+
 		foreach (var end in Ends(work, line))
 		{
 			if (CardSubject.OfDevice(end) is { } device && CardFacts.Of(work, device) is [{ Go.Place: var place, Name: var name }, ..])

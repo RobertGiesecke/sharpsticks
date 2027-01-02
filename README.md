@@ -139,6 +139,26 @@ BuildAndRunAsConsole(new()
 
 `State.AllOf(a, b, c)`, `State.AnyOf(...)`, `State.NoneOf(...)` and `State.NotAllOf(...)` say the same for any number of them. A comparison changes back 0.02 behind the number, or halfway to the end of the axis if that is nearer, so that it doesn't flicker. `BrakeLever.InRange(0.2, 0.6, includeLower: false)` is pressed between two numbers or other axes, and changes back like that at both ends, but at most a quarter of its own width away. Something without data, such as a stick that isn't connected, is neither true nor false, so `!x` isn't true then either. A state that leads back to itself is refused when the runtime is built.
 
+### One axis from two, and two from one
+
+`MergeWith` makes one output of two axes, such as a rudder of two pedals. `SplitIntoHalves` is the opposite: each half of an axis moves an output of its own.
+
+```csharp
+Pedals.Axes.LeftToe.MergeWith(Pedals.Axes.RightToe, new()
+{
+    OutputBinding = VJoyDevice1.Axes.Rudder,
+    // Both rest at their lower end, so they meet in the middle.
+    First = new() { Scale = -0.5 },
+    Second = new() { Scale = 0.5 },
+}),
+Pedals.Axes.Seesaw.SplitIntoHalves(new()
+{
+    Lower = new() { OutputBinding = VJoyDevice1.Axes.LeftBrake },
+    Upper = new() { OutputBinding = VJoyDevice1.Axes.RightBrake },
+    Gap = 0.05,
+}),
+```
+
 ## Tray app and JSON profiles
 
 `src/App` is a small tray app that runs profiles written as JSON, one at a time. It lists the files in `~/sharpsticks/profiles`; click the icon to switch, stop, or let the app start at login. [examples/profiles](examples/profiles) has a profile that needs no joystick.
