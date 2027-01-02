@@ -1,7 +1,7 @@
-@* The edge between a pane at the side and the lists, which can be dragged. It writes the width to the page itself, so that nothing else is drawn again while it moves. *@
+@* The edge of a pane at a side of the lists or below them, which can be dragged. It writes the size to the page itself, so that nothing else is drawn again while it moves. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
-<div class="side-split" id="@Id" role="separator" aria-orientation="vertical" aria-label="@Label" tabindex="0" title="@Tip"
+<div class="side-split @(IsBelow ? "below" : null)" id="@Id" role="separator" aria-orientation="@(IsBelow ? "horizontal" : "vertical")" aria-label="@Label" tabindex="0" title="@Tip"
      @onmousedown:preventDefault="true" @onpointerdown="Down" @attributes="Events" @onkeydown="OnKey" @ondblclick="() => Set(null, isKept: true)"></div>
 
 @code {
@@ -11,8 +11,8 @@
 	private const string UsualKey = "auto";
 	private const int Step = 24;
 
-	private (double X, int Width, int Most)? _Drag;
-	private int? _Width;
+	private (double At, int Size, int Most)? _Drag;
+	private int? _Size;
 
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;
 	[Parameter, EditorRequired] public string Label { get; set; } = null!;
@@ -21,23 +21,28 @@
 	/// <summary>The element with the pane.</summary>
 	[Parameter, EditorRequired] public string PaneId { get; set; } = null!;
 
-	/// <summary>The element that gets <see cref="Variable"/>: the pane, or what is around all that depends on its width.</summary>
+	/// <summary>The element that gets <see cref="Variable"/>: the pane, or what is around all that depends on its size.</summary>
 	[Parameter, EditorRequired] public string StyleId { get; set; } = null!;
 
-	/// <summary>The CSS variable with the width. It isn't set while the pane has its usual one.</summary>
+	/// <summary>The CSS variable with the size. It isn't set while the pane has its usual one.</summary>
 	[Parameter, EditorRequired] public string Variable { get; set; } = null!;
 
-	/// <summary>Where the browser keeps the width.</summary>
+	/// <summary>Where the browser keeps the size.</summary>
 	[Parameter, EditorRequired] public string StorageKey { get; set; } = null!;
 
-	[Parameter, EditorRequired] public int Usual { get; set; }
+	/// <summary>A pane that is smaller than this is marked with data-narrow. Null for one that looks the same at any size.</summary>
+	[Parameter] public int? Usual { get; set; }
+
 	[Parameter, EditorRequired] public int Least { get; set; }
 
-	/// <summary>How wide the pane can be now.</summary>
+	/// <summary>How large the pane can be now.</summary>
 	[Parameter, EditorRequired] public Func<int> Most { get; set; } = null!;
 
 	/// <summary>The pane is at the left of its edge, and not at the right.</summary>
 	[Parameter] public bool IsLeft { get; set; }
+
+	/// <summary>The pane is below its edge, which changes its height.</summary>
+	[Parameter] public bool IsBelow { get; set; }
 
 	private Dictionary<string, object>? Events => _Drag is null ? null : new()
 	{
@@ -48,29 +53,38 @@
 
 	protected override void OnAfterRender(bool firstRender)
 	{
-		if (firstRender && int.TryParse(((IJSInProcessRuntime)Js).Invoke<string?>("localStorage.getItem", StorageKey), NumberStyles.None, CultureInfo.InvariantCulture, out var width))
+		if (firstRender && int.TryParse(((IJSInProcessRuntime)Js).Invoke<string?>("localStorage.getItem", StorageKey), NumberStyles.None, CultureInfo.InvariantCulture, out var size))
 		{
-			// More than there is room for stays: a wider window gives it back.
-			Set(Math.Max(width, Least), isKept: false);
+			// More than there is room for stays: a larger window gives it back.
+			Set(Math.Max(size, Least), isKept: false);
 		}
 	}
 
-	private int WidthNow => (int)Math.Round(DetailsRect.Of(Js, PaneId).Width);
+	private int SizeNow
+	{
+		get
+		{
+			var pane = DetailsRect.Of(Js, PaneId);
+			return (int)Math.Round(IsBelow ? pane.Height : pane.Width);
+		}
+	}
+
+	private double At(PointerEventArgs args) => IsBelow ? args.ClientY : args.ClientX;
 
 	private void Down(PointerEventArgs args)
 	{
 		// The browser would also select the text beside it, so it doesn't get the click, and doesn't give the focus by itself.
 		ModeDom.Focus(Js, Id);
 		ModeDom.Capture(Js, Id, args.PointerId);
-		_Drag = (args.ClientX, WidthNow, Most());
-		_Width = null;
+		_Drag = (At(args), SizeNow, Most());
+		_Size = null;
 	}
 
 	private void Move(PointerEventArgs args)
 	{
-		if (_Drag is var (x, width, most))
+		if (_Drag is var (at, size, most))
 		{
-			Set(_Width = Math.Clamp((int)Math.Round(width + (IsLeft ? args.ClientX - x : x - args.ClientX)), Least, most), isKept: false);
+			Set(_Size = Math.Clamp((int)Math.Round(size + (IsLeft ? At(args) - at : at - At(args))), Least, most), isKept: false);
 		}
 	}
 
@@ -78,29 +92,30 @@
 	{
 		_Drag = null;
 		// A click alone changes nothing.
-		if (_Width is { } width)
+		if (_Size is { } size)
 		{
-			Set(width, isKept: true);
+			Set(size, isKept: true);
 		}
 	}
 
 	private void OnKey(KeyboardEventArgs args)
 	{
-		if (args.Key is "ArrowLeft" or "ArrowRight" && !args.AltKey)
+		var (back, forward) = IsBelow ? ("ArrowUp", "ArrowDown") : ("ArrowLeft", "ArrowRight");
+		if ((args.Key == back || args.Key == forward) && !args.AltKey)
 		{
 			ModeDom.PreventDefault(Js);
-			Set(Math.Clamp(WidthNow + (args.Key == "ArrowRight" == IsLeft ? Step : -Step), Least, Most()), isKept: true);
+			Set(Math.Clamp(SizeNow + (args.Key == forward == IsLeft ? Step : -Step), Least, Most()), isKept: true);
 		}
 	}
 
-	private void Set(int? width, bool isKept)
+	private void Set(int? size, bool isKept)
 	{
-		ModeDom.SetAttribute(Js, StyleId, "style", width is { } set ? string.Create(CultureInfo.InvariantCulture, $"{Variable}: {set}px") : null);
-		ModeDom.SetAttribute(Js, PaneId, "data-sized", width is null ? null : string.Empty);
-		ModeDom.SetAttribute(Js, PaneId, "data-narrow", width < Usual ? string.Empty : null);
+		ModeDom.SetAttribute(Js, StyleId, "style", size is { } set ? string.Create(CultureInfo.InvariantCulture, $"{Variable}: {set}px") : null);
+		ModeDom.SetAttribute(Js, PaneId, "data-sized", size is null ? null : string.Empty);
+		ModeDom.SetAttribute(Js, PaneId, "data-narrow", size < Usual ? string.Empty : null);
 		if (isKept)
 		{
-			((IJSInProcessRuntime)Js).InvokeVoid("localStorage.setItem", StorageKey, width?.ToString(CultureInfo.InvariantCulture) ?? UsualKey);
+			((IJSInProcessRuntime)Js).InvokeVoid("localStorage.setItem", StorageKey, size?.ToString(CultureInfo.InvariantCulture) ?? UsualKey);
 		}
 	}
 }

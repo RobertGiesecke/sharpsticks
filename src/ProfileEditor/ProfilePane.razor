@@ -1,87 +1,104 @@
-@* The Profile tab: name, how it starts, extensions, and the versions that are kept with each Apply and by themselves. *@
+@* The Profile tab: name, how it starts, extensions and defaults in one part that scrolls, and below it the versions that are kept with each Apply and by themselves. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
 @inject TimeProvider Clock
 @implements IDisposable
 <div class="h">@Tabs</div>
-<div class="pf-settings" data-about="@Work.Document.Name">
-	<label for="pf-name" class="d">Name</label>
-	<input id="pf-name" data-action="Rename profile…" class="f" title="The name of this profile." value="@Work.Document.Name" @oninput="Rename" @onblur="Work.EndStep"/>
+<div class="pf-upper" id="@VersionsPanel.AboveId">
+	<div class="pf-settings" data-about="@Work.Document.Name">
+		<label for="pf-name" class="d">Name</label>
+		<input id="pf-name" data-action="Rename profile…" class="f" title="The name of this profile." value="@Work.Document.Name" @oninput="Rename" @onblur="Work.EndStep"/>
 
-	<StartSettings Work="Work" IsRunning="IsRunning" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" OnToggleRun="OnToggleRun" OnAsk="OnAsk"/>
-	<StartMode Work="Work"/>
-	<CompanionSwitches Work="Work"/>
-</div>
-<ExtensionsSection Work="Work" OnAsk="OnAsk"/>
-@if (!SharedSettingLevels.InUse(Work).IsEmpty)
-{
-	<div class="h" id="pf-defaults-title">Defaults <span class="d nm ext-note">What counts wherever nothing else is set.</span></div>
-	<div class="defaults-list" id="pf-defaults"><DefaultsSection Work="Work" At="DefaultsAt.Profile"/></div>
-}
-<div class="h">
-	Versions
-	@if (View.Error is { } error)
-	{
-		<span class="bad nm pf-error" id="pf-error" title="@error.Why">@error.Text</span>
-	}
-	<span class="pf-actions">
-		@if (_Naming is not null)
-		{
-			<input class="f" id="pf-version-name" aria-label="Name of the version" title="A version with a name is always kept." placeholder="Name of the version" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
-			       @bind="_Naming" @bind:event="oninput" @onkeydown="OnNameKey" @onkeydown:stopPropagation="true"/>
-			<button class="b" id="pf-version-save" title="Save the profile as it is now under this name. (Enter)" disabled="@(_Naming.Trim().Length == 0)" data-why="it needs a name" @onclick="SaveNameAsync">Save</button>
-			<button class="q" id="pf-version-cancel" title="Save no version. (Esc)" @onclick="CancelNameAsync">Cancel</button>
-		}
-		else
-		{
-			<button class="q" id="pf-versions-kept" data-action="Show how many versions are kept" title="How many versions stay on each branch, in the settings of SharpSticks." @onclick="@(() => App.Show("settings-versions"))">Versions to keep</button>
-			<button class="q" id="pf-branch" data-menu="now-branch" data-action="Start a new branch from now…" title="Try something without touching what you have. The new branch starts as the profile is now." @onclick="() => Commands.Ask.InvokeAsync(null)">New branch…</button>
-			<button class="q" id="pf-keep" data-menu="now-save" data-action="Save a version…" title="Keep the profile as it is now under a name, to compare with or go back to." @onclick="() => { _Naming = string.Empty; _FocusName = true; }">Save version…</button>
-		}
-	</span>
-</div>
-@* The focus is on the outer element and the inner one scrolls. That way the browser doesn't scroll by itself on the arrow keys. *@
-<div class="pf-versions" id="pf-versions" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="Versions. Arrows to move, F2 to rename, C to compare with the previous version or with now.">
-	@{ var range = View.Range; }
-	<div class="pf-scroll @(HasGraph ? "pf-graphed" : null)" style="@ListStyle">
-		<button class="row pf-version short-counts @(View.Selected is null && View.SelectedOther is null && PaneSelection.Of(Work).Extension is null ? "on" : null)" id="@RowId(null)" style="@CountsStyle(NowCounts)" data-menu-of="now" tabindex="-1" @onclick="() => PickAsync(null)">
-			@GraphOf(0, true)
-			<span class="nm pf-what">Now <span class="d small">@NowOn</span></span>
-			<span class="nm d pf-when">@NowText</span>
-			<span class="nm d small pf-counts" title="@(NowCounts is null ? null : "Changed since the last version.")">@NowCounts</span>
-		</button>
-		@{ var line = 1; }
-		@foreach (var branch in View.OtherBranches)
-		{
-			var key = VersionsView.KeyOf(branch.Id);
-			<button class="row pf-version pf-branch @CountsClass(NotHere(branch)) @(View.SelectedOther is { Version: null } open && open.Branch.Id == branch.Id ? "on" : null)" id="@RowId(key)" @key="key" style="@CountsStyle(NotHere(branch))" data-menu-of="version" tabindex="-1"
-			        title="@($"Another branch. Select it to see what it has that isn’t in “{HereName}”, and to merge. Double-click to show it.")" @onclick="() => PickAsync(key)" @ondblclick="() => Commands.Open.InvokeAsync(branch.Id)">
-				@GraphOf(line++, true)
-				<span class="nm pf-what"><CardText Of="new CardSubject.Branch(branch, branch.Id == RunningBranch, false)">@branch.Name</CardText> <span class="d small">branch</span></span>
-				<span class="nm d pf-when">@StateOf(branch)@if (WaitingOf(branch) is { } waiting) {<span class="pf-waiting">@waiting</span>}</span>
-				<span class="nm d small pf-counts">@NotHere(branch)</span>
-			</button>
-		}
-		@foreach (var version in View.All)
-		{
-			var saved = version.Stored.SavedAt.LocalDateTime;
-			var counts = Counts(version);
-			var foreign = version.Branch is not null && version.Branch != Work.Branch ? View.Branches.FirstOrDefault(branch => branch.Id == version.Branch) : null;
-			<button class="row pf-version @CountsClass(counts.Text) @(foreign is not null ? "pf-foreign" : null) @(version.Id == (View.Selected ?? View.SelectedOther?.Version)?.Id || range.Contains(version) ? "on" : null)" id="@RowId(version.Id)" @key="version.Id" style="@CountsStyle(counts.Text)" data-menu-of="@(range.Contains(version) ? "versions" : "version")" tabindex="-1"
-			        title="@($"{(version.IsSaved ? "Saved" : version.IsAutomatic ? "Kept automatically" : "Applied")} on {saved.ToString("d MMM yyyy, HH:mm:ss", CultureInfo.InvariantCulture)}{(foreign is not null ? $", on “{foreign.Name}”. Double-click to show that branch" : null)}.{(version.About is { } what ? $" Changed until then: {what}." : null)}")"
-			        @onclick="args => PickAsync(version.Id, args.ShiftKey)" @ondblclick="() => foreign is null ? Task.CompletedTask : Commands.Open.InvokeAsync(foreign.Id)">
-				@GraphOf(line++, false)
-				<span class="pf-what pf-whole @(version.Name is null ? "d" : null)"><span class="nm">@if (version.Changes is { } changes) {<span class="pf-kind">@(version.Kind + ", ")</span>@changes} else {@version.Title}@if (MergedOf(version) is { } merged) {@(" ")<span class="d small">@merged</span>}</span>@if (InOne(version) is { } parts) {<span class="d small pf-parts">@parts</span>}@if (version.Note is { } note) {<span title="@note"><svg class="pf-note" width="12" height="12" viewBox="0 0 12 12" role="img" aria-label="@($"Note: {note}")"><path d="M2 1.5H10V7.5L7 10.5H2ZM4 4.5H8M4 7H6" stroke="currentColor" stroke-width="1.2" fill="none"></path></svg></span>}</span>
-				<span class="nm d pf-when">@version.Time(DateTime.Now)@if (version.Runs) {<span class="@(IsPaused ? null : "live")">, @NowWord</span>}</span>
-				<span class="nm d small pf-counts" title="@counts.InFull">@counts.Text</span>
-			</button>
-		}
-		@if (View.All.IsEmpty && View.IsListed)
-		{
-			<p class="d pf-none" id="pf-none">No versions yet. They are kept automatically while you edit.</p>
-		}
+		<StartSettings Work="Work" IsRunning="IsRunning" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" OnToggleRun="OnToggleRun" OnAsk="OnAsk"/>
+		<StartMode Work="Work"/>
+		<CompanionSwitches Work="Work"/>
 	</div>
+	<ExtensionsSection Work="Work" OnAsk="OnAsk"/>
+	@if (!SharedSettingLevels.InUse(Work).IsEmpty)
+	{
+		<div class="h" id="pf-defaults-title">Defaults <span class="d nm ext-note">What counts wherever nothing else is set.</span></div>
+		<div class="defaults-list" id="pf-defaults"><DefaultsSection Work="Work" At="DefaultsAt.Profile"/></div>
+	}
 </div>
+<section class="pf-lower @(Panel.IsHidden ? "folded" : null)" id="@VersionsPanel.PaneId" aria-label="Versions">
+	@if (!Panel.IsHidden)
+	{
+		<VersionsSplit/>
+	}
+	<div class="h">
+		Versions
+		@if (Panel.IsHidden && View.IsListed)
+		{
+			<span class="d nm" id="pf-versions-count">@View.All.Length</span>
+		}
+		@if (View.Error is { } error)
+		{
+			<span class="bad nm pf-error" id="pf-error" title="@error.Why">@error.Text</span>
+		}
+		<span class="pf-actions">
+			@if (_Naming is not null)
+			{
+				<input class="f" id="pf-version-name" aria-label="Name of the version" title="A version with a name is always kept." placeholder="Name of the version" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
+				       @bind="_Naming" @bind:event="oninput" @onkeydown="OnNameKey" @onkeydown:stopPropagation="true"/>
+				<button class="b" id="pf-version-save" title="Save the profile as it is now under this name. (Enter)" disabled="@(_Naming.Trim().Length == 0)" data-why="it needs a name" @onclick="SaveNameAsync">Save</button>
+				<button class="q" id="pf-version-cancel" title="Save no version. (Esc)" @onclick="CancelNameAsync">Cancel</button>
+			}
+			else
+			{
+				if (!Panel.IsHidden)
+				{
+					<button class="q" id="pf-versions-kept" data-action="Show how many versions are kept" title="How many versions stay on each branch, in the settings of SharpSticks." @onclick="@(() => App.Show("settings-versions"))">Versions to keep</button>
+					<button class="q" id="pf-branch" data-menu="now-branch" data-action="Start a new branch from now…" title="Try something without touching what you have. The new branch starts as the profile is now." @onclick="() => Commands.Ask.InvokeAsync(null)">New branch…</button>
+				}
+				<button class="q" id="pf-keep" data-menu="now-save" data-action="Save a version…" title="Keep the profile as it is now under a name, to compare with or go back to." @onclick="() => { _Naming = string.Empty; _FocusName = true; }">Save version…</button>
+			}
+			<button class="q" id="@VersionsPanel.ToggleId" data-action="@(Panel.IsHidden ? "Show versions" : "Hide versions")" data-about="" aria-expanded="@(Panel.IsHidden ? "false" : "true")" aria-controls="@VersionsPanel.ListId"
+			        title="@(Panel.IsHidden ? "Show the list of versions again." : "Hide the list of versions to make room for what is above it.")" @onclick="() => Panel.Set(!Panel.IsHidden)">@(Panel.IsHidden ? "Show" : "Hide")</button>
+		</span>
+	</div>
+	@* The focus is on the outer element and the inner one scrolls. That way the browser doesn't scroll by itself on the arrow keys. *@
+	<div class="pf-versions" id="@VersionsPanel.ListId" hidden="@Panel.IsHidden" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="Versions. Arrows to move, F2 to rename, C to compare with the previous version or with now.">
+		@{ var range = View.Range; }
+		<div class="pf-scroll @(HasGraph ? "pf-graphed" : null)" style="@ListStyle">
+			<button class="row pf-version short-counts @(View.Selected is null && View.SelectedOther is null && PaneSelection.Of(Work).Extension is null ? "on" : null)" id="@RowId(null)" style="@CountsStyle(NowCounts)" data-menu-of="now" tabindex="-1" @onclick="() => PickAsync(null)">
+				@GraphOf(0, true)
+				<span class="nm pf-what">Now <span class="d small">@NowOn</span></span>
+				<span class="nm d pf-when">@NowText</span>
+				<span class="nm d small pf-counts" title="@(NowCounts is null ? null : "Changed since the last version.")">@NowCounts</span>
+			</button>
+			@{ var line = 1; }
+			@foreach (var branch in View.OtherBranches)
+			{
+				var key = VersionsView.KeyOf(branch.Id);
+				<button class="row pf-version pf-branch @CountsClass(NotHere(branch)) @(View.SelectedOther is { Version: null } open && open.Branch.Id == branch.Id ? "on" : null)" id="@RowId(key)" @key="key" style="@CountsStyle(NotHere(branch))" data-menu-of="version" tabindex="-1"
+				        title="@($"Another branch. Select it to see what it has that isn’t in “{HereName}”, and to merge. Double-click to show it.")" @onclick="() => PickAsync(key)" @ondblclick="() => Commands.Open.InvokeAsync(branch.Id)">
+					@GraphOf(line++, true)
+					<span class="nm pf-what"><CardText Of="new CardSubject.Branch(branch, branch.Id == RunningBranch, false)">@branch.Name</CardText> <span class="d small">branch</span></span>
+					<span class="nm d pf-when">@StateOf(branch)@if (WaitingOf(branch) is { } waiting) {<span class="pf-waiting">@waiting</span>}</span>
+					<span class="nm d small pf-counts">@NotHere(branch)</span>
+				</button>
+			}
+			@foreach (var version in View.All)
+			{
+				var saved = version.Stored.SavedAt.LocalDateTime;
+				var counts = Counts(version);
+				var foreign = version.Branch is not null && version.Branch != Work.Branch ? View.Branches.FirstOrDefault(branch => branch.Id == version.Branch) : null;
+				<button class="row pf-version @CountsClass(counts.Text) @(foreign is not null ? "pf-foreign" : null) @(version.Id == (View.Selected ?? View.SelectedOther?.Version)?.Id || range.Contains(version) ? "on" : null)" id="@RowId(version.Id)" @key="version.Id" style="@CountsStyle(counts.Text)" data-menu-of="@(range.Contains(version) ? "versions" : "version")" tabindex="-1"
+				        title="@($"{(version.IsSaved ? "Saved" : version.IsAutomatic ? "Kept automatically" : "Applied")} on {saved.ToString("d MMM yyyy, HH:mm:ss", CultureInfo.InvariantCulture)}{(foreign is not null ? $", on “{foreign.Name}”. Double-click to show that branch" : null)}.{(version.About is { } what ? $" Changed until then: {what}." : null)}")"
+				        @onclick="args => PickAsync(version.Id, args.ShiftKey)" @ondblclick="() => foreign is null ? Task.CompletedTask : Commands.Open.InvokeAsync(foreign.Id)">
+					@GraphOf(line++, false)
+					<span class="pf-what pf-whole @(version.Name is null ? "d" : null)"><span class="nm">@if (version.Changes is { } changes) {<span class="pf-kind">@(version.Kind + ", ")</span>@changes} else {@version.Title}@if (MergedOf(version) is { } merged) {@(" ")<span class="d small">@merged</span>}</span>@if (InOne(version) is { } parts) {<span class="d small pf-parts">@parts</span>}@if (version.Note is { } note) {<span title="@note"><svg class="pf-note" width="12" height="12" viewBox="0 0 12 12" role="img" aria-label="@($"Note: {note}")"><path d="M2 1.5H10V7.5L7 10.5H2ZM4 4.5H8M4 7H6" stroke="currentColor" stroke-width="1.2" fill="none"></path></svg></span>}</span>
+					<span class="nm d pf-when">@version.Time(DateTime.Now)@if (version.Runs) {<span class="@(IsPaused ? null : "live")">, @NowWord</span>}</span>
+					<span class="nm d small pf-counts" title="@counts.InFull">@counts.Text</span>
+				</button>
+			}
+			@if (View.All.IsEmpty && View.IsListed)
+			{
+				<p class="d pf-none" id="pf-none">No versions yet. They are kept automatically while you edit.</p>
+			}
+		</div>
+	</div>
+</section>
 
 @code {
 	private VersionsView? _View;
@@ -94,6 +111,10 @@
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter] public RenderFragment? Tabs { get; set; }
+
+	/// <summary>Whether the list of versions is shown.</summary>
+	[Parameter, EditorRequired] public VersionsPanel Panel { get; set; } = null!;
+
 	[Parameter] public HostConnection? Host { get; set; }
 	[Parameter] public bool IsRunning { get; set; }
 	/// <summary>It is paused, so nothing of it runs right now.</summary>
@@ -288,8 +309,22 @@
 	private async Task CancelNameAsync()
 	{
 		_Naming = null;
-		await _List.FocusAsync(preventScroll: true);
+		await FocusListAsync();
 	}
+
+	/// <summary>Gives the list the keys, or while it is hidden the button that shows it.</summary>
+	private async Task FocusListAsync()
+	{
+		if (Panel.IsHidden)
+		{
+			ModeDom.Focus(Js, Panel.FocusId);
+		}
+		else
+		{
+			await _List.FocusAsync(preventScroll: true);
+		}
+	}
+
 
 	private Task OnNameKey(KeyboardEventArgs args) => args switch
 	{
@@ -309,7 +344,7 @@
 		await Flush();
 		await View.KeepAsync(Host, name);
 		View.CountSoon(Host);
-		await _List.FocusAsync(preventScroll: true);
+		await FocusListAsync();
 	}
 
 	private async Task OnKey(KeyboardEventArgs args)

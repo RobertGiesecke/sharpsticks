@@ -11,11 +11,12 @@
 /* The width that the user has given the details (DetailsSplit.razor) counts as far as the others keep theirs. */
 .ss aside { flex: 0 1000000 min(var(--details, 412px), max(412px, 100% - 480px - var(--modes, 288px))); width: auto; min-width: 316px; }
 .ss .side-split { flex: none; width: 5px; margin: 0 -2px 0 -3px; position: relative; z-index: 2; cursor: ew-resize; touch-action: none; }
+.ss .side-split.below { width: auto; height: 5px; margin: -3px 0 -2px; cursor: ns-resize; }
 .ss .side-split:focus-visible { outline: none; background: var(--ac); }
 .ss.frame { min-width: 900px; }
 .ss main { flex: 1 1 480px; }
 /* The middle can also be that narrow in a wide window, with wide details. */
-.ss main > .h { height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 3px; padding-block: 2px; }
+.ss main > .h, .ss main > :is(.pf-upper, .pf-lower) > .h { height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 3px; padding-block: 2px; }
 /* At the right also where it has a line of its own. */
 .ss main > .h > :is(#route-add, #modifier-add) { margin-left: auto; }
 
@@ -119,7 +120,7 @@
 
 /* The six tabs stay in one row down to 900 px. */
 @media (max-width: 979px) {
-	.ss main > .h { gap: 3px; padding-inline: 6px; }
+	.ss main > .h, .ss main > :is(.pf-upper, .pf-lower) > .h { gap: 3px; padding-inline: 6px; }
 	.ss main > .h > .b { padding: 0 4px; }
 }
 

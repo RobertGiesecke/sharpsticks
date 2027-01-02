@@ -67,7 +67,7 @@
 .ss .state-adds { margin-left: auto; display: flex; gap: 4px; }
 /* The narrowest page that is supported: "Add route" stays whole. */
 @media (max-width: 1240px) {
-	.ss main > .h { gap: 4px; }
+	.ss main > .h, .ss main > :is(.pf-upper, .pf-lower) > .h { gap: 4px; }
 	.ss main > .h > .b { padding: 0 5px; }
 }
 .ss .state-about { margin-left: 8px; }

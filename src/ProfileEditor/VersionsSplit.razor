@@ -1,0 +1,14 @@
+@* The upper edge of the versions in the Profile tab. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<SideSplit Id="versions-split" Label="Height of the versions" Tip="Drag to give the versions more or less room. (Arrow up and down, double click: as it was)"
+           PaneId="@VersionsPanel.PaneId" StyleId="@VersionsPanel.PaneId" Variable="--versions" StorageKey="sharpsticks.versionsHeight" Least="Least" Most="Most" IsBelow="true"/>
+
+@code {
+	private const int Least = 120;
+
+	/// <summary>What is above them keeps this.</summary>
+	private const int Above = 150;
+
+	private int Most() => Math.Max(Least, (int)(DetailsRect.Of(Js, VersionsPanel.AboveId).Height + DetailsRect.Of(Js, VersionsPanel.PaneId).Height) - Above);
+}

@@ -42,6 +42,9 @@ public sealed class PaneSelection
 
 	public event Action? Changed;
 
+	/// <summary>Something has led to a version, or to another branch, also if it was selected already. Its list should be seen then.</summary>
+	public event Action? VersionAsked;
+
 	public void SelectDevice(string? device)
 	{
 		if (Device != device)
@@ -60,8 +63,15 @@ public sealed class PaneSelection
 		}
 	}
 
-	public void SelectVersion(string? version)
+	/// <param name="version">See <see cref="Version"/>.</param>
+	/// <param name="leadsThere">False if the user didn't ask to see it: it was only kept, or it is what the page showed before.</param>
+	public void SelectVersion(string? version, bool leadsThere = true)
 	{
+		if (version is not null && leadsThere)
+		{
+			VersionAsked?.Invoke();
+		}
+
 		if (Version != version || Extension is not null)
 		{
 			(Version, Extension, Connection) = (version, null, null);

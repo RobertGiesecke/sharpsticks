@@ -158,7 +158,7 @@ public static class ModeDom
 			return false;
 		}
 
-		using var pane = element.Invoke<IJSInProcessObjectReference?>("closest", ".rt-scroll, .ctl-list, .pf-scroll, .ext-scroll, main, nav, aside");
+		using var pane = element.Invoke<IJSInProcessObjectReference?>("closest", ".rt-scroll, .ctl-list, .pf-scroll, .pf-upper, main, nav, aside");
 		var (box, around) = (BoxOf(element), pane is null ? (ModeBox?)null : BoxOf(pane));
 		var middle = (box.Top + box.Bottom) / 2.0;
 		return middle >= Math.Max(0.0, around?.Top ?? 0.0) && middle <= Math.Min(browser.GetValue<double>("innerHeight"), around?.Bottom ?? double.MaxValue);

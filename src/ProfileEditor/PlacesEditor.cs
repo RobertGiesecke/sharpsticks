@@ -97,7 +97,7 @@ public partial class Editor
 		_IsArriving = isReload;
 		if (place is not null)
 		{
-			await ShowAsync(place);
+			await ShowAsync(place, isLink: asked is not null && !isReload);
 		}
 
 		if (asked is not null && !isReload)
@@ -268,12 +268,14 @@ public partial class Editor
 		EditorTab.Routes => "routes-list",
 		EditorTab.Modifiers => "modifiers-list",
 		EditorTab.Devices => "devices-list",
-		EditorTab.Profile => _Work is { } work && PaneSelection.Of(work).Extension is not null ? "pf-extensions" : "pf-versions",
+		EditorTab.Profile => _Work is { } work && PaneSelection.Of(work).Extension is not null ? "pf-extensions" : _Versions.FocusId,
 		_ => "controls",
 	});
 
 	/// <summary>Shows a place of any profile, or what is left of it.</summary>
-	private async Task ShowAsync(Place place)
+	/// <param name="place">The place.</param>
+	/// <param name="isLink">It is from an address that somebody has opened, and not where the page was before.</param>
+	private async Task ShowAsync(Place place, bool isLink = false)
 	{
 		_IsMoving = true;
 		_ModesAt = null;
@@ -316,7 +318,7 @@ public partial class Editor
 			}
 			else if (place.Tab == EditorTab.Profile)
 			{
-				PaneSelection.Of(work).SelectVersion(place.Version);
+				PaneSelection.Of(work).SelectVersion(place.Version, leadsThere: _IsExplicit || isLink);
 				if (place.Extension is { } extension)
 				{
 					PaneSelection.Of(work).SelectExtension(extension);
@@ -587,7 +589,7 @@ public partial class Editor
 		_IsArriving = true;
 		if (IsKnown(place.Profile))
 		{
-			await Try(() => ShowAsync(place));
+			await Try(() => ShowAsync(place, isLink: true));
 		}
 
 		SayIfGone(place);

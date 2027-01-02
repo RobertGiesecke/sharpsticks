@@ -20,9 +20,8 @@
 		</span>
 	}
 </div>
-@* The focus is on the outer element and the inner one scrolls, as in the list of versions. *@
 <div class="ext-list" id="pf-extensions" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="Extensions. Arrows to move.">
-	<div class="ext-scroll" tabindex="-1" style="@TextWidth.Weights(Rows.Select(Widths))">
+	<div class="ext-rows" style="@TextWidth.Weights(Rows.Select(Widths))">
 		@if (!IsKnown)
 		{
 			<p class="d pf-none" id="ext-none">@(List?.IsUnavailable == true ? "Extensions can’t be changed from here." : "Looking for extensions…")</p>
@@ -186,6 +185,8 @@
 			return;
 		}
 
+		// It would also scroll the part of the tab that the list is in.
+		ModeDom.PreventDefault(Js);
 		var chosen = Rows.FirstOrDefault(IsSelected);
 		var index = chosen is null ? -1 : rows.IndexOf((chosen, PcConnections.Selected(Work, chosen)?.Connection.Id));
 		var isDown = args.Key == "ArrowDown";

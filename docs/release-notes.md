@@ -135,6 +135,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - A button can move the mouse steadily in any direction while it is held.
 - A macro can have a name that says what it is for, and is then called that everywhere. An older version loads such a profile too, but leaves the name out when it saves.
 - Defaults: how long a tap may last, the margin of zones and the like are set once, in the tab “Profile”, in the details of a mode, or in the settings for all profiles. A field that follows them shows the value that counts and where it is from. With a right-click, a value that was tried at one place counts for the mode, the profile or everywhere.
+- The list of versions on the Profile tab can be made higher or lower by its upper edge, and hidden. All that is above it has one scroll bar.
 - Versions of a profile with their changes, branches, and taking changes over from one branch into another. Several editor windows stay in step.
 - Device files that several profiles share.
 - All zones of an axis are on one bar: drag the middle of a zone to move it, or one of its ends. "Zones on this axis" says how many there are, and "Make all equal" gives them the same width. Shift+click selects several, for making only those equal. A zone stands in the lists of states and inputs only if you check "List as a state". It works without that, and choosing an input still finds it. In a script, `.ListedAsState()` says the same.

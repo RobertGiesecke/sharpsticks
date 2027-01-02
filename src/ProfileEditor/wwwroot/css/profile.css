@@ -1,4 +1,14 @@
 /* Styles of this pane only. Shared classes are in app.css. */
+/* Two parts. The upper one gets what it needs and has one scroll bar for all of it, and the versions keep 40 % at least. */
+.ss .pf-upper { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.ss .pf-upper > :last-child { border-bottom: 0; }
+.ss .pf-lower { flex: 1 0 40%; min-height: 120px; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+/* By hand the versions have the height that the user has given them (VersionsSplit.razor), and the upper part keeps 150 px. */
+.ss .pf-lower[data-sized] { flex: 0 1 var(--versions); }
+.ss .pf-upper:has(+ .pf-lower:is([data-sized], .folded)) { flex: 1 1 0; min-height: 150px; }
+/* Hidden, only the heading stays. */
+.ss .pf-lower.folded { flex: none; min-height: 0; }
+.ss .pf-lower.folded > .h { border-bottom: 0; }
 .ss .pf-settings { padding: 10px; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: center; border-bottom: 1px solid var(--line); flex: none; }
 .ss .pf-settings #pf-name { max-width: 320px; }
 .ss .pf-line { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; min-height: 24px; }
@@ -11,7 +21,7 @@
 .ss .pf-needed { margin-top: 2px; }
 .ss .pf-companion > .live-problem { margin-top: 2px; margin-bottom: 4px; }
 /* Settings that are set once. */
-.ss .defaults-list { flex: none; max-height: 45%; overflow-y: auto; border-bottom: 1px solid var(--line); padding: 2px 0; }
+.ss .defaults-list { border-bottom: 1px solid var(--line); padding: 2px 0; }
 .ss .def-line { display: grid; grid-template-columns: 12px max-content minmax(0, 1fr) max-content; gap: 8px; align-items: center; width: 100%; min-height: 26px; padding: 0 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 .ss .def-line:hover { background: var(--bg); }
 .ss .def-line:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
@@ -21,11 +31,10 @@
 .ss .def-name > .f { flex: 1; min-width: 0; }
 .ss .def-add { margin: 0 0 6px 28px; }
 .ss .defaults-list > .tune { padding: 0 10px 4px 30px; }
-.ss .settings-section .defaults-list { max-height: none; border: 0; padding: 0; }
+.ss .settings-section .defaults-list { border: 0; padding: 0; }
 .ss .settings-section .def-line { padding: 0; }
-/* Both lists have to fit, and the versions take what is left. */
-.ss .ext-list { flex: none; max-height: 40%; display: flex; flex-direction: column; overflow: hidden; border-bottom: 1px solid var(--line); }
-.ss .ext-scroll { flex: 1; min-height: 0; overflow-y: auto; container-type: inline-size; }
+.ss .ext-list { border-bottom: 1px solid var(--line); }
+.ss .ext-rows { container-type: inline-size; }
 /* The columns share the width by what they need, as in the list of routes (routes.css). */
 .ss .row.ext { --room: (100% - 40px); grid-template-columns: minmax(min(var(--n1) * 1px, var(--room) * var(--n1) / var(--sum)), var(--w1)) minmax(min(var(--n2) * 1px, var(--room) * var(--n2) / var(--sum)), var(--w2)) minmax(min(var(--n3) * 1px, var(--room) * var(--n3) / var(--sum)), var(--w3)) minmax(min(var(--n4) * 1px, var(--room) * var(--n4) / var(--sum)), var(--w4)) minmax(min(var(--n5) * 1px, var(--room) * var(--n5) / var(--sum)), var(--w5)); min-height: 28px; padding-top: 5px; padding-bottom: 5px; }
 .ss .ext-more { display: contents; }
@@ -64,6 +73,7 @@
 .ss .pf-actions .q:disabled { opacity: .5; cursor: default; }
 .ss .pf-actions #pf-version-name { width: 200px; }
 .ss .pf-versions { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.ss .pf-versions[hidden] { display: none; }
 .ss .pf-scroll { flex: 1; min-height: 0; overflow-y: auto; container-type: inline-size; }
 /* The time and the counts of the versions keep what they need (--m2 and --m3, see TextWidth.cs), and the name gets what they leave. The counts
    of a branch (--m4) are longer and get it if there is room. Nothing is cut while there is room behind it. */

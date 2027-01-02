@@ -196,7 +196,7 @@ else
 						<DevicesPane Work="work" Tabs="Tabs" Host="_Host" OnShowInputs="() => Show(Tab.Inputs)" OnShowOutputs="() => Show(Tab.Outputs)" OnLibraryMade="() => FollowDevicesAsync()" OnJoined="ShowJoinedAsync" SaveAll="SaveAllAsync"/>
 						break;
 					case Tab.Profile:
-						<ProfilePane Work="work" Tabs="Tabs" Host="_Host" IsRunning="IsRunning" IsPaused="@(ShownWord == "paused")" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" OnToggleRun="ToggleRun"
+						<ProfilePane Work="work" Tabs="Tabs" Host="_Host" Panel="_Versions" IsRunning="IsRunning" IsPaused="@(ShownWord == "paused")" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" OnToggleRun="ToggleRun"
 						             ShowsRunning="ShowsRunning" Stamp="_VersionStamp" Flush="SaveDraftAsync" Branches="OpenProfile?.Branches ?? []" RunningBranch="@(OpenProfile?.Open ?? BranchList.MainId)" OnAsk="page => _Asker.Open(page)"/>
 						break;
 					default:
@@ -577,6 +577,8 @@ else
 		_Advanced = new(Js);
 		_Modes = new(Js);
 		_Modes.Changed += StateHasChanged;
+		_Versions = new(Js);
+		_Versions.Changed += StateHasChanged;
 		_Notices = new(Clock);
 		_TypedNumber = new(Clock);
 		_Pointer = new(Js);
@@ -885,6 +887,8 @@ else
 		_Work.JoinUndone += OnJoinUndone;
 		PaneSelection.Of(_Work).Changed -= OnWorkChanged;
 		PaneSelection.Of(_Work).Changed += OnWorkChanged;
+		PaneSelection.Of(_Work).VersionAsked -= ShowVersions;
+		PaneSelection.Of(_Work).VersionAsked += ShowVersions;
 		_ShowProblems = false;
 		CommandFailure = null;
 		AskAboutTwins();
@@ -964,7 +968,12 @@ else
 		work.ConflictUndone -= OnConflictUndone;
 		work.JoinUndone -= OnJoinUndone;
 		PaneSelection.Of(work).Changed -= OnWorkChanged;
+		PaneSelection.Of(work).VersionAsked -= ShowVersions;
 	}
+
+	private VersionsPanel _Versions = null!;
+
+	private void ShowVersions() => _Versions.Set(false);
 
 	private const string ChangeNotice = "change";
 	private const string ChoicesNotice = "choices";

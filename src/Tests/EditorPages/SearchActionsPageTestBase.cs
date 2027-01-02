@@ -111,7 +111,7 @@ public abstract partial class SearchActionsPageTestBase
 		}
 
 		// They stay as they were left, whatever is selected.
-		foreach (var left in (string[])["#tab-normal:not(.on)", "#pic-hide[aria-expanded=false]", "#pic-edit[aria-pressed=true]"])
+		foreach (var left in (string[])["#tab-normal:not(.on)", "#pic-hide[aria-expanded=false]", "#pf-versions-hide[aria-expanded=false]", "#pic-edit[aria-pressed=true]"])
 		{
 			if (page.Has(left))
 			{

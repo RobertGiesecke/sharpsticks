@@ -709,7 +709,7 @@ public sealed class VersionsView
 	public Task KeepAsync(HostConnection host, string name) => ChangeAsync(host, "The version can’t be kept.", async () =>
 	{
 		var version = await ProfileVersions.KeepAsync(host, _Work.ProfileId, _Work.Branch, name);
-		return () => PaneSelection.Of(_Work).SelectVersion(version);
+		return () => PaneSelection.Of(_Work).SelectVersion(version, leadsThere: false);
 	});
 
 	/// <param name="failure">What didn't work. Null if the app's answer says it.</param>
