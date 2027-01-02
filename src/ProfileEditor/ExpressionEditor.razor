@@ -169,7 +169,9 @@
 		<LiveTerm Work="Work" Part="part"/>
 		@{
 			var plain = ExpressionTree.Plain(part);
-			var (name, of, about, origin) = Named(plain);
+			// How it counts is in the list beside it. Turned around it is a part of the name, because the list only says "is false" then.
+			var listed = Listed(part);
+			var (name, of, about, origin) = Named(listed?.Source ?? plain);
 		}
 		<span class="term-what" @onpointerdown:stopPropagation="true"><PickerButton Id="@($"{RowId(path)}-what")" Class="@(IsBad(path) ? "b pick-what missing" : "b pick-what")" Title="@origin" Of="about" Action="" Page="() => Ask(ChangeTitle, input => Change(path, found => With(found, input))) with { InUse = PickerExpressions.InUse(Work.Document, (object?)ExpressionTree.Compared(part) ?? plain) }"><span class="term-line"><span class="term-name">@name</span>@if (of is not null)
 			{
@@ -205,10 +207,22 @@
 			}
 			else
 			{
-				<select class="f" id="@($"{RowId(path)}-is")" aria-label="@($"What {name} has to be")" @bind:get="@(part is NotSourceDto ? "false" : "true")" @bind:set="to => SetIs(path, to)">
+				<select class="f" id="@($"{RowId(path)}-is")" aria-label="@($"What {name} has to be")" @bind:get="@(part is NotSourceDto ? "false" : listed is not null ? PressWays.Of(listed.How).Key : "true")" @bind:set="to => SetIs(path, to)">
 					<option value="true">is true</option>
 					<option value="false">is false</option>
+					@if (part is not LayerSourceDto and not NotSourceDto && (listed is not null || part is not PressSourceDto))
+					{
+						@foreach (var way in PressWays.All.Where(static way => way.How is not (null or PressHow.PressedWhile)))
+						{
+							<option value="@way.Key" title="@way.Tip">@way.Is</option>
+						}
+					}
 				</select>
+				@if (listed is { } press && PressSourceDto.HasTime(press.How))
+				{
+					<span class="press-time"><span class="d small">@PressWays.TimeWord(press.How)</span><DetailsNumber @key="press.How" Id="@PressWays.TimeId($"{RowId(path)}-is")" IsBare="true" Label="@($"The time of {name}, milliseconds")" Action="" Tip="@PressWays.TimeTip(press.How)" Value="press.Ms" Usual="PressWays.UsualMs(press.How)" Min="1" Step="10"
+					                                                                                     OnChange="@(ms => Change(path, found => found is PressSourceDto known ? known with { Ms = ms } : found, $"{Id}.{RowId(path)}.ms"))" OnDone="Work.EndStep"/><span class="d small">ms</span></span>
+				}
 			}
 		</span>
 		@Remove(path)
@@ -303,7 +317,11 @@
 		_Prepare = null;
 	}
 
-	private void SetIs(ImmutableArray<int> path, string? to) => Change(path, found => found is NotSourceDto == (to == "true") ? Expressions.Not(found) : found);
+	private void SetIs(ImmutableArray<int> path, string? to) => Change(path, found => PressWays.Read(to) is { } how ? PressWays.With(found, how)
+		: (Listed(found)?.Source ?? found) is var plain && plain is NotSourceDto == (to == "true") ? Expressions.Not(plain) : plain);
+
+	/// <summary>A way to press a button that the list beside it has. "Pressed while …" needs more room, so a state has it, and here it is only a name.</summary>
+	private static PressSourceDto? Listed(ButtonSourceDto part) => part is PressSourceDto { How: not PressHow.PressedWhile } press ? press : null;
 
 	private void RemoveAt(ImmutableArray<int> path, string focus = "remove")
 	{
@@ -414,7 +432,7 @@
 	private static bool IsDirect(AxisSourceDto axis) => DirectSources.IsDirect(ComputedInputs.IdIn(axis));
 
 	/// <summary>Two long names don't fit beside each other. Each level has a little less room.</summary>
-	private bool IsWide(ButtonSourceDto part, ImmutableArray<int> path) => part is CompareSourceDto { Other: { } other } && Named(part) is var (name, of, _, _)
+	private bool IsWide(ButtonSourceDto part, ImmutableArray<int> path) => part is PressSourceDto || part is CompareSourceDto { Other: { } other } && Named(part) is var (name, of, _, _)
 		&& name.Length + (of?.Length + 2 ?? 0) + ShortOf(other).Length + (IsDirect(other) && ExpressionText.NeedsGroup(Work.Document, other) ? End(other).Group.Length + 1 : 0) > 30 - 2 * path.Length;
 
 	/// <summary>An axis as a limit can need more room than one line has.</summary>

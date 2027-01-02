@@ -49,6 +49,10 @@ internal sealed class ExpressionNow
 				return values => middle.Read(values) is { } at && lower(values) is { } from && upper(values) is { } to
 					? Holds(range.Lower.IsIncluded ? CompareSign.GreaterOrEqual : CompareSign.Greater, at, from) == true && Holds(range.Upper.IsIncluded ? CompareSign.LessOrEqual : CompareSign.Less, at, to) == true
 					: null;
+			case PressSourceDto press:
+				var button = Of(press.Source);
+				// Only the running profile counts presses. But while the button is let go, these two are off for sure.
+				return press.How is PressHow.HeldFor or PressHow.PressedTwice or PressHow.PressedWhile ? values => button(values) == false ? false : null : static _ => null;
 			default:
 				var key = ControlsModel.Find(_Work, new RouteText(_Work.Document).Source(part)) is { } spot ? LiveControl.KeyOf(spot.Group, spot.Origin) : null;
 				if (key is not null)

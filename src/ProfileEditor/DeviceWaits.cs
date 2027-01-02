@@ -111,7 +111,7 @@ public static class DeviceWaits
 	private static IEnumerable<(object? Control, bool IsLever)> Inputs(RouteLine line) => line.Input.Links.Select(static end => ((object?)end.Control, false));
 
 	private static object? Read(ProfileDocument document, object? control) =>
-		control is ComputedButtonSourceDto computed ? States.ControlOf(document, computed.Source, withToggles: true) : control;
+		PressWays.Control(control) is var read && read is ComputedButtonSourceDto computed ? States.ControlOf(document, computed.Source, withToggles: true) : read;
 
 	private static IEnumerable<(object? Control, bool IsLever)> Levers(RouteDto route) => ModifierSlots.Of(route).SelectMany(static place => Levers(place.Modifier));
 

@@ -29,13 +29,16 @@ public sealed record Endpoint(
 	/// What says where it is beside its <see cref="Name"/>: <see cref="Origin"/> for a name of the user's, and only the device
 	/// for the control's own name, which would stand there twice.
 	/// </summary>
-	public string Where => Group.Length > 0 && (Rename is null || Origin.AsSpan(DeviceLength).SequenceEqual(Name)) ? Group : Origin;
+	public string Where => Pressed is { } button ? button.Where : Group.Length > 0 && (Rename is null || Origin.AsSpan(DeviceLength).SequenceEqual(Name)) ? Group : Origin;
 
 	/// <summary>
 	/// The source or target itself, for the link to it. Null if the page has no place for it: several
 	/// controls in one, a program, or a control of a device that isn't there.
 	/// </summary>
 	public object? Control { get; init; }
+
+	/// <summary>The button alone, if this one only counts when it is pressed in a certain way: "Trigger" of "Trigger, tapped". The name belongs to that.</summary>
+	public Endpoint? Pressed { get; init; }
 
 	/// <summary>It has no name of the user's, and what it is stands in place of that.</summary>
 	public bool IsAutomatic { get; init; }
@@ -327,8 +330,9 @@ public sealed class RouteText(ProfileDocument document)
 			case ExpressionSourceDto expression:
 				return Endpoint.Plain(ExpressionText.Describe(document, expression));
 			case PressSourceDto press:
-				var (pressedButton, how) = (Source(press.Source), NewKinds.Name(press.How));
-				return new($"{pressedButton.Name}, {how}", pressedButton.Group, $"{pressedButton.Origin}, {how}", pressedButton.IsNamed);
+				// The same control as the button alone: what leads to it, and what uses it, is the same.
+				var end = Source(press.Source);
+				return new($"{end.Name}, {PressWays.Text(document, press)}", end.Group, end.Origin, end.IsNamed) { Control = end.Control, Points = end.Points, Parts = end.Parts, Pressed = end };
 			case IUnsupportedDto unsupported:
 				return Endpoint.Plain(unsupported.Description);
 			default:

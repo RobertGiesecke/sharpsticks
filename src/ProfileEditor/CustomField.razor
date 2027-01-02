@@ -178,12 +178,20 @@
 		}
 		break;
 	case CustomValueKinds.ButtonSource:
-		var button = CustomText.Read(Value, ProfileJsonContext.Default.ButtonSourceDto);
+		var counts = CustomText.Read(Value, ProfileJsonContext.Default.ButtonSourceDto);
+		var button = PressWays.Button(counts);
 		<div class="custom-pick">
 			<PickerButton Id="@id" Class="@($"b pick-what {css}")" Title="@(button is null ? tip : $"{text.Source(button).Origin}. {tip}")" Action="@choose" Of="@(button is null ? null : text.Source(button))" Disabled="ReadOnly" Page="AskButton">@(button is null ? EmptyText : text.Source(button).Name)</PickerButton>
 			<ControlLink End="@(button is null ? null : text.Source(button))" IsIcon="true"/>
 			@ClearButton
 		</div>
+		@* An extension can say that it only takes some kinds of buttons. *@
+		@if (counts is not null && (counts is PressSourceDto || CustomText.Accepts(Setting, PressWays.With(counts, PressHow.Tapped), ProfileJsonContext.Default.ButtonSourceDto)))
+		{
+			<div class="custom-more">
+				<PressWhen Work="Work" Id="@(id + "-counts")" Source="counts" What="@name" IsSmall="true" Path="@Path" ReadOnly="ReadOnly" OnChange="edit => Send(Node(edit.Source), new(null) { IsTyped = edit.Key is not null, Prepare = edit.Prepare })"/>
+			</div>
+		}
 		break;
 	case CustomValueKinds.ButtonTarget:
 		var target = CustomText.Read(Value, ProfileJsonContext.Default.ButtonTargetDto);
@@ -553,7 +561,7 @@
 		control => control is ButtonSourceDto source && (source is not ComputedButtonSourceDto || !IsInComputed) && CustomText.Accepts(Setting, source, ProfileJsonContext.Default.ButtonSourceDto),
 		picked =>
 		{
-			Send(Node((ButtonSourceDto)picked.Value), new(null) { Prepare = picked.Prepare });
+			Send(Node(PressWays.Replaced(CustomText.Read(Value, ProfileJsonContext.Default.ButtonSourceDto), (ButtonSourceDto)picked.Value)), new(null) { Prepare = picked.Prepare });
 			return null;
 		});
 

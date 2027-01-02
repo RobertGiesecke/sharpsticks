@@ -1,0 +1,146 @@
+@* When a button counts, with the times of that, or with what has to be true then. The button itself is beside it. *@
+@using SharpSticks.InputAbstractions
+@{
+	var how = PressWays.HowOf(Source);
+	var press = Source as PressSourceDto;
+	var condition = press?.While;
+	// Anything that has parts of its own is changed below.
+	var whole = ExpressionTree.Plain(condition ?? Source) is GroupSourceDto or CompareSourceDto or RangeSourceDto ? condition : null;
+}
+<span class="press-when @Class @(how is { } said ? $"is-{said.ToString().ToLowerInvariant()}" : null)">
+	<select class="f" id="@Id" aria-label="@(HasLabel ? null : $"When {What} counts")" data-action="@($"when {What} counts")" title="@PressWays.Of(how).Tip" disabled="@ReadOnly" aria-invalid="@Fields?.Invalid(Id)"
+	        @bind:get="PressWays.Of(how).Key" @bind:set="Choose">
+		@foreach (var way in PressWays.All)
+		{
+			<option value="@way.Key" title="@way.Tip" data-action="@(way.How is null ? null : $"When {What} counts: {way.Name}")">@way.Name</option>
+		}
+	</select>
+	@if (press is not null && PressSourceDto.HasTime(press.How))
+	{
+		<span class="press-time"><span class="d">@PressWays.TimeWord(press.How)</span><DetailsNumber @key="@($"{press.How} ms")" Id="@PressWays.TimeId(Id)" IsBare="true" Label="@($"{PressWays.TimeWord(press.How)}, milliseconds")" Action="@($"Edit the time of {What}")" Tip="@PressWays.TimeTip(press.How)" Value="press.Ms" Usual="PressWays.UsualMs(press.How)" Min="1" Step="10" ReadOnly="ReadOnly"
+		                                                                                    OnChange="@(ms => Set(press with { Ms = ms }, "ms"))" OnDone="Work.EndStep"/><span class="d">ms</span></span>
+		@if (PressSourceDto.HasPulse(press.How) && (!IsSmall || press.PulseMs is not null))
+		{
+			<span class="press-time"><span class="d">pulse</span><DetailsNumber @key="@($"{press.How} pulse")" Id="@PressWays.PulseId(Id)" IsBare="true" Label="Pulse, milliseconds" Action="@($"Edit the pulse of {What}")" Tip="@PressWays.PulseTip" Value="press.PulseMs" Usual="PressWays.UsualPulseMs" Min="1" Step="10" ReadOnly="ReadOnly"
+			                                                                       OnChange="@(ms => Set(press with { PulseMs = ms }, "pulse"))" OnDone="Work.EndStep"/><span class="d">ms</span></span>
+		}
+	}
+	@if (press is { How: PressHow.PressedWhile })
+	{
+		<span class="press-while">
+			@if (whole is null)
+			{
+				var end = condition is null or LayerSourceDto or NotSourceDto { Source: LayerSourceDto } ? null : new RouteText(Work.Document).Source(ExpressionTree.Plain(condition));
+				<PickerButton Id="@PressWays.WhileId(Id)" Class="@(condition is null ? "b pick-what missing" : "b pick-what")" Action="@($"Choose what has to be true when {What} is pressed…")" Title="What has to be true at the press. Later it doesn’t matter. Click to choose something else." Of="end" Disabled="ReadOnly" Page="Ask">@(condition is null ? "Choose…" : ExpressionText.NameOf(Work.Document, ExpressionTree.Plain(condition)))</PickerButton>
+				@if (condition is not null)
+				{
+					<select class="f" id="@($"{PressWays.WhileId(Id)}-is")" aria-label="What it has to be at the press" data-action="@($"whether that has to be true or false when {What} is pressed")" title="False is for the other case: one route with “is true” and another with “is false” share the button." disabled="@ReadOnly"
+					        @bind:get="@(condition is NotSourceDto ? "false" : "true")" @bind:set="@(to => SetWhile(condition is NotSourceDto == (to == "true") ? Expressions.Not(condition) : condition))">
+						<option value="true">is true</option>
+						<option value="false">is false</option>
+					</select>
+				}
+			}
+			else
+			{
+				<button type="button" class="b pick-what nm" id="@PressWays.WhileId(Id)" aria-expanded="@(_IsOpen ? "true" : "false")" aria-invalid="@Fields?.Invalid(PressWays.WhileId(Id))" data-action="@($"Edit what has to be true when {What} is pressed")" title="@ExpressionText.Describe(Work.Document, whole)" @onclick="() => _IsOpen = !_IsOpen">@ExpressionText.Describe(Work.Document, whole)</button>
+				@if (!ReadOnly)
+				{
+					<PickerButton Id="@($"{PressWays.WhileId(Id)}-other")" Class="q" Action="@($"Choose something else that has to be true when {What} is pressed…")" Title="Choose something else in place of this expression." Page="Ask">Change</PickerButton>
+				}
+			}
+		</span>
+		@if (whole is not null && _IsOpen && !ReadOnly)
+		{
+			<div class="press-condition"><ExpressionPart Work="Work" Title="At the press" Tree="whole" Id="@($"{Id}-condition")" Path="@($"{Path}.while")" Self="@Self" OnChange="@(edit => SetWhile(edit.Tree, edit.Key, edit.Prepare))"/></div>
+		}
+	}
+</span>
+<PickerDialog @ref="_Picker"/>
+
+@code {
+	private PickerDialog _Picker = null!;
+	private bool _IsOpen;
+
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The id of the list. Those of the times begin with it, see <see cref="PressWays.FieldOf"/>.</summary>
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	[Parameter, EditorRequired] public ButtonSourceDto Source { get; set; } = null!;
+
+	/// <summary>Where the profile has the button, for the problems of the condition. Not set: they are only shown elsewhere.</summary>
+	[Parameter] public string? Path { get; set; }
+
+	/// <summary>The state that the button is of, which can't be a part of its condition.</summary>
+	[Parameter] public string? Self { get; set; }
+
+	/// <summary>Which button it is, for the search and for who can't see the page: "the input".</summary>
+	[Parameter] public string What { get; set; } = "the input";
+
+	/// <summary>The page has a label for the list.</summary>
+	[Parameter] public bool HasLabel { get; set; }
+
+	/// <summary>There is little room: the pulse is only there if it has a time of its own.</summary>
+	[Parameter] public bool IsSmall { get; set; }
+
+	[Parameter] public string? Class { get; set; }
+	[Parameter] public bool ReadOnly { get; set; }
+	[Parameter] public EventCallback<PressEdit> OnChange { get; set; }
+
+	private void Choose(string? key)
+	{
+		var how = PressWays.Read(key);
+		if (how == PressHow.PressedWhile)
+		{
+			// Without an answer, everything stays as it is.
+			if (PressWays.HowOf(Source) != how)
+			{
+				_Picker.Open(Ask(), Id);
+			}
+
+			return;
+		}
+
+		_ = Set(PressWays.With(Source, how), null);
+	}
+
+	private PickerPage Ask()
+	{
+		return PickerExpressions.Part(Work, "What has to be true when it is pressed?", Self, (input, prepare) => Done(ExpressionTree.PartOf(input, ComputedInputs.NumberOf(Work, input)), prepare)) with
+		{
+			Above = PickerExpressions.Custom(typed => PickerExpressions.Begin(Work, typed, isOfRoute: false, (tree, prepare) =>
+			{
+				Done(tree, prepare);
+				return null;
+			})),
+			InUse = (Source as PressSourceDto)?.While is { } now ? PickerExpressions.InUse(Work.Document, ExpressionTree.Plain(now)) : null,
+		};
+
+		void Done(ButtonSourceDto condition, Func<ProfileDocument, ProfileDocument>? prepare)
+		{
+			_IsOpen = ExpressionTree.Plain(condition) is GroupSourceDto or CompareSourceDto or RangeSourceDto;
+			SetWhile(condition, null, prepare);
+		}
+	}
+
+	private void SetWhile(ButtonSourceDto condition, string? typed = null, Func<ProfileDocument, ProfileDocument>? prepare = null) =>
+		_ = Set(PressWays.With(Source, PressHow.PressedWhile, condition), typed, prepare);
+
+	private Task Set(ButtonSourceDto source, string? typed, Func<ProfileDocument, ProfileDocument>? prepare = null)
+	{
+		if (source.Equals(Source))
+		{
+			return Task.CompletedTask;
+		}
+
+		if (typed is null)
+		{
+			Work.EndStep();
+		}
+
+		return OnChange.InvokeAsync(new(source, typed is null ? null : $"{Id}-{typed}") { Prepare = prepare });
+	}
+}

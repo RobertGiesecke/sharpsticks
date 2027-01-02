@@ -79,6 +79,9 @@ else
 	var hasOutput = !isMacro && row.Block is null && (PickerRoutes.CanChangeOutput(route) || output.Rename is not null || output.Origin != output.Name);
 	// Without a name of the user's, the name is only what the button chooses.
 	var isFixed = hasOutput && output is { Rename: null, Control: not null } && PickerRoutes.CanChangeOutput(route);
+	// The name is that of the button, whatever has to be done with it. That is in the line below.
+	var counts = PickerRoutes.ButtonOf(route);
+	input = input.Pressed ?? input;
 <div class="names" style="@NameNeeds(hasOutput && !isFixed ? [input, output] : [input])">
 	<label for="nmIn" class="d">Input</label>
 	<input data-r="input" id="nmIn" class="f" title="@($"Your name for this input. {LibraryText.WhereOf(Work.Document, input.Control)}{(isMacro ? null : " (F2)")}")" disabled="@(input.Rename is null)" data-action="Rename input…" data-about="@input.Full" data-why="@FixedName"
@@ -86,6 +89,16 @@ else
 	<PickerOrigin Id="origin-in" Menu="route-change-input" Action="Change input…" End="input" ReadOnly="isInherited" Title="The physical control. Click to use a different one." Page="@(PickerRoutes.CanChangeInput(route) ? () => PickerRoutes.ChangeInput(Work, route) : null)"/>
 	<span id="link-in"><ControlLink End="input" IsIcon="true" Menu="route-go-input"/></span>
 	@InputRefused(route, 0)
+	@if (counts is not null)
+	{
+		<label for="p-when" class="d press-part">@PressWays.Label</label>
+		<PressWhen @key="route.Id" Work="Work" Id="p-when" Source="counts" HasLabel="true" Path="@($"routes[{document.Routes.OrEmpty().IndexOf(route)}].source")" ReadOnly="isInherited" OnChange="edit => PickerRoutes.SetPress(Work, route, edit)"/>
+		@if (PressWays.IsUsual(counts))
+		{
+			var whyNoLonger = PickerRoutes.WhyNoLonger(Work, route, isInherited);
+			<span class="press-part press-more" title="@(whyNoLonger is null ? "Choose an output for it. This route then counts a tap, and a new one a longer press." : null)"><PickerButton Id="add-longer" Class="q" Action="Add what a longer press does…" Disabled="whyNoLonger is not null" Title="@(whyNoLonger is null ? null : $"Not now: {whyNoLonger}.")" Why="@whyNoLonger" Page="() => PickerRoutes.AddLonger(Work, route)">Add what a longer press does…</PickerButton></span>
+		}
+	}
 	@if (route is MacroRouteDto macro)
 	{
 		<label for="route-name" class="d">Name</label>
@@ -334,8 +347,9 @@ else
 			<LiveUnapplied RouteId="@route.Id" Preview="LivePreview.For(Work, route, Values)"/>
 			break;
 		case ButtonRouteDto button:
-			var state = button.Target is ScrollTargetDto ? "Input is" : "Input and output are";
-			<p class="note" id="route-note">@(button.Target is ScrollTargetDto ? "Each press of the input scrolls by this many notches." : "The output is pressed as long as the input is.")</p>
+			var way = PressWays.HowOf(button.Source);
+			var state = button.Target is ScrollTargetDto ? "Input is" : way is null ? "Input and output are" : "Output is";
+			<p class="note" id="route-note">@(button.Target is not ScrollTargetDto ? PressWays.OfOutput(way) : way is null ? "Each press of the input scrolls by this many notches." : "Each time the input counts, it scrolls by this many notches.")</p>
 			@if (button.Target is ScrollTargetDto wheel)
 			{
 				<div class="four settings" id="settings">

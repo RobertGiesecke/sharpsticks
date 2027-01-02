@@ -1,0 +1,23 @@
+/* When a button counts: a list, and its times beside it. They go below it where there is no room. */
+.ss .press-when { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; min-width: 0; }
+/* As wide as what is chosen, so that the time fits beside it. */
+.ss .press-when > select { flex: 0 1 auto; width: auto; min-width: 0; max-width: 100%; field-sizing: content; }
+.ss .press-time { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+.ss .press-time > .f { width: 58px; }
+.ss .press-while { display: inline-flex; gap: 4px; align-items: center; min-width: 0; max-width: 100%; }
+.ss .press-while > .b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss .press-while > .b.missing { color: var(--bad); border-color: var(--bad); }
+.ss .press-while > :is(select, .q) { flex: none; width: auto; }
+.ss .press-condition { flex: 1 1 100%; min-width: 0; }
+/* An expression has many parts, so it also gets the room below the label. */
+.ss aside :is(.names, .state-line) > .press-when > .press-condition { flex-basis: calc(100% + 60px); margin-left: -60px; }
+/* The label stays beside the list, however many lines are below that. */
+.ss aside label:has(+ .press-when) { align-self: start; line-height: 24px; }
+.ss aside .names > .press-when { grid-column: 2 / -1; }
+.ss aside .names > .press-more { grid-column: 2 / -1; justify-self: start; }
+.ss .press-more > .q:disabled { opacity: .5; cursor: default; }
+.ss .state-line > .press-when > .f { flex: 0 1 auto; }
+.ss .mode-active > .press-when { grid-column: 2 / -1; margin-top: 4px; }
+.ss .stage-buttons > .press-when { flex-basis: 100%; }
+.ss .custom-more > .press-when, .ss .mouse-center > .press-when { margin-top: 4px; }
+.ss .rule > .press-when { grid-column: 2 / -1; order: 1; }

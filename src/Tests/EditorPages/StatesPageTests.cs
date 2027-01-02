@@ -355,7 +355,7 @@ public sealed class StatesPageTests
 		Assert.Equal("Button for the state", page.One("#picker")["aria-label"]);
 		await PickAsync(page, "Pinky");
 		Assert.Contains("Pinky switched on", Rows(page)[0], StringComparison.Ordinal);
-		await page.ChooseAsync(Setting("how"), "while it is held");
+		await page.ChooseAsync(Setting("how"), "held down");
 		Assert.Contains("Pinky held", Rows(page)[0], StringComparison.Ordinal);
 
 		await page.ClickAsync("#tab-inputs");

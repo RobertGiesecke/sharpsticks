@@ -2,7 +2,7 @@
 @using SharpSticks.InputAbstractions
 @{
 	var isStick = MouseEdit.IsStick(Source, Fixed);
-	var button = Source.Recenter is { } recenter ? new RouteText(Work.Document).Source(recenter) : null;
+	var button = Source.Recenter is { } recenter ? new RouteText(Work.Document).Source(PressWays.Button(recenter)) : null;
 }
 @* It means nothing for the movement alone. If the file has it all the same, it can be seen and taken away. *@
 @if (isStick || button is not null)
@@ -18,6 +18,11 @@
 				<button class="q" type="button" id="@IdOf("center-clear")" title="No button centers it." aria-label="@($"Clear the button that centers the mouse{Of}")" @onclick="() => OnChange(new(Source with { Recenter = null }))">×</button>
 			}
 		</div>
+		@if (Source.Recenter is { } centers)
+		{
+			<PressWhen Work="Work" Id="@IdOf("center-when")" Source="centers" What="@($"the button that centers the mouse{Of}")" IsSmall="true" ReadOnly="ReadOnly"
+			           OnChange="edit => OnChange(new(Source with { Recenter = edit.Source }) { Typed = edit.Key, Prepare = edit.Prepare })"/>
+		}
 	</div>
 }
 <div class="wide mouse-counts"><DetailsNumber Id="@IdOf("counts")" Label="@SettingFields.CountsForFull.Label" Action="@(Of.Length == 0 ? null : ActionNames.Edit(SettingFields.CountsForFull.Label) + Of)" Value="Source.CountsPerUnit" Usual="SettingFields.CountsForFull.Usual" Step="100" ReadOnly="ReadOnly" OnDone="OnDone"
@@ -54,7 +59,7 @@
 
 	private PickerPage Ask() => PickerControls.Input(Work, "Center the mouse with which button?", control => control is ButtonSourceDto source && Accepts?.Invoke(source) != false, picked =>
 	{
-		OnChange(new(Source with { Recenter = (ButtonSourceDto)picked.Value }) { Prepare = picked.Prepare });
+		OnChange(new(Source with { Recenter = PressWays.Replaced(Source.Recenter, (ButtonSourceDto)picked.Value) }) { Prepare = picked.Prepare });
 		return null;
 	});
 }

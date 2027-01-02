@@ -145,14 +145,14 @@
 				<span class="d small">Only while</span>
 				@for (var index = 0; index < buttons.Length; index++)
 				{
-					var (at, end) = (index, text.Source(buttons[index]));
+					var (at, end) = (index, text.Source(PressWays.Button(buttons[index])));
 					@if (at > 0)
 					{
 						<span class="d small">or</span>
 					}
 					<span class="with-links">
 						<PickerButton Id="@($"stage-button{Key}-{at.ToString(CultureInfo.InvariantCulture)}")" Action="@($"Change the button {end.Name} of “only while”{of}…")" Class="b pick-what" Title="The button that has to be held. Click to choose another one." Of="end" Disabled="ReadOnly"
-						              Page="() => Button(picked => Change(picked.Prepare, sharedId, ModifierStages.WithButton(pressed, at, (ButtonSourceDto)picked.Value)))">@end.Name</PickerButton>
+						              Page="() => Button(picked => Change(picked.Prepare, sharedId, ModifierStages.WithButton(pressed, at, PressWays.Replaced(buttons[at], (ButtonSourceDto)picked.Value))))">@end.Name</PickerButton>
 						<ControlLink End="end" IsIcon="true"/>
 					</span>
 					@if (buttons.Length > 1)
@@ -160,6 +160,8 @@
 						<button class="q" id="@($"stage-button-remove{Key}-{at.ToString(CultureInfo.InvariantCulture)}")" data-action="@($"No longer {end.Name} for “only while”{of}")" title="This button no longer counts." disabled="@ReadOnly"
 						        @onclick="() => Change(null, sharedId, ModifierStages.WithButton(pressed, at, null))">Remove</button>
 					}
+					<PressWhen Work="Work" Id="@($"stage-when{Key}-{at.ToString(CultureInfo.InvariantCulture)}")" Source="buttons[at]" What="@($"{end.Name} of “only while”{of}")" IsSmall="true" Path="@($"{basePath}.buttons[{at.ToString(CultureInfo.InvariantCulture)}]")" ReadOnly="ReadOnly"
+					           OnChange="@(edit => Work.Edit(now => PutNode(edit.Apply(now), sharedId, ModifierStages.WithButton(pressed, at, edit.Source)), edit.Key is { } typed ? $"{typed}:{sharedId ?? Owner}" : null))"/>
 				}
 				<PickerButton Id="@($"stage-button-add{Key}")" Action="@($"Add another button to “only while”{of}…")" Class="q" Title="One more button. Any one of them held is enough." Disabled="ReadOnly"
 				              Page="() => Button(picked => Change(picked.Prepare, sharedId, ModifierStages.WithButton(pressed, buttons.Length, (ButtonSourceDto)picked.Value)))">or…</PickerButton>

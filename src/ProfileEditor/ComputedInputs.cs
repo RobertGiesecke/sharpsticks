@@ -98,7 +98,7 @@ public static class ComputedInputs
 			MergedAxisRouteDto merged => [merged.First.Source, merged.Second.Source],
 			_ => [RouteReading.InputAxis(route)],
 		};
-		return sources.Select(IdIn).OfType<string>();
+		return sources.Select(static source => IdIn(PressWays.Control(source))).OfType<string>();
 	}
 
 	public static string? IdIn(object? source) => source switch

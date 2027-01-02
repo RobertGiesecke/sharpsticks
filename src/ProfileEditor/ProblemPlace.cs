@@ -314,6 +314,8 @@ public static class ProblemPlace
 		"switchAxes" => index is { } axis ? Numbered("switch", axis) : "switches",
 		"recenter" => "center with",
 		"countsPerUnit" => "counts for full",
+		"how" => "when",
+		"while" => "pressed while",
 		"pulseMs" => "tap",
 		"onPress" => "on press",
 		"onRelease" => "on release",

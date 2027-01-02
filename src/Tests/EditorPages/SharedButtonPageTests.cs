@@ -13,7 +13,7 @@ public sealed class SharedButtonPageTests
 		  { "kind": "cycle", "id": "c3", "source": { "kind": "button", "device": "left", "button": 11 }, "layers": ["main", "landing", "gimbals"] }]
 		""");
 
-	private static string[] Ways(EditorPage page) => [..page.All(".mode-active select").Select(static select => select.Value)];
+	private static string[] Ways(EditorPage page) => [..page.All(".mode-active > select").Select(static select => select.Value)];
 	private static LayerControlDto[] Stored(EditorPage page) => [..page.Host.Stored("buttons").LayerControls!.Value];
 
 	private static async Task<EditorPage> OpenAsync(string mode)

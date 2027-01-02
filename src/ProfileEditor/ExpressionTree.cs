@@ -57,7 +57,8 @@ public static class ExpressionTree
 		(CompareSourceDto or RangeSourceDto, AxisSourceDto) when before is null != now is null || before?.Unit != now?.Unit || before?.IsWhole == true && now?.IsWhole == false => PartOf(input, now),
 		(CompareSourceDto compare, AxisSourceDto axis) => compare with { Value = axis, Other = axis.Equals(compare.Other) ? null : compare.Other, Number = axis.Equals(compare.Other) ? MiddleOf(now) : compare.Number },
 		(RangeSourceDto range, AxisSourceDto axis) => range with { Value = axis, Lower = Without(range.Lower, axis, EndOf(now, (-1.0, 1.0), true)), Upper = Without(range.Upper, axis, EndOf(now, (-1.0, 1.0), false)) },
-		(NotSourceDto, ButtonSourceDto button) => Expressions.Not(button),
+		(NotSourceDto not, ButtonSourceDto button) => Expressions.Not(PressWays.Replaced(not.Source, button)),
+		(PressSourceDto press, ButtonSourceDto button) => PressWays.Replaced(press, button),
 		_ => PartOf(input, now),
 	};
 

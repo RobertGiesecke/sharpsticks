@@ -109,6 +109,8 @@
 .ss .term > .term-problem { grid-column: 3 / -1; margin: 0; }
 .ss .term-problem > .b { margin-left: 6px; }
 .ss .term > span > .f { width: auto; padding: 0 4px; }
+/* As wide as what is chosen: the longest of its choices would leave no room for the name. */
+.ss .term > span > select.f { field-sizing: content; }
 .ss .term-what { display: flex; min-width: 0; }
 .ss .term-what > .pick-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .ss .term-what > .pick-what.missing { color: var(--bad); border-color: var(--bad); }

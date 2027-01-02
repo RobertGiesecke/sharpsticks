@@ -1,0 +1,164 @@
+using SharpSticks.InputAbstractions;
+using SharpSticks.Profiles;
+using static SharpSticks.Tests.EditorPages.EditorProfiles;
+
+namespace SharpSticks.Tests.EditorPages;
+
+/// <summary>"When" beside an input: tapped, held longer, pressed twice and so on, and what a longer press does.</summary>
+public sealed class PressPageTests
+{
+	private static async Task<EditorPage> OpenAsync(string route = "fire", string parts = "", string more = "")
+	{
+		var page = await EditorPage.OpenAsync(new EditorHost(Change("press", parts, more)).With(Connected));
+		if (route.Length > 0)
+		{
+			await page.ClickAsync($"main [data-route={route}]");
+		}
+
+		return page;
+	}
+
+	private static ButtonSourceDto Source(EditorPage page, string route = "fire") =>
+		((ButtonRouteDto)page.Host.Edited("press").Routes!.Value.Single(one => one.Id == route)).Source;
+
+	private static Task IsAsync(EditorPage page, PressHow? how, double? ms = null, double? pulse = null) => page.UntilAsync(() =>
+		how is null ? Source(page) is DeviceButtonSourceDto : Source(page) is PressSourceDto press && (press.How, press.Ms, press.PulseMs) == (how.Value, ms, pulse) && press.Source is DeviceButtonSourceDto { Button: 1 });
+
+	private static string Row(EditorPage page, string route = "fire") => page.Text($"main [data-route={route}]");
+
+	[Fact]
+	public async Task EachWay_IsInTheList_AndInTheRow()
+	{
+		await using var page = await OpenAsync();
+		Assert.Equal(["held down", "tapped", "held longer", "pressed twice", "pressed once", "switched by each press", "switched by a tap, or while held", "pressed while …"], page.One("#p-when").All("option").Select(static option => option.Text));
+		Assert.False(page.Has("#p-when-ms"));
+
+		await page.ChooseAsync("#p-when", "held longer");
+		await IsAsync(page, PressHow.HeldFor);
+		Assert.Contains("Trigger, held longer", Row(page), StringComparison.Ordinal);
+		Assert.False(page.Has("#p-when-pulse"));
+		await page.ChooseAsync("#p-when", "switched by each press");
+		await IsAsync(page, PressHow.Toggled);
+		Assert.False(page.Has("#p-when-ms"));
+		await page.ChooseAsync("#p-when", "held down");
+		await IsAsync(page, null);
+		Assert.DoesNotContain("Trigger,", Row(page), StringComparison.Ordinal);
+	}
+
+	/// <summary>The usual time is there in gray, and isn't stored. The time stays with another way that has one.</summary>
+	[Fact]
+	public async Task ATime_IsOnlyStoredIfSomebodyTypesIt()
+	{
+		await using var page = await OpenAsync();
+		await page.ChooseAsync("#p-when", "tapped");
+		await IsAsync(page, PressHow.Tapped);
+		Assert.Equal(("", "300"), (page.One("#p-when-ms").Value, page.One("#p-when-ms")["placeholder"]));
+		Assert.Equal(("", "50"), (page.One("#p-when-pulse").Value, page.One("#p-when-pulse")["placeholder"]));
+
+		await page.EnterAsync("#p-when-ms", "250");
+		await page.EnterAsync("#p-when-pulse", "80");
+		await IsAsync(page, PressHow.Tapped, 250, 80);
+		await page.ChooseAsync("#p-when", "held longer");
+		await IsAsync(page, PressHow.HeldFor, 250);
+		await page.EnterAsync("#p-when-ms", "");
+		await IsAsync(page, PressHow.HeldFor);
+	}
+
+	[Fact]
+	public async Task AnotherInput_KeepsTheWay()
+	{
+		await using var page = await OpenAsync();
+		await page.ChooseAsync("#p-when", "pressed twice");
+		await page.ClickAsync("#origin-in");
+		await page.FillAsync("#picker-text", "pinky");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Source(page) is PressSourceDto { How: PressHow.PressedTwice, Source: DeviceButtonSourceDto { Button: 11 } });
+	}
+
+	[Fact]
+	public async Task ALongerPress_IsOneStepForUndo()
+	{
+		await using var page = await OpenAsync();
+		await page.ClickAsync("#add-longer");
+		Assert.Equal("What does a longer press do?", page.Question());
+		await page.FillAsync("#picker-text", "Landing gear");
+		await page.PressAsync("Enter");
+		await IsAsync(page, PressHow.Tapped);
+
+		var routes = page.Host.Edited("press").Routes!.Value;
+		var at = routes.IndexOf(routes.Single(static route => route.Id == "fire"));
+		var longer = Assert.IsType<ButtonRouteDto>(routes[at + 1]);
+		Assert.True(longer is { Source: PressSourceDto { How: PressHow.HeldFor, Ms: null, Source: DeviceButtonSourceDto { Device: "right", Button: 1 } }, Target: OutputButtonTargetDto { Button: 80 } });
+		Assert.Equal(longer.Id, page.All("#routes-scroll .rt-row.on").Single()["data-route"]);
+		// The new one is what was asked for, so there isn't a third.
+		Assert.Equal("the input counts in another way already", page.One("#add-longer")["data-why"]);
+
+		await page.ClickAsync("main [data-route=fire]");
+		Assert.Equal("another route of this mode has the longer press", page.One("#add-longer")["data-why"]);
+		await page.ClickAsync("#undo");
+		await page.UntilAsync(() => page.Host.Edited("press").Routes!.Value.Length == routes.Length - 1);
+		await IsAsync(page, null);
+	}
+
+	[Fact]
+	public async Task PressedWhile_AsksWhat_AndChangesNothingWithoutAnAnswer()
+	{
+		await using var page = await OpenAsync();
+		await page.ChooseAsync("#p-when", "pressed while …");
+		Assert.Equal("What has to be true when it is pressed?", page.Question());
+		await page.PressAsync("Escape");
+		Assert.IsType<DeviceButtonSourceDto>(Source(page));
+
+		await page.ChooseAsync("#p-when", "pressed while …");
+		await page.FillAsync("#picker-text", "pinky");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Source(page) is PressSourceDto { How: PressHow.PressedWhile, While: DeviceButtonSourceDto { Button: 11 } });
+		Assert.Contains("Trigger, pressed while Pinky", Row(page), StringComparison.Ordinal);
+
+		await page.ChooseAsync("#p-when-while-is", "is false");
+		await page.UntilAsync(() => Source(page) is PressSourceDto { While: NotSourceDto { Source: DeviceButtonSourceDto { Button: 11 } } });
+		Assert.Contains("Trigger, pressed while not Pinky", Row(page), StringComparison.Ordinal);
+
+		await page.ClickAsync("#p-when-while");
+		await page.FillAsync("#picker-text", "landing");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Source(page) is PressSourceDto { While: LayerSourceDto });
+		await page.ClickAsync("#undo");
+		await page.UntilAsync(() => Source(page) is PressSourceDto { While: NotSourceDto });
+	}
+
+	[Fact]
+	public async Task PressedWhile_TakesATypedExpression_AndOpensIt()
+	{
+		await using var page = await OpenAsync();
+		await page.ChooseAsync("#p-when", "pressed while …");
+		await page.FillAsync("#picker-text", "Pinky and not Thumb");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Source(page) is PressSourceDto { While: ExpressionSourceDto });
+		Assert.Contains("Trigger, pressed while Pinky and not Thumb", Row(page), StringComparison.Ordinal);
+		Assert.Equal("true", page.One("#p-when-while")["aria-expanded"]);
+		await page.ClickAsync("#p-when-while");
+		Assert.Equal("false", page.One("#p-when-while")["aria-expanded"]);
+	}
+
+	[Fact]
+	public async Task TheButtonOfAMode_HasItToo()
+	{
+		await using var page = await OpenAsync("");
+		await page.ClickAsync("[data-mode=landing]");
+		await page.ChooseAsync(page.All("select").Single(static select => select.Id?.StartsWith("mode-when-", StringComparison.Ordinal) == true), "pressed twice");
+		await page.UntilAsync(() => page.Host.Edited("press").LayerControls!.Value.Any(static control => control.Source is PressSourceDto { How: PressHow.PressedTwice, Source: DeviceButtonSourceDto { Button: 11 } }));
+	}
+
+	[Theory]
+	[InlineData("tempo", "held longer")]
+	[InlineData("double tap", "pressed twice")]
+	[InlineData("smart toggle", "switched by a tap")]
+	public async Task TheSearch_KnowsWhatOthersCallIt(string typed, string expected)
+	{
+		await using var page = await OpenAsync();
+		await page.PressAsync("Ctrl+k");
+		await page.TypeAsync(typed);
+		Assert.Contains(page.All("#search-list .row"), row => row.Text.Contains(expected, StringComparison.Ordinal));
+	}
+}

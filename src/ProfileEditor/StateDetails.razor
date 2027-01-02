@@ -14,7 +14,7 @@
 	List<ControlUse> uses = state is null ? [] : ControlsModel.Uses(Work, States.Group, Line!.Origin);
 	// A zone is shown in the range that its axis has now, wherever it is looked at.
 	var input = Of ?? (BuiltInSources.IsZone(state) ? ZoneLinks.AxisNow(Work.Document, state!, Work.Kinds) : States.Input(state!));
-	var source = input is null ? null : new RouteText(Work.Document).SourceOf(input);
+	var source = input is null ? null : new RouteText(Work.Document).SourceOf((state is null ? null : PressWays.Button(States.PressOf(state))) ?? input);
 	var readAxis = input as AxisSourceDto;
 	var reading = readAxis is null ? null : States.Reading(Work.Document, readAxis, Work.Kinds);
 	var axis = reading is null || source is null ? null : ControlsModel.Find(Work, source);
@@ -157,14 +157,11 @@ else if (Of is null)
 		default:
 			<div class="state-line"><span class="d">Button</span><span class="state-text"><ControlLink End="source" Text="@(source?.Control is null ? "Missing button" : null)" Class="q"/>
 				<PickerButton Id="state-input" Action="Change the button of the state…" Class="q" Title="Choose another button for this state." Page="() => PickerStates.ChangeInput(Work, id!)">Change button</PickerButton></span></div>
-			<label><span class="d">@SettingFields.ButtonHow.Label</span><select class="f" id="@Field(id!, Setting.How)" data-action="when the state is true"
-				title="Switched: the first press turns it on, the next one off. Held: true only while the button is down, which is the same as the button itself under another name."
-				@bind:get="@(States.IsHeld(state) ? Setting.Held : Setting.Toggle)" @bind:set="value => Set(Setting.How, value!)">
-				@foreach (var (choice, words) in SettingFields.ButtonHow.Choices)
-				{
-					<option value="@choice">@words</option>
-				}
-			</select></label>
+			@if (States.PressOf(state) is { } counts)
+			{
+				<div class="state-line"><label class="d" for="@Field(id!, Setting.How)">@SettingFields.ButtonHow.Label</label>
+					<PressWhen Work="Work" Id="@Field(id!, Setting.How)" Source="counts" What="the button of the state" HasLabel="true" Self="@id" Path="@($"{ComputedInputs.Path(id!)}.settings.{Setting.Button}")" OnChange="SetPress"/></div>
+			}
 			break;
 	}
 	@* The list of an expression has the problems of its parts. *@
@@ -425,6 +422,12 @@ else
 	{
 		var id = Id;
 		Work.Edit(document => ComputedInputs.Change(document, id, change), field is null ? null : $"state.{field}:{id}");
+	}
+
+	private void SetPress(PressEdit edit)
+	{
+		var id = Id;
+		Work.Edit(document => ComputedInputs.Change(edit.Apply(document), id, state => States.WithPress(state, edit.Source)), edit.Key is { } key ? $"state.{key}" : null);
 	}
 
 	private void Set(string setting, string value) => Edit(state => States.With(state, setting, JsonValue.Create(value)));

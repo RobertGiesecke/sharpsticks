@@ -11,6 +11,14 @@ public static class ActionWords
 
 	private static readonly string[][] Same = [["remove", "delete", "drop", "clear"]];
 
+	/// <summary>What other programs call something, and the words that the page has for it.</summary>
+	private static readonly (string Typed, string[] Here)[] Called =
+	[
+		("double tap", ["pressed twice"]), ("double press", ["pressed twice"]), ("double click", ["pressed twice"]),
+		("tempo", ["held longer", "a longer press"]), ("long press", ["held longer", "a longer press"]),
+		("smart toggle", ["switched by a tap"]), ("toggle", ["switched by"]),
+	];
+
 	/// <summary>
 	/// The letters of an action's name that stand for what was typed, if a word that means the same as one of the typed
 	/// words is put in its place. Null if the name has none of them, or no typed word has other words for it.
@@ -19,7 +27,8 @@ public static class ActionWords
 	/// <param name="query">What was typed. A word that isn't finished counts as the word it starts.</param>
 	public static int[]? Find(string title, string query)
 	{
-		foreach (var other in Others(query))
+		var typed = string.Join(' ', query.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+		foreach (var other in Others(query).Concat(typed.Length < Least ? [] : Called.Where(called => called.Typed.StartsWith(typed, StringComparison.OrdinalIgnoreCase)).SelectMany(static called => called.Here)))
 		{
 			var at = title.IndexOf(other, StringComparison.OrdinalIgnoreCase);
 			if (at >= 0)

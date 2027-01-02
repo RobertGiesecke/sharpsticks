@@ -130,12 +130,25 @@ public sealed class FormulaScope
 		ImmutableArray<FormulaTerm> found = [.._Terms.Where(term => term.Paths.Any(path => Key(path) == key))];
 		if (found.IsEmpty)
 		{
-			return [.._OfferedByPath[key]];
+			return Pressed(wanted) is { } pressed ? [pressed] : [.._OfferedByPath[key]];
 		}
 
 		found = First(First(found, static term => !term.IsUnnamed), static term => term.Refusal is null);
 		// As in the labels.
 		return found.Length > 1 && found.Where(static term => term.Group == States.GroupName).ToImmutableArray() is [_] state ? state : found;
+	}
+
+	/// <summary>"Trigger, pressed twice", if only the trigger itself is in the lists. Null for everything else.</summary>
+	private FormulaTerm? Pressed(string text)
+	{
+		if (text.LastIndexOf(',') is not (> 0 and var comma) || PressWays.All.FirstOrDefault(way => way.How is not (null or PressHow.PressedWhile) && Key(way.Short) == Key(text[comma..])) is not { How: { } how } called)
+		{
+			return null;
+		}
+
+		return Find(text[..comma]) is [{ Source: ButtonSourceDto button and not LayerSourceDto } term]
+			? term with { Source = PressWays.With(button, how), Label = $"{term.Label}, {called.Short}", Name = term.Name is { } name ? $"{name}, {called.Short}" : null, Control = $"{term.Control}, {called.Short}", Short = null, Whole = null, Plainly = null }
+			: null;
 	}
 
 	/// <summary>Only those that fit, unless none does.</summary>
@@ -218,6 +231,8 @@ public sealed class FormulaScope
 			return Make(source, null);
 		}));
 		terms.AddRange(used.Select(source => Make(source, source is LayerSourceDto ? "This mode was deleted. Choose another one." : null)));
+		// Beside the button alone, which the formula can have too.
+		terms.AddRange((tree is null ? [] : Expressions.Leaves(tree)).OfType<PressSourceDto>().Distinct().Select(press => Make(press, null)));
 		return new FormulaScope(terms.OrderByDescending(static term => term.Group == States.GroupName).ThenByDescending(static term => term.Group == PickerExpressions.ModesGroup)).WithOffers(Offers());
 
 		IEnumerable<FormulaTerm> Offers() =>
@@ -252,6 +267,11 @@ public sealed class FormulaScope
 
 			var number = ComputedInputs.NumberOf(work, source);
 			var (hardware, isNamed) = (end.Origin[end.DeviceLength..], end.IsNamed || ComputedInputs.IdIn(source) is not null);
+			if (source is PressSourceDto press)
+			{
+				hardware = $"{hardware}, {PressWays.Text(work.Document, press)}";
+			}
+
 			return new(ComputedInputs.IdIn(source) is { } id && States.Find(work.Document, id) is not null ? States.GroupName : end.Group.Length > 0 ? end.Group : "Inputs", isNamed ? end.Name : null, ComputedInputs.IdIn(source) is not null ? null : isNamed ? hardware : end.Name, source)
 			{
 				IsUnnamed = ComputedInputs.IdIn(source) is { } state && ComputedInputs.Find(work.Document, state)?.Name is null or "",

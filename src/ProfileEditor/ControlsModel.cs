@@ -723,7 +723,7 @@ public sealed class ControlsModel
 	}
 
 	/// <summary>The inputs of what a mode or a rule waits for: those in its expression, or the only one.</summary>
-	internal static IEnumerable<object> Read(ButtonSourceDto source) => source is ExpressionSourceDto ? Expressions.Inputs(source) : [source];
+	internal static IEnumerable<object> Read(ButtonSourceDto source) => source is ExpressionSourceDto or PressSourceDto ? Expressions.Inputs(source) : [source];
 
 	/// <summary>The inputs that custom steps read.</summary>
 	private IEnumerable<ControlId> InSteps(ImmutableArray<MacroActionDto>? steps) => steps.OrEmpty().OfType<CustomActionDto>()

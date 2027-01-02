@@ -5,7 +5,7 @@
 /* The device goes away as a whole: a size is all or nothing, as in names.css. */
 .ss aside .origin-text { display: block; container-type: inline-size; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .ss aside .origin-text > span { font-size: clamp(0px, (100cqi - var(--need) + .5px) * 999, 1em); line-height: 0; }
-.ss aside .names > :nth-child(4n of :not(.pick-back, .input-refused)), .ss aside .names > .whole ~ #link-out:not(:empty) { display: flex; margin: 0 -6px 0 -4px; }
+.ss aside .names > :nth-child(4n of :not(.pick-back, .input-refused, .press-part, .press-when)), .ss aside .names > .whole ~ #link-out:not(:empty) { display: flex; margin: 0 -6px 0 -4px; }
 /* The name of a macro has nothing beside it. */
 .ss aside .names > #route-name { grid-column: 2 / -1; }
 /* Neither has an output without a name of the user's. */

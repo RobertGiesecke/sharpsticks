@@ -55,6 +55,7 @@ public sealed class ProblemFieldTests
 	[InlineData("layerControls[0].layer", null)]
 	[InlineData("computed.boost.settings.button.device", "state-input")]
 	[InlineData("computed.boost.settings.how", "custom-computed-boost-settings-how")]
+	[InlineData("layerControls[0].source.how", "mode-when-0")]
 	[InlineData("devices.stick", "device-assign")]
 	[InlineData("devices.stick.axes.Slider1.neutral.value", "rest-stick-slider1")]
 	[InlineData("devices.stick.groups.hat2.parts.up.button", "group-hat2")]

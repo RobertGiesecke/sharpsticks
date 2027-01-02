@@ -35,6 +35,7 @@ internal static class PickerExpressions
 	/// <param name="control">What the place has: an input, a mode or an output. Null for nothing.</param>
 	public static Func<PickerItem, bool>? InUse(ProfileDocument document, object? control)
 	{
+		control = PressWays.Control(control);
 		if (control is LayerSourceDto mode)
 		{
 			return InUse(mode.Layer);
@@ -176,9 +177,9 @@ internal static class PickerExpressions
 	/// <summary>Whether it is the state itself or reads it, also through others. An expression with it would be true because it is true.</summary>
 	public static bool Reads(Workspace work, object control, string? self)
 	{
-		return self is not null && ComputedInputs.IdIn(control) is { } id && From(id, [with(ProfileIds.Comparer)]);
+		return self is not null && ComputedInputs.IdIn(PressWays.Control(control)) is { } id && From(id, [with(ProfileIds.Comparer)]);
 
 		bool From(string id, HashSet<string> seen) => ProfileIds.Comparer.Equals(id, self) || seen.Add(id) && ComputedInputs.Find(work.Document, id) is { } source
-			&& ComputedInputs.Read(work.Kinds, source.Type, source.Package, source.Settings).Any(read => ComputedInputs.IdIn(read.Source) is { } inner && From(inner, seen));
+			&& ComputedInputs.Read(work.Kinds, source.Type, source.Package, source.Settings).Any(read => ComputedInputs.IdIn(PressWays.Control(read.Source)) is { } inner && From(inner, seen));
 	}
 }

@@ -50,8 +50,8 @@
 			var index = number;
 			var rule = rules[index];
 			var rulePath = $"{path}.rules[{Text(index)}]";
-			var says = rule.Along is { } follows ? ValueOutputEdits.Axis(document, follows) : rule.When is { } when ? ValueOutputEdits.Condition(document, when) : "Choose…";
-			var end = rule.Along is { } along ? new RouteText(document).Source(along) : rule.When is InputConditionDto input ? new RouteText(document).Source(input.Source) : null;
+			var says = rule.Along is { } follows ? ValueOutputEdits.Axis(document, follows) : rule.When is InputConditionDto { Source: PressSourceDto pressed } && _OpenWhen != rule.Id ? ExpressionText.NameOf(document, pressed.Source) : rule.When is { } when ? ValueOutputEdits.Condition(document, when) : "Choose…";
+			var end = rule.Along is { } along ? new RouteText(document).Source(along) : rule.When is InputConditionDto input ? new RouteText(document).Source(PressWays.Button(input.Source)) : null;
 			var whenPath = $"{rulePath}.{(rule.Along is null ? "when" : "along")}";
 			<div class="rule @(blocking < index ? "never" : null)" id="@RowId(index)" @key="rule.Id" data-rule="@rule.Id" data-about="@($"Rule {Text(index + 1)}: {ValueOutputEdits.Condition(document, rule)}")" style="@_Drag.Style(0, index, rules.Length)"
 			     @onpointerdown="args => _Drag.Down(args, 0, index)" @onkeydown="args => OnKey(args, output, index)">
@@ -113,7 +113,12 @@
 					           Choice="_Zones" Zone="_Zone" OnChoose="ChooseZone" OnZones="(change, edit) => ChangeZones(output.Id, rule, change, edit)" OnOnly="() => AskOnly(output, rule, index)" OnAlways="() => LetAlwaysHold(output.Id, rule.Id, index)"/>
 				}
 				@* Also while it is a single button: who writes "[Trigger] or …" has one on the way. *@
-				@if (_OpenWhen == rule.Id && rule.When is InputConditionDto { Source: var waits })
+				@if (rule is { Along: null, When: InputConditionDto { Source: var counts } } && _OpenWhen != rule.Id && PressWays.IsUsual(counts))
+			{
+				<PressWhen Work="Work" Id="@($"{RowId(index)}-counts")" Source="counts" What="@($"the button of rule {Text(index + 1)}")" IsSmall="true" Path="@($"{rulePath}.when.source")"
+				           OnChange="@(edit => ChangeRule(output.Id, rule.Id, one => one with { When = new InputConditionDto { Source = edit.Source } }, edit.Prepare, edit.Key))"/>
+			}
+			@if (_OpenWhen == rule.Id && rule.When is InputConditionDto { Source: var waits })
 				{
 					<RuleCondition @key="@($"{rule.Id}/when")" Work="Work" Expression="waits" Id="@($"{RowId(index)}-condition")" Path="@($"{rulePath}.when.source")" OnChange="edit => ChangeWhen(output.Id, rule.Id, edit)"
 					               OnOther="() => AskOther(output, rule, index)" OnState="() => MakeState(output.Id, rule.Id, waits)"/>
@@ -405,7 +410,10 @@
 	{
 		// An expression has only its first part now.
 		_OpenWhen = when is InputConditionDto { Source: ExpressionSourceDto } ? rule.Id : null;
-		Choose(output.Id, rule.Id, one => one with { When = when }, prepare);
+		Choose(output.Id, rule.Id, one => one with
+		{
+			When = (one.When, when) is (InputConditionDto before, InputConditionDto after) ? after with { Source = PressWays.Replaced(before.Source, after.Source) } : when,
+		}, prepare);
 	}), then);
 
 	private void AskOther(ValueOutputDto output, OutputRuleDto rule, int index) => AskCondition(output, rule, $"{RowId(index)}-condition-other");

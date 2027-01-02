@@ -1,5 +1,5 @@
 @* A button that opens a picker. The question is put together when it is clicked, from the profile as it is then. *@
-<button type="button" class="@Class" id="@Id" title="@Title" aria-label="@Label" disabled="@Disabled" data-action="@Action" data-about="@About" data-menu="@Menu" data-menu-part="@MenuPart" aria-invalid="@Fields?.Invalid(Id)" @attributes="Cards?.On(Id, Of, CardOn.Button, Origin)" @onclick="() => _Dialog.Open(Page(), Then)">@ChildContent</button>
+<button type="button" class="@Class" id="@Id" title="@Title" aria-label="@Label" disabled="@Disabled" data-why="@Why" data-action="@Action" data-about="@About" data-menu="@Menu" data-menu-part="@MenuPart" aria-invalid="@Fields?.Invalid(Id)" @attributes="Cards?.On(Id, Of, CardOn.Button, Origin)" @onclick="() => _Dialog.Open(Page(), Then)">@ChildContent</button>
 <PickerDialog @ref="_Dialog"/>
 
 @code {
@@ -16,6 +16,9 @@
 	[Parameter] public string? Title { get; set; }
 	[Parameter] public string? Label { get; set; }
 	[Parameter] public bool Disabled { get; set; }
+
+	/// <summary>Why it is disabled, for the search.</summary>
+	[Parameter] public string? Why { get; set; }
 
 	/// <summary>What the button shows now, for its card. Null if that is nothing with a card.</summary>
 	[Parameter] public CardSubject? Of { get; set; }

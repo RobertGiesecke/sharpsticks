@@ -305,7 +305,7 @@ internal static class ValueOutputEdits
 			: rest.Length == 1 ? Whole(rule)
 			: rest[1] switch
 			{
-				"when" => rule.When is { } when ? Condition(document, when) : "always",
+				"when" => rule.When is { } when ? $"{Condition(document, when)}{PressWays.Times(document, (when as InputConditionDto)?.Source)}" : "always",
 				"along" => rule.Along is { } along ? Axis(document, along) : "none",
 				"highEnd" => rule.HighEnd is { } high ? Value(document, schema, high) : "none",
 				"zones" => Value(document, schema, rule),

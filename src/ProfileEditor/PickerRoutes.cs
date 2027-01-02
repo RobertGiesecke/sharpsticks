@@ -233,8 +233,8 @@ public static partial class PickerRoutes
 
 	private static RouteDto WithSource(ProfileDocument document, RouteDto route, object source) => (route, source) switch
 	{
-		(ButtonRouteDto button, ButtonSourceDto chosen) => button with { Source = chosen },
-		(MacroRouteDto macro, ButtonSourceDto chosen) => macro with { Source = chosen },
+		(ButtonRouteDto button, ButtonSourceDto chosen) => button with { Source = PressWays.Replaced(button.Source, chosen) },
+		(MacroRouteDto macro, ButtonSourceDto chosen) => macro with { Source = PressWays.Replaced(macro.Source, chosen) },
 		(ZonesRouteDto zones, AxisSourceDto chosen) => zones with { Source = Moved(document, zones.Source, chosen) },
 		(_, AxisSourceDto chosen) when RouteModifier.Source(route) is { } before =>
 			RouteModifier.WithSource(route, Moved(document, before, chosen)),

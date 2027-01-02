@@ -675,6 +675,9 @@ public sealed record CardFacts
 			{
 				HoldLayerDto { Source: ExpressionSourceDto, Inverted: true } => $"unless {button}",
 				HoldLayerDto { Source: ExpressionSourceDto } => $"while {button}",
+				HoldLayerDto { Source: PressSourceDto, Inverted: true } => $"unless {button}",
+				HoldLayerDto { Source: PressSourceDto } => $"while {button}",
+				CycleLayersDto { Source: PressSourceDto } => $"next with {button}",
 				HoldLayerDto { Inverted: true } => $"unless {button} is held",
 				HoldLayerDto => $"while {button} is held",
 				_ => $"next with each press of {button}",

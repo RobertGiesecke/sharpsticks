@@ -24,7 +24,7 @@ public static class ProblemField
 		if (parts is [{ Name: ComputedInputs.Group }, { Name: var state }, { Name: "settings" }, { Name: BuiltInSources.Settings.Axis or BuiltInSources.Settings.Button }, ..] && States.Find(document, state) is not null)
 		{
 			// The details of a state have one button for what it reads. A custom type has a field for each of its settings.
-			return "state-input";
+			return PressWays.FieldOf(CustomText.FieldId($"{ComputedInputs.Path(state)}.settings.{BuiltInSources.Settings.How}"), Names(parts, 4)) ?? "state-input";
 		}
 
 		if ((AxisUse.FieldOf(problem) ?? CustomText.FieldOf(problem)) is { } known)
@@ -37,9 +37,10 @@ public static class ProblemField
 			[{ Name: "routes", Index: { } index }, .. var rest] when document.Routes.OrEmpty() is var routes && index < routes.Length => OfRoute(document, routes[index], rest),
 			[{ Name: "layers", Index: { } index }, .. var rest] when document.Layers.OrEmpty() is var layers && index < layers.Length => OfMode(document, layers[index], rest),
 			[{ Name: "layerControls", Index: { } index }, { Name: not ("layer" or "layers") }, ..] when document.LayerControls.OrEmpty() is var controls && index < controls.Length =>
-				ModeTree.Controls(document, modeId).IndexOf(controls[index]) is >= 0 and var at ? $"mode-button-{Text(at)}" : null,
+				ModeTree.Controls(document, modeId).IndexOf(controls[index]) is >= 0 and var at ? PressWays.FieldOf(ModeWhen(at), Names(parts, 2)) ?? $"mode-button-{Text(at)}" : null,
 			[{ Name: "curves" }, { Name: var id }, .. var rest] => OfCurve(document, id, rest, route),
 			[{ Name: ValueOutputEdits.Part }] when problem.Code == ProfileValidator.DuplicateValueOutput => "value-output-other",
+			[{ Name: ValueOutputEdits.Part }, { Name: "rules", Index: { } rule }, { Name: "when" }, { Name: "source" }, _, ..] when problem.Code.StartsWith("press.", StringComparison.Ordinal) && PressWays.FieldOf($"rule-{Text(rule)}-counts", Names(parts, 4)) is { } counts => counts,
 			[{ Name: ValueOutputEdits.Part }, { Name: "rules", Index: { } rule }, { Name: "when" }, ..] => $"rule-{Text(rule)}-when",
 			[{ Name: ValueOutputEdits.Part, Index: { } output }, { Name: "rules", Index: { } rule }, { Name: "value" }, ..] => CustomText.FieldId($"{ValueOutputEdits.Part}[{Text(output)}].rules[{Text(rule)}].value"),
 			[{ Name: ValueOutputEdits.Part }, { Name: "rules", Index: { } rule }, { Name: "zones" }, ..] => $"rule-{Text(rule)}-ends",
@@ -58,6 +59,10 @@ public static class ProblemField
 	/// <param name="device">Its id in the profile.</param>
 	/// <param name="axis">As the profile has it.</param>
 	public static string RestId(string device, string axis) => $"rest-{device}-{axis}".ToLowerInvariant();
+
+	/// <summary>The list that says when a button of a mode counts.</summary>
+	/// <param name="control">Which button of the mode, from 0.</param>
+	public static string ModeWhen(int control) => $"mode-when-{Text(control)}";
 
 	/// <summary>The line of a group of inputs. It opens the group, whose parts are only shown then.</summary>
 	public static string GroupId(string group) => $"group-{group}";
@@ -100,7 +105,7 @@ public static class ProblemField
 			case "gap" or "travel":
 				return $"s-{name}";
 			case "source":
-				return rest.Count > 1 ? OfSource(rest[1].Name, "origin-in") : "origin-in";
+				return PickerRoutes.ButtonOf(route) is not null ? PressWays.FieldOf("p-when", Names(rest, 1)) ?? "origin-in" : rest.Count > 1 ? OfSource(rest[1].Name, "origin-in") : "origin-in";
 			case "first" or "second":
 				// The settings of both inputs share their fields, so only the input itself can be told apart.
 				return rest.Count > 1 && rest[1].Name == "source" ? name == "first" ? "origin-in" : "origin-in2" : null;
@@ -149,6 +154,8 @@ public static class ProblemField
 		"includeMax" => "edge",
 		_ => null,
 	};
+
+	private static IEnumerable<string> Names(List<ProblemPlace.Part> parts, int from) => parts.Skip(from).Select(static part => part.Name);
 
 	private static string PartOfStep(List<ProblemPlace.Part> step) => step is [_, { Name: "amount" }, ..] ? "notches" : "what";
 

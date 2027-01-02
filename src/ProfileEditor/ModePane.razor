@@ -77,7 +77,9 @@
 			}
 			@foreach (var control in controls)
 			{
-				var source = names.Source(control.Source);
+				// How it counts is in the line below.
+				var whole = names.Source(control.Source);
+				var source = whole.Pressed ?? whole;
 				var isInverted = control is HoldLayerDto { Inverted: true };
 				var expression = control.Source as ExpressionSourceDto;
 				var buttonId = $"mode-button-{controls.IndexOf(control)}";
@@ -111,6 +113,11 @@
 						<span><ControlLink End="source" IsIcon="true" Menu="mode-go-button"/></span>
 					}
 					<button class="q mode-control-remove" style="padding: 0" title="@(expression is null ? "The button no longer switches to this mode." : "Remove the expression. The mode is then no longer switched by it.")" aria-label="@(expression is null ? "Remove button" : "Remove expression")" data-action="@(expression is null ? "Remove the button of the mode" : "Remove the expression of the mode")" @onclick="() => RemoveControl(mode.Id, control.Id)">×</button>
+					@if (expression is null)
+					{
+						<PressWhen Work="Work" Id="@ProblemField.ModeWhen(controls.IndexOf(control))" Source="control.Source" What="@($"{source.Name} for the mode")" IsSmall="true" Path="@($"layerControls[{document.LayerControls.OrEmpty().IndexOf(control)}].source")"
+						           OnChange="edit => Work.Edit(now => ModeEdits.SetButton(edit.Apply(now), mode.Id, control.Id, edit.Source), edit.Key)"/>
+					}
 				</div>
 			}
 		}
@@ -400,6 +407,7 @@
 	private string ControlHint(LayerControlDto control, Endpoint source) => control switch
 	{
 		CycleLayersDto cycle => $"{source.Origin}. Each press goes to the next of: {string.Join(", ", cycle.Layers.OrEmpty().Select(id => ModeTree.Name(Work.Layers, id)))}.",
+		HoldLayerDto { Inverted: true, Source: PressSourceDto } => $"{source.Origin}. Active as long as the button doesn’t count.",
 		HoldLayerDto { Inverted: true } => $"{source.Origin}. Active as long as the button is not held.",
 		_ => source.Origin,
 	};

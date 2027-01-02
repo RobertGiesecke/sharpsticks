@@ -37,6 +37,13 @@ public sealed class ActionWordsTests
 	}
 
 	[Theory]
+	[InlineData("tempo", "When the input counts: held longer")]
+	[InlineData("double tap", "When the input counts: pressed twice")]
+	[InlineData("smart toggle", "When the input counts: switched by a tap, or while held")]
+	[InlineData("tempo", "Add what a longer press does…")]
+	public void WhatOtherProgramsCallIt_IsFound(string query, string title) => Assert.NotNull(ActionWords.Find(title, query));
+
+	[Theory]
 	[InlineData("re")]
 	[InlineData("add")]
 	[InlineData("route")]

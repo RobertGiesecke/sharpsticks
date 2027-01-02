@@ -163,7 +163,9 @@ public static class SettingFields
 	public static readonly OptionField ProgramWhen = new("True", [(StateSetting.Focused, "while it is in front"), (StateSetting.Running, "while it runs")]);
 	public static readonly PointsField AxisPoints = new("Points");
 	public static readonly SmoothingField AxisSmoothing = new(SmoothingFields.Name);
-	public static readonly OptionField ButtonHow = new("True", [(StateSetting.Toggle, "switched on and off by each press"), (StateSetting.Held, "while it is held")]);
+	public static readonly OptionField ButtonHow = new(PressWays.Label, [(StateSetting.Toggle, PressWays.Of(PressHow.Toggled).Name), (StateSetting.Held, PressWays.Of(null).Name)]);
+	public static readonly NumberField PressTime = new("Time, ms", null) { Empty = "the usual" };
+	public static readonly NumberField PressPulse = new("Pulse, ms", null) { Empty = "the usual" };
 
 	// ---- Modes -----------------------------------------------------------------------------------
 
@@ -219,7 +221,7 @@ public static class SettingFields
 		Key<KeyTargetDto>(nameof(KeyTargetDto.Key)), Key<MouseButtonTargetDto>(nameof(MouseButtonTargetDto.Button)),
 		Key<ScrollTargetDto>(nameof(ScrollTargetDto.Direction)), Key<CustomButtonTargetDto>(nameof(CustomButtonTargetDto.Type)), Key<CustomButtonTargetDto>(nameof(CustomButtonTargetDto.Package)), Key<UnsupportedButtonTargetDto>(nameof(UnsupportedButtonTargetDto.Description)),
 		Key<CurveReferenceDto>(nameof(CurveReferenceDto.Curve)),
-		Key<PressSourceDto>(nameof(PressSourceDto.How)), Key<PressSourceDto>(nameof(PressSourceDto.Source)),
+		Key<PressSourceDto>(nameof(PressSourceDto.How)), Key<PressSourceDto>(nameof(PressSourceDto.Source)), Key<PressSourceDto>(nameof(PressSourceDto.While)),
 		Key<OutputHatTargetDto>(nameof(OutputHatTargetDto.Output)), Key<OutputHatTargetDto>(nameof(OutputHatTargetDto.Hat)), Key<OutputHatTargetDto>(nameof(OutputHatTargetDto.Direction)),
 		Key<MouseMoveTargetDto>(nameof(MouseMoveTargetDto.Direction)),
 	];
@@ -235,6 +237,10 @@ public static class SettingFields
 		Add<MacroRouteDto>(nameof(MacroRouteDto.Name), _Name);
 		Add<MacroRouteDto>(nameof(MacroRouteDto.Source), new ItemField<MacroRouteDto>("Input", static (document, route) => Name(document, route.Source)));
 		Add<MacroRouteDto>(nameof(MacroRouteDto.Reentry), PressedAgain);
+
+		Add<PressSourceDto>(nameof(PressSourceDto.Ms), PressTime);
+		Add<PressSourceDto>(nameof(PressSourceDto.PulseMs), PressPulse);
+		Add<PressSourceDto>(nameof(PressSourceDto.Settings), new ItemField<PressSourceDto>("Times", static (document, press) => press.Settings is { } id ? PressWays.NameOf(document, id) : "the usual"));
 
 		Add<AxisRouteDto>(nameof(AxisRouteDto.Source), new ItemField<AxisRouteDto>("Input", static (document, route) => Name(document, route.Source)));
 		Add<AxisRouteDto>(nameof(AxisRouteDto.Target), new ItemField<AxisRouteDto>("Output", static (document, route) => Name(document, route.Target)));
@@ -493,7 +499,7 @@ public static class SettingFields
 	// ---- Words for what is more than a number ----------------------------------------------------
 
 	private static string Name(ProfileDocument document, AxisSourceDto source) => new RouteText(document).Source(source).Full;
-	private static string Name(ProfileDocument document, ButtonSourceDto source) => new RouteText(document).Source(source).Full;
+	private static string Name(ProfileDocument document, ButtonSourceDto source) => $"{new RouteText(document).Source(source).Full}{PressWays.Times(document, source)}";
 	private static string NameOrNone(ProfileDocument document, ButtonSourceDto? source) => source is null ? "none" : Name(document, source);
 	private static string Name(ProfileDocument document, AxisTargetDto target) => new RouteText(document).Target(target).Full;
 	private static string Name(ProfileDocument document, ButtonTargetDto target) => new RouteText(document).Target(target).Full;

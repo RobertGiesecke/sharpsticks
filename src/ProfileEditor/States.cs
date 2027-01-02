@@ -148,12 +148,20 @@ public static class States
 			case BuiltInSources.Expression:
 				return Tree(state) is { } tree ? ExpressionText.Describe(document, tree, depth) : "Missing expression";
 			default:
-				var button = Source(BuiltInSources.ButtonIn(state), "Missing button");
-				return IsHeld(state) ? $"{button}{(isInverted ? " not" : null)} held" : $"{button} switched {(isInverted ? "off" : "on")}";
+				var read = BuiltInSources.ButtonIn(state);
+				// "Trigger, tapped", and turned around "Trigger not tapped".
+				var way = IsHeld(state) && read is PressSourceDto pressed ? PressWays.Text(document, pressed, depth + 1) : null;
+				var button = Source(way is not null && isInverted ? PressWays.Button(read) : read, "Missing button");
+				return way is not null ? isInverted ? $"{button} not {way}" : button : IsHeld(state) ? $"{button}{(isInverted ? " not" : null)} held" : $"{button} switched {(isInverted ? "off" : "on")}";
 		}
 
 		string Source(object? source, string missing)
 		{
+			if (source is PressSourceDto press)
+			{
+				return Source(press.Source, missing) is var button && button == missing ? missing : $"{button}, {PressWays.Text(document, press, depth + 1)}";
+			}
+
 			if (ComputedInputs.IdIn(source) is { } id)
 			{
 				return ComputedInputs.Find(document, id) is not { } inner ? missing
@@ -200,6 +208,15 @@ public static class States
 	public static bool IsRunning(ComputedSourceDto program) => BuiltInSources.TextIn(program, Setting.When) == Setting.Running;
 	public static bool IsHeld(ComputedSourceDto button) => BuiltInSources.TextIn(button, Setting.How) == Setting.Held;
 
+	/// <summary>The button of a state with the way it counts, as every other place has it. "Switched by each press" is a setting of the state itself.</summary>
+	public static ButtonSourceDto? PressOf(ComputedSourceDto state) => BuiltInSources.ButtonIn(state) is not { } button ? null
+		: IsHeld(state) ? button : new PressSourceDto { How = PressHow.Toggled, Source = button };
+
+	/// <summary>The state with that button, and with that way.</summary>
+	public static ComputedSourceDto WithPress(ComputedSourceDto state, ButtonSourceDto source) => source is PressSourceDto { How: PressHow.Toggled } toggled
+		? With(With(state, Setting.Button, Node(toggled.Source)), Setting.How, JsonValue.Create(Setting.Toggle))
+		: With(With(state, Setting.Button, Node(source)), Setting.How, JsonValue.Create(Setting.Held));
+
 	/// <summary>A button that each press switches on or off.</summary>
 	public static bool IsToggle(ComputedSourceDto state) => state.Type == BuiltInSources.ButtonState && !IsHeld(state);
 
@@ -235,6 +252,16 @@ public static class States
 			}
 
 			var input = Input(state);
+			while (input is PressSourceDto press)
+			{
+				if (!withToggles && press.How is (PressHow.Toggled or PressHow.ToggledOrHeld))
+				{
+					return null;
+				}
+
+				input = press.Source;
+			}
+
 			if (input is not ComputedButtonSourceDto inner)
 			{
 				return input;
@@ -252,6 +279,7 @@ public static class States
 		DeviceAxisSourceDto axis => axis.Device,
 		DeviceButtonSourceDto button => button.Device,
 		HatSourceDto hat => hat.Device,
+		PressSourceDto press => AliasOf(press.Source),
 		_ => null,
 	};
 
@@ -260,7 +288,7 @@ public static class States
 		RouteReading.InModifier(document, axis, kinds);
 
 	/// <summary>The states that read this axis or button themselves.</summary>
-	public static IEnumerable<StateEntry> Of(ProfileDocument document, object control) => All(document).Where(entry => Input(entry.State)?.Equals(control) == true);
+	public static IEnumerable<StateEntry> Of(ProfileDocument document, object control) => All(document).Where(entry => PressWays.Control(Input(entry.State))?.Equals(PressWays.Control(control)) == true);
 
 	/// <summary>What makes an expression true. One that is turned around as a whole is so in its parts here. Null if it can't be read.</summary>
 	public static ButtonSourceDto? Tree(ComputedSourceDto state) => BuiltInSources.ConditionIn(state) is { } tree ? ExpressionTree.Tidy(state.Inverted == true ? Expressions.Not(tree) : tree) : null;
@@ -394,7 +422,7 @@ public static class States
 	});
 
 	/// <summary>A state that a button switches on and off, or the one that this button has already.</summary>
-	public static (ProfileDocument Document, string Id) AddButton(ProfileDocument document, ButtonSourceDto button) => Of(document, button).FirstOrDefault() is { } known
+	public static (ProfileDocument Document, string Id) AddButton(ProfileDocument document, ButtonSourceDto button) => All(document).FirstOrDefault(entry => Input(entry.State)?.Equals(button) == true) is { } known
 		? (document, known.Id)
 		: Add(document, BuiltInSources.ButtonState, isInverted: false, new() { [Setting.Button] = Node(button), [Setting.How] = Setting.Toggle });
 
@@ -433,7 +461,7 @@ public static class States
 	{
 		if (source is not AxisSourceDto axis)
 		{
-			return With(state, Setting.Button, Node((ButtonSourceDto)source)!);
+			return With(state, Setting.Button, Node(PressWays.Replaced(BuiltInSources.ButtonIn(state), (ButtonSourceDto)source))!);
 		}
 
 		if (state.Type == BuiltInSources.ValueZone)

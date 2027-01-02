@@ -8,17 +8,6 @@ namespace SharpSticks.ProfileEditor;
 //TODO: whoever builds the place for one of them moves its name there.
 internal static class NewKinds
 {
-	/// <summary>Behind the name of a button: "Trigger, pressed twice".</summary>
-	public static string Name(PressHow how) => how switch
-	{
-		PressHow.Tapped => "tapped",
-		PressHow.HeldFor => "held for a while",
-		PressHow.PressedTwice => "pressed twice",
-		PressHow.PressedOnce => "pressed once",
-		PressHow.Toggled => "switched on and off",
-		_ => "switched or held",
-	};
-
 	/// <summary>Null for every other modifier.</summary>
 	public static string? Name(ModifierDto modifier) => modifier switch
 	{

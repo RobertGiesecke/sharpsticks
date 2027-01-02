@@ -8,8 +8,6 @@ internal static class NotBuiltKinds
 	/// <summary>Kinds and settings that no made up profile has that is built and run.</summary>
 	public static readonly IReadOnlySet<string> NotRunning = new HashSet<string>
 	{
-		// Presses.
-		"ButtonSourceDto.press",
 		// Hats and the whole device.
 		"ButtonTargetDto.outputHat", "MacroActionDto.pressHat", "MacroActionDto.releaseHat", "ReadBackDto.outputHat",
 		// Axes.
@@ -24,8 +22,6 @@ internal static class NotBuiltKinds
 	/// <summary>Settings that the comparison of versions shows with the word of the file, until their fields have words in SettingFields.</summary>
 	public static readonly IReadOnlySet<string> WithoutWords = new HashSet<string>
 	{
-		// Presses.
-		"PressSourceDto.ms", "PressSourceDto.pulseMs", "PressSourceDto.settings",
 		// Hats and the whole device.
 		"OutputDto.hatCount", "OutputDto.hatNames", "HatDto.directions", "PressHatDto.output", "ReleaseHatDto.output",
 		// Axes.

@@ -90,10 +90,6 @@ public static class PageActions
 					choices = why is null ? Choices(control, "option[data-action]") : [];
 				}
 
-				if (choices.Count > ActionNames.MaxChoices)
-				{
-					break;
-				}
 
 				foreach (var (choice, own, value) in choices)
 				{
