@@ -208,6 +208,9 @@ public sealed record PickerPage
 	/// </summary>
 	public bool StartsOnCancel { get; init; }
 
+	/// <summary>Which answer has the focus instead of the first one: the one that the user has clicked already.</summary>
+	public int StartsOn { get; init; }
+
 	/// <summary>What a text page says if the text is no answer, and a list if it has only lines that create something.</summary>
 	public string Hint { get; init; } = string.Empty;
 

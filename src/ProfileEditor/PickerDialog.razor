@@ -294,6 +294,7 @@
 	private HeardList<PickerItem>.Entry? Heard(PickerItem item) => _Heard.Entries.FirstOrDefault(entry => ReferenceEquals(entry.Item, item));
 
 	private int FirstOf() => _Page is { StartsOnCancel: true } ? _Rows.Count - 1
+		: _Page is { StartsOn: > 0 and var clicked } ? clicked
 		: _Typed.Trim().Length == 0 && _Heard.Likely is { } likely && _Rows.FindIndex(0, _HeardRows, row => ReferenceEquals(row.Item, likely.Item)) is >= 0 and var at
 		? at
 		: PickerSearch.First(_Rows, _HeardRows, _Typed) is var first && first < _Rows.Count && _Rows[first].Item.Refusal is not null

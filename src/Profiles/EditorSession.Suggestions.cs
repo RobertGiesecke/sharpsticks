@@ -99,7 +99,7 @@ public sealed partial class EditorSession
 		bool Fits(FoundPackage package)
 		{
 			var fit = PackageFit.Of(package.Tags);
-			string[] texts = [package.Id, package.Title, package.About, package.By, ..fit.Words([]), ..fit.Games.Select(static game => game.Replace('-', ' '))];
+			string[] texts = [package.Id, package.Title, package.About, package.By, ..fit.Makers, ..fit.Games, ..fit.Games.Select(static game => game.Replace('-', ' '))];
 			return words.All(word => texts.Any(known => known.Contains(word, StringComparison.OrdinalIgnoreCase)));
 		}
 	}

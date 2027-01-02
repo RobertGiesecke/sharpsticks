@@ -47,10 +47,13 @@ public static class ExtensionTags
 	public static string ForGame(string program) => Game + NameOf(program);
 
 	/// <summary>A program as it stands in a tag.</summary>
-	public static string NameOf(string program)
+	public static string NameOf(string program) => WithoutExe(program).Replace(' ', '-').ToLowerInvariant();
+
+	/// <summary>A program as people call it.</summary>
+	public static string WithoutExe(string program)
 	{
 		var name = program.Trim();
-		return (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name).Trim().Replace(' ', '-').ToLowerInvariant();
+		return (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name).Trim();
 	}
 
 	/// <summary>Those of SharpSticks among the tags of a package, in small letters.</summary>
@@ -175,13 +178,29 @@ public sealed record PackageFit
 	/// <param name="program">A file name, with or without .exe.</param>
 	public bool IsForProgram(string program) => Games.Length > 0 && Games.Contains(ExtensionTags.NameOf(program));
 
-	/// <summary>What it is for in a few words each, such as "Virpil devices" and "DCS.exe". The games first.</summary>
-	/// <param name="programs">Those of the profile. A game that is among them gets the name it has there.</param>
-	public ImmutableArray<string> Words(IReadOnlyCollection<string> programs) =>
-	[
-		..Games.Select(game => programs.FirstOrDefault(program => ExtensionTags.NameOf(program) == game) ?? game),
-		..Vendors.Concat(Devices.Select(static device => device.Vendor)).Distinct().Select(DeviceMakers.DevicesOf),
-	];
+	/// <summary>The makers that it is for in a few words each, such as "Virpil devices". One without a name here only if it is for all that it makes.</summary>
+	public ImmutableArray<string> Makers => [..KnownMakers, ..OtherMakers];
+
+	/// <summary>What it is for in a few words each, such as "DCS" and "Virpil devices". The games first.</summary>
+	/// <param name="programs">Those of the profile. A game that is among them is spelled as there.</param>
+	/// <param name="connected">The devices that are connected. One whose maker has no name here is called by its own.</param>
+	public ImmutableArray<string> Words(IReadOnlyCollection<string> programs, IReadOnlyCollection<(string Name, int Vendor, int Product)> connected)
+	{
+		ImmutableArray<string> names = [..connected.Where(device => DeviceMakers.NameOf(device.Vendor) is null && ForDevice(device.Vendor, device.Product) != DeviceFit.None).Select(static device => device.Name).Distinct()];
+		var others = Devices.Count(device => DeviceMakers.NameOf(device.Vendor) is null && !Vendors.Contains(device.Vendor));
+		return
+		[
+			..Games.Select(game => programs.FirstOrDefault(program => ExtensionTags.NameOf(program) == game) is { } program ? ExtensionTags.WithoutExe(program) : game),
+			..KnownMakers,
+			..names,
+			..names.IsEmpty ? OtherMakers : [],
+			..names.IsEmpty && others > 0 ? [others == 1 ? "1 device" : $"{others} devices"] : Array.Empty<string>(),
+		];
+	}
+
+	private IEnumerable<string> KnownMakers => Vendors.Concat(Devices.Select(static device => device.Vendor)).Distinct().Select(DeviceMakers.NameOf).OfType<string>().Select(static name => $"{name} devices");
+
+	private IEnumerable<string> OtherMakers => Vendors.Where(static vendor => DeviceMakers.NameOf(vendor) is null).Distinct().Select(static vendor => string.Create(CultureInfo.InvariantCulture, $"devices of maker {vendor:x4}"));
 }
 
 /// <summary>Names of makers that many players know. What isn't here is called by its number.</summary>
@@ -196,8 +215,4 @@ public static class DeviceMakers
 
 	/// <returns>Null if nobody here knows it, or if several makers share the number.</returns>
 	public static string? NameOf(int vendor) => _Names.GetValueOrDefault(vendor);
-
-	public static string DevicesOf(int vendor) => NameOf(vendor) is { } name ? $"{name} devices"
-		: ExtensionTags.IsShared(vendor) ? "some devices"
-		: string.Create(CultureInfo.InvariantCulture, $"devices of maker {vendor:x4}");
 }

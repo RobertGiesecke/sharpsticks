@@ -14,6 +14,9 @@ public sealed class WorkNotice
 	/// <summary>The change did more than the user may expect, so its notice has a button that takes it back.</summary>
 	public bool CanUndo { get; init; }
 
+	/// <summary>What else can be done about it. Null: nothing.</summary>
+	public NoticeAction? Action { get; init; }
+
 	/// <summary>Null for no text.</summary>
 	public static WorkNotice? Of(string? text, NoticeKind kind = NoticeKind.Done, bool canUndo = false) => text is null ? null : new() { Text = text, Kind = kind, CanUndo = canUndo };
 }
@@ -771,6 +774,14 @@ public sealed class Workspace
 	public void Say(string? message, NoticeKind kind = NoticeKind.Done)
 	{
 		Notice = WorkNotice.Of(message, kind);
+		Changed?.Invoke();
+	}
+
+	/// <summary>Says that something was done that isn't in the profile, with a button for it.</summary>
+	/// <param name="message">Whole sentences.</param>
+	internal void Say(string message, NoticeAction action)
+	{
+		Notice = new() { Text = message, Kind = NoticeKind.Done, Action = action };
 		Changed?.Invoke();
 	}
 

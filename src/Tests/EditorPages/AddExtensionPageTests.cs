@@ -20,7 +20,7 @@ public sealed class AddExtensionPageTests : ExtensionsPageTestBase
 		await page.UntilAsync(() => Names(page).Contains("Contoso.Levers"));
 		await page.PressAsync("Enter");
 		var note = page.Text("#picker-note");
-		Assert.All(["Contoso.Levers 3.1.0", "contoso on nuget.org", "Only add it if you trust them", "everything you can do"], part => Assert.Contains(part, note, StringComparison.Ordinal));
+		Assert.All(["Contoso.Levers 3.1.0", "made by contoso, from nuget.org", "Only add it if you trust them", "everything you can do"], part => Assert.Contains(part, note, StringComparison.Ordinal));
 		Assert.Null(Version(page, "Contoso.Levers"));
 
 		await page.PressAsync("Enter");

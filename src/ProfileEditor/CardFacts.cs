@@ -45,6 +45,11 @@ public abstract record CardSubject
 	/// <summary>A package with such types, also one that the profile doesn't use.</summary>
 	public sealed record PackageOf(string Id) : CardSubject;
 
+	/// <summary>An extension that could be added.</summary>
+	/// <param name="Version">What the row says of its version.</param>
+	/// <param name="For">The devices and games that it is for. Empty if it says nothing about that.</param>
+	public sealed record Found(SuggestedPackage Package, string Version, string For) : CardSubject;
+
 	/// <summary>Null for what has no place in the lists, so that it stays plain text.</summary>
 	public static implicit operator CardSubject?(Endpoint? end) => end?.Links.Any() == true ? new Control(end) : null;
 
@@ -219,6 +224,7 @@ public sealed record CardFacts
 		CardSubject.Custom custom => One(OfCustom(work, custom.Type, custom.Package)),
 		CardSubject.Offer offer => One(OfOffer(work, offer)),
 		CardSubject.PackageOf package => One(OfPackage(work, package.Id)),
+		CardSubject.Found found => One(OfFound(found)),
 		CardSubject.Branch branch => One(OfBranch(branch)),
 		CardSubject.Program program => One(OfProgram(program)),
 		CardSubject.Order order => One(OfOrder(order)),
@@ -246,6 +252,24 @@ public sealed record CardFacts
 			],
 			UsesTitle = uses.IsEmpty ? "Not used in this profile." : $"In this profile, {ExtensionUses.Text(uses)}",
 			Uses = ToUses(work, uses),
+		};
+	}
+
+	private static CardFacts OfFound(CardSubject.Found found)
+	{
+		var package = found.Package;
+		return new()
+		{
+			Name = package.Id,
+			About = package.About,
+			Lines =
+			[
+				new("Kind", "Extension"),
+				..package.IsOwnCode ? [] : new[] { new CardLine("Made by", ExtensionFits.MakerOf(package) is { Length: > 0 } maker ? maker : "It doesn’t say") },
+				new("From", package.IsOwnCode ? "your own code" : package.IsLocal ? "a file on this PC" : "nuget.org"),
+				new("Version", package.IsPreview ? $"{found.Version}, a preview" : found.Version),
+				..found.For.Length > 0 ? [new CardLine("For", found.For)] : Array.Empty<CardLine>(),
+			],
 		};
 	}
 

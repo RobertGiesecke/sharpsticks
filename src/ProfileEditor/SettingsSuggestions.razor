@@ -4,14 +4,14 @@
 	<h2 id="settings-suggestions-title">Suggested extensions</h2>
 	@if (Settings.Current is { } known)
 	{
-		<label class="check" title="Where a device or a program of a profile is shown, it then also says which extensions are made for it. They are compared on this PC, so nuget.org never hears which devices and games you have.">
+		<label class="check" title="Where a device or a program of a profile is shown, it then also says which extensions are made for it.">
 			<input id="settings-suggests" type="checkbox" data-action="@(known.SuggestsExtensions ? "Don’t suggest extensions" : "Suggest extensions")"
 			       checked="@known.SuggestsExtensions" @onchange="args => Commands.Try(() => Settings.SuggestExtensionsAsync(args.Value is true))"/>
 			Suggest extensions for my devices and games
 		</label>
 		@if (known.SuggestsExtensions && !known.LooksForNewer)
 		{
-			<p class="d" id="settings-suggests-local">Only from the folders on this PC, because nuget.org isn’t asked for newer extensions.</p>
+			<p class="d" id="settings-suggests-local">Only from the folders on this PC, because SharpSticks doesn’t look on nuget.org.</p>
 		}
 		@if (!known.NotSuggested.IsEmpty)
 		{

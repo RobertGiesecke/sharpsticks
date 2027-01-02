@@ -15,20 +15,22 @@ public static partial class ExtensionPages
 	private const string NuGet = "nuget.org";
 
 	/// <summary>Everything that can be added to the profile.</summary>
-	public static PickerPage Add(Workspace work) => Add(work, "For this profile", FitsProfile(work));
+	public static PickerPage Add(Workspace work) => Add(work, ForAll, FitsAny(work));
 
 	/// <summary>For a type that nobody here has: the extensions that have it, or could have it.</summary>
 	/// <param name="work">The profile.</param>
 	/// <param name="type">The type that is missing.</param>
 	/// <param name="package">The package that it came from, if the profile says so.</param>
-	public static PickerPage Find(Workspace work, string type, string? package) => new()
+	public static PickerPage Find(Workspace work, string type, string? package) => Find(work, type, package, ExtensionFits.WordsFor(work));
+
+	private static PickerPage Find(Workspace work, string type, string? package, Func<PackageFit, ImmutableArray<string>> words) => new()
 	{
 		Title = $"Which extension has {type}?",
 		// What the user types is about the packages, so all of them are there for that.
 		Items =
 		[
 			..work.Code!.Extensions.Others.OrderByDescending(other => Has(other, type))
-				.Select(other => OnThisPc(work, other) with { Sub = Has(other, type) ? $"has it, {other.VersionText}" : other.VersionText, OnlyFiltered = !Has(other, type) }),
+				.Select(other => OnThisPc(work, words, other) is var item && Has(other, type) ? item with { Sub = $"has it · {item.Sub}" } : item with { OnlyFiltered = true }),
 		],
 		SearchName = NuGet,
 		//TODO: ask for the type itself, once packages say on nuget.org which types they have, for example in their tags.
@@ -46,14 +48,9 @@ public static partial class ExtensionPages
 
 	private static bool Has(Extension package, string type) => package.Offers.Any(offer => offer.Type == type);
 
-	private static PickerItem OnThisPc(Workspace work, Extension package) => Described(work, new()
-	{
-		Text = package.Id,
-		Sub = package.VersionText,
-		Category = package.HasSource ? "Your code" : "This PC",
-		Group = "On this PC",
-		Choose = () => Scope(work, package.Id, isGlobal => AddAndShowAsync(work, package.Id, work.Code!.Extensions.AddAsync(package.Id, isGlobal)), WhereFrom(package)),
-	}, package.Fit, package.Title, package.By);
+	private static PickerItem OnThisPc(Workspace work, Func<PackageFit, ImmutableArray<string>> words, Extension package) =>
+		Described(ExtensionFits.Of(package), words(package.Fit), package.VersionText, package.HasSource ? "your code" : "this PC",
+			() => Scope(work, package.Id, isGlobal => AddAndShowAsync(work, package.Id, work.Code!.Extensions.AddAsync(package.Id, isGlobal)), WhereFrom(package))) with { Group = "On this PC" };
 
 	/// <summary>
 	/// The one question before an extension goes over to a newer version. It is also the one before the code of that version runs, so
@@ -101,6 +98,7 @@ public static partial class ExtensionPages
 	private static async Task<PickerFound> SearchAsync(Workspace work, Func<ExtensionList, Task<ImmutableArray<FoundExtension>>> search, string nothing)
 	{
 		var list = work.Code!.Extensions;
+		var words = ExtensionFits.WordsFor(work);
 		ImmutableArray<FoundExtension> found;
 		try
 		{
@@ -117,7 +115,7 @@ public static partial class ExtensionPages
 
 		return new(
 		[
-			..found.Select(ExtensionFits.Of).Select(package => Online(work, package, () => ChooseOnline(work, package)) is var item && list.Rows.OrEmpty().Any(row => ProfileIds.Comparer.Equals(row.Id, package.Id)) ? item with { Category = "added" } : item),
+			..found.Select(ExtensionFits.Of).Select(package => Online(work, words, package) is var item && list.Rows.OrEmpty().Any(row => ProfileIds.Comparer.Equals(row.Id, package.Id)) ? item with { Sub = item.Sub.Length > 0 ? $"added · {item.Sub}" : "added" } : item),
 		], found.IsEmpty ? nothing : null);
 	}
 

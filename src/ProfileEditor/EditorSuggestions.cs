@@ -4,11 +4,19 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
-// An extension that fits a connected device is said once, and then only stands in the row of that device.
+// An extension that fits a connected device is said once, and then only stands where that device is shown.
 public partial class Editor
 {
+	private const string SuggestedNotice = "suggested";
+
+	/// <summary>A connected device, and the best extension for it.</summary>
+	private sealed record SuggestedDevice(string Name, string Key, ConnectedDevice Device, string Package);
+
 	/// <summary>Those that this page has asked the app about already.</summary>
 	private readonly HashSet<string> _AskedToSuggest = new(ProfileIds.Comparer);
+
+	/// <summary>The notice that was shown last, which may be closed by now.</summary>
+	private (Notice Shown, Workspace Work, ImmutableArray<SuggestedDevice> Devices)? _Suggested;
 
 	/// <summary>As for newer versions: only while somebody is at this window.</summary>
 	private async Task TellSuggestedAsync()
@@ -18,45 +26,55 @@ public partial class Editor
 			return;
 		}
 
-		foreach (var (name, key, device) in Connected(work))
+		var news = ImmutableArray.CreateBuilder<SuggestedDevice>();
+		// Only the best one of each device. The others are shown with it.
+		foreach (var devices in ExtensionFits.Connected(work).SelectMany(device => code.Extensions.Suggestions.For(device.Device).Take(1).Select(package => new SuggestedDevice(device.Name, device.Key, device.Device, package.Id)))
+			.GroupBy(static device => device.Package, ProfileIds.Comparer).ToArray())
 		{
-			// Only the best one. The others are in the row too.
-			if (code.Extensions.Suggestions.For(device) is not [var package, ..] || !_AskedToSuggest.Add(package.Id))
+			if (!_AskedToSuggest.Add(devices.Key))
 			{
 				continue;
 			}
 
 			try
 			{
-				if (await code.Extensions.TellSuggestedAsync(package.Id) && _Work == work)
+				if (await code.Extensions.TellSuggestedAsync(devices.Key))
 				{
-					ShowSuggested(work, name, key, device, package.Id);
+					news.AddRange(devices);
 				}
 			}
 			catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
 			{
-				// The row still says it.
+				// It still stands where the device is shown.
 			}
+		}
+
+		if (news.Count > 0 && _Work == work)
+		{
+			ShowSuggested(work, news.ToImmutable());
 		}
 	}
 
-	/// <summary>The connected devices of the profile, and then the others that it doesn't ignore. Each with its key in the Devices tab.</summary>
-	private static ImmutableArray<(string Name, string Key, ConnectedDevice Device)> Connected(Workspace work)
+	private void ShowSuggested(Workspace work, ImmutableArray<SuggestedDevice> devices)
 	{
-		var view = DevicesView.Of(work);
-		return
-		[
-			..view.Devices.Where(device => view.StateOf(device.Key) == DeviceState.Connected).Select(device => (Name: device.Value.Name ?? device.Key, Key: PlaceText.DeviceKey(device.Key), Device: view.Current(device.Key)))
-				.Where(static device => device.Device is not null).Select(static device => (device.Name, device.Key, device.Device!)),
-			..OtherDevices.Of(work).Select(static match => (OtherDevices.NameOf(match), DevicesChoices.HardwareKey(match.Current!), match.Current!)),
-		];
-	}
+		if (_Suggested is var (shown, of, before) && of == work && _Notices.Items.Contains(shown))
+		{
+			// One notice for all of them.
+			devices = [..before.Where(device => !devices.Any(other => other.Key == device.Key)), ..devices];
+		}
 
-	private void ShowSuggested(Workspace work, string name, string key, ConnectedDevice device, string packageId)
-	{
-		_Notices.Show(NoticeKind.Ask, $"There is an extension for {name}: {packageId}", $"suggested.{packageId}", new NoticeAction("Show", "Open the device in the Devices tab. Nothing is added yet.",
-			() => _ = GoAsync(PlaceOf(work, EditorTab.Devices) with { Tab = EditorTab.Devices, Device = key })) { Name = $"Show the extension for {name}", Closes = true }).IsStillTrue = () =>
-			_Work == work && work.Code!.Extensions.Suggestions.For(device).Any(package => ProfileIds.Comparer.Equals(package.Id, packageId));
+		var suggestions = () => work.Code!.Extensions.Suggestions;
+		var only = devices.Length == 1 ? devices[0] : null;
+		var text = only is not null ? $"There is an extension for {only.Name}: {only.Package}"
+			: devices.DistinctBy(static device => device.Package, ProfileIds.Comparer).Count() == 1 ? $"There is an extension for {devices.Length} of your devices: {devices[0].Package}"
+			: $"There are extensions for {devices.Length} of your devices.";
+		var notice = _Notices.Show(NoticeKind.Ask, text, SuggestedNotice, new NoticeAction("Show", "Open “Add extension”, where they stand first. Nothing is added yet.",
+			() => _Asker.Open(only is not null ? ExtensionPages.AddFor(work, only.Name, suggestions().For(only.Device)) : ExtensionPages.AddFor(work, devices.Select(static device => device.Device)), $"tab-{_Tab.ToString().ToLowerInvariant()}"))
+		{
+			Name = only is not null ? $"Show the extension for {only.Name}" : "Show the extensions for your devices", Closes = true,
+		});
+		notice.IsStillTrue = () => _Work == work && (only is not null ? suggestions().For(only.Device).Any(package => ProfileIds.Comparer.Equals(package.Id, only.Package)) : devices.All(device => !suggestions().For(device.Device).IsEmpty));
+		_Suggested = (notice, work, devices);
 		StateHasChanged();
 	}
 }

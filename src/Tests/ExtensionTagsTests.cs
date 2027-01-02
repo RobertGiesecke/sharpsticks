@@ -57,8 +57,10 @@ public sealed class ExtensionTagsTests
 	public void TheWords_SayWhatItIsFor()
 	{
 		var fit = Fit("sharpsticks-device-3344-0001", "sharpsticks-device-3344-0002", "sharpsticks-game-dcs", "sharpsticks-device-1209-0001", "sharpsticks-vendor-0abc");
-		Assert.Equal(["dcs", "devices of maker 0abc", "Virpil devices", "some devices"], fit.Words([]));
-		Assert.Equal("DCS.exe", fit.Words(["DCS.exe"])[0]);
+		Assert.Equal(["dcs", "Virpil devices", "devices of maker 0abc", "1 device"], fit.Words([], []));
+		// A connected one is called by its name, unless that of its maker says enough.
+		Assert.Equal(["DCS", "Virpil devices", "Button box"], fit.Words(["DCS.exe"], [("Button box", 0x1209, 1), ("Left stick", 0x3344, 1), ("Pedals", 0x1209, 7)]));
+		Assert.Equal(["3 devices"], Fit("sharpsticks-device-1209-0001", "sharpsticks-device-1209-0002", "sharpsticks-device-0483-0001").Words([], []));
 	}
 
 	[Fact]

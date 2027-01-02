@@ -1,31 +1,33 @@
-@* The extensions that fit a device or a program, one row for each: who has made it, and what to do about it. They stay until the user has decided. *@
+@* What fits a device or a program. One extension has a row with who has made it and what to do about it, several have one line that leads to them. It stays until the user has decided. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
-@if (!Fits.IsEmpty)
+@if (Fits is [var package])
 {
-	<div class="suggests" id="@Id" role="group" aria-label="@($"Extensions for {Name}")">
+	<div class="suggests" id="@Id" role="group" aria-label="@($"Extension for {Name}")">
 		@if (HasLead)
 		{
-			<span class="d">There @(Fits.Length == 1 ? "is an extension" : "are extensions") for @Name:</span>
+			<span class="d">There is an extension for @Name:</span>
 		}
-		@foreach (var package in Fits.Take(ExtensionPages.MaxSuggested))
-		{
-			<div class="suggest" @key="package.Id" data-suggested="@package.Id">
-				<span class="suggest-text"><b>@package.Id</b>@if (AboutOf(package) is { Length: > 0 } about)
-					{
-						<text> · @about</text>
-					}<span class="d"> · @ExtensionFits.Source(package)</span></span>
-				<span class="suggest-do">
-				<button type="button" class="b" data-do="profile" data-action="@($"Add {package.Id} to this profile")" data-about="@Name" data-why="something else is being done" disabled="@IsBusy" title="@(package.IsOwnCode ? "Only this profile can use it then." : "Only this profile can use it then. You read first who has made it and what its code may do.")" @onclick="() => AddAsync(package, false)">Add to this profile</button>
-				<button type="button" class="b" data-do="global" data-action="@($"Add {package.Id} for all profiles")" data-about="@Name" data-why="something else is being done" disabled="@IsBusy" title="@(package.IsOwnCode ? "All profiles on this PC can use it then." : "All profiles on this PC can use it then. You read first who has made it and what its code may do.")" @onclick="() => AddAsync(package, true)">Add for all profiles</button>
-				<button type="button" class="q" data-do="never" data-action="@($"Don’t suggest {package.Id}")" data-about="@Name" data-why="something else is being done" disabled="@IsBusy" title="Never suggest this extension again on this PC. Others are still suggested, and the settings can take it back." @onclick="() => DontSuggestAsync(package)">Don’t suggest</button>
-				</span>
-			</div>
-		}
-		@if (Fits.Length > ExtensionPages.MaxSuggested)
-		{
-			<button type="button" class="q suggest-more" data-action="@($"Show all extensions for {Name}")" title="@($"All {Fits.Length} extensions for {Name}.")" @onclick="() => OnAsk.InvokeAsync(ExtensionPages.AddFor(Work, Name, Fits))">More…</button>
-		}
+		<div class="suggest" data-suggested="@package.Id">
+			<span class="suggest-text"><b>@package.Id</b>@if (AboutOf(package) is { Length: > 0 } about)
+				{
+					<text> · @about</text>
+				}<span class="d"> · @ExtensionFits.Source(package)</span></span>
+			<span class="suggest-do">
+			<button type="button" class="b" data-do="profile" data-action="@($"Add {package.Id} to this profile")" data-about="@Name" data-why="something else is being done" disabled="@IsBusy" title="@(package.IsOwnCode ? "Only this profile can use it then." : "Only this profile can use it then. You read first who has made it and what its code may do.")" @onclick="() => AddAsync(package, false)">Add to this profile</button>
+			<button type="button" class="b" data-do="global" data-action="@($"Add {package.Id} for all profiles")" data-about="@Name" data-why="something else is being done" disabled="@IsBusy" title="@(package.IsOwnCode ? "All profiles on this PC can use it then." : "All profiles on this PC can use it then. You read first who has made it and what its code may do.")" @onclick="() => AddAsync(package, true)">Add for all profiles</button>
+			<button type="button" class="q" data-do="never" data-action="@($"Don’t suggest {package.Id}")" data-about="@Name" data-why="something else is being done" disabled="@IsBusy" title="Never suggest this extension again on this PC. Others are still suggested, and the settings can take it back." @onclick="() => DontSuggestAsync(package)">Don’t suggest</button>
+			</span>
+		</div>
+	</div>
+}
+else if (!Fits.IsEmpty)
+{
+	<div class="suggests" id="@Id" role="group" aria-label="@($"Extensions for {Name}")">
+		<div class="suggest suggest-all" data-fits="@Fits.Length">
+			<span class="suggest-text">@Fits.Length extensions fit @(Name).</span>
+			<button type="button" class="b" data-do="show" data-action="@($"Show the extensions for {Name}")" data-about="" title="List them, with what they do and who has made them. Nothing is added yet." @onclick="() => OnAsk.InvokeAsync(ExtensionPages.AddFor(Work, Name, Fits))">Show</button>
+		</div>
 	</div>
 }
 
@@ -39,7 +41,7 @@
 	/// <summary>The best one first.</summary>
 	[Parameter, EditorRequired] public ImmutableArray<SuggestedPackage> Fits { get; set; } = [];
 
-	/// <summary>Nothing around it says what the extensions are for.</summary>
+	/// <summary>Nothing around a single one says what it is for.</summary>
 	[Parameter] public bool HasLead { get; set; }
 
 	/// <summary>The id of what gets the focus once a row is gone.</summary>

@@ -132,7 +132,7 @@ public sealed record Extension
 	public string OriginText => Missing is not null ? string.Empty : HasSource ? "code on this PC" : Script is not null ? "script" : IsRemote ? "nuget.org" : "file";
 
 	/// <summary>With who made it.</summary>
-	public string OriginDetails => Script is { } script ? script.IsCopy ? $"{OriginText}, copied from {script.Name}" : $"script {script.Name}" : By is { Length: > 0 } by ? IsRemote ? $"{OriginText}, by {by}" : $"{OriginText}, made by {by}" : OriginText;
+	public string OriginDetails => Script is { } script ? script.IsCopy ? $"{OriginText}, copied from {script.Name}" : $"script {script.Name}" : By is { Length: > 0 } by ? $"{OriginText}, made by {by}" : OriginText;
 
 	public string StateText => NeedsPermission ? IsOther ? "you are asked before it runs" : "not allowed yet"
 		: Status == CustomBuildStatus.Building ? "building…"
@@ -468,9 +468,17 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 	{
 		if (await DoAsync(id, "Changing…", "extensions.dontSuggest"))
 		{
-			work.Say($"{id} isn’t suggested any more. The settings of SharpSticks have it under “Not suggested”.");
+			work.Say($"{id} isn’t suggested any more. You find it in the settings under “Not suggested”.", new NoticeAction("Undo", "Suggest it again where it fits.", () => SuggestAgainAsync(id)) { Name = $"Suggest {id} again", Closes = true });
 		}
 		else if (Failure is { } failure)
+		{
+			work.Say(failure.Text, NoticeKind.Bad);
+		}
+	}
+
+	private async Task SuggestAgainAsync(string id)
+	{
+		if (!await DoAsync(id, "Changing…", "settings.suggestAgain") && Failure is { } failure)
 		{
 			work.Say(failure.Text, NoticeKind.Bad);
 		}

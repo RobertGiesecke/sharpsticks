@@ -41,11 +41,12 @@
 			       title="The whole path of a folder on this PC with .nupkg files. Add it with Enter." value="@_Path" @oninput="args => { _Path = (string?)args.Value ?? string.Empty; }" @onkeydown="OnKeyAsync"/>
 			<button class="b" id="settings-add-folder" data-action="" disabled="@(_Path.Trim().Length == 0)" title="Look for packages in this folder too." @onclick="AddAsync">Add folder</button>
 		</div>
-		<label class="check" title="At most once a day while the editor is open. nuget.org is asked for its list of all extensions, and for those by name that came from there. It never hears of your own packages, your devices or your games. An update is only made when you say so.">
-			<input id="settings-newer" type="checkbox" data-action="@(known.LooksForNewer ? "Don’t look for newer extensions on nuget.org" : "Look for newer extensions on nuget.org")"
+		<label class="check" title="Only while the editor is open. nuget.org is asked for its list of all extensions, and for those by name that came from there. It never hears of your own packages. An update is only made when you say so.">
+			<input id="settings-newer" type="checkbox" data-action="@(known.LooksForNewer ? "Don’t look for extensions on nuget.org" : "Look for extensions on nuget.org")" aria-describedby="settings-newer-about"
 			       checked="@known.LooksForNewer" @onchange="args => Commands.Try(() => Settings.LookForNewerAsync(args.Value is true))"/>
-			Look for newer extensions on nuget.org
+			Look for extensions on nuget.org, once a day
 		</label>
+		<p class="d settings-under" id="settings-newer-about">The list is compared on this PC, so nuget.org doesn’t learn which devices and games you have.</p>
 	}
 	else
 	{

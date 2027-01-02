@@ -69,7 +69,7 @@ public class EditorExtensionTests
 	public void The_origin_says_who_vouches_for_the_author()
 	{
 		var remote = new Extension { Id = "Acme.Curves", IsRemote = true, By = "acme", Version = "1.0.0" };
-		Assert.Equal("nuget.org, by acme", remote.OriginDetails);
+		Assert.Equal("nuget.org, made by acme", remote.OriginDetails);
 		Assert.Equal("file, made by acme", (remote with { IsRemote = false }).OriginDetails);
 		Assert.Equal("nuget.org", (remote with { By = null }).OriginDetails);
 		var behind = remote with { Update = new("2.0.0", IsRemote: true) };

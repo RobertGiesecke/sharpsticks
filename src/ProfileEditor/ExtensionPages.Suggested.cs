@@ -8,9 +8,7 @@ public static partial class ExtensionPages
 {
 	private const string ForGames = "games";
 	private const string ForDevices = "devices";
-
-	/// <summary>More of them for one device or program are only in "Add extension".</summary>
-	internal const int MaxSuggested = 3;
+	private const string ForAll = "For your devices and programs";
 
 	private static ImmutableArray<PickerFilter> Filters { get; } =
 	[
@@ -21,10 +19,17 @@ public static partial class ExtensionPages
 
 	/// <summary>"Add extension" with all that fits one device or program at the top.</summary>
 	/// <param name="name">What they are for, as the profile calls it.</param>
-	internal static PickerPage AddFor(Workspace work, string name, ImmutableArray<SuggestedPackage> fits) => Add(work, $"For {name}", fits);
+	internal static PickerPage AddFor(Workspace work, string name, ImmutableArray<SuggestedPackage> fits) => Add(work, $"For {ExtensionTags.WithoutExe(name)}", fits);
 
-	/// <summary>What fits the profile, also what the user doesn't want to be suggested: here it was looked for.</summary>
-	private static ImmutableArray<SuggestedPackage> FitsProfile(Workspace work)
+	/// <summary>The same with what fits some devices first, and then all else that fits something here.</summary>
+	internal static PickerPage AddFor(Workspace work, IEnumerable<ConnectedDevice> devices)
+	{
+		ImmutableArray<SuggestedPackage> first = [..devices.SelectMany(device => work.Code!.Extensions.Suggestions.For(device)).DistinctBy(static package => package.Id, ProfileIds.Comparer)];
+		return Add(work, ForAll, [..first, ..FitsAny(work).Where(package => !first.Any(other => ProfileIds.Comparer.Equals(other.Id, package.Id)))]);
+	}
+
+	/// <summary>What fits the profile or a connected device, also what the user doesn't want to be suggested: here it was looked for.</summary>
+	private static ImmutableArray<SuggestedPackage> FitsAny(Workspace work)
 	{
 		var fits = ExtensionFits.ForProfile(work);
 		return [..work.Code!.Extensions.Suggestions.All.Where(package => fits(package.Fit)).OrderByDescending(static package => package.IsLocal).ThenByDescending(static package => package.Downloads)];
@@ -33,15 +38,15 @@ public static partial class ExtensionPages
 	private static PickerPage Add(Workspace work, string heading, ImmutableArray<SuggestedPackage> fits)
 	{
 		var others = work.Code!.Extensions.Others;
+		var words = ExtensionFits.WordsFor(work);
 		return new()
 		{
 			Title = "Search nuget.org and this PC, or type a path to a .cs or .nupkg file",
 			Items =
 			[
-				..fits.Select(package => others.FirstOrDefault(other => ProfileIds.Comparer.Equals(other.Id, package.Id)) is { } here
-					? OnThisPc(work, here) with { Group = heading, KeepsHeading = true }
-					: Online(work, package, () => ChooseOnline(work, package)) with { Group = heading, KeepsHeading = true }),
-				..others.Where(other => !fits.Any(package => ProfileIds.Comparer.Equals(package.Id, other.Id))).Select(package => OnThisPc(work, package)),
+				..fits.Select(package => (others.FirstOrDefault(other => ProfileIds.Comparer.Equals(other.Id, package.Id)) is { } here ? OnThisPc(work, words, here) : Online(work, words, package))
+					with { Group = heading, KeepsHeading = true, Choose = () => AddSuggested(work, package) }),
+				..others.Where(other => !fits.Any(package => ProfileIds.Comparer.Equals(package.Id, other.Id))).Select(package => OnThisPc(work, words, package)),
 			],
 			Filters = Filters,
 			SearchName = NuGet,
@@ -57,51 +62,49 @@ public static partial class ExtensionPages
 	}
 
 	/// <summary>A line for an extension on nuget.org.</summary>
-	private static PickerItem Online(Workspace work, SuggestedPackage package, Func<PickerPage?> choose) => Described(work, new()
-	{
-		Text = package.Id,
-		Sub = package.IsPreview ? package.About.Length > 0 ? $"preview · {package.About}" : "preview" : package.About,
-		Category = package.Version ?? string.Empty,
-		Choose = choose,
-	}, package.Fit, package.Title, package.By);
+	/// <param name="words">See <see cref="ExtensionFits.WordsFor"/>.</param>
+	private static PickerItem Online(Workspace work, Func<PackageFit, ImmutableArray<string>> words, SuggestedPackage package) =>
+		Described(package, words(package.Fit), package.Version ?? string.Empty, package.IsPreview ? "preview" : null, () => ChooseOnline(work, package));
 
-	/// <summary>Says in the line what the extension is for, and has it found by that.</summary>
-	private static PickerItem Described(Workspace work, PickerItem item, PackageFit fit, string title, string? by)
+	/// <summary>A line that says what the extension is for, and that is found by it.</summary>
+	/// <param name="state">What else there is to know before what it says about itself.</param>
+	private static PickerItem Described(SuggestedPackage package, ImmutableArray<string> words, string version, string? state, Func<PickerPage?> choose)
 	{
-		var words = fit.Words(ExtensionFits.ProgramsOf(work));
-		ImmutableArray<string> parts = [..words.IsEmpty ? [] : new[] { $"for {string.Join(", ", words)}" }, ..title.Length > 0 ? [title] : Array.Empty<string>(), ..item.Sub.Length > 0 ? [item.Sub] : Array.Empty<string>()];
-		return item with
+		var (fit, isFor) = (package.Fit, string.Join(", ", words));
+		return new()
 		{
-			Sub = string.Join(" · ", parts),
+			Text = package.Id,
+			Sub = string.Join(" · ", new[] { isFor.Length > 0 ? $"for {isFor}" : null, state, package.Title, package.About }.Where(static part => !string.IsNullOrEmpty(part))),
+			Category = version,
 			Kinds = [..fit.IsForGames ? [ForGames] : Array.Empty<string>(), ..fit.IsForDevices ? [ForDevices] : Array.Empty<string>()],
-			Words = [..words, ..fit.Games.Select(static game => $"{game}.exe"), ..fit.Games.Select(static game => game.Replace('-', ' ')), ..by is { Length: > 0 } ? [by] : Array.Empty<string>()],
+			Words = [..words, ..fit.Games.Select(static game => $"{game}.exe"), ..fit.Games.Select(static game => game.Replace('-', ' ')), ..ExtensionFits.MakerOf(package) is { Length: > 0 } maker ? [maker] : Array.Empty<string>()],
+			Of = new CardSubject.Found(package, version, isFor),
+			Choose = choose,
 		};
 	}
 
-	/// <summary>
-	/// The question before a suggested extension is added. The user has said for which profiles already, so it is only about who has
-	/// made it and what its code may do.
-	/// </summary>
-	internal static PickerPage AddSuggested(Workspace work, SuggestedPackage package, bool isGlobal) => new()
+	/// <summary>The question before a suggested extension is added: who has made it, what its code may do, and which profiles get it.</summary>
+	/// <param name="isGlobal">The user has clicked the answer for all profiles already, so that one has the focus.</param>
+	internal static PickerPage AddSuggested(Workspace work, SuggestedPackage package, bool isGlobal = false)
 	{
-		Title = isGlobal ? $"Add {package.Id} for all profiles?" : $"Add {package.Id} to {work.Document.Name}?",
-		IsFixed = true,
-		Note = FromText(package),
-		Items =
-		[
-			new()
-			{
-				Text = "Add",
-				Choose = () =>
-				{
-					// The list says how it went.
-					_ = AddSuggestedAsync(work, package, isGlobal);
-					return null;
-				},
-			},
-			PickerItem.Cancel,
-		],
-	};
+		return new()
+		{
+			Title = $"Add {package.Id}?",
+			IsFixed = true,
+			StartsOn = isGlobal ? 1 : 0,
+			Note = package.IsOwnCode ? WhatItMay : FromText(package),
+			Items =
+			[
+				new() { Text = "Add to this profile", Choose = () => Do(AddSuggestedAsync(work, package, false)) },
+				new() { Text = "Add for all profiles", Choose = () => Do(AddSuggestedAsync(work, package, true)) },
+				..work.Code!.Extensions.Suggestions.CanHide(package.Id) ? [new() { Text = "Don’t suggest", Choose = () => Do(work.Code!.Extensions.DontSuggestAsync(package.Id)) }] : Array.Empty<PickerItem>(),
+				PickerItem.Cancel,
+			],
+		};
+
+		// A notice or the list says how it went.
+		static PickerPage? Do(Task doing) => null;
+	}
 
 	/// <summary>The same without a question, for the user's own code.</summary>
 	internal static async Task AddSuggestedAsync(Workspace work, SuggestedPackage package, bool isGlobal)
@@ -115,9 +118,9 @@ public static partial class ExtensionPages
 
 	/// <summary>Who has made it, where it is from, and what its code may do.</summary>
 	private static string FromText(SuggestedPackage package) => package.IsLocal ? $"{FileText($"{package.Id} {package.Version}", package.By)} {WhatThisMay}"
-		: package.IsOurs ? $"{package.Id} {package.Version} is by SharpSticks, from nuget.org. Its code {WhatCodeMay}"
+		: package.IsOurs ? $"{package.Id} {package.Version} is made by SharpSticks, from nuget.org. Its code {WhatCodeMay}"
 		: $"{MadeText(package)} {WhatThisMay}";
 
 	private static string MadeText(SuggestedPackage package) =>
-		$"{package.Id} {package.Version}{(package.IsPreview ? ", a preview," : null)} is from {(package.By.Length > 0 ? $"{package.By} on nuget.org" : "nuget.org")}. Only add it if you trust them.";
+		$"{package.Id} {package.Version}{(package.IsPreview ? ", a preview," : null)} is {(package.By.Length > 0 ? $"made by {package.By}, " : null)}from nuget.org. Only add it if you trust them.";
 }

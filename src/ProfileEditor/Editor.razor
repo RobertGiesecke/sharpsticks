@@ -624,7 +624,15 @@ else
 			ListenToDeviceFiles(_Host);
 			ListenToPrograms(_Host);
 			_Host.On("custom.build", message => _Work?.Code?.OnBuild(message));
-			_Host.On("extensions.changed", message => _Work?.Code?.Extensions.LoadAsync());
+			_Host.On("extensions.changed", message =>
+			{
+				_ = _Work?.Code?.Extensions.LoadAsync();
+				if (_ShowSettings)
+				{
+					// They list the extensions that aren't suggested.
+					_ = _App.Settings.LoadAsync();
+				}
+			});
 			_Host.On("connections.changed", message => _Work?.Code?.Connections.Take(message));
 			_Host.On("modifier.failed",message => _Work?.Code?.OnFailed(message));
 			_Host.On("custom.output", message => _Work?.Code?.OnOutput(message));
@@ -981,7 +989,7 @@ else
 		}
 
 		// The notice goes with the next change, so it is always this one that is taken back.
-		NoticeAction[] undo = notice.CanUndo ? [new("Undo", "Take this change back.", work.Undo) { Name = "Undo this change" }] : [];
+		NoticeAction[] undo = notice.CanUndo ? [new("Undo", "Take this change back.", work.Undo) { Name = "Undo this change" }] : notice.Action is { } other ? [other] : [];
 		if (notice.Kind != NoticeKind.Ask)
 		{
 			_Notices.Show(notice.Kind, notice.Text, ChangeNotice, undo);

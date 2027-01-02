@@ -30,10 +30,6 @@
 				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" data-menu="device-rename" data-action="Rename device…" disabled="@isReadOnly" value="@(_Draft ?? row.Name)"
 					title="@($"Your name for this device. It stays when you assign other hardware. {LibraryText.Where(Work.Document, row.Id!)} (F2)")"
 					@oninput="args => Rename(row, args)" @onblur="EndRename" @onkeydown="OnNameKey"/></label>
-				@if (_View.StateOf(row.Id!) == DeviceState.Connected)
-				{
-					@Suggested(row)
-				}
 				<DeviceSource @key="@($"source/{row.Id}")" Work="Work" Device="@(row.Id!)" Host="Host"/>
 				<OnlyHere Work="Work" Device="@(row.Id!)" Host="Host"/>
 				<div class="dv-buttons">
@@ -122,14 +118,14 @@
 				<DeviceGroupsEditor @key="row.Id" Work="Work" Row="row" IsReadOnly="isReadOnly"/>
 				<LiveDevice Work="Work" Device="@(row.Id!)" Lines="row.Controls"/>
 				@Lacks(row, false)
+				@if (_View.StateOf(row.Id!) == DeviceState.Connected)
+				{
+					@Suggested(row)
+				}
 				break;
 
 			case DevicesSection.OtherInputs:
 				<span class="dv-title">@row.Name</span>
-				@if (row.Ignored is null)
-				{
-					@Suggested(row)
-				}
 				@if (model.IsReadOnly)
 				{
 					<span class="d">The devices of this profile are in the device library, which @LibraryText.Unavailable(Work.Document.DeviceFile!).</span>
@@ -151,6 +147,10 @@
 					{
 						<span class="d" id="device-known">The library knows it as “@row.Name”. Adding it brings its names and pictures.</span>
 					}
+				}
+				@if (row.Ignored is null)
+				{
+					@Suggested(row)
 				}
 				break;
 
