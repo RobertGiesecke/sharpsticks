@@ -67,6 +67,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		IsPaused = true;
 		_PausedSince = _Time.GetTimestamp();
 		_Macros?.CancelAll();
+		foreach (var press in _Presses)
+		{
+			press.Pause();
+		}
 
 		// Only at the sinks. Who presses what stays counted, so that a button that is still held is down again afterwards.
 		var states = _OutputButtonStates;

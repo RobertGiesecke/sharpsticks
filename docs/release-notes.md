@@ -34,6 +34,8 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - `[ChoosesOnly]` on such a class means that it may choose modes and curves, but not press anything. Profiles that use it as the input of a route or a macro are refused.
 - `[AdvancedSetting]` on a setting of your own class is for what most people never need to change: the editor shows it only after a click on "Advanced".
 - Several modifiers one after the other: in `curve.Then(blend)`, the blend gets what the curve gives. It can stand wherever a modifier can, also inside another one.
+- A button can count in other ways than while it is held: `Tapped()`, `HeldFor()`, `PressedTwice()`, `PressedOnce()` and `ToggledOrHeld()` work on everything that is a button, also a hat direction, a key or a zone. `trigger.Tapped()` and `trigger.HeldFor(500)` in two routes give one button two functions.
+- `IButtonModifier` and `IRuntimeButtonModifier` are gone. Nothing ever called them.
 - Zones, toggles and inverted buttons as inputs. `InEqualZones` divides an axis into several zones of the same width.
 - `seesaw.SplitIntoHalves(...)` is the opposite of `MergeWith`: one axis moves two outputs, each with one half of its travel. `SplitAxisOptions` says where it is split, how far around that both outputs rest, and whether each moves over its whole travel or from its center. Each half has its own modifier.
 - Hat switches: every direction can be used like a button, for example `Stick.Hats.Hat1.Up`. Up, right, down and left also count as pressed on the diagonals beside them.

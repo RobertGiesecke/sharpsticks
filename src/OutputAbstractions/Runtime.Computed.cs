@@ -27,6 +27,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		/// <summary>See <see cref="LayerState"/>.</summary>
 		Layer,
+
+		/// <summary>See <see cref="PressState"/>.</summary>
+		Press,
 	}
 
 	// Mutable: zones and toggles keep their state here between frames.
@@ -66,6 +69,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		/// <summary>Only for <see cref="ComputedKind.Compared"/>.</summary>
 		public Comparison? Comparison;
+
+		/// <summary>Only for <see cref="ComputedKind.Press"/>.</summary>
+		public RuntimePress? Press;
 
 		/// <summary>By layer: whether this one is active then. Only for <see cref="ComputedKind.Layer"/>.</summary>
 		public bool[]? Layers;
@@ -125,7 +131,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_ComputedSlots.Any(static slot => slot.Custom is IContinuousRuntimeModifier);
 
 	private static bool IsComputed(IButtonSource source) =>
-		source is IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton or CombinedState or ComparedState or RangeState or LayerState;
+		source is IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton or CombinedState or ComparedState or RangeState or LayerState or PressState;
 
 	public AxisSourceSlot RegisterAxisSource(IAxisSource source)
 	{
@@ -345,7 +351,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	private void ResolveComputedSources() => ResolveComputedSources(_ComputedSlots);
+	private void ResolveComputedSources()
+	{
+		if (_Presses.Length != 0)
+		{
+			_PressNow = _Time.GetTimestamp();
+		}
+
+		ResolveComputedSources(_ComputedSlots);
+	}
 
 	private void ResolveComputedSources(ComputedSlot[] slots)
 	{
@@ -402,6 +416,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					return;
 				case ComputedKind.Combined or ComputedKind.Compared or ComputedKind.Layer:
 					ResolveCombination(ref slot, false);
+					break;
+				case ComputedKind.Press:
+					ResolvePress(ref slot, false);
 					break;
 				default:
 					ResolveCustom(ref slot, false);
@@ -474,6 +491,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					break;
 				case ComputedKind.Combined or ComputedKind.Compared or ComputedKind.Layer:
 					ResolveCombination(ref slot, true);
+					break;
+				case ComputedKind.Press:
+					ResolvePress(ref slot, true);
 					break;
 				default:
 					ResolveCustom(ref slot, true);
@@ -598,9 +618,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 	}
 
-	/// <summary>Takes over which toggles are on, and which zones are still within their margin.</summary>
+	/// <summary>Takes over which toggles are on, which zones are still within their margin, and the presses that are going on.</summary>
 	private void ContinueStates(Runtime<TInputDevice, TOutputDevice> old)
 	{
+		ContinuePresses(old);
 		for (var index = 0; index < _ComputedSlots.Length; index++)
 		{
 			ref var slot = ref _ComputedSlots[index];

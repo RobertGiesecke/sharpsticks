@@ -13,7 +13,7 @@ public sealed record RuntimeHandover
 	/// <summary>What modifiers kept, by <see cref="IContinuedRuntimeModifier.ContinuationKey"/>, and where the smoothed output axes are.</summary>
 	public ImmutableDictionary<string, double> Positions { get; init; } = ImmutableDictionary<string, double>.Empty;
 
-	/// <summary>Whether each state that is switched by a button is on, by its name in <see cref="HandoverNames.Toggles"/>.</summary>
+	/// <summary>Whether each state that is switched by a button is on, by its name in <see cref="HandoverNames.Toggles"/> or <see cref="HandoverNames.Presses"/>.</summary>
 	public ImmutableDictionary<string, bool> Toggles { get; init; } = ImmutableDictionary<string, bool>.Empty;
 
 	/// <summary>Where each virtual stick of the mouse is, by its name in <see cref="HandoverNames.MouseSticks"/>.</summary>
@@ -42,6 +42,12 @@ public sealed record HandoverNames
 {
 	/// <summary>A toggle counts as the same one whether it is inverted or not.</summary>
 	public ImmutableDictionary<string, ToggleState> Toggles { get; init; } = ImmutableDictionary<string, ToggleState>.Empty;
+
+	/// <summary>
+	/// Only what a <see cref="PressKind.ToggledOrHeld"/> has switched on goes along. A press that is going on is forgotten, because the other process
+	/// sees a button that is held already. The names must not be among those of <see cref="Toggles"/>.
+	/// </summary>
+	public ImmutableDictionary<string, PressState> Presses { get; init; } = ImmutableDictionary<string, PressState>.Empty;
 
 	/// <summary>Sources in the mode <see cref="MouseAxisMode.VirtualStick"/>. One source can have several names.</summary>
 	public ImmutableDictionary<string, MouseAxisBinding> MouseSticks { get; init; } = ImmutableDictionary<string, MouseAxisBinding>.Empty;

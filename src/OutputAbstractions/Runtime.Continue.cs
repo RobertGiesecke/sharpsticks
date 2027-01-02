@@ -208,6 +208,14 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			}
 		}
 
+		foreach (var (name, press) in names?.Presses ?? ImmutableDictionary<string, PressState>.Empty)
+		{
+			if (press.Kind == PressKind.ToggledOrHeld && FindPress(this, press) is { } counted)
+			{
+				toggles[name] = counted.IsSwitchedOn;
+			}
+		}
+
 		foreach (var (name, stick) in names?.MouseSticks ?? ImmutableDictionary<string, MouseAxisBinding>.Empty)
 		{
 			if (PositionOf(stick) is { } position)
@@ -267,6 +275,14 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			for (var index = FindToggle(toggle); index >= 0; index = FindToggle(toggle, index + 1))
 			{
 				_ComputedSlots[index].IsOn = isOn;
+			}
+		}
+
+		foreach (var (name, press) in names?.Presses ?? ImmutableDictionary<string, PressState>.Empty)
+		{
+			if (press.Kind == PressKind.ToggledOrHeld && handover.Toggles.TryGetValue(name, out var isOn) && FindPress(this, press) is { } counted)
+			{
+				counted.IsSwitchedOn = isOn;
 			}
 		}
 

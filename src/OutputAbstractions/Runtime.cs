@@ -701,6 +701,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_MouseAxisSourceBuilder = null;
 		_ComputedSlots = [.._ComputedSlotBuilder!.Span];
 		_ComputedSources = [.._ComputedSourceBuilder!.Span];
+		_Presses = PressesOf(_ComputedSlots);
 		if (!readsUnusedStates && !unusedStates.IsDefaultOrEmpty)
 		{
 			_Unused = AddUnusedStates(unusedStates);
@@ -888,6 +889,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				break;
 			case LayerState layer:
 				slot = AddLayerState(layer);
+				break;
+			case PressState press:
+				slot = AddPress(press);
 				break;
 			case ButtonBinding binding:
 				_JoystickButtonSlotBuilder!.Add(new(slot, DeviceIndexesById[binding.DeviceId], binding.ButtonNumber));
@@ -1203,6 +1207,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		    (deadline is null || zoneDeadline < deadline))
 		{
 			deadline = zoneDeadline;
+		}
+
+		if ((_Presses.Length != 0 || _Unused is not null) && NextPressDeadline() is { } pressDeadline &&
+		    (deadline is null || pressDeadline < deadline))
+		{
+			deadline = pressDeadline;
 		}
 
 		int ms;

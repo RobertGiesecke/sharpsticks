@@ -15,6 +15,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		public required MouseButtonSlot[] MouseButtons { get; init; }
 		public required ConditionSlot[] Conditions { get; init; }
 		public required ComputedSlot[] Computed { get; init; }
+		public required RuntimePress[] Presses { get; init; }
 		public required ImmutableArray<object?> ComputedSources { get; init; }
 	}
 
@@ -39,6 +40,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			}
 		}
 
+		ComputedSlot[] computed = [.._ComputedSlotBuilder!.Span[_ComputedSlots.Length..]];
 		return new()
 		{
 			JoystickAxes = [.._JoystickAxisSlotBuilder!.Span[_JoystickAxisSlots.Length..]],
@@ -46,7 +48,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			Keys = [.._KeySlotBuilder!.Span[_KeySlots.Length..]],
 			MouseButtons = [.._MouseButtonSlotBuilder!.Span[_MouseButtonSlots.Length..]],
 			Conditions = [.._ConditionSlotBuilder!.Span[_ConditionSlots.Length..]],
-			Computed = [.._ComputedSlotBuilder!.Span[_ComputedSlots.Length..]],
+			Computed = computed,
+			Presses = PressesOf(computed),
 			ComputedSources = [.._ComputedSourceBuilder!.Span[_ComputedSlots.Length..]],
 		};
 	}
@@ -71,6 +74,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		ComparedState compared => IsWithinReach(compared.Value) && (compared.Other is null || IsWithinReach(compared.Other)),
 		RangeState range => IsWithinReach(range.Value) && (range.Lower.Other is null || IsWithinReach(range.Lower.Other)) && (range.Upper.Other is null || IsWithinReach(range.Upper.Other)),
 		LayerState => true,
+		PressState press => IsWithinReach(press.Button),
 		_ => false,
 	};
 
@@ -109,6 +113,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			_AxisValues[slot.Slot] = isThere
 				? _DeviceSlots[slot.DeviceIndex]!.ReadNormalizedAxisValue(in Nullable.GetValueRefOrDefaultRef(in state), slot.Binding)
 				: 0.0;
+		}
+
+		if (unused.Presses.Length != 0)
+		{
+			_PressNow = _Time.GetTimestamp();
 		}
 
 		ResolveComputedSources(unused.Computed);

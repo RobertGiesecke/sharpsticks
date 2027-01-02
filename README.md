@@ -114,6 +114,20 @@ Routes =
 
 `ActivateLayer` selects that layer persistently; `DeactivateLayer` returns to `Layer.Main` only when its layer is currently selected. `CycleLayers` advances from the current persistent selection, wrapping to its first entry when needed. These actions can be combined with waits and layer lifecycle hooks; temporary `UseLayer` holds continue to take precedence and restore the persistent selection when released.
 
+### Tap, hold and press twice
+
+A button can count in other ways than while it is held. That works with everything that is a button, also a direction of a hat, a key, a zone or a state.
+
+```csharp
+RightStick.Buttons.Trigger.Tapped().RouteTo(VJoyDevice1.Buttons.FireWeapon1),       // let go again within 300 ms
+RightStick.Buttons.Trigger.HeldFor().RouteTo(VJoyDevice1.Buttons.FireWeapon2),      // from 300 ms on, until it is let go
+LeftVpcStickWarBRD.Buttons.Btn1.PressedTwice(250).UseLayer(precision),              // while the second press is held
+LeftVpcStickWarBRD.Buttons.Btn1.PressedOnce(250).RouteTo(VJoyDevice1.Buttons.Btn9), // no second press followed, so it comes later
+LeftVpcStickWarBRD.Buttons.Btn2.ToggledOrHeld().RouteTo(VJoyDevice1.Buttons.Btn10), // a tap switches it, and it is on while held
+```
+
+`Toggled()` switches with each press. A tap is only known when it is over, so `Tapped` and `PressedOnce` press for 50 ms. None of them changes what other routes of the same button do. Times that several have in common can be in one `new TapTimes { LongestMs = 200, HeldMs = 200 }`, given as `times:`.
+
 ### States made of others
 
 A state can be made of buttons, other states, layers, and axes that are compared with a number or with another axis. It can stand wherever a button can.
