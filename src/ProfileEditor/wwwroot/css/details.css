@@ -135,6 +135,7 @@
 .ss .zones-beside { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .ss .zones-beside .d.small { margin-left: 6px; }
 .ss .zones-beside > .d.small { margin-left: 0; }
+.ss .zones-beside > .q.on { background: var(--sel); color: var(--fg); }
 .ss .zones-chosen { display: flex; flex-direction: column; }
 .ss .zones-chosen > div { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 24px; }
 .ss .zones-chosen .q { padding: 0; justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; }

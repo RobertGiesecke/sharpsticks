@@ -246,9 +246,10 @@
 	// The control that was probably meant, until somebody types: then the text says which one is.
 	private int First()
 	{
-		if (_Page?.InUse is { } inUse && _Typed.Trim().Length == 0 && _HeardRows == 0 && _Rows.FindIndex(row => row.Item.Refusal is null && inUse(row.Item)) is >= 0 and var now)
+		if (_Page?.InUse is { } inUse && _Typed.Trim().Length == 0 && _Heard.Likely is null)
 		{
-			return now;
+			// Something else than the first line, or a quick Enter would replace what is there with something that nobody has chosen.
+			return _Rows.FindIndex(_HeardRows, row => row.Item.Refusal is null && inUse(row.Item));
 		}
 
 		if (_Page?.Above is not { } above)
@@ -648,6 +649,13 @@
 		// Closed first, because the answer changes the profile and that renders the whole page.
 		var (page, typed) = (_Page!, _Typed);
 		End();
+		if (row.Item.Of is not null && page.InUse?.Invoke(row.Item) == true)
+		{
+			// It is that already.
+			_Return = _Then ?? _Opener;
+			return;
+		}
+
 		var following = row.Item.ChooseWith is { } choose ? choose(typed.TrimStart()) : row.Item.Choose();
 		if (following is null)
 		{

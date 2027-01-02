@@ -32,7 +32,7 @@ public static class PickerBlend
 					: RouteModifier.Replace(document, routeId, route => RouteModifier.Set(route, changed));
 			});
 			return null;
-		});
+		}) with { InUse = PickerExpressions.InUse(work.Document, RouteReading.Lever(work.Document, shape.Blend!)) };
 
 	private static CurveDto Precision(CurveDto normal) => normal with { Max = Math.Round((normal.Max ?? 1.0) * 0.5, 3) };
 

@@ -52,6 +52,10 @@
 									<span class="@line.Tone" data-line="@line.Label">@line.Text</span>
 								}</div>
 						}
+						@if (part.Now is { } now && Work is { } work)
+						{
+							<CardNow Work="work" Now="now"/>
+						}
 						@if (part.About is { Length: > 0 } about)
 						{
 							<p class="card-about">@about</p>
@@ -204,7 +208,7 @@
 	private static string Px(double value) => $"{value.ToString("0.#", CultureInfo.InvariantCulture)}px";
 
 	// Below its element, or above if there is more room. Never over it.
-	private static bool IsAbove(OpenCard card) => !card.IsBeside && card.Height - card.Box.Bottom < 300.0 && card.Box.Top > card.Height - card.Box.Bottom;
+	private static bool IsAbove(OpenCard card) => !card.IsBeside && (card.IsAbove && card.Box.Top > 120.0 || card.Height - card.Box.Bottom < 300.0 && card.Box.Top > card.Height - card.Box.Bottom);
 
 	private static double Room(OpenCard card) => card.IsBeside
 		? Math.Max(80.0, card.Height - BesideTop(card) - Gap - 10.0)

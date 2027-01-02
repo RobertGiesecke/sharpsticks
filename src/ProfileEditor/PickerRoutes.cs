@@ -115,7 +115,7 @@ public static class PickerRoutes
 				work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current =>
 					RouteReading.MovePositions(document, current, RouteReading.WithChoice(document, current, WithSource(document, current, picked.Value)), work.Kinds)));
 				return null;
-			});
+			}) with { InUse = PickerExpressions.InUse(work.Document, SourceOf(route)) };
 
 	public static PickerPage ChangeOutput(Workspace work, RouteDto route) => route is ZonesRouteDto { Zones: [{ Target: not null } zone] }
 		? PickerZones.WithoutOutput(AnyOutput(work, route), work, route.Id, zone.Id)
@@ -128,7 +128,7 @@ public static class PickerRoutes
 			work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current =>
 				RouteReading.WithChoice(document, current, WithTarget(document, current, picked.Value))));
 			return null;
-		}, (document, target) => RouteModifier.Replace(document, route.Id, current => WithTarget(document, current, target))) with { Note = StillDrives.Note(work, route) };
+		}, (document, target) => RouteModifier.Replace(document, route.Id, current => WithTarget(document, current, target))) with { Note = StillDrives.Note(work, route), InUse = PickerExpressions.InUse(work.Document, TargetOf(route)) };
 
 	/// <summary>Another axis for one of the inputs of a merged axis, a fine axis or an absolute from relative.</summary>
 	/// <param name="work">The profile.</param>
@@ -143,7 +143,7 @@ public static class PickerRoutes
 					? RouteReading.WithChoice(document, current, RouteSources.Set(current, path, Moved(document, before, (AxisSourceDto)picked.Value)))
 					: current));
 				return null;
-			});
+			}) with { InUse = PickerExpressions.InUse(work.Document, RouteSources.Get(route, path)) };
 
 	/// <summary>Another axis for one of the outputs of such a route.</summary>
 	/// <param name="work">The profile.</param>
@@ -157,7 +157,7 @@ public static class PickerRoutes
 		{
 			work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current => RouteSources.SetOutput(current, index, (AxisTargetDto)picked.Value)));
 			return null;
-		}, HalfWarning(work, route, (current, target) => RouteSources.SetOutput(current, index, target)));
+		}, HalfWarning(work, route, (current, target) => RouteSources.SetOutput(current, index, target))) with { InUse = PickerExpressions.InUse(work.Document, RouteSources.Outputs(route).ElementAtOrDefault(index).Target) };
 	}
 
 	private static string SecondOutputTitle(RouteDto route, int index) => (route, index) switch
@@ -194,6 +194,25 @@ public static class PickerRoutes
 			return null;
 		}
 	}
+
+	private static object? SourceOf(RouteDto route) => route switch
+	{
+		ButtonRouteDto button => button.Source,
+		MacroRouteDto macro => macro.Source,
+		ZonesRouteDto zones => zones.Source,
+		AxisRouteDto axis => axis.Source,
+		AxisToMouseRouteDto mouse => mouse.Source,
+		AxisToScrollRouteDto scroll => scroll.Source,
+		_ => null,
+	};
+
+	private static object? TargetOf(RouteDto route) => route switch
+	{
+		ButtonRouteDto button => button.Target,
+		AxisRouteDto axis => axis.Target,
+		ZonesRouteDto { Zones: [var zone] } => zone.Target,
+		_ => null,
+	};
 
 	private static RouteDto WithSource(ProfileDocument document, RouteDto route, object source) => (route, source) switch
 	{

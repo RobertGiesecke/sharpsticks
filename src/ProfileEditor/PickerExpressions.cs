@@ -32,26 +32,60 @@ internal static class PickerExpressions
 
 	/// <summary>Whether a line is what such a place has now, so that the list opens with it.</summary>
 	/// <param name="document">The profile.</param>
-	/// <param name="source">What the place has. Null for nothing.</param>
-	public static Func<PickerItem, bool>? InUse(ProfileDocument document, ButtonSourceDto? source)
+	/// <param name="control">What the place has: an input, a mode or an output. Null for nothing.</param>
+	public static Func<PickerItem, bool>? InUse(ProfileDocument document, object? control)
 	{
-		if (source is null)
+		if (control is LayerSourceDto mode)
+		{
+			return InUse(mode.Layer);
+		}
+
+		var text = new RouteText(document);
+		if (control is AxisTargetDto or ButtonTargetDto)
+		{
+			return Is(control is AxisTargetDto axis ? text.Target(axis) : text.Target((ButtonTargetDto)control));
+		}
+
+		if (control is not (AxisSourceDto or ButtonSourceDto))
 		{
 			return null;
 		}
 
-		if (source is ExpressionSourceDto)
+		if (control is ExpressionSourceDto)
 		{
 			return static item => item.Text == CustomText;
 		}
 
-		if (ComputedInputs.IdIn(source) is { } id && DirectSources.IsDirect(id))
+		if (ComputedInputs.IdIn(control) is { } id)
 		{
-			return item => item.Direct == id;
+			// A zone that isn't listed says the place of its axis, which has a line of its own.
+			return DirectSources.IsDirect(id) ? item => item.Direct == id
+				: item => item.Of is CardSubject.Control { End.Control: { } other } && ProfileIds.Comparer.Equals(ComputedInputs.IdIn(other), id);
 		}
 
-		var end = new RouteText(document).SourceOf(source);
-		return item => item.Of is CardSubject.Control { End: var other } && (other.Group, other.Origin) == (end.Group, end.Origin);
+		return Is(text.SourceOf(control));
+
+		static Func<PickerItem, bool> Is(Endpoint end) => item => item.Of is CardSubject.Control { End: var other } && (other.Group, other.Origin) == (end.Group, end.Origin) && ComputedInputs.IdIn(other.Control) is null;
+	}
+
+	/// <summary>The same for a place that has a mode.</summary>
+	public static Func<PickerItem, bool> InUse(string mode) => item => item.Of is CardSubject.Mode other && ProfileIds.Comparer.Equals(other.Id, mode);
+
+	/// <summary>Whether a line can stand in an expression where something else stands: something that is on or off, an axis, or a value.</summary>
+	public static bool IsLike(Workspace work, PickerItem item, object there)
+	{
+		return Kind() is not { } kind || kind == (there is not AxisSourceDto, ComputedInputs.NumberOf(work, there) is not null);
+
+		(bool IsState, bool IsValue)? Kind() => item.Of switch
+		{
+			CardSubject.Mode => (true, false),
+			CardSubject.Control { End.Control: { } control } => (control is not AxisSourceDto, ComputedInputs.NumberOf(work, control) is not null),
+			CardSubject.Custom type => OfType(type.Type, type.Package),
+			CardSubject.Offer offer => OfType(offer.Type, offer.Package),
+			_ => null,
+		};
+
+		(bool, bool)? OfType(string type, string? package) => work.Kinds.Find(type, package)?.Schema is { } schema ? (schema.Output == CustomOutputs.Button, schema.Output == CustomOutputs.Value) : null;
 	}
 
 	/// <summary>An expression for a place that needs one at once: what was typed, if that is one, or its first part. More can be added afterwards.</summary>
@@ -104,14 +138,20 @@ internal static class PickerExpressions
 	}
 
 	/// <summary>Asks what an axis is compared with, or a value: then only with other values.</summary>
-	public static PickerPage Other(Workspace work, AxisSourceDto? value, bool isAxis, string? self, Action<AxisSourceDto?, Func<ProfileDocument, ProfileDocument>?> done)
+	/// <param name="work">The profile.</param>
+	/// <param name="value">The one that is compared. Null if it isn't known.</param>
+	/// <param name="isAxis">It is compared with another one now, and not with a number.</param>
+	/// <param name="self">See <see cref="Part"/>.</param>
+	/// <param name="done">Gets the answer. Null for a number.</param>
+	/// <param name="now">What it is compared with now.</param>
+	public static PickerPage Other(Workspace work, AxisSourceDto? value, bool isAxis, string? self, Action<AxisSourceDto?, Func<ProfileDocument, ProfileDocument>?> done, AxisSourceDto? now = null)
 	{
 		var isValue = ComputedInputs.NumberOf(work, value) is not null;
 		var axes = PickerControls.InputBut(work, value is null ? "Choose an axis or a value" : $"Compare {new RouteText(work.Document).Source(value).Full} with", control => PickerStates.IsAxis(control) && !control.Equals(value) && !Reads(work, control, self), picked =>
 		{
 			done((AxisSourceDto)picked.Value, picked.Prepare);
 			return null;
-		}, control => WhyNot(work, control), schema => WhyNot(work, schema), isDirect: true, value is null ? NumberKinds.Both : isValue ? NumberKinds.Values : NumberKinds.Axes);
+		}, control => WhyNot(work, control), schema => WhyNot(work, schema), isDirect: true, value is null ? NumberKinds.Both : isValue ? NumberKinds.Values : NumberKinds.Axes) with { InUse = InUse(work.Document, now) };
 		return !isAxis ? axes : axes with
 		{
 			Items = axes.Items.Insert(0, new()

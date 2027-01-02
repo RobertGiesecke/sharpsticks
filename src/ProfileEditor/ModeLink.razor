@@ -9,7 +9,7 @@
 @code {
 	private static int _Count;
 
-	private readonly string _Id = $"mode-link-{++_Count}";
+	private readonly string _Id = $"mode-link-{Interlocked.Increment(ref _Count)}";
 
 	[CascadingParameter] public ControlCards? Cards { get; set; }
 

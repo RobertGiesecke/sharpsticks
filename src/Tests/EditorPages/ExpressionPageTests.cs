@@ -96,7 +96,12 @@ public sealed class ExpressionPageTests
 		await page.PressAsync("Enter");
 		await UntilAsync(page, "not (Gear down and (Brake lever > Twist or Landing))");
 		Assert.False(page.Has($"{Row(1, 0)}-number"));
+		// The list begins with what is there, and choosing that changes nothing.
 		await page.ClickAsync($"{Row(1, 0)}-other");
+		await page.PressAsync("Enter");
+		await UntilAsync(page, "not (Gear down and (Brake lever > Twist or Landing))");
+		await page.ClickAsync($"{Row(1, 0)}-other");
+		await page.FillAsync("#picker-text", "a number");
 		await page.PressAsync("Enter");
 		await UntilAsync(page, "not (Gear down and (Brake lever > 0.5 or Landing))");
 
@@ -240,6 +245,7 @@ public sealed class ExpressionPageTests
 		await page.PressAsync("Enter");
 		await UntilAsync(page, "not Gear down and (0.1 < Brake lever ≤ Twist or Landing)");
 		await page.ClickAsync($"{Row(1, 0)}-upper-other");
+		await page.FillAsync("#picker-text", "a number");
 		await page.PressAsync("Enter");
 		await UntilAsync(page, "not Gear down and (0.1 < Brake lever ≤ 1 or Landing)");
 

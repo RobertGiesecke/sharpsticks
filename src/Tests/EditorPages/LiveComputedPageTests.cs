@@ -95,8 +95,8 @@ public sealed class LiveComputedPageTests
 		run.SetComputed("zone", false);
 		await page.UntilAsync(() => page.Text("#state-now") == "Now no" && page.One("#state-at")["d"] != at);
 
-		// The app still has the state from before: it goes on from 0.05 now, and the axis is at 0.1.
-		await page.EnterAsync("[id^=custom-computed-][id$=-settings-min]", "0.05");
+		// The app still has the state from before: it goes on from -0.9 now, and the axis is at -0.8.
+		await page.EnterAsync("[id^=custom-computed-][id$=-settings-min]", "-0.9");
 		await page.UntilAsync(() => page.Text("#state-now") == "Now yes");
 	}
 }

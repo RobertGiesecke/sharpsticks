@@ -165,7 +165,7 @@ public sealed class FormulaPageTests
 		await page.ClickAsync(offer);
 		Assert.Equal($"[{name}] ", Shown(page));
 		Assert.Equal("Left trigger or Pinky", page.One(".formula-tips [title]")["title"]);
-		await page.ClickAsync(".formula-tips [title]");
+		await page.ClickAsync(".formula-box[title]");
 		Assert.Contains("Pinky", Offers(page), StringComparison.Ordinal);
 		await page.PressAsync("Escape", "Enter");
 		await page.ClickAsync($"{Id}-as-list");

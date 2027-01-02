@@ -170,7 +170,7 @@ public static class PickerStates
 			{
 				work.Edit(document => States.WithInput(picked.Apply(document), id, picked.Value, work.Kinds));
 				return null;
-			});
+			}) with { InUse = InUse() };
 		}
 
 		var isZone = States.Find(work.Document, id)?.Type == BuiltInSources.AxisZone;
@@ -180,7 +180,9 @@ public static class PickerStates
 			{
 				work.Edit(document => States.WithInput(picked.Apply(document), id, picked.Value, work.Kinds));
 				return null;
-			});
+			}) with { InUse = InUse() };
+
+		Func<PickerItem, bool>? InUse() => States.Find(work.Document, id) is { } state ? PickerExpressions.InUse(work.Document, (object?)BuiltInSources.AxisIn(state) ?? BuiltInSources.ButtonIn(state)) : null;
 	}
 
 	/// <summary>Where the page shows a state: in the States tab, or on the bar of its axis or value if it is a zone that isn't listed.</summary>

@@ -22,8 +22,14 @@ public sealed class FormulaText : LivePart
 	/// <summary>A mistake isn't marked, because somebody is still writing there.</summary>
 	[Parameter] public bool HidesMistake { get; set; }
 
-	/// <summary>A box that has a tooltip was clicked. Without the tooltip, the field above the text gets the click itself.</summary>
+	/// <summary>A box was clicked. All of them lie above the field, which gets everything else.</summary>
 	[Parameter] public EventCallback<FormulaName> OnBox { get; set; }
+
+	/// <summary>The card of a box opens while the pointer is on it.</summary>
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	private static int _Count;
+	private readonly string _Id = $"formula-box-{Interlocked.Increment(ref _Count)}";
 
 	protected override string Key => LiveValues.ModeKey;
 
@@ -97,13 +103,13 @@ public sealed class FormulaText : LivePart
 		// Without it, an empty last line has no height.
 		builder.AddContent(9, "\n");
 		builder.CloseElement();
-		BuildTips(builder);
+		BuildBoxes(builder);
 	}
 
-	/// <summary>What the boxes of expressions without a name stand for.</summary>
-	private void BuildTips(RenderTreeBuilder builder)
+	/// <summary>The boxes again, where the pointer can find them: the field lies above the text.</summary>
+	private void BuildBoxes(RenderTreeBuilder builder)
 	{
-		if (!Formula.Names.Any(HasTip))
+		if (!Formula.Names.Any(static name => name.IsBox))
 		{
 			return;
 		}
@@ -111,26 +117,37 @@ public sealed class FormulaText : LivePart
 		builder.OpenElement(10, "pre");
 		builder.AddAttribute(11, "aria-hidden", "true");
 		builder.AddAttribute(12, "class", "formula-tips");
-		var at = 0;
-		foreach (var name in Formula.Names.Where(HasTip))
+		var (at, number) = (0, 0);
+		foreach (var name in Formula.Names.Where(static name => name.IsBox))
 		{
+			var id = $"{_Id}-{number++}";
 			builder.AddContent(13, WithUnits(at, name.From));
 			builder.OpenElement(14, "span");
-			builder.AddAttribute(15, "title", name.Term.Whole);
-			builder.AddAttribute(16, "onclick", EventCallback.Factory.Create(this, () => OnBox.InvokeAsync(name)));
-			// The text keeps the focus.
-			builder.AddAttribute(17, "onmousedown", EventCallback.Factory.Create(this, static () => { }));
-			builder.AddEventPreventDefaultAttribute(18, "onmousedown", true);
-			builder.AddContent(19, Formula.Text[name.From..name.To]);
+			builder.SetKey(number);
+			builder.AddAttribute(15, "id", id);
+			builder.AddAttribute(16, "class", "formula-box");
+			builder.AddAttribute(17, "title", name.Term.Short is null ? null : name.Term.Whole);
+			builder.AddMultipleAttributes(18, Cards?.On(id, SubjectOf(name.Term), CardOn.Text));
+			if (OnBox.HasDelegate)
+			{
+				builder.AddAttribute(19, "onclick", EventCallback.Factory.Create(this, () => OnBox.InvokeAsync(name)));
+				// The text keeps the focus.
+				builder.AddAttribute(20, "onmousedown", EventCallback.Factory.Create(this, static () => { }));
+				builder.AddEventPreventDefaultAttribute(21, "onmousedown", true);
+			}
+
+			builder.AddContent(22, Formula.Text[name.From..name.To]);
 			builder.CloseElement();
 			at = name.To;
 		}
 
-		builder.AddContent(20, WithUnits(at, Formula.Text.Length));
+		builder.AddContent(23, WithUnits(at, Formula.Text.Length));
 		builder.CloseElement();
-
-		static bool HasTip(FormulaName name) => name is { IsBox: true, Term.Short: not null };
 	}
+
+	private CardSubject? SubjectOf(FormulaTerm term) => term.Source is LayerSourceDto mode
+		? ModeTree.Find(Work.Layers, mode.Layer) is null ? null : new CardSubject.Mode(mode.Layer)
+		: new RouteText(Work.Document).SourceOf(term.Source) is { Control: not null } end ? end : null;
 
 	/// <summary>A part of the text as it is shown. The units aren't in the text itself.</summary>
 	private string WithUnits(int from, int to)

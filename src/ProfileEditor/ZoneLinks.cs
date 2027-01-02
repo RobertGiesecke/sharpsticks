@@ -132,7 +132,7 @@ public static class ZoneLinks
 	public static bool IsSameAxis(AxisSourceDto one, AxisSourceDto other) => Alone(one) == Alone(other);
 
 	/// <summary>
-	/// A zone with its edges and its margin in the range in which this one reads the axis. The same one if that is its own range. Null if it isn't on
+	/// A zone that reads the axis like this, with its edges and its margin in that range. The same one if that is its own range. Null if it isn't on
 	/// this axis, or if it has no exact place there: a deadzone makes one place of many.
 	/// </summary>
 	public static ComputedSourceDto? As(ProfileDocument document, ComputedSourceDto zone, AxisSourceDto axis, CustomKinds? kinds)
@@ -145,8 +145,12 @@ public static class ZoneLinks
 		var (from, to) = (States.Reading(document, own, kinds), States.Reading(document, axis, kinds));
 		return zone.Type == BuiltInSources.ValueZone || IsSameRange(from, to) ? zone
 			: from is not DeviceAxisSourceDto { Deadzone: null or 0.0 } || to is not DeviceAxisSourceDto { Deadzone: null or 0.0 } || Edges(zone) is not { } edges ? null
-			: Put(zone, Move(edges, from, to), States.Number(zone, Setting.Margin) * Width(to) / Width(from));
+			: States.With(Put(zone, Move(edges, from, to), States.Number(zone, Setting.Margin) * Width(to) / Width(from)), Setting.Axis, States.Node(axis));
 	}
+
+	/// <summary>The axis of a zone in the range that it has now, as the list of inputs shows it. If the zone has no exact place there, in its own.</summary>
+	public static AxisSourceDto? AxisNow(ProfileDocument document, ComputedSourceDto zone, CustomKinds? kinds) =>
+		BuiltInSources.AxisIn(zone) is not { } own ? null : Alone(own) is { } plain && As(document, zone, plain, kinds) is not null ? plain : own;
 
 	/// <summary>The opposite: a zone in its own range again. What wasn't changed stays exactly as it was.</summary>
 	/// <param name="before">As the profile has it.</param>

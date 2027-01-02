@@ -209,6 +209,14 @@ public sealed class LiveValues : IDisposable
 	private int _ControlLists;
 	private bool _HasControls;
 
+	/// <summary>Drawn again when <see cref="HasControls"/> gets true. No route has such an id.</summary>
+	internal const string ControlsKey = "\0controls";
+
+	/// <summary>The controls are asked for, and the first message with them is here. What isn't in it has no data.</summary>
+	internal bool HasControls => _HasControls && _IsControlsRead;
+
+	private bool _IsControlsRead;
+
 	/// <summary>The packages whose lists are on screen. One can be there twice for a moment, while a list takes the place of another.</summary>
 	private readonly List<string> _OfferLists = [];
 	private ImmutableArray<string> _SubscribedOffers = [];
@@ -800,6 +808,7 @@ public sealed class LiveValues : IDisposable
 		if (!controls)
 		{
 			Controls.Reset(Collect);
+			_IsControlsRead = false;
 		}
 
 		if (offers.IsEmpty)
@@ -982,6 +991,12 @@ public sealed class LiveValues : IDisposable
 			// Those that aren't in there can't be read anymore.
 			Controls.Reset(Collect);
 			_HasOldControls = false;
+		}
+
+		if (!HasControls)
+		{
+			_IsControlsRead = true;
+			Collect(ControlsKey);
 		}
 
 		var version = Controls.Version;

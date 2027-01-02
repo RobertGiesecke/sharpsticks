@@ -1,7 +1,7 @@
 @* What something that a formula can have is now: true, false, a place on an axis, or a number. *@
 @using SharpSticks.Profiles
 @inherits LivePart
-<span class="small offer-now @(IsBad ? "bad" : "d")">@(IsBad ? "to fix" : _Text)</span>
+<span class="@(IsInCard ? null : "small offer-now") @(IsBad ? "bad" : IsInCard ? null : "d")">@(IsBad ? "to fix" : _Text)</span>
 
 @code {
 	private string _Text = string.Empty;
@@ -10,9 +10,14 @@
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public object Control { get; set; } = null!;
 
+	/// <summary>In a card instead of a list. There, the values are only asked for when it opens, so it says nothing until the first ones are there.</summary>
+	[Parameter] public bool IsInCard { get; set; }
+
 	private bool IsBad => ComputedInputs.IdIn(Control) is { } id && ComputedInputs.ProblemsOf(Work.Problems, id).Any(static problem => problem.Severity == ProblemSeverity.Error);
 
 	protected override string? Key => _Part is { Now: not null } ? LiveValues.ModeKey : _Part?.Place?.Key;
+
+	protected override string? AlsoKey => IsInCard ? LiveValues.ControlsKey : null;
 
 	protected override System.Collections.Immutable.ImmutableArray<string> MoreKeys => _Part?.Now?.Keys ?? [];
 
@@ -30,7 +35,7 @@
 	protected override bool Update()
 	{
 		var before = _Text;
-		_Text = Values is not ({ IsRunning: true } or { IsWatch: true }) ? string.Empty
+		_Text = Values is not ({ IsRunning: true } or { IsWatch: true }) || IsInCard && !Values.HasControls ? string.Empty
 			: _Part is { Now: { } now } ? now.Find(Values) switch { true => "true", false => "false", _ => "no data" }
 			: _Part?.Place?.Read(Values) is { } place ? _Part?.Number is { } number ? ReportedThings.Text(place, number.Unit) : ExpressionText.Number(Math.Round(place, 2)) : "no data";
 		return _Text != before;

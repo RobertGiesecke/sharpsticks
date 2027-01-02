@@ -1,4 +1,4 @@
-@* The number of now of a value that the profile doesn't have yet, in the list below a formula. *@
+@* What something of an extension that the profile doesn't have yet is now, in the list below a formula or in a card: its number, or whether it is true. *@
 @inherits LivePart
 <span class="small offer-now d">@_Text</span>
 
@@ -13,7 +13,9 @@
 	{
 		var before = _Text;
 		// Empty while nobody has answered, and not "no data": that is an answer.
-		_Text = ReportedNow.Of(Values?.Offers, Thing) is { HasData: true, Text: var text } ? text : Values?.Offers.Of(Thing.Values[0]).Why is null ? string.Empty : "no data";
+		_Text = ReportedNow.Of(Values?.Offers, Thing) is { HasData: true, Text: var text }
+			? Thing.Values[0].IsNumber ? text : Values?.Offers.Of(Thing.Values[0]).State == OfferedState.On ? "true" : "false"
+			: Values?.Offers.Of(Thing.Values[0]).Why is null ? string.Empty : "no data";
 		return _Text != before;
 	}
 }

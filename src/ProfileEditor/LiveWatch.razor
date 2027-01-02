@@ -1,4 +1,4 @@
-@* Shows nothing. As long as it is on the page, the positions of all controls are asked for. *@
+@* Shows nothing. As long as it is on the page, the positions of all controls are asked for, or what one extension offers. *@
 @implements IDisposable
 
 @code {
@@ -6,7 +6,10 @@
 
 	[CascadingParameter] public LiveValues? Values { get; set; }
 
-	protected override void OnInitialized() => _Watching = Values?.ShowControls();
+	/// <summary>The id of an extension. Null for the controls.</summary>
+	[Parameter] public string? Package { get; set; }
+
+	protected override void OnInitialized() => _Watching = Package is null ? Values?.ShowControls() : Values?.ShowOffers(Package);
 
 	public void Dispose() => _Watching?.Dispose();
 }

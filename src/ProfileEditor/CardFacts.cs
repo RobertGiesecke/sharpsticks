@@ -148,6 +148,11 @@ public sealed record CardPiece(GroupPart Part, string Hardware, bool IsHere, Car
 /// <param name="Id">A key of the device's groups.</param>
 public sealed record CardWhole(string Alias, string Id, string Name, ImmutableArray<CardPiece> Pieces);
 
+/// <summary>Where the value of a thing comes from.</summary>
+/// <param name="Control">An input, a state or a mode, as an expression has it.</param>
+/// <param name="Thing">What an extension offers and the profile doesn't read.</param>
+public sealed record CardNowOf(object? Control, ReportedThing? Thing = null);
+
 /// <summary>What a card says about one thing, whatever kind it is.</summary>
 public sealed record CardFacts
 {
@@ -160,6 +165,9 @@ public sealed record CardFacts
 	public CardStep? Go { get; init; }
 
 	public ImmutableArray<CardLine> Lines { get; init; } = [];
+
+	/// <summary>What says its value of now. Null for what has none.</summary>
+	public CardNowOf? Now { get; init; }
 
 	/// <summary>Null for what is no part of a control with several.</summary>
 	public CardWhole? Whole { get; init; }
@@ -434,6 +442,7 @@ public sealed record CardFacts
 				// Without a name of its own, the title is the control already. A part of a group still says what the device reports.
 				..spot.Group == States.Group || hardware.Length == 0 ? [] : new CardLine[] { new(spot.IsOutput ? "Output" : "Input", hardware) },
 			],
+			Now = end.Control is AxisSourceDto or ButtonSourceDto ? new(end.Control) : null,
 			About = about,
 			Whole = whole,
 			UsesTitle = uses.Count > 0 ? "Used by" : spot.Group == States.Group ? ZoneLinks.NotUsed(work.Document, spot.Origin) : ControlUses.NotUsed,
@@ -578,6 +587,7 @@ public sealed record CardFacts
 			Name = ModeTree.Name(mode),
 			Go = ToMode(work, mode.Id),
 			Lines = [new("Kind", "Mode"), ..lines],
+			Now = new(new LayerSourceDto { Layer = mode.Id }),
 			Rename = isMain ? null : ToMode(work, mode.Id) with { Field = CardField.ModeName },
 		};
 
@@ -613,6 +623,7 @@ public sealed record CardFacts
 				new("Kind", CustomText.Name(schema)) { More = new CardSubject.Custom(schema.Type, schema.Package) },
 				From(work, subject.Type, subject.Package, schema),
 			],
+			Now = ReportedThings.Values(work)[(subject.Type, schema.Package, null, subject.Heading, subject.Name)].FirstOrDefault() is { } thing ? new(null, thing) : null,
 		}
 		: null;
 

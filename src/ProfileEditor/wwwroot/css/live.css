@@ -152,6 +152,8 @@
 .ss .written-formula:hover, .ss .written-formula[aria-expanded=true] { border-color: var(--ac); }
 .ss .written-formula.missing { border-color: var(--bad); }
 .ss .written-formula > .formula-text { min-height: 0; padding: 3px 8px; }
+.ss .written-formula > .formula-tips { padding: 3px 8px; }
+.ss .written-formula > .formula-tips > .formula-box { cursor: pointer; }
 .ss .mode-condition { display: flex; flex-direction: column; gap: 8px; }
 .ss .mode-condition > :not(.h) { margin: 0 12px; padding-inline: 0; }
 /* The mode says already what stays. */
@@ -159,9 +161,11 @@
 .ss .mode-condition-foot { display: flex; gap: 8px; }
 .ss .mode-condition-foot > :last-child { margin-left: auto; }
 .ss .formula > textarea { position: absolute; inset: 0; height: 100%; resize: none; background: none; color: transparent; caret-color: var(--tx); outline: none; overflow: hidden; }
-/* Only for the tooltips of the boxes: the field is above the text. */
+/* The boxes again, above the field: for their cards, their tooltips and clicks. */
 .ss .formula > .formula-tips { position: absolute; inset: 0; z-index: 1; color: transparent; background: none; pointer-events: none; user-select: none; }
-.ss .formula-tips > [title] { pointer-events: auto; cursor: text; }
+.ss .formula-tips > .formula-box { pointer-events: auto; cursor: text; }
+/* While something is being selected with the mouse, the field has to get all of it. */
+.ss .formula:has(> textarea:active) > .formula-tips > .formula-box { pointer-events: none; }
 .ss .formula > textarea::selection { background: color-mix(in srgb, var(--ac) 45%, transparent); }
 .ss .formula-text .kw { color: var(--ac); font-weight: 600; }
 .ss .formula-text .of { color: var(--dim); }

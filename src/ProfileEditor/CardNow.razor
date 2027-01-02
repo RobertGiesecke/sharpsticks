@@ -1,0 +1,23 @@
+@* What the thing of a card is now, as long as somebody can say that. *@
+@if (Values is { IsRunning: true } or { IsWatch: true })
+{
+	<div class="card-line"><span class="d">Now</span><span data-line="Now">
+		@if (Now.Thing is { } thing)
+		{
+			<LiveWatch @key="thing.Package" Package="@thing.Package"/>
+			<OfferNow Thing="thing"/>
+		}
+		else if (Now.Control is { } control)
+		{
+			<LiveWatch/>
+			<LiveOperand Work="Work" Control="control" IsInCard="true"/>
+		}
+	</span></div>
+}
+
+@code {
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public CardNowOf Now { get; set; } = null!;
+}

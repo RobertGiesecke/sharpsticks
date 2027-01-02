@@ -81,6 +81,108 @@ public sealed class MeasuredValuePageTests
 		Assert.DoesNotContain("\"computed\": {", ProfileJson.Write(page.Host.Edited("numbers")), StringComparison.Ordinal);
 	}
 
+	/// <summary>Only what fits in its place is listed, beginning with what is there. Choosing that changes nothing.</summary>
+	[Fact]
+	public async Task AClickOnAValue_BeginsWithIt_AndListsWhatFits()
+	{
+		var (page, _) = await OpenAsync(Crime);
+		await using var closes = page;
+		await OpenRuleAsync(page);
+		await page.TypeAsync("[Height] > 150 and [Demo Game.Landed] and [Trigger] and [Landing]");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => Waits(page).Contains("\"number\": 150", StringComparison.Ordinal));
+		var (text, waits) = (page.One(Field).Value, Waits(page));
+
+		// A number: no state, no button, and no mode.
+		await page.ClickAsync(page.All("aside .formula-box")[0]);
+		Assert.Equal("Height", page.One(".offer.cur .nm").Text);
+		Assert.Equal(["Crime", "Height"], page.All(".offer").Select(static offer => offer.All(".nm").First().Text));
+		await page.PressAsync("Enter");
+		Assert.False(page.Has(".offer"));
+		Assert.Equal((text, waits), (page.One(Field).Value, Waits(page)));
+
+		// Something that is true or false: no number, and no axis.
+		foreach (var (box, name) in ((int, string)[])[(1, "Landed"), (2, "Trigger"), (3, "Landing")])
+		{
+			await page.ClickAsync(page.All("aside .formula-box")[box]);
+			Assert.Equal(name, page.One(".offer.cur .nm").Text);
+			string[] names = [..page.All(".offer").Select(static offer => offer.All(".nm").First().Text)];
+			Assert.Contains("Landed", names);
+			Assert.Contains("Landing", names);
+			Assert.DoesNotContain("Crime", names);
+			Assert.DoesNotContain("CrimeStat", names);
+			Assert.DoesNotContain("Brake lever", names);
+			await page.ClickAsync(".offer.cur");
+			Assert.False(page.Has(".offer"));
+			Assert.Equal((text, waits), (page.One(Field).Value, Waits(page)));
+		}
+
+		// Another one, from where it is.
+		await page.ClickAsync(page.All("aside .formula-box")[0]);
+		await page.TypeAsync("crimestat");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => page.One(Field).Value.StartsWith("[Crime]", StringComparison.Ordinal));
+	}
+
+	/// <summary>The same card as at its name anywhere else, also in a formula that is only shown.</summary>
+	[Fact]
+	public async Task AValue_HasItsCard_ButNotWhileSomebodyTypes()
+	{
+		var (page, _) = await OpenAsync(Crime);
+		await using var closes = page;
+		await OpenRuleAsync(page);
+		await page.TypeAsync("[Height] > 150 and [Landing]");
+		await page.PressAsync("Enter");
+		await page.HoverAsync(page.All("aside .formula-box")[0]);
+		Assert.False(page.Has("#control-card"));
+		await page.PassAsync(450);
+		Assert.Equal("Height", page.Text("#control-card .card-title"));
+		await page.HoverAsync(page.All("aside .formula-box")[1]);
+		await page.PassAsync(450);
+		Assert.Equal("Landing", page.Text("#control-card .card-title"));
+		await page.FocusAsync(Field);
+		await page.TypeAsync(" ");
+		Assert.False(page.Has("#control-card"));
+	}
+
+	/// <summary>The card says what it is now, and goes on saying it. Nobody has asked for those values before.</summary>
+	[Fact]
+	public async Task ACard_SaysTheValueOfNow()
+	{
+		var (page, run) = await OpenAsync(Crime);
+		await using var closes = page;
+		await OpenRuleAsync(page);
+		await page.TypeAsync("[Height] > 150 and [Landing]");
+		await page.PressAsync("Enter");
+		await page.HoverAsync(page.All("aside .formula-box")[0]);
+		await page.PassAsync(450);
+		await page.UntilAsync(() => page.Has("#control-card") && run.Asked[^1].Controls);
+		run.MoveComputed("height", 1966.0);
+		await page.UntilAsync(() => Now() == "1966 m");
+		run.MoveComputed("height", null);
+		await page.UntilAsync(() => Now() == "no data");
+		await page.HoverAsync(page.All("aside .formula-box")[1]);
+		await page.PassAsync(450);
+		await page.UntilAsync(() => page.Text("#control-card .card-title") == "Landing" && Now() == "false");
+
+		string Now() => page.Has("#control-card [data-line=Now]") ? page.Text("#control-card [data-line=Now]").Trim() : "";
+	}
+
+	/// <summary>Also those that the profile doesn't read yet.</summary>
+	[Fact]
+	public async Task TheStatesOfAnExtension_SayInTheListWhatTheyAreNow()
+	{
+		var (page, run) = await OpenAsync();
+		await using var closes = page;
+		run.Offers = [("demo.value", "Demo.Game", [OfferedState.Number, OfferedState.NoData]), ("demo.old", "Demo.Game", [OfferedState.NoData]), ("demo.state", "Demo.Game", [OfferedState.On])];
+		await OpenRuleAsync(page);
+		await page.TypeAsync("landed");
+		await page.UntilAsync(() => page.Text(".offer .offer-now") == "true");
+		run.Offers[2].Values[0] = OfferedState.Off;
+		run.SendOffers();
+		await page.UntilAsync(() => page.Text(".offer .offer-now") == "false");
+	}
+
 	/// <summary>The profile calls it "How high". Who types the game's word for it finds it too.</summary>
 	[Fact]
 	public async Task ANamedValue_IsFoundByTheNameOfTheGameToo()

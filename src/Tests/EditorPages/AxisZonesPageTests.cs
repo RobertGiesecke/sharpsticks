@@ -163,7 +163,8 @@ public sealed class AxisZonesPageTests
 		await page.PressAsync("Shift+ArrowRight");
 		Assert.Equal("States, 2 zones", page.Text(".axis-title"));
 		Assert.Equal(2, page.All("#state-chosen > div").Count);
-		Assert.Contains("0.4 to 0.6", page.Text("#state-chosen"), StringComparison.Ordinal);
+		// The axis goes from -1 to 1 in the list of inputs, so its zones do everywhere. The profile keeps its own numbers.
+		Assert.Contains("−0.2 to 0.2", page.Text("#state-chosen"), StringComparison.Ordinal);
 		await page.ClickAsync("#state-zones-equal");
 		await page.UntilAsync(() => Edges(page.Host.Stored("states")) == "0 to 0.1, 0.4 to 0.55, 0.55 to 0.7, 0.5 to 1");
 
@@ -181,7 +182,7 @@ public sealed class AxisZonesPageTests
 		Assert.Equal("ZONE3", page.One("main .row.ctl.on")["data-control"]);
 		Assert.True(page.Has("#state-name"));
 		await page.ClickAsync("main .row.ctl[data-control=ZONE1]");
-		Assert.Equal("0.1", page.One(Setting("max")).Value);
+		Assert.Equal("-0.8", page.One(Setting("max")).Value);
 	}
 
 	private static string Setting(string name) => $"[id^=custom-computed-][id$=-settings-{name}]";
@@ -196,13 +197,13 @@ public sealed class AxisZonesPageTests
 		await page.EnterAsync("#state-zones-count", "5");
 		await page.UntilAsync(() => page.Host.Stored("states").Computed!.Count == 6);
 		// Nobody asked for them in the lists.
-		Assert.DoesNotContain("0.1 to 0.25", page.Text("#controls"), StringComparison.Ordinal);
+		Assert.DoesNotContain("−0.8 to −0.5", page.Text("#controls"), StringComparison.Ordinal);
 		await page.FocusAsync("#state-strip");
 		await page.PressAsync("Escape");
 		// From the low end of the axis, whichever was made first.
 		Assert.Equal(["1", "2", "3", "4", "5"], page.All("#state-chosen button").Select(static zone => zone.Text.Split(':')[0]));
-		Assert.Contains("0.1 to 0.25", page.Text("#state-chosen"), StringComparison.Ordinal);
-		Assert.Contains("0.25 to 0.4", page.Text("#state-chosen"), StringComparison.Ordinal);
+		Assert.Contains("−0.8 to −0.5", page.Text("#state-chosen"), StringComparison.Ordinal);
+		Assert.Contains("−0.5 to −0.2", page.Text("#state-chosen"), StringComparison.Ordinal);
 
 		// The third one is selected and goes too. The second one has a route.
 		await page.EnterAsync("#state-zones-count", "1");
@@ -257,8 +258,8 @@ public sealed class AxisZonesPageTests
 	{
 		await using var page = await OpenStateAsync("zone2");
 		await DragAsync(page, "#state-strip", "[data-edge='zone2/from']", -0.05, -0.1, -0.2);
-		Assert.Equal(("0.2", "0.6"), (page.One(Setting("min")).Value, page.One(Setting("max")).Value));
+		Assert.Equal(("-0.6", "0.2"), (page.One(Setting("min")).Value, page.One(Setting("max")).Value));
 		await page.ClickAsync("#undo");
-		Assert.Equal("0.4", page.One(Setting("min")).Value);
+		Assert.Equal("-0.2", page.One(Setting("min")).Value);
 	}
 }

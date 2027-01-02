@@ -9,12 +9,12 @@ internal static class PickerRules
 	private const string ModesGroup = "Modes";
 
 	/// <summary>Asks for the axis or the value that a rule follows. The mouse is left out: it has no place where it stays.</summary>
-	public static PickerPage Along(Workspace work, string title, Action<AxisSourceDto, Func<ProfileDocument, ProfileDocument>?> done) =>
+	public static PickerPage Along(Workspace work, string title, Action<AxisSourceDto, Func<ProfileDocument, ProfileDocument>?> done, AxisSourceDto? now = null) =>
 		PickerControls.InputOfCondition(work, title, static control => control is AxisSourceDto and not MouseAxisSourceDto, picked =>
 		{
 			done((AxisSourceDto)picked.Value, picked.Prepare);
 			return null;
-		}, NumberKinds.Both);
+		}, NumberKinds.Both) with { InUse = PickerExpressions.InUse(work.Document, now) };
 
 	/// <param name="work">The profile.</param>
 	/// <param name="title">The question.</param>
@@ -30,7 +30,7 @@ internal static class PickerRules
 			InUse = now switch
 			{
 				InputConditionDto input => PickerExpressions.InUse(work.Document, input.Source),
-				LayerConditionDto mode => item => item.Of is CardSubject.Mode other && ProfileIds.Comparer.Equals(other.Id, mode.Layer),
+				LayerConditionDto mode => PickerExpressions.InUse(mode.Layer),
 				_ => null,
 			},
 			// The main one last: it always holds, so it only makes sense behind all other rules.

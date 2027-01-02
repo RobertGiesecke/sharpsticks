@@ -43,6 +43,9 @@ public sealed record OpenCard(string Anchor, ImmutableArray<CardFacts> Parts, Mo
 	/// <summary>The tooltip of the element, which would otherwise open on top of the card.</summary>
 	public string? Hint { get; init; }
 
+	/// <summary>Something that is in use is open below the element, so the card stands above it.</summary>
+	public bool IsAbove { get; init; }
+
 	/// <summary>Beside a list, for one of its lines: only to read, because the keys and the focus belong to the list.</summary>
 	public bool IsBeside { get; init; }
 }
@@ -362,6 +365,7 @@ public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, TimeProvid
 			Subject = subject,
 			Hint = HintOf(_Title, hint, parts, _Title is null ? null : ModeDom.Text(js, anchor)),
 			IsBeside = beside is not null,
+			IsAbove = beside is null && ModeDom.Matches(js, anchor, ".has-list *"),
 		};
 
 		// Set in the page itself: telling every element about each card would draw all of them.

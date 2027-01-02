@@ -136,7 +136,9 @@ public static class States
 		switch (state.Type)
 		{
 			case BuiltInSources.AxisZone:
-				return $"{Source(BuiltInSources.AxisIn(state), "Missing axis")}{(isInverted ? " outside" : null)} {Edge(state, Setting.Min)} to {Edge(state, Setting.Max)}";
+				// In the range that the axis has now, as its bar shows them. With another deadzone it has no place there, and keeps its own numbers.
+				var zone = ZoneLinks.AxisNow(document, state, null) is { } axis ? ZoneLinks.As(document, state, axis, null) ?? state : state;
+				return $"{Source(BuiltInSources.AxisIn(state), "Missing axis")}{(isInverted ? " outside" : null)} {Edge(zone, Setting.Min)} to {Edge(zone, Setting.Max)}";
 			case BuiltInSources.ValueZone:
 				var value = BuiltInSources.AxisIn(state);
 				var edges = Number(state, Setting.Min) is { } min && Number(state, Setting.Max) is { } max ? ValueNumbers.Zone(min, max, value is null ? null : CustomNames.UnitOf(document, value)) : "?";
@@ -313,7 +315,7 @@ public static class States
 	/// <summary>All zones on the axis of this one, with itself and as <see cref="OnAxis"/> has them. Only it alone if it has no axis.</summary>
 	public static ImmutableArray<StateEntry> OnSameAxis(ProfileDocument document, string id, CustomKinds? kinds)
 		=> Find(document, id) is not { } state ? []
-			: BuiltInSources.AxisIn(state) is { } axis ? OnAxis(document, axis, kinds)
+			: (ZoneLinks.AxisNow(document, state, kinds) ?? BuiltInSources.AxisIn(state)) is { } axis ? OnAxis(document, axis, kinds)
 			: [..All(document).Where(entry => ProfileIds.Comparer.Equals(entry.Id, id))];
 
 	/// <summary>
@@ -502,6 +504,6 @@ public static class States
 		double Move(double position) => Math.Round(AxisMath.Normalize(DetailsInput.Raw(position, used), own), 4) + 0.0;
 	}
 
-	private static JsonNode? Node(AxisSourceDto source) => JsonSerializer.SerializeToNode(source, ProfileJsonContext.Default.AxisSourceDto);
+	internal static JsonNode? Node(AxisSourceDto source) => JsonSerializer.SerializeToNode(source, ProfileJsonContext.Default.AxisSourceDto);
 	private static JsonNode? Node(ButtonSourceDto source) => JsonSerializer.SerializeToNode(source, ProfileJsonContext.Default.ButtonSourceDto);
 }

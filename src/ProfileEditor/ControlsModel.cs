@@ -61,6 +61,9 @@ public sealed record ControlLine
 	/// <summary>It is one of the States tab.</summary>
 	public bool IsState { get; init; }
 
+	/// <summary>A state that is a zone of an axis or value.</summary>
+	public bool IsZone { get; init; }
+
 	/// <summary>A zone that is only on the bar of its axis or value, see <see cref="ControlGroup.Zones"/>.</summary>
 	public bool IsUnlisted { get; init; }
 
@@ -1023,7 +1026,7 @@ public sealed class ControlsModel
 	private ControlLine State(StateEntry entry) => Line(States.Group, new ComputedButtonSourceDto { Source = entry.Id }) with
 	{
 		Words = ComputedInputs.Find(_Document, entry.Id) is { } source && ComputedInputs.OfferedName(_Document, _Work.Kinds, source) is { } offered ? [offered] : [],
-		Label = entry.Label, IsState = true, IsUnlisted = !States.IsListed(entry.State),
+		Label = entry.Label, IsState = true, IsZone = BuiltInSources.IsZone(entry.State), IsUnlisted = !States.IsListed(entry.State),
 		About = entry.State.Name is { Length: > 0 } ? States.Describe(_Document, entry.State) : null,
 	};
 

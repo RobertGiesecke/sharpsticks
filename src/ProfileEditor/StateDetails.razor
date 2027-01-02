@@ -12,7 +12,8 @@
 @{
 	var id = state is null ? null : Id;
 	List<ControlUse> uses = state is null ? [] : ControlsModel.Uses(Work, States.Group, Line!.Origin);
-	var input = Of ?? States.Input(state!);
+	// A zone is shown in the range that its axis has now, wherever it is looked at.
+	var input = Of ?? (BuiltInSources.IsZone(state) ? ZoneLinks.AxisNow(Work.Document, state!, Work.Kinds) : States.Input(state!));
 	var source = input is null ? null : new RouteText(Work.Document).SourceOf(input);
 	var readAxis = input as AxisSourceDto;
 	var reading = readAxis is null ? null : States.Reading(Work.Document, readAxis, Work.Kinds);
@@ -312,7 +313,7 @@ else
 	</div>;
 
 	/// <summary>What the zones are on. Null if that is missing, or if it is no zone.</summary>
-	private AxisSourceDto? Axis => Of ?? (Line is null || States.Find(Work.Document, Line.Origin) is not { } state ? null : BuiltInSources.IsZone(state) ? BuiltInSources.AxisIn(state) : null);
+	private AxisSourceDto? Axis => Of ?? (Line is null || States.Find(Work.Document, Line.Origin) is not { } state ? null : BuiltInSources.IsZone(state) ? ZoneLinks.AxisNow(Work.Document, state, Work.Kinds) : null);
 
 	private Task ChooseAsync() => _Choice.Head is { } head ? ProfileIds.Comparer.Equals(head, Line?.Origin) ? Task.CompletedTask : OnSelect.InvokeAsync(head)
 		: Of is not null && Line is not null ? OnSelect.InvokeAsync(null) : Task.CompletedTask;

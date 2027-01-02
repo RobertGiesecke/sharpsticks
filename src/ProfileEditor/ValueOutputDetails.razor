@@ -387,7 +387,7 @@
 		{
 			var (before, after) = (RuleZones.Strip(Work, rule), RuleZones.Strip(Work, along));
 			Choose(output.Id, rule.Id, one => RuleZones.Onto(one, along, before, after), prepare);
-		}), $"{RowId(index)}-when");
+		}, rule.Along), $"{RowId(index)}-when");
 	}
 
 	private void AskOnly(ValueOutputDto output, OutputRuleDto rule, int index)

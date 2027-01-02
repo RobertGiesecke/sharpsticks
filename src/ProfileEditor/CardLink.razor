@@ -15,7 +15,7 @@ else
 @code {
 	private static int _Count;
 
-	private readonly string _Id = $"card-link-{++_Count}";
+	private readonly string _Id = $"card-link-{Interlocked.Increment(ref _Count)}";
 
 	[CascadingParameter] public ControlCards? Cards { get; set; }
 

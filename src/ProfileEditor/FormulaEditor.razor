@@ -5,10 +5,10 @@
 @inject IJSRuntime Js
 @inject TimeProvider Clock
 @implements IDisposable
-<div class="formula">
+<div class="formula @(_Offers.Count > 0 ? "has-list" : null)">
 	<FormulaText Work="Work" Formula="_Formula" IsEdited="true" HidesMistake="IsWriting" OnBox="Take"/>
 	<textarea id="@FieldId" spellcheck="false" autocomplete="off" aria-label="@Label" aria-invalid="@(_Formula.Problem is null ? null : "true")" aria-autocomplete="list" aria-controls="@(_Offers.Count > 0 ? $"{Id}-offers" : null)"
-	          aria-activedescendant="@(_Offers.Count > 0 && _Pick >= 0 ? OfferId(_Pick) : null)" title="Write what has to be true, with “and”, “or”, “not” and brackets. Ctrl+Space shows what fits, Enter ends it, and Shift+Enter begins a line." data-action="Edit the formula"
+	          aria-activedescendant="@(_Offers.Count > 0 && _Pick >= 0 ? OfferId(_Pick) : null)" title="@(_Offers.Count > 0 ? null : "Write what has to be true, with “and”, “or”, “not” and brackets. Ctrl+Space shows what fits, Enter ends it, and Shift+Enter begins a line.")" data-action="Edit the formula"
 	          @bind:get="_Text" @bind:set="Type" @bind:event="oninput" @onkeydown="OnKey" @onkeyup="OnKeyUp" @onclick="OnClick" @onfocusin="OnFocus" @onfocusout="OnLeave"></textarea>
 </div>
 @if (_Offers.Count > 0)
@@ -593,22 +593,27 @@ else if (_Formula.Problem is null)
 		var (group, typed) = dot < 0 ? (string.Empty, _Caret.Typed) : (FormulaScope.Key(_Caret.Typed[..dot].Replace(".axes", "", StringComparison.OrdinalIgnoreCase).Replace(".buttons", "", StringComparison.OrdinalIgnoreCase)), _Caret.Typed[(dot + 1)..]);
 		var heard = _Ears?.Ears.Heard;
 		var used = heard is null ? [] : PickerSearch.Used(heard.Entries.Where(entry => !entry.IsUnsure || entry == heard.Likely).Select(static entry => entry.Item), typed);
-		var rows = (List<PickerRow>)[..used, ..PickerSearch.Rows(known.Page, typed).Where(row => !row.Item.IsNew && Fits(row.Item))];
+		used.RemoveAll(row => !IsLike(row.Item));
+		var rows = (List<PickerRow>)[..used, ..PickerSearch.Rows(known.Page, typed).Where(row => !row.Item.IsNew && IsOfGroup(row.Item) && IsLike(row.Item))];
 		string? last = null;
+		// What is there now. The list begins with it, and choosing it changes nothing.
+		var isThere = box is null ? null : PickerExpressions.InUse(Work.Document, box.Term.Source);
 		foreach (var (item, index) in rows.Select(static (row, index) => (row.Item, index)))
 		{
 			var heading = index < used.Count ? PickerSearch.Detected : item.Group;
-			_Offers.Add(new(item.Text, WithoutType(item), () => Take(item))
+			_Offers.Add(new(item.Text, WithoutType(item), () => TakeOther(item))
 			{
 				Heading = heading.Length > 0 && heading != last ? heading : null, Refusal = item.Refusal?.Text, Fix = item.Refusal?.Fix, Item = item,
 				Control = item.Of switch { CardSubject.Control { End.Control: { } control } when control is ButtonSourceDto or AxisSourceDto => control, CardSubject.Mode mode => new LayerSourceDto { Layer = mode.Id }, _ => null },
-				Thing = item.Mark?.Line.Thing is { Number: not null } thing ? thing : null,
+				Thing = item.Mark?.Line.Thing,
 			});
 			last = heading;
 		}
 
 		_Pick = typed.Length == 0 && heard?.Likely is { } likely && _Offers.FindIndex(offer => ReferenceEquals(offer.Item, likely.Item)) is >= 0 and var reacted ? reacted
-			: rows.Count == 0 ? -1 : PickerSearch.First(rows, used.Count, typed);
+			: rows.Count == 0 ? -1
+			: box is not null && typed.Length == 0 ? _Offers.FindIndex(used.Count, offer => isThere?.Invoke(offer.Item!) == true)
+			: PickerSearch.First(rows, used.Count, typed);
 		// The one that is called exactly so, else one that starts like that, and not one in whose name it is somewhere too.
 		if (typed.Length > 0 && used.Count == 0 && FormulaScope.Key(typed) is { Length: > 0 } key)
 		{
@@ -635,8 +640,23 @@ else if (_Formula.Problem is null)
 
 		static string? About(NumberFacts? number) => number is null ? null : ValueNumbers.Usual(number) is { } usual ? $", usually {usual}" : number.Unit is { } unit ? $" in {unit}" : null;
 
-		bool Fits(PickerItem item) => (group.Length == 0 || FormulaScope.Key($"{item.Group} {item.Sub}").Contains(group, StringComparison.Ordinal))
-			&& (box is not { Beside: null } || item.Of is not CardSubject.Control { End.Control: { } control } || control is AxisSourceDto == box.Term.IsCompared && ComputedInputs.NumberOf(Work, control) is null == box.Term.Number is null);
+		bool IsOfGroup(PickerItem item) => group.Length == 0 || FormulaScope.Key($"{item.Group} {item.Sub}").Contains(group, StringComparison.Ordinal);
+
+		bool IsLike(PickerItem item) => box is not { Beside: null } || PickerExpressions.IsLike(Work, item, box.Term.Source);
+
+		void TakeOther(PickerItem item)
+		{
+			if (isThere?.Invoke(item) != true)
+			{
+				Take(item);
+				return;
+			}
+
+			_Selection = (box!.To, box.To);
+			_SelectNext = _Selection;
+			_IsFocusDue = true;
+			Close();
+		}
 	}
 
 	private bool Choose(int index)

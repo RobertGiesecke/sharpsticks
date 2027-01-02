@@ -546,7 +546,7 @@ public static class PickerControls
 	private static MarkedControl MarkOf((ControlGroup Group, ControlLine Line) entry) => new(entry.Group.Id, entry.Line, entry.Line.Control is AxisTargetDto or ButtonTargetDto);
 
 	// Two routes of one mode can't move the same output axis, so the list says which ones are taken.
-	private static string Category(ControlLine line) => IsTaken(line) ? "in use here" : line.Number is not null ? "Value" : IsAxis(line.Control!) ? "Axis" : line.IsState ? "State" : "Button";
+	private static string Category(ControlLine line) => IsTaken(line) ? "in use here" : line.Number is not null ? "Value" : IsAxis(line.Control!) ? "Axis" : line.IsZone ? "Zone" : line.IsState ? "State" : "Button";
 
 	private static bool IsTaken(ControlLine line) => line is { Control: AxisTargetDto, IsOwn: true };
 }

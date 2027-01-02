@@ -33,8 +33,8 @@ public static class PickerSteps
 	public static PickerPage Change(Workspace work, ModeStep step, Action<Picked<ModeStep>> done) => step.Actions[0] switch
 	{
 		WaitDto wait => Wait(wait.DurationMs, done),
-		ActivateLayerDto => Mode(work, true, done),
-		DeactivateLayerDto => Mode(work, false, done),
+		ActivateLayerDto enter => Mode(work, true, done) with { InUse = PickerExpressions.InUse(enter.Layer) },
+		DeactivateLayerDto leave => Mode(work, false, done) with { InUse = PickerExpressions.InUse(leave.Layer) },
 		CycleLayersActionDto => Cycle(work, [], done),
 		MoveMouseDto move => MouseBy(move, done),
 		MoveMouseToDto move => MouseTo(move, done),
