@@ -9,7 +9,8 @@ public sealed class RoutingEverythingTests : IDisposable
 	private readonly FakeJoystickDevice _Stick;
 	private readonly FakeJoystickDevice _Throttle;
 	private readonly FakeOutputDevice _Output;
-	private readonly DeclaredOutputDevice _Declared = DeclaredOutputDevices.Register(1, 8, [Axis.X, Axis.Y, Axis.Z]);
+	/// <summary>It stays declared for all other tests, and none of them has this number.</summary>
+	private readonly DeclaredOutputDevice _Declared = DeclaredOutputDevices.Register(68, 8, [Axis.X, Axis.Y, Axis.Z]);
 
 	public RoutingEverythingTests()
 	{
@@ -77,10 +78,11 @@ public sealed class RoutingEverythingTests : IDisposable
 	[Fact]
 	public void ASetup_RunsWithIt()
 	{
+		var output = new DeclaredOutputDevice(_Output.DeviceId, 8, [Axis.X, Axis.Y, Axis.Z]);
 		using var runtime = _Fakes.BuildRuntime(new()
 		{
 			Name = "test", ConnectedDevices = _Fakes.InputDevices,
-			Routes = [_Stick.RouteAllTo(_Declared), _Stick.BindButton(1).RouteTo(_Declared.BindButton(7))],
+			Routes = [_Stick.RouteAllTo(output), _Stick.BindButton(1).RouteTo(output.BindButton(7))],
 		});
 		_Stick.SetAxisValue(Axis.Y, 0.5);
 		_Stick.PressButton(1);

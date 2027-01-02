@@ -23,7 +23,8 @@ public class ExtensionUsePlaceTests
 			{ "id": "green", "name": "Gear lamp", {{Custom}}, "rules": [
 				{ "id": "a", "when": { "kind": "mode", "layer": "landing" }, "value": { "type": "acme.one", "package": "Acme.All" } },
 				{ "id": "b", "when": { "kind": "mode", "layer": "main" }, "value": { "type": "acme.one", "package": "Acme.All" } }] },
-			{ "id": "red", "name": "Fire lamp", {{Custom}} }]
+			{ "id": "red", "name": "Fire lamp", {{Custom}} }],
+		"companions": [{ "type": "acme.one", "package": "Acme.All", "settings": {} }]
 		"""));
 
 	private static readonly Extension _Row = new() { Id = "Acme.All" };

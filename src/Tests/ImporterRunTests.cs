@@ -57,13 +57,14 @@ public sealed class ImporterRunTests : CustomBuildTestBase
 		InProcessProxy? last = null;
 		_StartProxy = () => last = new(static () => CustomTypes.All);
 		var hasBegun = false;
+		var gate = TestImporter.Gate = new();
 		var import = Import("bad.slow", began: () => Volatile.Write(ref hasBegun, true));
 		// Before that, the program says what it has, which has a time limit too.
 		await Until(() => Volatile.Read(ref hasBegun));
 		await PassUntilOver(_Answers, import);
 		Assert.Equal("The extension for Test files didn’t answer within 120 seconds.", Assert.Single((await Fails(import)).Problems).Message);
 		Assert.True(last!.IsKilled.IsSet);
-		TestImporter.Gate.Release();
+		gate.Set();
 	}
 
 	[Fact]
@@ -74,12 +75,13 @@ public sealed class ImporterRunTests : CustomBuildTestBase
 		InProcessProxy? last = null;
 		_StartProxy = () => last = new(static () => CustomTypes.All);
 		var hasBegun = false;
+		var gate = TestImporter.Gate = new();
 		var import = Import("bad.slow", cancellation: cancel.Token, began: () => Volatile.Write(ref hasBegun, true));
 		await Until(() => Volatile.Read(ref hasBegun));
 		cancel.Cancel();
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => import.WaitAsync(_Patience));
 		Assert.True(last!.IsKilled.IsSet);
-		TestImporter.Gate.Release();
+		gate.Set();
 	}
 
 	/// <summary>Nobody's broken code for all profiles is in its program.</summary>
@@ -99,8 +101,8 @@ public sealed class ImporterRunTests : CustomBuildTestBase
 [ImportsFiles("Test file", ".throws", ".slow")]
 public sealed record TestImporter : IProfileImporter
 {
-	/// <summary>Lets go of a slow one, so that its thread ends.</summary>
-	internal static SemaphoreSlim Gate { get; } = new(0);
+	/// <summary>Lets go of a slow one, so that its thread ends. Each test has its own, because a thread of the one before can still come to it.</summary>
+	internal static ManualResetEventSlim Gate { get; set; } = new();
 
 	public ProfileImportResult Import(ProfileImportRequest request)
 	{
