@@ -175,7 +175,7 @@ public partial class Editor
 			}
 		}
 
-		(_Work, _OldDraft, _Search, _ShowHistory, _ShowSettings, _ShowProblems, _AsksToRun, _Others) = (null, null, null, false, false, false, false, 0);
+		(_Work, _OldDraft, _Search, _ShowHistory, _ModesAt, _ShowSettings, _ShowProblems, _AsksToRun, _Others) = (null, null, null, false, null, false, false, false, 0);
 		CommandFailure = null;
 		(_Unread, _UnreadPlace) = (file, (place ?? new() { Profile = file.Id }) with { Profile = file.Id });
 		_FocusNext = FocusUnread;

@@ -156,8 +156,12 @@ else
 		{
 			<SettingsPage OnClose="CloseSettings">@NoticesNow</SettingsPage>
 		}
-		<div class="body @(_ShowSettings ? "off" : null)" id="@DetailsSplit.RowId">
-			<ModePane Work="work" IsRunning="@(Word == "running" && ShowsRunning)" PausedMode="@(ShowsRunning ? StartText.PausedMode(OpenProfile) : null)"/>
+		<div class="body @(_ShowSettings ? "off" : null) @(_Modes.IsHidden ? "no-modes" : null)" id="@DetailsSplit.RowId">
+			<ModePane @ref="_ModePane" Work="work" IsHidden="_Modes.IsHidden" OnHide="HideModes" IsRunning="@(Word == "running" && ShowsRunning)" PausedMode="@(ShowsRunning ? StartText.PausedMode(OpenProfile) : null)"/>
+			@if (!_Modes.IsHidden)
+			{
+				<ModesSplit/>
+			}
 			<main @onclick="MainClick" @onkeydown="MainKey">
 				@switch (_Tab)
 				{
@@ -178,7 +182,7 @@ else
 						             ShowsRunning="ShowsRunning" Stamp="_VersionStamp" Flush="SaveDraftAsync" Branches="OpenProfile?.Branches ?? []" RunningBranch="@(OpenProfile?.Open ?? BranchList.MainId)" OnAsk="page => _Asker.Open(page)"/>
 						break;
 					default:
-						<RoutesPane @key="_ListKey" Work="work" Tabs="Tabs" TakesFocus="_FieldToFocus is null" OnAdd="AddRoute"/>
+						<RoutesPane @key="_ListKey" Work="work" Tabs="Tabs" NamesMode="!_Modes.IsHidden" TakesFocus="_FieldToFocus is null" OnAdd="AddRoute"/>
 						break;
 				}
 				@* The Profile tab is about the profile as a whole, which has no device to show. *@
@@ -271,6 +275,11 @@ else
 		@if (_Search is not null)
 		{
 			<SearchPopup Items="_Search" Here="@_SearchHere" New="NewItems" OnRun="RunAsync" OnClose="CloseSearch"/>
+		}
+		@if (_ModesAt is { } modesAt)
+		{
+			<ModeList Work="work" At="modesAt" IsRunning="@(Word == "running" && ShowsRunning)" PausedMode="@(ShowsRunning ? StartText.PausedMode(OpenProfile) : null)"
+			          OnPick="PickMode" OnAdd="AddModeFromList" OnSetUp="SetUpMode" OnShow="ShowModes" OnClose="CloseModes"/>
 		}
 		<PickerDialog @ref="_Asker"/>
 		<ControlCard Cards="_Cards" Work="work" Host="_Host"/>
@@ -464,6 +473,12 @@ else
 
 	// The buttons that switch the middle of the page. Each pane puts them at the start of its header line.
 	private RenderFragment Tabs => @<text>
+		@if (_Modes.IsHidden)
+		{
+			<button class="b modes-open @(_ModesAt is null ? null : "on")" id="@ModesButton" data-menu-of="mode" data-action="Choose a mode…" data-anywhere aria-haspopup="listbox" aria-expanded="@(_ModesAt is null ? "false" : "true")" title="The mode that is shown. Click to choose another one, or to show the modes at the left again." @onclick="OpenModes">
+				<span class="nm">@ModeTree.Name(_Work!.Layer)</span><svg width="10" height="10" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5L7 9L11 5" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg>
+			</button>
+		}
 		@TabButton(Tab.Routes, "What this mode does, one line per route.")
 		@TabButton(Tab.Inputs, "Every button and axis of a device, with or without a route.")
 		<button class="b @(ShowsStates ? "on" : null)" id="tab-states" data-action="@(ShowsStates ? "" : "Show States")" data-anywhere title="Things that are true or false and can be used like a button: an axis inside a zone, a program that runs or is in front." @onclick="ShowStates">States</button>
@@ -502,6 +517,8 @@ else
 	{
 		_ProblemFields = new(() => _Work, static work => PaneSelection.Of(work).Device, static work => PaneSelection.Of(work).ShowsPrecision, ShownModifier);
 		_Advanced = new(Js);
+		_Modes = new(Js);
+		_Modes.Changed += StateHasChanged;
 		_Notices = new(Clock);
 		_TypedNumber = new(Clock);
 		_Pointer = new(Js);

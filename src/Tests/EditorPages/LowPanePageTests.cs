@@ -187,6 +187,7 @@ public sealed class LowPanePageTests
 		async Task PlaceAsync(double width)
 		{
 			await page.PlaceAsync("#page-body", 0.0, 900.0, 1400.0);
+			await page.PlaceAsync("#modes-pane", 0.0, 900.0, 288.0);
 			await page.PlaceAsync(Pane, 0.0, 900.0, width, 1400.0 - width);
 		}
 	}

@@ -531,7 +531,7 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 					browser.Renderer.Forget();
 					return null;
 				case "checkVisibility":
-					return true;
+					return Now.Closest("[hidden]") is null;
 				case "getBoundingClientRect":
 					var top = browser.Tops.GetValueOrDefault(element.Path);
 					var height = browser.Heights.GetValueOrDefault(element.Path);

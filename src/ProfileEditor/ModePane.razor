@@ -10,12 +10,16 @@
 	var rows = ModeTree.Rows(layers, _Filter);
 	var names = new RouteText(document);
 }
-<nav aria-label="Modes">
+<nav aria-label="Modes" id="@ModesColumn.PaneId" hidden="@IsHidden">
 	<div class="h">Modes @if (_Filter.Length > 0)
 		{
 			<span class="m live" id="mode-filter">@_Filter</span>
 		}
 		<button class="q" id="mode-add" data-menu="mode-add" data-action="Add child mode to @ModeTree.Name(mode)" style="margin-left: auto" title="Create a mode under the selected one. It starts with all its routes." @onclick="AddChild">Add child</button>
+		@if (!IsHidden)
+		{
+			<button class="q" id="modes-hide" data-action="Hide modes" data-about="" aria-expanded="true" aria-controls="@ModesColumn.PaneId" title="Hide the modes to make room for the lists. A button before the tabs then says which one is shown, and changes it." @onclick="OnHide">Hide</button>
+		}
 	</div>
 	<div id="mode-tree" tabindex="0" aria-label="Mode tree. Type to filter." @ref="_Tree" @onkeydown="OnTreeKey"
 	     @onpointermove="TreeMoves" @onpointerup="OnTreeUp" @onpointercancel="CancelDrag">
@@ -242,6 +246,11 @@
 	/// <summary>The id of the mode that the profile comes back in, while it is paused.</summary>
 	[Parameter] public string? PausedMode { get; set; }
 
+	/// <summary>See <see cref="ModesColumn"/>.</summary>
+	[Parameter] public bool IsHidden { get; set; }
+
+	[Parameter] public EventCallback OnHide { get; set; }
+
 	protected override void OnAfterRender(bool firstRender)
 	{
 		if (_FocusNext is { } id)
@@ -354,7 +363,8 @@
 		}
 	}
 
-	private void AddChild()
+	/// <summary>Creates a mode under the selected one and selects it.</summary>
+	public void AddChild()
 	{
 		var parentId = Work.Layer.Id;
 		var id = ModeEdits.NewId(Work.Document, "m");

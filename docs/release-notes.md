@@ -71,6 +71,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - What an extension needs to reach a game or a server is set once for all profiles, below the extension on the Profile tab, which also says whether it works. A profile can have its own, and there can be several with names. The settings stay on this PC: profiles, versions and exported files only have the name.
 - When a device is unplugged or comes back, the editor says so and shows which routes wait for it.
 - Live values on routes, inputs, outputs and curves, also without running the profile.
+- The modes at the left can be made wider or narrower, or hidden. A button before the tabs then says which mode is shown, and changes it.
 - Listen: press or move a control and the editor finds it, also on a device the profile doesn't have yet or that you plug in just then. Where a key or a mouse button fits, it finds those too.
 - Listen and the lists for choosing an input also take a key you press in the editor itself, and the right and middle mouse buttons. Tab, Enter, Escape, the arrows, F2, anything with Ctrl or Alt, and the left, back and forward mouse buttons keep what they do in the editor: press those while another window is in front.
 - Every list of outputs begins with the next free one: the one after the output that you used last, and the lowest free one. A new route is Insert, the button, and Enter.

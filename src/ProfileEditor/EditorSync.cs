@@ -314,7 +314,7 @@ public partial class Editor
 			var stored = change.Stored!.Value;
 			work.Adopt(stored.Document, stored);
 			_Synced[change.Key] = new(work.Document, change.Serial);
-			(_Search, _ShowHistory, _FocusNext) = (null, false, FocusList);
+			(_Search, _ShowHistory, _ModesAt, _FocusNext) = (null, false, null, FocusList);
 			StateHasChanged();
 			return;
 		}
@@ -666,7 +666,7 @@ public partial class Editor
 		_DraftWait?.Cancel();
 		StopWatching(work);
 		CommandFailure = $"“{ProfilePicker.NameOf(work)}” was removed.";
-		(_Work, _OldDraft, _Search, _ShowHistory, _Others) = (null, null, null, false, 0);
+		(_Work, _OldDraft, _Search, _ShowHistory, _ModesAt, _Others) = (null, null, null, false, null, 0);
 		_ = SayOpenAsync();
 		_FocusNext = () => _Picker?.ShowProfiles();
 	}

@@ -3,7 +3,10 @@
 @inject IJSRuntime Js
 <div class="h">
 	@Tabs
-	<span class="rt-about"><span id="routes-mode"><CardText Of="new CardSubject.Mode(Work.Layer.Id)">@RouteRowsBuilder.ModeName(Work.Layer)</CardText></span>
+	<span class="rt-about">@if (NamesMode)
+		{
+			<span id="routes-mode"><CardText Of="new CardSubject.Mode(Work.Layer.Id)">@RouteRowsBuilder.ModeName(Work.Layer)</CardText></span>
+		}
 		<span class="d rt-count" id="routes-count" title="@_Count">@_Count</span></span>
 	@if (_Filter.Length > 0)
 	{
@@ -84,6 +87,10 @@
 
 	/// <summary>Asks for a new route. The page does that, because it can be done from every tab.</summary>
 	[Parameter] public EventCallback OnAdd { get; set; }
+
+	/// <summary>False if the button before the tabs names the mode already.</summary>
+	[Parameter] public bool NamesMode { get; set; } = true;
+
 
 	/// <summary>False if a field in the details gets the focus, because a call from here could come after that.</summary>
 	[Parameter] public bool TakesFocus { get; set; } = true;

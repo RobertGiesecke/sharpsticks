@@ -119,6 +119,12 @@ public abstract partial class SearchActionsPageTestBase
 			}
 		}
 
+		if (page.Has("#modes-open"))
+		{
+			await page.ClickAsync("#modes-open");
+			await page.ClickAsync("#modes-list [data-do=modes-show]");
+		}
+
 		await AwayAsync(page);
 	}
 

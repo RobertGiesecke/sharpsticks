@@ -1,0 +1,169 @@
+@* The list behind the button that is there while the modes at the left are hidden: the same tree, and the ways to what isn't in it. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@{
+	var document = Work.Document;
+	var name = ModeTree.Name(Work.Layer);
+}
+<div class="history-back" id="modes-menu" @onpointerdown="() => OnClose.InvokeAsync()">
+	<div class="history modes-menu" style="@Place" @onpointerdown:stopPropagation="true">
+		@if (_Filter.Length > 0)
+		{
+			<div class="m live history-filter">Filter: @_Filter</div>
+		}
+		<div id="modes-list" tabindex="0" role="listbox" aria-activedescendant="@(_At < 0 ? null : RowId(_At))" @ref="_List" @onkeydown="OnKeyAsync" @onkeydown:stopPropagation="true"
+		     aria-label="Modes. Type to filter, arrows to move, Enter to choose.">
+			<div class="modes-rows">
+				@foreach (var (index, row) in _Rows.Index())
+				{
+					var id = row.Layer.Id;
+					<button class="row mode-row @(index == _At ? "on" : null)" id="@RowId(index)" data-listed="@id" role="option" aria-selected="@(index == _At ? "true" : "false")" tabindex="-1" style="padding-left: @(10 + row.Depth * 14)px" @onclick="() => OnPick.InvokeAsync(id)">
+						<CardText Class="nm" Of="new CardSubject.Mode(id)">@ControlsFilter.Marked(row.Name, row.Hits)</CardText>
+						<LiveModeNote LayerId="@id" IsRunning="IsRunning" IsPaused="ProfileIds.Comparer.Equals(id, PausedMode)" IsHeld="ModeTree.IsHeld(document, row.Layer)" Note="@ModeTree.Note(document, row.Layer)"/>
+					</button>
+				}
+				@if (_Rows.Count == 0)
+				{
+					<p class="d" id="modes-none">No mode contains “@_Filter”.</p>
+				}
+			</div>
+			<div class="modes-more">
+				@Command(0, "modes-add", "Add child", $"Create a mode under {name}. It starts with all its routes.", OnAdd)
+				@Command(1, "modes-setup", $"Setup of {name}", "Show the modes at the left again, with the name of this one and when it is active.", OnSetUp)
+				@Command(2, "modes-show", "Show modes", "Show the modes at the left again.", OnShow)
+			</div>
+		</div>
+	</div>
+</div>
+
+@code {
+	private const int Commands = 3;
+
+	private ElementReference _List;
+	private List<ModeRow> _Rows = [];
+	private string _Filter = string.Empty;
+
+	/// <summary>The row that Enter takes, those below the modes counted on. Less than 0 if nothing is found.</summary>
+	private int _At;
+
+	private bool _Reveals = true;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>Where the button is.</summary>
+	[Parameter, EditorRequired] public ModeBox At { get; set; }
+
+	[Parameter] public bool IsRunning { get; set; }
+
+	/// <inheritdoc cref="ModePane.PausedMode"/>
+	[Parameter] public string? PausedMode { get; set; }
+
+	/// <summary>Gets the id of the mode.</summary>
+	[Parameter] public EventCallback<string> OnPick { get; set; }
+
+	[Parameter] public EventCallback OnAdd { get; set; }
+	[Parameter] public EventCallback OnSetUp { get; set; }
+	[Parameter] public EventCallback OnShow { get; set; }
+	[Parameter] public EventCallback OnClose { get; set; }
+
+	private string Place => string.Create(CultureInfo.InvariantCulture, $"left: {At.Left:0.#}px; top: {At.Bottom + 2.0:0.#}px; --top: {At.Bottom + 2.0:0.#}px");
+
+	private static string RowId(int index) => $"modes-row-{index}";
+
+	private RenderFragment Command(int number, string action, string text, string tip, EventCallback run)
+	{
+		var index = _Rows.Count + number;
+		return @<button class="row new @(index == _At ? "on" : null)" id="@RowId(index)" data-do="@action" role="option" aria-selected="@(index == _At ? "true" : "false")" tabindex="-1" title="@tip" @onclick="() => run.InvokeAsync()"><span class="nm">@text</span></button>;
+	}
+
+	protected override void OnInitialized() => Find();
+
+	protected override void OnParametersSet()
+	{
+		// Another window can have removed one.
+		_Rows = ModeTree.Rows(Work.Layers, _Filter);
+		_At = Math.Min(_At, _Rows.Count + Commands - 1);
+	}
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (firstRender)
+		{
+			await _List.FocusAsync(preventScroll: true);
+		}
+
+		if (_Reveals)
+		{
+			_Reveals = false;
+			ModeDom.Reveal(Js, RowId(_At));
+		}
+	}
+
+	/// <summary>Of all modes, the one that is shown is marked first. Of those that are found, the first.</summary>
+	private void Find()
+	{
+		_Rows = ModeTree.Rows(Work.Layers, _Filter);
+		_At = _Rows.Count == 0 ? -1 : _Filter.Length > 0 ? 0 : Math.Max(0, _Rows.FindIndex(row => ProfileIds.Comparer.Equals(row.Layer.Id, Work.Layer.Id)));
+		_Reveals = true;
+	}
+
+	private void SetFilter(string filter)
+	{
+		_Filter = filter;
+		Find();
+	}
+
+	private async Task OnKeyAsync(KeyboardEventArgs args)
+	{
+		if (args.CtrlKey || args.MetaKey || args.AltKey)
+		{
+			return;
+		}
+
+		// Before anything is awaited. Enter would also click the button that gets the focus.
+		if (args.Key is "ArrowDown" or "ArrowUp" or "Home" or "End" or "Enter" or "Escape" or "Backspace" or "Tab" or { Length: 1 })
+		{
+			ModeDom.PreventDefault(Js);
+		}
+
+		var count = _Rows.Count + Commands;
+		switch (args.Key)
+		{
+			case "ArrowDown":
+				Mark((_At + 1) % count);
+				break;
+			case "ArrowUp":
+				Mark(_At <= 0 ? count - 1 : _At - 1);
+				break;
+			case "Home":
+				Mark(0);
+				break;
+			case "End":
+				Mark(count - 1);
+				break;
+			case "Enter" when !args.Repeat && _At >= 0:
+				await (_At < _Rows.Count ? OnPick.InvokeAsync(_Rows[_At].Layer.Id) : (_At - _Rows.Count) switch
+				{
+					0 => OnAdd.InvokeAsync(),
+					1 => OnSetUp.InvokeAsync(),
+					_ => OnShow.InvokeAsync(),
+				});
+				break;
+			case "Escape" when _Filter.Length > 0:
+				SetFilter(string.Empty);
+				break;
+			// What comes after the list is behind it.
+			case "Escape" or "Tab":
+				await OnClose.InvokeAsync();
+				break;
+			case "Backspace" when _Filter.Length > 0:
+				SetFilter(_Filter[..^1]);
+				break;
+			case { Length: 1 } letter when letter != " " || _Filter.Length > 0:
+				SetFilter(_Filter + letter);
+				break;
+		}
+	}
+
+	private void Mark(int index) => (_At, _Reveals) = (index, true);
+}

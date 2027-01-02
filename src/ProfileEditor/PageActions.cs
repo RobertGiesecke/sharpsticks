@@ -22,13 +22,15 @@ public static class PageActions
 	// The lines of the lists are places, which the search has anyway. The details are for the selected one.
 	private const string Controls = ":is(button, a[href], input, select, textarea):not(main .row, main .row *, .mode-row, [role=dialog] *, [data-action=\"\"])";
 
+	private const string Modes = "#frame nav";
+
 	// From the closest to what is selected to what is always there.
 	private static readonly (string Within, bool IsHere)[] Areas =
 	[
-		("#frame aside", true), ("#frame main", true), ("#frame nav", true), ("#frame > .br-bar, #frame > .br-changes", false), ("#frame > .pc", false), ("#frame > .settings-page", false), ("#frame > .toasts", false), ("#frame > header", false),
+		("#frame aside", true), ("#frame main", true), (Modes, true), ("#frame > .br-bar, #frame > .br-changes", false), ("#frame > .pc", false), ("#frame > .settings-page", false), ("#frame > .toasts", false), ("#frame > header", false),
 	];
 
-	public static List<SearchItem> Of(IJSRuntime js)
+	public static List<SearchItem> Of(IJSRuntime js, ModesColumn modes)
 	{
 		var items = new List<SearchItem>();
 		if (js is not IJSInProcessRuntime browser)
@@ -45,10 +47,10 @@ public static class PageActions
 				for (var number = 0; number < count; number++)
 				{
 					using var control = controls.Invoke<IJSInProcessObjectReference>("item", number);
-					if (control.Invoke<bool>("checkVisibility"))
+					if (CanUse(browser, control, within, modes))
 					{
 						var isAnywhere = !isHere || Around(control, "data-anywhere") is not null;
-						items.AddRange(Read(js, control).Select(item => item with { IsHere = !isAnywhere }));
+						items.AddRange(Read(js, control, modes).Select(item => item with { IsHere = !isAnywhere }));
 					}
 				}
 			}
@@ -58,7 +60,7 @@ public static class PageActions
 		return [..items.DistinctBy(static item => item.Place is null ? (item.Title, item.Detail) : (item.Title, string.Empty))];
 	}
 
-	private static IEnumerable<SearchItem> Read(IJSRuntime js, IJSInProcessObjectReference control)
+	private static IEnumerable<SearchItem> Read(IJSRuntime js, IJSInProcessObjectReference control, ModesColumn modes)
 	{
 		var tag = control.GetValue<string>("tagName");
 		var type = tag == "INPUT" ? control.GetValue<string>("type") : null;
@@ -119,7 +121,7 @@ public static class PageActions
 			Disabled = why,
 			Run = () =>
 			{
-				Run(js, title, about, action);
+				Run(js, title, about, action, modes);
 				return Task.CompletedTask;
 			},
 		};
@@ -154,7 +156,7 @@ public static class PageActions
 	/// Does what the control does. It doesn't get the focus for that unless it is a field: the list keeps it, so that the
 	/// keys go on there.
 	/// </summary>
-	public static void Run(IJSRuntime js, MenuControl entry)
+	public static void Run(IJSRuntime js, MenuControl entry, ModesColumn modes)
 	{
 		using var controls = WithName(js, entry.Name);
 		using var control = controls.Invoke<IJSInProcessObjectReference?>("item", entry.Index);
@@ -163,6 +165,7 @@ public static class PageActions
 			return;
 		}
 
+		modes.ShowFor(control);
 		if (control.Invoke<bool>("matches", "input:not([type=checkbox], [type=radio])"))
 		{
 			Select(control);
@@ -189,7 +192,7 @@ public static class PageActions
 	/// <summary>
 	/// Looks for the control again, because the page can have replaced it since. Nothing happens if it is gone.
 	/// </summary>
-	private static void Run(IJSRuntime js, string title, string about, Action<IJSInProcessObjectReference> action)
+	private static void Run(IJSRuntime js, string title, string about, Action<IJSInProcessObjectReference> action, ModesColumn modes)
 	{
 		foreach (var (within, _) in Areas)
 		{
@@ -200,14 +203,27 @@ public static class PageActions
 				for (var number = 0; number < count; number++)
 				{
 					using var control = controls.Invoke<IJSInProcessObjectReference>("item", number);
-					if (control.Invoke<bool>("checkVisibility") && Read(js, control).Any(item => item.Title == title && item.Detail == about && item.Disabled is null))
+					if (CanUse((IJSInProcessRuntime)js, control, within, modes) && Read(js, control, modes).Any(item => item.Title == title && item.Detail == about && item.Disabled is null))
 					{
+						modes.ShowFor(control);
 						action(control);
 						return;
 					}
 				}
 			}
 		}
+	}
+
+	/// <summary>Whether the control is shown, or in the modes that are hidden while the rest of the page is shown.</summary>
+	private static bool CanUse(IJSInProcessRuntime browser, IJSInProcessObjectReference control, string within, ModesColumn modes)
+	{
+		if (within != Modes || !modes.IsHidden)
+		{
+			return control.Invoke<bool>("checkVisibility");
+		}
+
+		using var page = browser.Invoke<IJSInProcessObjectReference>("document.getElementById", DetailsSplit.RowId);
+		return page.Invoke<bool>("checkVisibility");
 	}
 
 	// As if it was clicked by hand: a picker gives the focus back to what had it.

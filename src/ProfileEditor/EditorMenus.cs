@@ -219,7 +219,7 @@ public partial class Editor
 		}
 		else
 		{
-			PageActions.Run(Js, entry.Control);
+			PageActions.Run(Js, entry.Control, _Modes);
 		}
 	}
 

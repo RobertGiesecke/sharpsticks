@@ -3,15 +3,21 @@
    fold away. Everything here is for the window's width alone, so it is in one place and not in the files of the panes. */
 
 /* 1. The lists in the middle keep 480 px for as long as the panes beside them have something to give. */
-.ss nav { flex: 0 1000000 288px; width: auto; min-width: 224px; }
+/* --modes is the width that the user has given them (ModesSplit.razor). The details give way to that first. */
+.ss nav { flex: 0 1000000 var(--modes, 288px); width: auto; min-width: min(224px, var(--modes, 224px)); }
+.ss nav[data-sized] { flex-shrink: 1000; }
+.ss nav[hidden] { display: none; }
+.ss .body.no-modes { --modes: 0px !important; }
 /* The width that the user has given the details (DetailsSplit.razor) counts as far as the others keep theirs. */
-.ss aside { flex: 0 1000000 min(var(--details, 412px), max(412px, 100% - 768px)); width: auto; min-width: 316px; }
+.ss aside { flex: 0 1000000 min(var(--details, 412px), max(412px, 100% - 480px - var(--modes, 288px))); width: auto; min-width: 316px; }
 .ss .side-split { flex: none; width: 5px; margin: 0 -2px 0 -3px; position: relative; z-index: 2; cursor: ew-resize; touch-action: none; }
 .ss .side-split:focus-visible { outline: none; background: var(--ac); }
 .ss.frame { min-width: 900px; }
 .ss main { flex: 1 1 480px; }
 /* The middle can also be that narrow in a wide window, with wide details. */
 .ss main > .h { height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 3px; padding-block: 2px; }
+/* At the right also where it has a line of its own. */
+.ss main > .h > :is(#route-add, #modifier-add) { margin-left: auto; }
 
 /* The choice of the file in Devices gets a line of its own when it doesn't fit beside the tabs, at any width. */
 
@@ -51,6 +57,14 @@
 	.ss aside .pick-zone.taps > :nth-child(4) { grid-column: 3; display: flex; gap: 8px; align-items: center; }
 	.ss aside .pick-zone.taps > :nth-child(4) > .f { flex: 1; min-width: 0; }
 }
+
+/* The same for modes that the user has made narrow. */
+.ss nav[data-narrow] > .h { height: auto; min-height: 28px; flex-wrap: wrap; column-gap: 0; padding: 2px 4px 2px 10px; }
+.ss nav[data-narrow] select { padding-inline: 2px 0; }
+.ss nav[data-narrow] .mode-active, .ss nav[data-narrow] .mode-active.wide { grid-template-columns: 48px minmax(0, 1fr) 20px 14px; row-gap: 4px; }
+.ss nav[data-narrow] .mode-step { grid-template-columns: 14px minmax(0, 1fr) 18px 14px; }
+.ss nav[data-narrow] :is(.mode-active, .mode-step) > .mode-text { grid-row: 2; grid-column: 2 / -1; }
+.ss nav[data-narrow] .mode-field { grid-template-columns: 48px minmax(0, 1fr); }
 
 /* The same for details that the user has made narrow in a wide window. A query for their own width would take what is fixed to the window out of its place. */
 .ss aside[data-narrow] .dv-axis { grid-template-columns: 52px minmax(0, 1fr) 88px; }

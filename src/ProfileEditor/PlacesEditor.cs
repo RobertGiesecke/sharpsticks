@@ -276,6 +276,7 @@ public partial class Editor
 	private async Task ShowAsync(Place place)
 	{
 		_IsMoving = true;
+		_ModesAt = null;
 		try
 		{
 			if (!IsListed(place.Profile) && FindUnread(place.Profile) is { } file)
@@ -434,6 +435,7 @@ public partial class Editor
 				_FocusNext = null;
 				StateHasChanged();
 				await Task.Yield();
+				_Modes.ShowFor(field);
 				if (!marks)
 				{
 					ModeDom.Focus(Js, field, isName);
@@ -606,7 +608,7 @@ public partial class Editor
 			return;
 		}
 
-		if (_Work is null && _Unread is null || _Search is not null || _ShowHistory || _OldDraft is not null || _AsksToRun)
+		if (_Work is null && _Unread is null || _Search is not null || _ShowHistory || _ModesAt is not null || _OldDraft is not null || _AsksToRun)
 		{
 			return;
 		}
@@ -877,7 +879,7 @@ public partial class Editor
 		}
 
 		// What the page has a button for goes by that.
-		var page = PageActions.Of(Js);
+		var page = PageActions.Of(Js, _Modes);
 		page.AddRange(_Advanced.Hidden.Select(hidden => new SearchItem(SearchGroup.Actions, hidden.Field.Action ?? ActionNames.Edit(hidden.Field.Label), hidden.About)
 		{
 			IsHere = true, Also = hidden.Field.Label, Run = () => ShowAdvancedAsync(hidden.Field.Id),
@@ -1086,6 +1088,11 @@ public partial class Editor
 		foreach (var ofModifier in ModifierActions(work))
 		{
 			yield return ofModifier;
+		}
+
+		if (_Modes.IsHidden && !_ShowSettings)
+		{
+			yield return Do("Show modes", "at the left, with their setup", ShowModes);
 		}
 
 		yield return Do("Add route…", $"to {ModeTree.Name(work.Layer)}", AddRoute, "Insert");

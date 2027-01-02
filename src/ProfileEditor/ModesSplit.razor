@@ -1,0 +1,14 @@
+@* The right edge of the modes. The details give way to them, so the width belongs to what is around both. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<SideSplit Id="modes-split" Label="Width of the modes" Tip="Drag to give the modes more or less room. (Arrow left and right, double click: as it was)"
+           PaneId="@ModesColumn.PaneId" StyleId="@DetailsSplit.RowId" Variable="--modes" StorageKey="sharpsticks.modesWidth" Usual="288" Least="160" Most="Most" IsLeft="true"/>
+
+@code {
+	private const int Widest = 400;
+
+	/// <summary>In the narrowest window they have this.</summary>
+	private const int Always = 224;
+
+	private int Most() => Math.Clamp((int)DetailsRect.Of(Js, DetailsSplit.RowId).Width - SideSplit.Lists - DetailsSplit.Least, Always, Widest);
+}

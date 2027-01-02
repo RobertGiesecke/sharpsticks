@@ -10,6 +10,15 @@
 .ss .mode-active.written { row-gap: 4px; }
 .ss .mode-active.written > .mode-formula { grid-row: 2; grid-column: 1 / -1; }
 .ss .mode-active.written > .mode-control-remove { grid-column: -2; }
+/* While the modes are hidden: the button before the tabs, and its list (ModeList.razor). */
+.ss .modes-open { display: flex; align-items: center; gap: 6px; max-width: 160px; margin-right: 6px; font-weight: 600; }
+.ss .modes-open svg { flex: none; }
+.ss .modes-menu { width: 288px; }
+.ss .modes-menu #modes-list { outline: none; }
+.ss .modes-rows { max-height: min(390px, 100vh - var(--top) - 100px); overflow-y: auto; }
+.ss .modes-rows p { margin: 0; padding: 8px 10px; }
+.ss .modes-more { border-top: 1px solid var(--line); }
+.ss .modes-more .row { height: 26px; grid-template-columns: minmax(0, 1fr); color: var(--ac); }
 /* The buttons that open a picker. The rest of their looks is in pickers.css. */
 .ss .mode-text { min-height: 24px; padding: 3px 8px; overflow-wrap: anywhere; }
 .ss .mode-lists, .ss .mode-list { display: flex; flex-direction: column; }

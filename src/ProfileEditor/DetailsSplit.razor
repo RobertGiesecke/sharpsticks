@@ -1,9 +1,8 @@
-@* The left edge of the details, which can be dragged. It writes the width to them itself, so that nothing else is drawn again while it moves. *@
+@* The left edge of the details. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
-<div class="side-split" id="details-split" role="separator" aria-orientation="vertical" aria-label="Width of the details" tabindex="0"
-     title="Drag to give the details more or less room. (Arrow left and right, double click: as it was)"
-     @onpointerdown="Down" @attributes="Events" @onkeydown="OnKey" @ondblclick="() => Set(null, isKept: true)"></div>
+<SideSplit Id="details-split" Label="Width of the details" Tip="Drag to give the details more or less room. (Arrow left and right, double click: as it was)"
+           PaneId="@PaneId" StyleId="@PaneId" Variable="--details" StorageKey="sharpsticks.detailsWidth" Usual="Usual" Least="Least" Most="Most"/>
 
 @code {
 	/// <summary>The element with the details.</summary>
@@ -12,95 +11,9 @@
 	/// <summary>The element with everything that is side by side.</summary>
 	public const string RowId = "page-body";
 
-	private const string StorageKey = "sharpsticks.detailsWidth";
-	private const string UsualKey = "auto";
+	public const int Least = 316;
 	private const int Usual = 412;
-	private const int Least = 316;
-	private const int Step = 24;
 
-	/// <summary>What the modes and the lists in the middle keep.</summary>
-	private const int Others = 768;
-
-	private (double X, int Width, int Most)? _Drag;
-	private int? _Width;
-
-	private Dictionary<string, object>? Events => _Drag is null ? null : new()
-	{
-		["onpointermove"] = EventCallback.Factory.Create<PointerEventArgs>(this, Move),
-		["onpointerup"] = EventCallback.Factory.Create<PointerEventArgs>(this, Up),
-		["onpointercancel"] = EventCallback.Factory.Create<PointerEventArgs>(this, Up),
-	};
-
-	protected override void OnAfterRender(bool firstRender)
-	{
-		if (firstRender && int.TryParse(((IJSInProcessRuntime)Js).Invoke<string?>("localStorage.getItem", StorageKey), NumberStyles.None, CultureInfo.InvariantCulture, out var width))
-		{
-			// More than there is room for stays: a wider window gives it back.
-			Set(Math.Max(width, Least), isKept: false);
-		}
-	}
-
-	private int WidthNow => (int)Math.Round(DetailsRect.Of(Js, PaneId).Width);
-	private int Most => Math.Max(Usual, (int)DetailsRect.Of(Js, RowId).Width - Others);
-
-	private void Down(PointerEventArgs args)
-	{
-		ModeDom.Capture(Js, "details-split", args.PointerId);
-		_Drag = (args.ClientX, WidthNow, Most);
-		_Width = null;
-	}
-
-	private void Move(PointerEventArgs args)
-	{
-		if (_Drag is var (x, width, most))
-		{
-			Set(_Width = Math.Clamp((int)Math.Round(width + x - args.ClientX), Least, most), isKept: false);
-		}
-	}
-
-	private void Up()
-	{
-		_Drag = null;
-		// A click alone changes nothing.
-		if (_Width is { } width)
-		{
-			Set(width, isKept: true);
-		}
-	}
-
-	private void OnKey(KeyboardEventArgs args)
-	{
-		if (args.Key is "ArrowLeft" or "ArrowRight" && !args.AltKey)
-		{
-			ModeDom.PreventDefault(Js);
-			Set(Math.Clamp(WidthNow + (args.Key == "ArrowLeft" ? Step : -Step), Least, Most), isKept: true);
-		}
-	}
-
-	private void Set(int? width, bool isKept)
-	{
-		var browser = (IJSInProcessRuntime)Js;
-		using (var pane = browser.Invoke<IJSInProcessObjectReference>("document.getElementById", PaneId))
-		{
-			SetAttribute("style", width is { } set ? string.Create(CultureInfo.InvariantCulture, $"--details: {set}px") : null);
-			SetAttribute("data-narrow", width < Usual ? string.Empty : null);
-
-			void SetAttribute(string name, string? value)
-			{
-				if (value is null)
-				{
-					pane.InvokeVoid("removeAttribute", name);
-				}
-				else
-				{
-					pane.InvokeVoid("setAttribute", name, value);
-				}
-			}
-		}
-
-		if (isKept)
-		{
-			browser.InvokeVoid("localStorage.setItem", StorageKey, width?.ToString(CultureInfo.InvariantCulture) ?? UsualKey);
-		}
-	}
+	// Hidden modes have no width.
+	private int Most() => Math.Max(Usual, (int)(DetailsRect.Of(Js, RowId).Width - DetailsRect.Of(Js, ModesColumn.PaneId).Width) - SideSplit.Lists);
 }
