@@ -601,7 +601,7 @@ public sealed partial class CustomCodeTests : IDisposable
 		Assembly[] library =
 		[
 			typeof(IAxisModifier).Assembly, typeof(OutputDevice).Assembly, typeof(FakeDeviceManager).Assembly, typeof(NamedKey).Assembly,
-			typeof(ITimeSource).Assembly, typeof(BlendedAxisCurve).Assembly,
+			typeof(ITimeSource).Assembly, typeof(BlendedAxisCurve).Assembly, typeof(LoadedProfile).Assembly,
 		];
 		var types = library.Distinct().SelectMany(static assembly => assembly.GetExportedTypes())
 			.ToLookup(static type => type.Name.Split('`')[0]);
@@ -617,7 +617,7 @@ public sealed partial class CustomCodeTests : IDisposable
 		var existing = typeof(DeriveConfigAttribute).Assembly.GetExportedTypes()
 			.Where(static type => type is { IsAbstract: false } && typeof(Attribute).IsAssignableFrom(type)
 			                                                   && (typeof(SettingAttribute).IsAssignableFrom(type)
-			                                                       || type.Name.StartsWith("Config", StringComparison.Ordinal) || type == typeof(DeriveConfigAttribute) || type == typeof(AdvancedSettingAttribute) || type == typeof(ChoosesOnlyAttribute) || type == typeof(PreviewAttribute) || type == typeof(ChoiceGridAttribute) || type == typeof(TestValueAttribute) || type == typeof(ShownWithoutRuleAttribute) || type == typeof(FollowsAxisAttribute) || type == typeof(OfferEachValueAttribute) || type == typeof(OfferedEntriesAttribute) || type == typeof(OfferedForAttribute) || type == typeof(ImportsFilesAttribute) || type == typeof(ProfileSwitchAttribute)))
+			                                                       || type.Name.StartsWith("Config", StringComparison.Ordinal) || type == typeof(DeriveConfigAttribute) || type == typeof(AdvancedSettingAttribute) || type == typeof(ChoosesOnlyAttribute) || type == typeof(PreviewAttribute) || type == typeof(ChoiceGridAttribute) || type == typeof(TestValueAttribute) || type == typeof(ShownWithoutRuleAttribute) || type == typeof(FollowsAxisAttribute) || type == typeof(OfferEachValueAttribute) || type == typeof(OfferedEntriesAttribute) || type == typeof(OfferedForAttribute) || type == typeof(ImportsFilesAttribute) || type == typeof(InPlaceOfAttribute) || type == typeof(ProfileSwitchAttribute)))
 			.Select(static type => type.Name[..^"Attribute".Length]);
 		Assert.Equal(existing.Order(), named.Order());
 
@@ -662,9 +662,11 @@ public sealed partial class CustomCodeTests : IDisposable
 		Assert.Equal("SharpSticks.InputAbstractions.MacroStatus Step(SharpSticks.InputAbstractions.MacroContext)",
 			Assert.Single(typeof(IRuntimeMacroAction).GetMethods()).ToString());
 		Assert.Contains("MacroStatus Step(MacroContext ctx)", Readme());
-		Assert.Equal(["FillOutputs", "FillTargets", "CreateRuntimeAction"], typeof(IMacroAction).GetMethods().Select(static method => method.Name));
+		Assert.Equal(["FillOutputs", "FillTargets", "FillAxes", "CreateRuntimeAction"], typeof(IMacroAction).GetMethods().Select(static method => method.Name));
 		Assert.Equal(typeof(ICollection<ButtonTarget>), typeof(IMacroAction).GetMethod("FillTargets")!.GetParameters()[0].ParameterType);
 		Assert.Contains("`void FillTargets(ICollection<ButtonTarget> targets)`", Readme());
+		Assert.Equal(typeof(ICollection<OutputAxisBinding>), typeof(IMacroAction).GetMethod("FillAxes")!.GetParameters()[0].ParameterType);
+		Assert.Contains("`void FillAxes(ICollection<OutputAxisBinding> axes)`", Readme());
 		Assert.Equal(typeof(ICollection<OutputButtonBinding>), typeof(IMacroAction).GetMethod("FillOutputs")!.GetParameters()[0].ParameterType);
 		Assert.Contains("`void FillOutputs(ICollection<OutputButtonBinding> outputs)`", Readme());
 		Assert.Contains("`IRuntimeMacroAction CreateRuntimeAction(IRuntimeContext runtimeContext)`", Readme());

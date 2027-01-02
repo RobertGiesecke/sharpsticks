@@ -210,12 +210,13 @@ This is `Extensions/Chord.cs`:
 
 ### The settings record
 
-What [the settings record](#the-settings-record) of a modifier needs, this one needs too. `IMacroAction` has two methods:
+What [the settings record](#the-settings-record) of a modifier needs, this one needs too. `IMacroAction` has these methods:
 
 | Member | When it is called | What it has to do |
 | --- | --- | --- |
 | `void FillOutputs(ICollection<OutputButtonBinding> outputs)` | Before the start | Add every output button that the step can press or release. If you have a step as a setting, call its `FillOutputs` too. Leave it empty if there are none |
 | `void FillTargets(ICollection<ButtonTarget> targets)` | Before the start | Only needed for a setting of the type `ButtonTarget`, which can also be a key or an [output](#outputs) of an extension: add it here. Otherwise leave the method out |
+| `void FillAxes(ICollection<OutputAxisBinding> axes)` | Before the start | Only needed for a step that moves output axes: add each of them. Otherwise leave the method out |
 | `IRuntimeMacroAction CreateRuntimeAction(IRuntimeContext runtimeContext)` | Once per place, at the start | Look up what the step needs, and create the runtime object. Throw an exception if something is missing |
 
 What `runtimeContext` offers there:
@@ -224,6 +225,7 @@ What `runtimeContext` offers there:
 | --- | --- |
 | `runtimeContext.TryGetOutputStateIndex(button)` | The index of an output button, which pressing it needs. `null` if `FillOutputs` didn't name it |
 | `runtimeContext.TryGetTargetStateIndex(target)` | The same for what `FillTargets` named |
+| `runtimeContext.TryGetAxisMover(axis)` | What moves an output axis that `FillAxes` named |
 | `runtimeContext.InputSynthesizer` | Presses keys and mouse buttons, moves the mouse and scrolls. It can be `null`, for example in a test that doesn't set it |
 | `runtimeContext.ResolveLayer(mode)` | The number of a mode, for `ActivateLayer` and `DeactivateLayer`, which you can call while the step runs |
 
@@ -881,6 +883,7 @@ What the fakes offer:
 | `FakeDeviceManager.AddInputDevice(name)`, `FakeDeviceManager.AddOutputDevice()` | Start a new device |
 | `FakeDeviceManager.InputDevices` | All input devices, for `ConnectedDevices` |
 | `FakeDeviceManager.BuildRuntime(options)` | Starts a profile with the fakes |
+| `FakeDeviceManager.BuildProfile(profile, customTypes)` | Starts a whole profile with the fakes, see [below](#a-whole-profile) |
 | `FakeDeviceManager.HostInput` | The fake mouse and keyboard |
 | `FakeJoystickDevice.SetAxisValue(axis, value)` | Moves an axis, from -1 to 1. Deadzones aren't imitated |
 | `FakeJoystickDevice.PressButton(number)`, `FakeJoystickDevice.ReleaseButton(number)` | Buttons, starting at 1 |
@@ -919,17 +922,25 @@ What is set once for a profile is in `Defaults`:
 {{file:BlinkingTests.cs}}
 ```
 
-An importer and a companion need no profile for their tests. For the importer above:
+A companion needs no profile for its test:
+
+```csharp
+{{file:NowRunningTests.cs}}
+```
+
+### A whole profile
+
+`BuildProfile` starts a profile as it is in a file, such as the one that your importer has made. This is the test for the importer above:
 
 ```csharp
 {{file:ButtonListTests.cs}}
 ```
 
-And for the companion:
-
-```csharp
-{{file:NowRunningTests.cs}}
-```
+- `LoadedProfile.Load(path)` reads a profile from a file, and `LoadedProfile.FromDocument` takes one that you already have.
+- Each device of the profile is the fake one with the same name, and each output is the fake one with its number, from 1. If one is missing, the message names it.
+- If the profile uses your classes, pass them on: `fakes.BuildProfile(profile, CustomTypes.All)`.
+- Nothing is really pressed, played or started. `FakeDeviceManager.InputSynthesizer` has the keys and the mouse input in `Events`, and `FakeDeviceManager.MacroHost` has the sounds, the spoken texts and the programs in `Started`. Their types, such as `PlaySoundCall`, need `using SharpSticks.InputSynthesis.Calls;`.
+- Companions aren't started, and nothing is read from your `sharpsticks` folder. So a profile with a connection needs it in `LoadedProfile.Connections`.
 
 More examples are in the [tests of SharpSticks](https://github.com/SharpSticks/sharpsticks/tree/main/src/Tests).
 

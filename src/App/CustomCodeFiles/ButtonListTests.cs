@@ -20,6 +20,20 @@ public sealed class ButtonListTests
 		Assert.Equal("stick", Assert.Single(result.Devices).Alias);
 	}
 
+	[Fact]
+	public void TheProfileDoesIt()
+	{
+		using var fakes = new FakeDeviceManager();
+		var stick = fakes.AddInputDevice("Stick").AddButtons(3).Build();
+		var output = fakes.AddOutputDevice().AddButtons(10).Build();
+		var profile = ProfileJson.Parse(Encoding.UTF8.GetString(Import("3 = 10").Profile.Span));
+		using var runtime = fakes.BuildProfile(LoadedProfile.FromDocument(profile));
+
+		stick.PressButton(3);
+		runtime.ProcessFrame(TimeSpan.FromMilliseconds(10));
+		Assert.True(output.GetButtonState(10));
+	}
+
 	[Theory]
 	[InlineData("")]
 	[InlineData("1 = trigger")]

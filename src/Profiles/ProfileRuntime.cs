@@ -611,7 +611,7 @@ public static class ProfileRuntime
 		IOutputRuntimeContext<TInputDevice, TOutputDevice> runtime;
 		try
 		{
-			runtime = RuntimeBuilder.Build(WithDefaults(Options()));
+			runtime = RuntimeBuilder.Build(isTunable ? ProfileOptions.WithDefaults(Options(), compiled) : Options());
 		}
 		catch when (kept is not null)
 		{
@@ -670,9 +670,8 @@ public static class ProfileRuntime
 				device => profile.Devices[device.Key].Name is { Length: > 0 } name ? name : identities[device.Value].ProductName),
 		};
 
-		RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> Options() => new()
+		RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> Options() => ProfileOptions.Of<TInputDevice, TOutputDevice>(compiled, used) with
 		{
-			Name = compiled.Name,
 			OutputDeviceFactory = kept?.Devices ?? outputs,
 			DeviceOwnership = kept is not null ? DeviceOwnership.Caller : DeviceOwnership.Runtime,
 			KeepOutputValues = settings?.KeepOutputValues ?? false,
@@ -682,35 +681,18 @@ public static class ProfileRuntime
 			InputSynthesizer = heldInputs,
 			// Never the one of the system itself, which would start any program.
 			MacroHost = new ProfileMacroHost(profile.Document.Id, () => (kept?.Devices ?? outputs).CreateMacroHost(), options),
-			// Linux needs permissions for it, which not every profile should ask for.
-			InitializeInputSynthesizer = compiled.SynthesizesInput,
 			HostInput = inputs.HostInput,
-			ConnectedDevices = used,
 			MissingDevices = OutputAbstractions.MissingDevices.Unavailable,
-			MainLayer = compiled.MainLayer,
-			Layers = compiled.Layers,
-			Routes = compiled.Routes,
-			Outputs = compiled.Outputs,
-			// They are among the problems of the profile already, with the names that it has for everything.
-			PossibleCircles = PossibleCircles.Ignore,
 			UnusedStates = unusedStates,
 			ReadsUnusedStates = isWatch,
-			WhilePaused = compiled.WhilePaused,
-			SmoothedOutputs = compiled.SmoothedOutputs,
-			AtStart = compiled.AtStart,
 			// Whoever turns the switch has waited already for a focus that only flickers.
 			PauseWhen = options?.Pause,
 			PauseDelay = TimeSpan.Zero,
-			StartLayer = compiled.StartLayer,
 			// Whoever only watches says nothing about where the profile ended, and goes on showing what the inputs do.
 			LastLayer = compiled.StartsInLastLayer && !isWatch ? options?.LastMode : null,
 			PauseWhilePressed = isWatch ? null : compiled.PausedWhile,
 			Companions = companions,
 		};
-
-		// The levels of a profile without any are only made if they can change while it runs.
-		RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> WithDefaults(RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> options) =>
-			isTunable || !compiled.Defaults.IsEmpty || compiled.DefaultsOfThisPc is not null ? options with { Defaults = compiled.Defaults, DefaultsOfThisPc = compiled.DefaultsOfThisPc } : options;
 
 		static HashSet<int> DevicesOf(IButtonSource source)
 		{

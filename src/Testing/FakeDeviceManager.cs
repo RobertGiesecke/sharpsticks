@@ -1,5 +1,3 @@
-using SharpSticks.InputSynthesis.Calls;
-
 namespace SharpSticks.Testing;
 
 /// <summary>
@@ -9,7 +7,7 @@ namespace SharpSticks.Testing;
 /// <c>RuntimeBuilder.BuildOptions.ConnectedDevices</c>, and a strict
 /// <see cref="OutputDeviceFactory"/> for the runtime to open against.
 /// </summary>
-public sealed class FakeDeviceManager : IDisposable
+public sealed partial class FakeDeviceManager : IDisposable
 {
 	private readonly List<FakeJoystickDevice> _InputDevices = [];
 	private readonly FakeOutputDeviceFactory _OutputDeviceFactory = new();
@@ -20,13 +18,6 @@ public sealed class FakeDeviceManager : IDisposable
 	private bool _Disposed;
 
 	public IOutputDeviceFactory<FakeOutputDevice> OutputDeviceFactory => _OutputDeviceFactory;
-
-	/// <summary>Does what steps of macros ask for, for code that only gets <see cref="OutputDeviceFactory"/>.</summary>
-	public IMacroHost? MacroHost
-	{
-		get => _OutputDeviceFactory.MacroHost;
-		init => _OutputDeviceFactory.MacroHost = value;
-	}
 
 	/// <summary>
 	/// Enumerates this manager's registered input devices, for code paths that

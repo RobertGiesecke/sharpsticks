@@ -14,6 +14,7 @@
         <InternalsVisibleTo Include="sharpsticks"/>
         <InternalsVisibleTo Include="$(PackageRootName).ScriptExport"/>
         <InternalsVisibleTo Include="$(PackageRootName).ProfileEditor"/>
+        <InternalsVisibleTo Include="$(PackageRootName).Testing"/>
         <InternalsVisibleTo Include="$(PackageRootName).Tests"/>
     </ItemGroup>
 
